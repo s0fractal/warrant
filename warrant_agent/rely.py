@@ -260,11 +260,16 @@ RELEASE = re.compile(r"(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?\Z")
 
 
 def release_key(version):
-    """A sort key for a release version (N.N.N, optionally aN, bN or rcN after it); None for any other shape."""
+    """A sort key for a release version (N.N.N, optionally aN, bN or rcN after it); None for any other shape. Release
+    segments compare as if padded with zeros (PEP 440: 1.0 == 1.0.0), so trailing zeros are dropped: 1.0 is newer than
+    1.0.0a1 (Codex 58d12eda on #659)."""
     m = RELEASE.match(version)
     if not m:
         return None
-    return (tuple(int(n) for n in m[1].split(".")), {"a": 0, "b": 1, "rc": 2, None: 3}[m[2]], int(m[3] or 0))
+    nums = [int(n) for n in m[1].split(".")]
+    while len(nums) > 1 and nums[-1] == 0:
+        nums.pop()
+    return (tuple(nums), {"a": 0, "b": 1, "rc": 2, None: 3}[m[2]], int(m[3] or 0))
 
 
 def releases(url, package, limits=None, anchors=(), allow=frozenset()):

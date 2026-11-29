@@ -160,6 +160,7 @@ MUTANTS = [
     ('A321', 'warrant_agent/rely.py', '    order = sorted(refs, key=lambda n: release_key(n[len(head):]), reverse=True)', '    order = sorted(refs, reverse=True)', AGENT, ['A56']),
     ('A322', 'warrant_agent/rely.py', '        return ("accepted by " + ", ".join(acc)) if acc else "accepted by no one"', '        return "accepted"', AGENT, ['A56']),
     ('A323', 'warrant_agent/rely.py', '"accepted as its guard requires); it does not mean stable: a version with a, b or rc is a pre-release, "', '"accepted as its guard requires); a version with a, b or rc is a pre-release, "', AGENT, ['A56']),
+    ('A324', 'warrant_agent/rely.py', '    while len(nums) > 1 and nums[-1] == 0:\n        nums.pop()\n', '', AGENT, ['A56']),
     ('A303', 'warrant_agent/rely.py', '        owner, name, branch = m.group(1), m.group(2), m.group(3) or "HEAD"', '        owner, name, branch = m.group(1), m.group(2), "HEAD"', AGENT, ['A53']),
     ('A304', 'warrant_agent/rely.py', '    closed = {name: (view.recs[sid].get("body") or {}).get("closed") or [] for name, sid in rep["schemas"].items()\n              if sid in view.recs}', '    closed = {r["body"].get("name"): r["body"].get("closed") or [] for r in view.recs.values()\n              if r.get("kind") == "schema" and isinstance(r.get("body"), dict)}', AGENT, ['A53']),
     ("X43", "warrant/graph.py", "if rel in WALK)\n\n    # The source",
