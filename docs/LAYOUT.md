@@ -22,7 +22,7 @@ The package imports nothing but the Python standard library and `cryptography`.
 | `tools/` | thin entry points (`gate.py`, `claims.py`, `review.py`, `roadmap.py`) that run the package's commands from a checkout: the merge workflow runs them from the base commit, so they decide nothing themselves. `build_verify.py` builds `warrant_verify.py`; `graph.py` answers queries and renders the views |
 | `.github/` | CI, the merge gate's workflow, releases. Owner paths: only the owner merges a change to them |
 | `integrations/` | the review waker that wakes a model reviewer on what is due, and the Claude Code plugin |
-| `experiments/` | measurements kept as data with their scripts (adoption, union-on-forge), cited by roadmap closures |
+| `experiments/` | measurements kept as data (union-on-forge with its script; adoption's plan, result and measured block, its harness and transcripts at tag `archive/2026-11-29/experiments-adoption`), cited by roadmap closures |
 | `tests/` | the suites, the mutants that show each claim's tests necessary, and the executable QUICKSTART |
 
 ## 3. Products built on the protocol
