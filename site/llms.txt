@@ -4,6 +4,8 @@
 
 Install: `pip install --pre warrant-graph` (Python >= 3.10, depends on `cryptography`). Commands: `warrant`, `warrant-agent`, `warrant-agent-mcp` (with the `[mcp]` extra).
 
+May I depend on a release? `curl -s https://s0fractal.github.io/warrant/releases.txt`: the newest release's verdict (RELY = admitted under the rules it was published with; not "stable"), who accepted it, every release, and the command that recomputes it (`warrant-agent rely github.com/s0fractal/warrant "warrant-graph==VERSION"`).
+
 Model: one record envelope with four kinds.
 - `schema`: the rules of one schema (fields, states, the minimal guard per state, who may enter which state)
 - `entity`: one version of a thing in a lineage; `body.state` is its state

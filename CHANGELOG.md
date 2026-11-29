@@ -4,6 +4,14 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 2.0.0a1 was Warrant 2. **[protocol]** marks a change of the record format or of the assessment rules
 (docs/V3.md).
 
+## Unreleased
+
+- **`warrant-agent rely ADDRESS --releases PACKAGE`**: every `PACKAGE==VERSION` the store names, read once, newest
+  first, each answered as `rely` answers it alone; the text's first line is the newest release, its verdict and who
+  accepted it, and says RELY is not "stable". The project page publishes it for warrant-graph as
+  `releases.txt`/`releases.json`, so an agent that will not install a tool reads the answer with curl (three local
+  models asked cold, 2026-11-29: 6 of 6 runs found the version, none ran `rely`).
+
 ## 3.0.0a10 — may I rely on it? one command from a repository's address
 
 Read first:

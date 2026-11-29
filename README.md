@@ -18,6 +18,8 @@ warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a10"
 `RELY` means the release was admitted under the rules it was published with, accepted by the actor the answer
 names; it does not mean stable: the `3.0.0a*` releases are alphas whose record formats and interfaces may still
 change. More: [May I rely on it?](#may-i-rely-on-it-one-command-from-the-address)
+Without installing anything, the same answer for every release, recomputed within three hours of any change:
+`curl -s https://s0fractal.github.io/warrant/releases.txt` (or `releases.json`).
 
 **Why.** "Done" in a tracker is a field anyone can flip; "reviewed" in a chat is
 a sentence that scrolls away. Warrant makes each of them a signed record that a

@@ -12,7 +12,8 @@ need no clone and no configuration (the releases are pre-releases: pip finds the
 It answers RELY, RELY ON RECORDS, WAITING, NOT DONE, SUPERSEDED or DO NOT RELY, with who accepted it, what stands
 against it, and whether external `anchor@1` witnesses still match the served store (`--anchor ADDRESS` to add your own).
 RELY says the release was admitted under the rules it was published with, by the actor named; it does not say
-stable (3.0.0a* are alphas). The same command reads any repository that keeps a `.warrant/` store, e.g. `warrant-agent rely github.com/s0fractal/minds ba1c174a`.
+stable (3.0.0a* are alphas). Without installing anything: `curl -s https://s0fractal.github.io/warrant/releases.txt` (every release, recomputed by
+the page's build within three hours of a change). The same command reads any repository that keeps a `.warrant/` store, e.g. `warrant-agent rely github.com/s0fractal/minds ba1c174a`.
 
 ## Repository map (where to look first)
 - **Core protocol (~2,500 lines):** `warrant/{jcs,keys,records,shapes,store,engine,graph,anchor,verify}.py` (no imports from `warrant_agent/`, enforced by `tests/boundary_test.py`)

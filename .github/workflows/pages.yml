@@ -1,6 +1,6 @@
 name: pages
 
-# The project page (site/: static HTML, CSS and llms.txt; no build step, no script). It describes
+# The project page (site/: static HTML, CSS and llms.txt; one build step: the release verdicts below). It describes
 # Warrant 3; it replaced the 0.x browser verifier that was retired with that generation.
 
 # A merge by the gate (GITHUB_TOKEN) starts no push workflow, so the page is also deployed on a schedule: what site/
@@ -26,6 +26,17 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The release verdicts as files any agent reads with curl (site/releases.txt, .json): `warrant-agent rely
+      # --releases` over this repository's store at the commit built, under its own rules. Exit 1 (the newest is not
+      # RELY) still publishes the page: it says so; exit 2 (nothing read) publishes the error.
+      - name: release verdicts
+        run: |
+          python3 -m venv "$RUNNER_TEMP/v"
+          "$RUNNER_TEMP/v/bin/pip" install --quiet .
+          at="github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
+          "$RUNNER_TEMP/v/bin/warrant-agent" rely "$at" --releases warrant-graph > site/releases.txt || [ $? -eq 1 ]
+          "$RUNNER_TEMP/v/bin/warrant-agent" rely "$at" --releases warrant-graph --json > site/releases.json || [ $? -eq 1 ]
+          head -3 site/releases.txt
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with: {path: site}
 
