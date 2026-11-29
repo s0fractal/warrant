@@ -4,14 +4,15 @@
 > its own rules. This repository keeps its own work that way, in `.warrant/`.
 
 To ask whether you may rely on something in this repository (a release, a goal, a claim, a pull request head), you
-need no clone and no configuration:
+need no clone and no configuration (the releases are pre-releases: pip finds them only with `--pre`):
 
     pip install --pre "warrant-graph>=3.0.0a10"                          # rely: 3.0.0a10 and later
     warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a10"
 
 It answers RELY, RELY ON RECORDS, WAITING, NOT DONE, SUPERSEDED or DO NOT RELY, with who accepted it, what stands
 against it, and whether external `anchor@1` witnesses still match the served store (`--anchor ADDRESS` to add your own).
-The same command reads any repository that keeps a `.warrant/` store, e.g. `warrant-agent rely github.com/s0fractal/minds ba1c174a`.
+RELY says the release was admitted under the rules it was published with, by the actor named; it does not say
+stable (3.0.0a* are alphas). The same command reads any repository that keeps a `.warrant/` store, e.g. `warrant-agent rely github.com/s0fractal/minds ba1c174a`.
 
 ## Repository map (where to look first)
 - **Core protocol (~2,500 lines):** `warrant/{jcs,keys,records,shapes,store,engine,graph,anchor,verify}.py` (no imports from `warrant_agent/`, enforced by `tests/boundary_test.py`)

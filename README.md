@@ -6,6 +6,19 @@ what counterexample. Each reader judges the same bytes under its own trust
 (which keys are whose) and profile (who holds which role), and gets one answer:
 what may be relied on now, what still waits, and for whom.
 
+**Depending on `warrant-graph`?** Its releases are pre-releases: `pip index versions warrant-graph` shows
+nothing and `pip install warrant-graph` finds nothing without `--pre`. Ask the release's own records whether it
+was admitted:
+
+```bash
+pip install --pre "warrant-graph>=3.0.0a10"
+warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a10"
+```
+
+`RELY` means the release was admitted under the rules it was published with, accepted by the actor the answer
+names; it does not mean stable: the `3.0.0a*` releases are alphas whose record formats and interfaces may still
+change. More: [May I rely on it?](#may-i-rely-on-it-one-command-from-the-address)
+
 **Why.** "Done" in a tracker is a field anyone can flip; "reviewed" in a chat is
 a sentence that scrolls away. Warrant makes each of them a signed record that a
 rule must accept before it counts, keeps the objection beside it, and lets any
