@@ -3,6 +3,7 @@
     warrant-agent rely github.com/OWNER/NAME "warrant-graph==3.0.0a9"     # a release duty, by the ref it names
     warrant-agent rely github.com/OWNER/NAME 6ea2d499                     # a record, by 8 or more hex digits of its id
     warrant-agent rely github.com/OWNER/NAME G12 --json                   # a goal by its key; the whole answer as JSON
+    warrant-agent rely github.com/OWNER/NAME --releases warrant-graph     # every release the store names, newest first
 
 ADDRESS is a GitHub repository (`github.com/OWNER/NAME`, optionally `/tree/BRANCH`) or any HTTPS root that serves
 `.warrant/v3.json` and `.warrant/records.jsonl`. Nothing is cloned or written: the store is read over HTTPS with the
@@ -217,31 +218,106 @@ def _broken(rows):
     return "its history was rewritten: " + "; ".join(parts)
 
 
-def answer(url, what, limits=None, anchors=(), allow=frozenset()):
-    """{address, store, what, matched, answered: [...], anchored: [...]}: the verdict on each lineage `what` names in the
-    store at `url`, and that store checked in each store anchoring it (`anchors`: the receiver's addresses)."""
+def _open(url, limits=None, anchors=(), allow=frozenset()):
+    """The store at `url` read and assessed once, with the anchor rows of every store anchoring it (`anchors`: the
+    receiver's addresses): what `_ask` answers each question from."""
     ws = RM.Remote(url, dict(limits or DEFAULT_LIMITS))
     snap, view, _, _ = api._assess(ws)
     rep = api._report(ws, view)
-    ids = matches(view.recs, what)
     # the states each COUNTED schema closes: a schema short of its quorum (a proposal) decides nothing here, as in the
     # engine (Codex fbbca8cc on #595: eve's pending obligation@1 closing `open` made an open duty read RELY)
     closed = {name: (view.recs[sid].get("body") or {}).get("closed") or [] for name, sid in rep["schemas"].items()
               if sid in view.recs}
+    named = [(a, "receiver") for a in anchors] + [(a, "publisher") for a in declared_anchors(ws.doc) if a not in anchors]
+    return {"url": url, "ws": ws, "snap": snap, "view": view, "rep": rep, "closed": closed,
+            "rows": anchored(ws, rep, snap, named, limits, allow)}
+
+
+def _ask(o, what):
+    """{address, store, what, matched, answered: [...], anchored: [...]}: the verdict on each lineage `what` names."""
+    ws, view, rep, rows = o["ws"], o["view"], o["rep"], o["rows"]
+    ids = matches(view.recs, what)
     roots = _roots(rep, ids)
     targets = _targets(rep, ids, roots, is_id(what.strip().lower()))
     caps = api.context(RM._Cfg(ws), {"workspace": "remote", "targets": sorted(set(targets))[:64]})["targets"] if targets else {}
-    named = [(a, "receiver") for a in anchors] + [(a, "publisher") for a in declared_anchors(ws.doc) if a not in anchors]
-    rows = anchored(ws, rep, snap, named, limits, allow)
-    answered = [_row(t, caps.get(t) or {}, closed) for t in targets]
+    answered = [_row(t, caps.get(t) or {}, o["closed"]) for t in targets]
     why = _broken(rows)
     if why:
         answered = [dict(x, verdict="DO NOT RELY", why=why) for x in answered]
-    return {"address": url, "what": what, "matched": len(ids), "lineages": len(roots), "answered": answered,
+    return {"address": o["url"], "what": what, "matched": len(ids), "lineages": len(roots), "answered": answered,
             "anchored": rows,
-            "store": {"snapshot": rep["snapshot"], "records": len(snap.lines), "repository": ws.doc.get("repository"),
+            "store": {"snapshot": rep["snapshot"], "records": len(o["snap"].lines), "repository": ws.doc.get("repository"),
                       "sources": [{"name": s["name"], "commit": s["commit"], "records": s["records"]} for s in ws.sources],
                       "sources_not_read": ws.sources_not_read, "rules": "the publisher's own (.warrant/v3.json)"}}
+
+
+def answer(url, what, limits=None, anchors=(), allow=frozenset()):
+    """`_ask` of one question over the store at `url`."""
+    return _ask(_open(url, limits, anchors, allow), what)
+
+
+RELEASE = re.compile(r"(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?\Z")
+
+
+def release_key(version):
+    """A sort key for a release version (N.N.N, optionally aN, bN or rcN after it); None for any other shape. Release
+    segments compare as if padded with zeros (PEP 440: 1.0 == 1.0.0), so trailing zeros are dropped: 1.0 is newer than
+    1.0.0a1 (Codex 58d12eda on #659)."""
+    m = RELEASE.match(version)
+    if not m:
+        return None
+    nums = [int(n) for n in m[1].split(".")]
+    while len(nums) > 1 and nums[-1] == 0:
+        nums.pop()
+    return (tuple(nums), {"a": 0, "b": 1, "rc": 2, None: 3}[m[2]], int(m[3] or 0))
+
+
+def releases(url, package, limits=None, anchors=(), allow=frozenset()):
+    """{address, package, store, latest, releases: [...]}: `_ask` of every ref `PACKAGE==VERSION` the store's entities
+    name exactly, newest first; `latest` is the newest of them. Read once (the published page, site/releases.txt, is
+    this over the store at one commit)."""
+    o = _open(url, limits, anchors, allow)
+    head = package + "=="
+    refs = {n for r in o["view"].recs.values() if r.get("kind") == "entity" and isinstance(r.get("body"), dict)
+            for n in _names(r["body"]) if n.startswith(head) and release_key(n[len(head):]) is not None}
+    order = sorted(refs, key=lambda n: release_key(n[len(head):]), reverse=True)
+    rows = []
+    for ref in order:
+        a = _ask(o, ref)
+        rows.append({"ref": ref, "version": ref[len(head):], "answered": a["answered"], "lineages": a["lineages"]})
+    one = _ask(o, order[0]) if order else _ask(o, head)
+    return {"address": url, "package": package, "store": one["store"], "anchored": one["anchored"],
+            "latest": order[0][len(head):] if order else None, "releases": rows}
+
+
+def releases_text(r, address):
+    """The published page: one line an agent can act on first, then every release, then how to recompute it."""
+    st = r["store"]
+    pkg = r["package"]
+    address = re.sub(r"/tree/[^ ]*\Z", "", address)        # the page is read at one commit; recompute at the tip
+    if not r["releases"]:
+        return f"no release of {pkg} is named in the store at {r['address']}\n"
+    def word(x):
+        return " / ".join(sorted({y["verdict"] for y in x["answered"]})) or "NOT FOUND"
+    def who(x):
+        acc = sorted({a for y in x["answered"] for a in y["accepted_by"]})
+        return ("accepted by " + ", ".join(acc)) if acc else "accepted by no one"
+    top = r["releases"][0]
+    out = [f"{pkg} {r['latest']} (latest): {word(top)}, {who(top)}",
+           f"  {top['answered'][0]['why'] if top['answered'] else ''}",
+           "RELY means the release was admitted under the rules it was published with (its release duty closed and "
+           "accepted as its guard requires); it does not mean stable: a version with a, b or rc is a pre-release, "
+           "and pip finds it only with --pre.",
+           "",
+           f"store {st['repository'] or ''} snapshot {st['snapshot'][:12]}, {st['records']} records, read at {r['address']}",
+           "recompute it yourself (no clone):",
+           f"  pip install --pre \"{pkg}>={r['latest']}\"",
+           f"  warrant-agent rely {address} \"{top['ref']}\"",
+           "", "every release, newest first:"]
+    for x in r["releases"]:
+        v = x["answered"][0]["version"][:12] if x["answered"] else "-"
+        out.append(f"  {x['version']:<10} {word(x):<16} {who(x)}; version {v}")
+    return "\n".join(out) + "\n"
 
 
 def _header(a):
@@ -297,13 +373,23 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="warrant-agent rely", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("address")
-    ap.add_argument("what")
+    ap.add_argument("what", nargs="?")
+    ap.add_argument("--releases", metavar="PACKAGE",
+                    help="answer every release PACKAGE==VERSION the store names, newest first (the published page)")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--anchor", action="append", default=[], metavar="ADDRESS",
                     help="a store you chose that anchors this one (repeat); the publisher's v3.json `anchors` are read too")
     a = ap.parse_args(argv)
     try:
+        if (a.what is None) == (a.releases is None):
+            ap.error("name WHAT or --releases PACKAGE, one of them")
         url = RM._checked(address(a.address), set())
+        if a.releases:
+            res = releases(url, a.releases, anchors=a.anchor)
+            sys.stdout.write(json.dumps(res, sort_keys=True, indent=1, ensure_ascii=False) + "\n" if a.json
+                             else releases_text(res, a.address))
+            top = res["releases"][0]["answered"] if res["releases"] else []
+            return 0 if top and all(x["verdict"].startswith("RELY") for x in top) else (1 if top else 2)
         res = answer(url, a.what, anchors=a.anchor)
     except AgentError as e:
         sys.stdout.write(json.dumps(e.to_json(), sort_keys=True) + "\n")

@@ -812,6 +812,8 @@ def rely_cases():
     wait = r.entity("alice", "obligation@1", {"state": "open", "statement": "a waiting duty", "serves": []})
     r.entity("alice", "obligation@1", {"state": "done", "statement": "a waiting duty", "serves": [], "refs": ["pkg==3.0"]},
              lineage=wait)
+    r.entity("alice", "obligation@1", {"state": "open", "statement": "pre-releases", "serves": [],
+                                       "refs": ["pkg==1.0a10", "pkg==1.0a9", "pkg==1.0.0a1", "pkg==dev"]})
 
     pending = dict(next(x for x in B.SCHEMAS if x["name"] == "obligation@1"), closed=["open"])
     proposal = r.put("eve", "schema", pending)             # a proposal short of its quorum: it decides nothing
@@ -833,7 +835,8 @@ def rely_cases():
                "proposal pending": proposal in r.report()["schemas_pending"], "alone": word_at(url + "alone/", "ship thing"),
                "challenged by id": RL.answer(url, bad[:12])["answered"], "pkg==3.0": word("pkg==3.0"),
                "nothing": word("no such thing"), "address": RL.address("github.com/o/n"),
-               "branch": RL.address("https://github.com/o/n/tree/dev"), "done": RL.answer(url, "pkg==1.0")["answered"][0]}
+               "branch": RL.address("https://github.com/o/n/tree/dev"), "done": RL.answer(url, "pkg==1.0")["answered"][0],
+               "releases": RL.releases(url, "pkg")}
     finally:
         srv.shutdown()
     ch = got["challenged by id"][0] if got["challenged by id"] else {}
@@ -847,6 +850,20 @@ def rely_cases():
           and got["pkg==3.0"] == ["WAITING"] and got["nothing"] == []
           and got["address"] == "https://raw.githubusercontent.com/o/n/HEAD/"
           and got["branch"] == "https://raw.githubusercontent.com/o/n/dev/", got)
+    rel = got["releases"]
+    page = RL.releases_text(rel, "github.com/o/n")
+    order = [x["version"] for x in rel["releases"]]
+    words = {x["version"]: [y["verdict"] for y in x["answered"]] for x in rel["releases"]}
+    check("A56 `warrant-agent rely ADDRESS --releases PKG` (the published page site/releases.txt) answers every "
+          "PKG==VERSION ref the store names, read once, newest first by release order (3.0 > 2.0 > 1.0 > 1.0a10 > 1.0a9 > 1.0.0a1: release segments padded with zeros, Codex 58d12eda; "
+          "a ref that is no version is left out), each as `rely` answers it alone; its first line names the newest, its "
+          "verdict and who accepted it, and it says RELY is not 'stable'",
+          order == ["3.0", "2.0", "1.0", "1.0a10", "1.0a9", "1.0.0a1"] and rel["latest"] == "3.0"
+          and words == {"3.0": ["WAITING"], "2.0": ["DO NOT RELY"], "1.0": ["RELY"], "1.0a10": ["NOT DONE"],
+                        "1.0a9": ["NOT DONE"], "1.0.0a1": ["NOT DONE"]}
+          and page.startswith("pkg 3.0 (latest): WAITING, accepted by no one\n")
+          and "  1.0        RELY             accepted by bob;" in page and "it does not mean stable" in page
+          and 'warrant-agent rely github.com/o/n "pkg==3.0"' in page, (order, words, page))
 
 
 def remote_cases():
