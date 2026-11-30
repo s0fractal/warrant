@@ -2565,6 +2565,33 @@ def resolve_cases():
           and "schema" not in by_s.get(cid, {})
           and rc_cli == 0 and "minds:decision" in out_cli,
           (by_s, rc_cli, out_cli))
+    # RV7: home.identity_of and resolve.Place share one cached identity computation per (snap.digest, trust, profile)
+    from warrant import engine as EN
+    H._IDENTITY_CACHE.clear()
+    calls = []
+    orig_view = EN.View
+
+    class CountingView(orig_view):
+        def __init__(self, *args, **kwargs):
+            calls.append(1)
+            super().__init__(*args, **kwargs)
+
+    EN.View = CountingView
+    try:
+        rows_cached = {x["name"]: x for x in H.listing(twice)}
+        ids_cached = RS.answer(twice, [nowhere])["identities"]
+        first_calls = len(calls)
+        # Mutating trust keys must miss the cache (never reuse identity across different receiver trust)
+        other_trust = {"warrant": "trust/3", "keys": {}}
+        ident_other = H.identity_of(a.dot, other_trust, a.profile)
+        after_trust_calls = len(calls)
+    finally:
+        EN.View = orig_view
+    check("RV7 home.listing and resolve.answer compute each store's identity once per (snapshot, trust, profile) and "
+          "recompute when receiver trust changes (obligation 72e71e44)",
+          rows_cached["a"].get("identity") == g and ids_cached["a"] == g and ids_cached["again"] == g
+          and first_calls == 2 and ident_other is None and after_trust_calls == 3,
+          (first_calls, after_trust_calls, ident_other, ids_cached))
 
 def voices_cases():
     """W4's stranger path in the core command: `warrant init --voices` and `warrant say`, with nothing but the package."""
