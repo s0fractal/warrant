@@ -195,14 +195,26 @@ def store_of(doc, name):
     return confined(os.path.join(root, ".warrant"), root)
 
 
-def identity_of(store_path, trust, profile):
+_IDENTITY_CACHE = {}  # {(snap.digest, trust_id, profile_id): identity or None}
+
+
+def identity_of(store_path, trust, profile, *, snap=None):
     """The identity of the store at `store_path` under its own receiver configuration (warrant.graph.identity: the
-    root of its one self-signed rules@1 lineage), or None."""
+    root of its one self-signed rules@1 lineage), or None. Cached per (snapshot digest, trust, profile) so
+    resolve.Place and home.listing assess each snapshot at most once (obligation 72e71e44)."""
     from . import engine as E                               # late: the engine reads no Home
     from . import graph as G
+    from . import jcs as C
     from .store import Store
-    snap = Store(store_path).snapshot()
-    return G.identity(E.View(snap, trust, profile).report(), snap)["identity"]
+    snap = Store(store_path).snapshot() if snap is None else snap
+    key = (snap.digest, C.doc_id(trust), C.doc_id(profile))
+    if key in _IDENTITY_CACHE:
+        return _IDENTITY_CACHE[key]
+    ident = G.identity(E.View(snap, trust, profile).report(), snap)["identity"]
+    if len(_IDENTITY_CACHE) >= 256:
+        _IDENTITY_CACHE.clear()
+    _IDENTITY_CACHE[key] = ident
+    return ident
 
 
 def listing(doc):

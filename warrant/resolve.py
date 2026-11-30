@@ -23,7 +23,6 @@ import subprocess
 import sys
 
 from . import engine as E
-from . import graph as G
 from . import home as H
 from . import jcs as C
 from . import records as R
@@ -86,7 +85,7 @@ class Place:
         self.snap = Store(store_path).snapshot()
         trust, profile, _ = H.receiver(self.path)
         try:
-            self.identity = G.identity(E.View(self.snap, trust, profile).report(), self.snap)["identity"]
+            self.identity = H.identity_of(store_path, trust, profile, snap=self.snap)
         except Exception:                # NOSONAR S112: a store its own rules cannot assess has no identity, and still resolves
             self.identity = None
         self.records = {i: envs[0]["record"] for i, envs in self.snap.lines.items()}
