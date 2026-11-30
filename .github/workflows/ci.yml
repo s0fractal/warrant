@@ -77,17 +77,35 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Restore third-party wheel cache
+        id: dep-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/wh-deps
+          key: wheelhouse-deps-py311-${{ hashFiles('pyproject.toml') }}
+
       - name: Wheelhouse (warrant from this checkout, the MCP SDK)
         id: wh
         run: |
           set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/wh" "$RUNNER_TEMP/wh-deps"
+          if [ "${{ steps.dep-cache.outputs.cache-hit }}" != "true" ]; then
+            python -m pip download --quiet -d "$RUNNER_TEMP/wh-deps" 'cryptography>=41' 'mcp==2.3.0'
+          fi
+          cp "$RUNNER_TEMP/wh-deps"/* "$RUNNER_TEMP/wh/"
           python -m pip wheel --quiet --no-deps -w "$RUNNER_TEMP/wh" .
-          python -m pip download --quiet -d "$RUNNER_TEMP/wh" 'cryptography>=41' 'mcp==2.3.0'
           cd "$RUNNER_TEMP/wh"
           sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
           mv "$RUNNER_TEMP/SHA256SUMS" .
           cat SHA256SUMS
           echo "digest=$(sha256sum < SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Save third-party wheel cache
+        if: steps.dep-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/wh-deps
+          key: wheelhouse-deps-py311-${{ hashFiles('pyproject.toml') }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -117,7 +135,7 @@ jobs:
 
       - name: The core, the agent interface, the merge gate, the tools
         working-directory: tests
-        run: for t in core agent gate tools shapes primitives verify delegate pact; do if [ -f "${t}_test.py" ]; then python "${t}_test.py" || exit 1; fi; done
+        run: for t in core agent gate tools shapes primitives verify delegate pact witness dream pulse check_pr; do if [ -f "${t}_test.py" ]; then python "${t}_test.py" || exit 1; fi; done
 
       - name: The public surface and the quickstart
         working-directory: tests
@@ -204,6 +222,10 @@ jobs:
       - uses: ./.github/actions/install
         with:
           digest: ${{ needs.wheels.outputs.digest }}
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
 
       - name: Mutants, one part (each must fail its own case)
         run: python tests/mutants.py --shard ${{ matrix.part }}/6 --matrix "$RUNNER_TEMP/mutants-${{ matrix.part }}.json"
