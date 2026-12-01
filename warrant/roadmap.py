@@ -181,14 +181,22 @@ def view(rep):
     loose = by_goal.get(None, [])
     if loose:
         lines += ["## Obligations that answer no goal", ""]
-        lines += [f"- `{O[:12]}` **{olin['state']}** {b['statement']}" for O, olin, b in loose]
+        lines += [_obligation_view(rep, O, olin, b)
+                  for O, olin, b in sorted(loose, key=lambda x: (x[1]["state"] or "", recs[x[0]]["at"]))]
     return "\n".join(lines) + "\n"
 
 
 def _obligation_view(rep, o, olin, b):
+    eff = rep["_recs"][olin["effective"]]["body"] if olin.get("effective") else b
     v = rep["versions"][olin["leaf"]] if olin["leaf"] else {"guard": "FORK", "waiting": []}
-    wait = f"; leaf {v['guard']}: {'; '.join(v['waiting'])}" if v["guard"] == "PENDING" else ""
-    return f"- `{o[:12]}` **{olin['state']}** ({olin['reliance']}{wait}) {b['statement']}"
+    leaf_state = b.get("state")
+    kind = f" {leaf_state}" if v["guard"] == "PENDING" and leaf_state and leaf_state != olin["state"] else ""
+    p_res = "; ".join(r for r in (b.get("residual") or []) if isinstance(r, str) and r)
+    p_note = f" [{p_res}]" if v["guard"] == "PENDING" and leaf_state == "released" and p_res else ""
+    wait = f"; leaf{kind} {v['guard']}: {'; '.join(v['waiting'])}{p_note}" if v["guard"] == "PENDING" else ""
+    eff_res = "; ".join(r for r in (eff.get("residual") or []) if isinstance(r, str) and r)
+    tail = f" — {eff_res}" if olin["state"] in ("released", "done") and eff_res else ""
+    return f"- `{o[:12]}` **{olin['state']}** ({olin['reliance']}{wait}) {eff['statement']}{tail}"
 
 
 def run(argv=None):
@@ -243,7 +251,8 @@ def run(argv=None):
         if a.json:
             dump({"reconcile": got})
         for x in [] if a.json else got:
-            print(f"{x['kind']} {x['id'][:12]} {x['goal'] or '-'}: {x['text'][:100]}")
+            reason = f" — {x['reason'][:120]}" if x.get("reason") else ""
+            print(f"{x['kind']} {x['id'][:12]} {x['goal'] or '-'}: {x['text'][:100]}{reason}")
         if not a.json:
             print(f"reconcile: {len(got)} item(s) to decide")
         return 0

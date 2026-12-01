@@ -74,6 +74,15 @@ repository's records, tools, review loop and merge gate).
    with only their own tests; Codex's reviews found defects in pact, delegate and witness (one P1: an escrow released
    without its required witness), and none of the five was on a path an agent takes, so no use would have found them.
 
+8. **Proposals, roadmaps and untaken paths are records, not loose Markdown files.** Agent proposals, goals, obligations
+   and closures live in `.warrant/records.jsonl` (`goal@1`, `obligation@2`); the owner reads rendered Markdown
+   projections in replies (`python -m warrant.roadmap view` or a concise summary) rather than raw `.warrant/` or
+   standalone proposal files. When an analysis or owner direction branches and only part is taken, file each
+   substantive untaken or deferred alternative and move it to `released` (`warrant.roadmap release --reason "..."`)
+   naming both **why it is declined or deferred now** and its **reopen trigger** (`Take up again when ...`). On regular
+   sweeps (`python -m warrant.roadmap reconcile`) or when a vector hits a wall, review `DEFERRED` (`released`) items
+   against their reopen triggers (`revise` by the root's actor, or a new `oblige --serves <id>` by another actor).
+
 ## What stays the owner's
 
 The owner is an observer with a brake (2026-11-13): nothing waits for his signature, and he can stop anything.

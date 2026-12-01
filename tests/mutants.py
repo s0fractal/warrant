@@ -1486,6 +1486,22 @@ MUTANTS = [
      '    if base.startswith("-"):',
      "    if False:",
      "tests/check_pr_test.py", ["CP08"]),
+    ("T409", "warrant/roadmap.py",
+     '    eff = rep["_recs"][olin["effective"]]["body"] if olin.get("effective") else b',
+     "    eff = b",
+     TOOLS, ["P07"]),
+    ("T410", "warrant/roadmap.py",
+     '    tail = f" — {eff_res}" if olin["state"] in ("released", "done") and eff_res else ""',
+     '    tail = ""',
+     TOOLS, ["P07"]),
+    ("T411", "warrant/roadmap.py",
+     '            reason = f" — {x[\'reason\'][:120]}" if x.get("reason") else ""',
+     '            reason = ""',
+     TOOLS, ["P07"]),
+    ("T412", "warrant/roadmap.py",
+     '    p_note = f" [{p_res}]" if v["guard"] == "PENDING" and leaf_state == "released" and p_res else ""',
+     '    p_note = ""',
+     TOOLS, ["P07"]),
 ]
 
 

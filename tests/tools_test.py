@@ -1725,6 +1725,33 @@ def reconcile_cases():
           "lets the older obligation count as recent", stale == [done] and wide == [old, unplanned], (stale, wide))
     code, _ = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--days", "0")
     check("P06d `reconcile --days 0` is refused: the window counts whole days", code == 2, code)
+    # P07: roadmap view and human reconcile output surface released reasons/reopen triggers while keeping unaccepted
+    # leaf statements and done residuals from spoofing effective lineage state.
+    r.put("alice", "schema", RM.OBLIGATION2_SCHEMA)
+    cli(r.root, "roadmap", "--root", str(r.root), "oblige", "--goal", "G1", "--statement", "mesh warrant sync",
+        "--actor", "alice", "--key", str(r.seed("alice")))
+    cli(r.root, "roadmap", "--root", str(r.root), "oblige", "--goal", "G1", "--statement", "honest open statement",
+        "--actor", "alice", "--key", str(r.seed("alice")))
+    by_stmt = {rp_rec["body"]["statement"]: lid for lid, rp_rec in RP.Repo(r.root).report()["_recs"].items()
+               if rp_rec.get("schema") == "obligation@2" and rp_rec.get("lineage") is None}
+    cli(r.root, "roadmap", "--root", str(r.root), "release", "--obligation", by_stmt["mesh warrant sync"],
+        "--reason", "Deferred: git carries store. Take up again when air-gapped.",
+        "--actor", "dave", "--key", str(r.seed("dave")))
+    r.put("alice", "entity", {"state": "done", "statement": "forged done statement", "answers": g1, "serves": [],
+                              "evidence": [], "residual": ["forged settled residual"]},
+          schema="obligation@2", lineage=by_stmt["honest open statement"],
+          refs=[g1], guard=RM.OBLIGATION2_SCHEMA["states"]["done"])
+    v_code, v_out = cli(r.root, "roadmap", "--root", str(r.root), "view")
+    t_code, t_out = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--now", str(now))
+    check("P07 `roadmap view` and `roadmap reconcile` render accepted release reasons, show pending release reasons in "
+          "`leaf released PENDING`, and never let an unaccepted leaf overwrite the effective statement or settled residual",
+          v_code == 0 and t_code == 0
+          and f"`{rel[:12]}` **released**" in v_out and "put off — not before the pilot" in v_out
+          and "DEFERRED " in t_out and "put off — not before the pilot" in t_out
+          and "leaf released PENDING:" in v_out and "[Deferred: git carries store. Take up again when air-gapped.]" in v_out
+          and "honest open statement" in v_out and "forged done statement" not in v_out
+          and "forged settled residual" not in v_out,
+          (v_code, t_code, v_out, t_out))
 
 
 def cli(cwd, *argv):
