@@ -5,6 +5,7 @@ tool shows them, lists what waits for an acceptor, and files obligations and the
     python3 -m warrant.roadmap [--root DIR] view [--out FILE]        # Markdown, a build artifact (build/views/)
     python3 -m warrant.roadmap [--root DIR] due --actor A [--json]   # versions waiting for A's verdict (the waker's)
     python3 -m warrant.roadmap [--root DIR] check                    # every obligation answers a goal; none forks
+    python3 -m warrant.roadmap [--root DIR] reconcile [--days N] [--json]   # where the plan and the merged work parted
     python3 -m warrant.roadmap oblige --goal G --statement S [--serves ID ...] --actor A --key SEED
     python3 -m warrant.roadmap close --obligation ID [--evidence ID ...] [--ref TEXT ...] [--established TEXT ...]
                                       [--residual TEXT ...] [--requires ID ...] --actor A --key SEED
@@ -17,6 +18,7 @@ challenged by it (warrant.gate due_for, the same rule the merge gate admits a ve
 import argparse
 import re
 import sys
+import time
 
 from . import bootstrap as B
 from . import drift as D
@@ -24,7 +26,7 @@ from . import records as R
 from .gate import due_for, schemas_due
 from .repo import Failed, Repo, dump, emit, env_root, load_key, main
 
-GOAL, OBLIGATION, OBLIGATION2 = "goal@1", "obligation@1", "obligation@2"
+GOAL, OBLIGATION, OBLIGATION2, PR_HEAD = "goal@1", "obligation@1", "obligation@2", "pr-head@1"
 OBLIGATIONS = (OBLIGATION, OBLIGATION2)
 SCHEMAS = (GOAL, *OBLIGATIONS)
 # obligation@2 (obligation d485438a, 2026-11-13): obligation@1 whose `released` waits for a roadmap/acceptor other than
@@ -77,6 +79,83 @@ def check(rep):
 _NUMBERED = re.compile(r"G(0|[1-9][0-9]*)")
 
 
+RECONCILE_DAYS = 14
+DAY = 86_400
+
+
+def reconcile(rep, now, days=RECONCILE_DAYS):
+    """Where the plan and the work have parted: the items a sweep decides, each with the decision it asks for. The
+    roadmap is the store's goals and obligations; the work is the pull requests the store records (pr-head@1 lineages,
+    their `serves` and their `merged` observations). Nothing here is decided: an item is closed by the record its
+    decision files, and the next sweep no longer lists it.
+
+        CLOSE      an open obligation a merged pull request serves: close it citing that pull request, or say in a
+                   revision what is still owed;
+        UNPLANNED  a pull request merged within `days` that serves no obligation or goal: oblige and close the work it
+                   did, or leave it as work outside the plan (it ages out of the list);
+        IDLE       an open obligation untouched for `days` that no pull request serves: keep it (revise, to say it
+                   still holds), start it, or release it with the reason (obligation@2: a second actor accepts);
+        DEFERRED   a released obligation: the plan's right to take it up again (`revise` by its root's actor, or a
+                   new obligation citing it);
+        STALE      a done obligation whose acceptance rests on bytes no longer at the head: accept it again or reopen it;
+        GOAL       an open goal with no open obligation: oblige the next step, or file it met or withdrawn.
+
+    The order is the list above, then the oldest first. A sweep is regular, not continuous: run it at least weekly
+    and after a batch of merges, decide every item, and file the decisions as records in one pull request."""
+    recs, keys, horizon = rep["_recs"], goals(rep), now - days * DAY
+    served, merged = {}, {}
+    version_of = {v: L for L, lin in rep["lineages"].items() for v in lin["versions"]}
+    for L, lin in rep["lineages"].items():
+        if lin["schema"] == PR_HEAD:
+            for ref in recs[L]["body"].get("serves") or []:
+                served.setdefault(ref, []).append(L)
+    for i, r in recs.items():
+        b = r["body"] if r["kind"] == "attest" else {}
+        L = version_of.get(b.get("target")) if b.get("verdict") == "merged" else None
+        if L is not None and rep["lineages"][L]["schema"] == PR_HEAD:
+            merged[L] = max(merged.get(L, 0), r["at"])
+    out = []
+
+    def item(kind, rid, goal, text, at, **more):
+        out.append(dict({"kind": kind, "id": rid, "goal": goal, "text": text, "at": at}, **more))
+
+    def leaf_body(L, lin):
+        return recs[lin["leaf"] or L]["body"]
+
+    for L, lin in rep["lineages"].items():
+        if lin["schema"] not in OBLIGATIONS:
+            continue
+        b, at = leaf_body(L, lin), recs[lin["leaf"] or L]["at"]
+        goal = keys.get(b.get("answers"))
+        prs = sorted({p for v in lin["versions"] for p in served.get(v, [])})
+        if b.get("state") == "open":
+            done_by = [p for p in prs if p in merged]
+            if done_by:
+                item("CLOSE", L, goal, b["statement"], at, pulls=[recs[p]["body"].get("pr") for p in done_by])
+            elif not prs and at < horizon:
+                item("IDLE", L, goal, b["statement"], at)
+        elif lin["state"] == "released":
+            item("DEFERRED", L, goal, b["statement"], at, reason=(b.get("residual") or [None])[-1])
+        elif lin["state"] == "done" and lin.get("reliance") == "STALE":
+            item("STALE", L, goal, b["statement"], at)
+    for L, at in merged.items():
+        refs = recs[L]["body"].get("serves") or []
+        plan = [r for r in refs if r in keys or (version_of.get(r) and rep["lineages"][version_of[r]]["schema"] in OBLIGATIONS)]
+        if not plan and at >= horizon:
+            item("UNPLANNED", L, None, recs[L]["body"].get("title") or "", at, pull=recs[L]["body"].get("pr"))
+    for L, lin in rep["lineages"].items():
+        if lin["schema"] == GOAL and lin["state"] == "open":
+            g = recs[L]["body"]["key"]
+            if not any(x for O, x in rep["lineages"].items() if x["schema"] in OBLIGATIONS
+                       and keys.get(leaf_body(O, x).get("answers")) == g and leaf_body(O, x).get("state") == "open"):
+                item("GOAL", L, g, recs[lin["effective"] or L]["body"]["text"], recs[lin["leaf"] or L]["at"])
+    order = {k: i for i, k in enumerate(RECONCILE_KINDS)}
+    return sorted(out, key=lambda x: (order[x["kind"]], x["at"], x["id"]))
+
+
+RECONCILE_KINDS = ("CLOSE", "UNPLANNED", "IDLE", "DEFERRED", "STALE", "GOAL")
+
+
 def _goal_order(key):
     """Where a goal stands in the view: G<number> keys by their number, then every other key by its text. A key is a
     name its author chose; one that is not G<number> (EXP-ADOPT-1, 2026-11-13) ended the view in int()."""
@@ -122,6 +201,10 @@ def run(argv=None):
     d.add_argument("--actor", required=True)
     d.add_argument("--json", action="store_true")
     sub.add_parser("check")
+    rc = sub.add_parser("reconcile")
+    rc.add_argument("--days", type=int, default=RECONCILE_DAYS)
+    rc.add_argument("--now", type=int, help=argparse.SUPPRESS)
+    rc.add_argument("--json", action="store_true")
     o = sub.add_parser("oblige")
     o.add_argument("--goal", required=True)
     o.add_argument("--statement", required=True)
@@ -153,6 +236,17 @@ def run(argv=None):
             print(f"PROBLEM {x}")
         print(f"roadmap: {sum(1 for x in rep['lineages'].values() if x['schema'] in SCHEMAS)} lineages, {len(bad)} problem(s)")
         return 1 if bad else 0
+    if a.cmd == "reconcile":
+        if a.days < 1:
+            raise Failed("DAYS", "--days counts whole days, at least 1")
+        got = reconcile(rep, int(time.time()) if a.now is None else a.now, a.days)
+        if a.json:
+            dump({"reconcile": got})
+        for x in [] if a.json else got:
+            print(f"{x['kind']} {x['id'][:12]} {x['goal'] or '-'}: {x['text'][:100]}")
+        if not a.json:
+            print(f"reconcile: {len(got)} item(s) to decide")
+        return 0
     if a.cmd == "view":
         from . import views as VW         # the view's full root and lens under its title (Codex e283140f)
         emit(VW.bound(rep, repo.root, {"ROADMAP.md": view(rep)})["ROADMAP.md"], a.out, root)

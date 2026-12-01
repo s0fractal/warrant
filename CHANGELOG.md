@@ -6,6 +6,13 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant roadmap reconcile [--days N] [--json]`**: where the plan and the merged work parted, as items a sweep
+  decides: CLOSE (an open obligation a merged pull request serves), UNPLANNED (a pull request merged within the window
+  serving no obligation), IDLE (an open obligation untouched for the window that no pull request serves), DEFERRED (a
+  released one, with its reason: the plan's right to take it up again), STALE (a done one whose acceptance went
+  stale) and GOAL (an open goal with no open obligation). The owner, 2026-12-01: roadmaps live in each repository's
+  ledger and are reconciled with the work on a regular sweep. On this store, its first run listed 116 items, 66 of them
+  pull requests merged in two weeks that served no obligation.
 - **`warrant-agent rely ADDRESS --releases PACKAGE`**: every `PACKAGE==VERSION` the store names, read once, newest
   first, each answered as `rely` answers it alone; the text's first line is the newest release, its verdict and who
   accepted it, and says RELY is not "stable". The project page publishes it for warrant-graph as
