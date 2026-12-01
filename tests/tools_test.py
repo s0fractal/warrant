@@ -1676,6 +1676,55 @@ def roadmap_cases():
           and rep["lineages"][old]["state"] == "released" and own["state"] == "open" and leaf in due_bob
           and done["state"] == "released" and done["effective"] == leaf,
           (rep["lineages"].get(old, {}).get("state"), own.get("state"), due_bob, done.get("state")))
+    reconcile_cases()
+
+
+def reconcile_cases():
+    """`warrant roadmap reconcile` (owner, 2026-12-01: the plan lives in the ledger and is reconciled with the work on a
+    regular sweep, with the right to drop part of it or take up what was put off): each kind on its own record."""
+    r = Repo()
+    day = RM.DAY
+    pr = lambda n, serves: r.entity("alice", "pr-head@1", {"state": "open", "pr": n, "title": f"pr {n}", "serves": serves})  # noqa: E731
+    g1 = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "work goes on"})
+    g2 = r.entity("alice", "goal@1", {"state": "open", "key": "G2", "text": "nothing owed under it"})
+    idle = r.entity("alice", "obligation@1", {"state": "open", "statement": "old and unstarted", "answers": g1, "serves": []})
+    old = pr(1, [])
+    r.attest("alice", old, verdict="merged")
+    r.t += 20 * day
+    close = r.entity("alice", "obligation@1", {"state": "open", "statement": "a merged pull request serves it", "answers": g1, "serves": []})
+    fresh = r.entity("alice", "obligation@1", {"state": "open", "statement": "a pull request is under way", "answers": g1, "serves": []})
+    rel = r.entity("alice", "obligation@1", {"state": "open", "statement": "put off", "answers": g1, "serves": []})
+    r.entity("dave", "obligation@1", {"state": "released", "statement": "put off", "answers": g1, "serves": [],
+                                       "residual": ["not before the pilot"]}, lineage=rel)
+    r.attest("alice", pr(2, [close]), verdict="merged")
+    unplanned = pr(3, [])
+    r.attest("alice", unplanned, verdict="merged")
+    pr(4, [fresh])
+    done = r.entity("alice", "obligation@1", {"state": "open", "statement": "accepted once", "answers": g1, "serves": []})
+    d2 = r.entity("alice", "obligation@1", {"state": "done", "statement": "accepted once", "answers": g1, "serves": [], "evidence": []},
+                  lineage=done)
+    r.attest("bob", d2)
+    now = r.t + day
+    code, out = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--now", str(now), "--json")
+    got = [(x["kind"], x["id"]) for x in json.loads(out)["reconcile"]] if code == 0 else out
+    want = [("CLOSE", close), ("UNPLANNED", unplanned), ("IDLE", idle), ("DEFERRED", rel), ("GOAL", g2)]
+    check("P06 `reconcile` lists an open obligation a merged pull request serves (CLOSE), a pull request merged within the "
+          "window serving no obligation (UNPLANNED; one merged before it ages out), an open obligation untouched for the "
+          "window that no pull request serves (IDLE; one a pull request serves is not), a released one (DEFERRED, its "
+          "reason kept) and an open goal with no open obligation (GOAL), in that order; a done one is not listed",
+          got == want, (got, want))
+    items = json.loads(out)["reconcile"] if code == 0 else []
+    check("P06b a CLOSE names the merged pull request; a DEFERRED keeps the reason it was released for",
+          [x.get("pulls") for x in items if x["kind"] == "CLOSE"] == [[2]]
+          and [x.get("reason") for x in items if x["kind"] == "DEFERRED"] == ["not before the pilot"], items)
+    rep = RP.Repo(r.root).report()
+    rep["lineages"][done]["reliance"] = "STALE"
+    stale = [x["id"] for x in RM.reconcile(rep, now) if x["kind"] == "STALE"]
+    wide = [x["id"] for x in RM.reconcile(RP.Repo(r.root).report(), now, days=40) if x["kind"] in ("UNPLANNED", "IDLE")]
+    check("P06c a done obligation whose acceptance went stale is listed STALE; a wider window takes in the older merge and "
+          "lets the older obligation count as recent", stale == [done] and wide == [old, unplanned], (stale, wide))
+    code, _ = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--days", "0")
+    check("P06d `reconcile --days 0` is refused: the window counts whole days", code == 2, code)
 
 
 def cli(cwd, *argv):
