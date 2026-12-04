@@ -2499,7 +2499,11 @@ def browser_desk_cases():
     finally:
         shutil.rmtree(tmp)
     want = [{"base": "https://raw.githubusercontent.com/s0fractal/warrant/master/", "name": "s0fractal/warrant"},
-            {"base": "https://raw.githubusercontent.com/s0fractal/minds/main/", "name": "s0fractal/minds"}]
+            {"base": "https://raw.githubusercontent.com/s0fractal/minds/main/", "name": "s0fractal/minds"},
+            {"base": "https://raw.githubusercontent.com/s0fractal/manifesto/main/", "name": "s0fractal/manifesto"},
+            {"base": "https://raw.githubusercontent.com/s0fractal/interdict-mesh/main/", "name": "s0fractal/interdict-mesh"},
+            {"base": "https://raw.githubusercontent.com/s0fractal/primitives/main/", "name": "s0fractal/primitives"},
+            {"base": "https://raw.githubusercontent.com/s0fractal/sigma-glyph/master/", "name": "s0fractal/sigma-glyph"}]
     check("J14 the default list: site/stores.json is a plain list of {name, base} holding this repository's store and "
           "minds' (beside its release entries, J16), and it is what the desk reads when no store= is given and none is "
           "kept (no network: the selection alone)",
@@ -2881,7 +2885,7 @@ def browser_door_cases():
           "parseStores leaves it out",
           [(x["index"], x["format"], x["why"]) for x in dflt.get("releases", [])]
           == [("https://raw.githubusercontent.com/s0fractal/minds/site/index.json", "minds.published-bundles@1", None)]
-          and len(dflt.get("stores", [])) == 2, (p.stderr[-300:], dflt))
+          and len(dflt.get("stores", [])) == 6, (p.stderr[-300:], dflt))
     check("J16 without release entries nothing changes: a list's stores are read as before (the plan names no release), "
           "a desk whose stores the address names shows no release, and the CLI answers no releases member for a list with none",
           plan == {"from": "list", "stores": [], "why": []} and "releases" not in (dk_addr.get("desk") or {})

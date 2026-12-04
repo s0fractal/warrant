@@ -1503,6 +1503,10 @@ MUTANTS = [
      '    p_note = f" [{p_res}]" if v["guard"] == "PENDING" and leaf_state == "released" and p_res else ""',
      '    p_note = ""',
      TOOLS, ["P07"]),
+    ("T413", "warrant/roadmap.py",
+     '            eff = recs[lin["effective"]]["body"] if lin.get("effective") else b',
+     '            eff = b',
+     TOOLS, ["P07"]),
     # JavaScript implementation and readers (impl-js/, site/reader.mjs)
     ("JS1", "impl-js/warrant.mjs",
      '      if (sigs.some((s) => keys.some((k) => this.prep.verified.has(`${i} ${s.ed25519} ${s.key} ${k}`)))) { this.recs.set(i, r); this.basis.set(i, "SIGNED"); }',

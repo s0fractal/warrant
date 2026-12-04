@@ -135,7 +135,9 @@ def reconcile(rep, now, days=RECONCILE_DAYS):
             elif not prs and at < horizon:
                 item("IDLE", L, goal, b["statement"], at)
         elif lin["state"] == "released":
-            item("DEFERRED", L, goal, b["statement"], at, reason=(b.get("residual") or [None])[-1])
+            eff = recs[lin["effective"]]["body"] if lin.get("effective") else b
+            item("DEFERRED", L, goal, eff["statement"], recs[lin["effective"] or lin["leaf"] or L]["at"],
+                 reason=(eff.get("residual") or [None])[-1])
         elif lin["state"] == "done" and lin.get("reliance") == "STALE":
             item("STALE", L, goal, b["statement"], at)
     for L, at in merged.items():
