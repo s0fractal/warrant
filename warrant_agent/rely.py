@@ -37,6 +37,7 @@ as holding; it changes no verdict. An anchor whose witness holds a key of this s
 and is named so."""
 import argparse
 import json
+from pathlib import Path
 import re
 import sys
 
@@ -369,6 +370,18 @@ def text(a):
     return "\n".join(out) + "\n"
 
 
+def _local_hint(text):
+    """Refuse an obvious local checkout path with a direct pointer to `warrant status` / `warrant show`."""
+    t = text.strip()
+    if (t in (".", "..") or t.startswith(("./", "../", "/"))
+            or (not t.startswith(("http://", "https://")) and not GITHUB.match(t) and Path(t).is_dir())):
+        raise AgentError(
+            "BAD_REQUEST",
+            f"{text!r} is a local path, not a remote HTTPS store URL; for a local checkout run "
+            "`warrant status` or `warrant show <id>` (or pass github.com/OWNER/NAME)",
+        )
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="warrant-agent rely", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -383,6 +396,7 @@ def main(argv=None):
     try:
         if (a.what is None) == (a.releases is None):
             ap.error("name WHAT or --releases PACKAGE, one of them")
+        _local_hint(a.address)
         url = RM._checked(address(a.address), set())
         if a.releases:
             res = releases(url, a.releases, anchors=a.anchor)

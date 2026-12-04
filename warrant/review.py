@@ -39,7 +39,7 @@ from . import chains as CH
 from . import gate as GT
 from . import records as R
 from . import shapes as S
-from .repo import Failed, Repo, checker_problem, code_tree, dump, emit, env_root, identity, load_key, main
+from .repo import Failed, Repo, checker_problem, code_tree, dump, emit, env_root, git, identity, load_key, main
 
 REPLAYER = "review-replayer"          # the replay checker's actor: one key, bound once; its code is in each attest
 TEST_FILE = re.compile(r"[a-z0-9_]{1,80}_test\Z")
@@ -252,6 +252,17 @@ def _finding_view(recs, c, x):
             f"{', stands' if x['stands'] else ''}): {str(fb.get('statement'))[:200]}" + (f" [{reps}]" if reps else ""))
 
 
+def _resolve_base(root, base):
+    """Resolve a branch or ref name to its 40-hex commit id for read-only `due`; pass flags and bad inputs through."""
+    if not isinstance(base, str) or not base or base.startswith("-") or S.hex_of(base, 40):
+        return base
+    try:
+        sha = git(root, "rev-parse", "--verify", f"{base}^{{commit}}")
+    except (subprocess.CalledProcessError, OSError):
+        return base
+    return sha if S.hex_of(sha, 40) else base
+
+
 # ---------------------------------------------------------------- commands
 
 def run(argv=None):
@@ -291,7 +302,7 @@ def run(argv=None):
     a = ap.parse_args(argv)
     try:
         if a.cmd == "due":
-            return GT.cmd_due(root, a.base, a.json, a.remote)
+            return GT.cmd_due(root, _resolve_base(root, a.base), a.json, a.remote)
         if a.cmd == "gate":
             return GT.cmd_gate(root, a.base, a.merge, a.gate_var == "hold", a.summary, a.pr, a.remote, a.json)
     except GT.Refused as e:  # the gate's refusal is the tool's: exit 2 (a base with no .warrant/merge.json)

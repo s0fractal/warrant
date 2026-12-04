@@ -864,6 +864,15 @@ def rely_cases():
           and page.startswith("pkg 3.0 (latest): WAITING, accepted by no one\n")
           and "  1.0        RELY             accepted by bob;" in page and "it does not mean stable" in page
           and 'warrant-agent rely github.com/o/n "pkg==3.0"' in page, (order, words, page))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc_local = RL.main([".", "all"])
+    err_local = json.loads(buf.getvalue())
+    check("A57 `warrant-agent rely` given a local path refuses with BAD_REQUEST pointing to warrant status and warrant show",
+          rc_local == 2 and err_local.get("error") == "BAD_REQUEST"
+          and "warrant status" in err_local.get("message", "")
+          and "warrant show" in err_local.get("message", ""),
+          (rc_local, err_local))
 
 
 def remote_cases():
