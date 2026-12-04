@@ -46,7 +46,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from world import ROOT, Repo, check, finish
+from world import ROOT, Repo, check, finish, run_sections
 
 from warrant import bootstrap as B          # noqa: E402
 from warrant import differential as DF      # noqa: E402
@@ -972,6 +972,14 @@ def vectors_current(tally):
           p.stdout.strip().splitlines()[-1] if p.stdout.strip() else "", p.stdout[-600:] + p.stderr[-600:])
 
 
+def vectors_check_cases():
+    """J8 standalone: run node impl-js/check_vectors.mjs against committed impl-js/vectors."""
+    p = subprocess.run([NODE, str(ROOT / "impl-js" / "check_vectors.mjs"), str(VECTORS)],
+                       capture_output=True, text=True, check=False, timeout=600)
+    check("J8 node impl-js/check_vectors.mjs agrees with every vector, with no Python", p.returncode == 0,
+          p.stdout.strip().splitlines()[-1] if p.stdout.strip() else "", p.stdout[-600:] + p.stderr[-600:])
+
+
 def frame_parity_cases():
     """J19: warrant.graph.frame (the frame the verifier's `absence` proves over, stage 3) is site/reader.mjs frame(),
     one predicate: on this repository's store, for a lineage of each schema and the widest ones, the reader's --frame
@@ -1008,6 +1016,8 @@ def main():
     if NODE is None:
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
+    if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
+        return run_sections([vectors_check_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
