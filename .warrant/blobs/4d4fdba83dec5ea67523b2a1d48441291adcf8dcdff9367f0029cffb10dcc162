@@ -1,0 +1,63 @@
+Codex roadmap verdict: challenge T
+
+D: 428b94edcc587db9fb315e6c79d61e396ddd045efc2d5eabb6f27510fadb373f
+T: 951590ee940b71fab84cade40f76db905c62db83a257bed7132fea1b59605ca3
+M: 9d6eeb783c85f8ee9d9a4d02545a699d57ff1e09
+Cited implementation X: c97e2367d49b2fab99f1faf177d1e15c62246b57 (ancestor of M)
+
+The exposed command preserves old signed records, but does not reliably clear branch-tail forks idempotently. With five authentic sibling tails at the same integer timestamp and the writer's clock at that timestamp, the first `warrant review join` returns rc=0 and joined=4 but leaves one open fork and four loose tips. A second call appends four more signed records and still leaves the fork open. All original signed lines remain byte-for-byte present. This is an ordinary same-second timing boundary, reproduced by freezing the clock; no forged signature or invalid schema is needed.
+
+Cause: warrant/review.py:328-331 files CH.join_records via Repo.file. warrant/repo.py:89-90 dates the new records at max(now, old head timestamp). engine.head (warrant/engine.py:79-87) and chains.tips (warrant/chains.py:26-31) select the maximum (timestamp, id) among prev-tips; joined targets are still tips in that selection. Once the old head has a prev-successor, an older loose sibling can outrank the new join-chain tip by id at the same timestamp. chains.taken_in (warrant/chains.py:34-47) then starts from that sibling and cannot reach the new joined attestations. Original head ee920bd2 becomes ab75d48a after the first call, then 7e8f0716 after the second, rather than the final join record.
+
+Expected: one join takes all tails in and the second call returns {"filed": [], "joined": 0} with no added signed lines, even when sibling tails and the join share one timestamp. R18 gives its two tails different timestamps (t+10 and t+11), so it misses this boundary.
+
+Scope: this verdict challenges this obligation's claimed completion, not the existence of the CLI wrapper or the append-only preservation property. No implementation changes were made.
+
+Checks at M: full tests/tools_test.py passed (all passed); warrant.roadmap check: 135 lineages, 0 problems; warrant.claims check: 148 live claims, 0 problems. Targeted clean-section baselines passed; T414 was killed by R18 and T318 by R01c in isolated copies. The ordinary mutant-harness invocation relocated outside the worktree was refused BASELINE_RED because unrelated narrow_cases needs Git HEAD in the copy; it is not credited as a harness pass. The subsequent targeted mutation runs used each exact mutant's replacement and designated case, unmutated baseline first.
+
+Reproducer (save outside checkout; run with python3 reproduce.py ABSOLUTE_CHECKOUT; TMPDIR outside checkout). Uses only repository test fixture keys. The final FAIL is a printed verdict, not a process-exit assertion.
+
+```python
+import json, sys
+from pathlib import Path
+from unittest.mock import patch
+source=Path(sys.argv[1]);sys.path[:0]=[str(source/'tests'),str(source)]
+from world import Repo, KEYS
+from warrant import records as R, engine as E, chains as CH, repo as RP
+from tools_test import cli
+r=Repo()
+prev=E.head(r.store.snapshot(),r.trust,'alice')['id']
+at=r.t+10
+lines=[]
+for k in range(5):
+ q=R.record('entity','alice',at,{'state':'open','statement':f'branch alice {k}','serves':[]},'obligation@1',prev=prev)
+ lines.append(R.line(q,KEYS['alice'])[1])
+r.store.add_lines(lines)
+before=set(r.store.lines())
+view=lambda:RP.Repo(r.root).view()
+print('before',json.dumps({'open':len(CH.forks(view())['open']),'loose':len(CH.loose(view(),'alice')),'head':E.head(r.store.snapshot(),r.trust,'alice')}))
+seed=r.seed('alice')
+with patch('warrant.repo.time.time',return_value=at):
+ for n in (1,2):
+  rc,out=cli(r.root,'review','--root',str(r.root),'join','--actor','alice','--key',str(seed))
+  print('run',n,json.dumps({'rc':rc,'result':json.loads(out),'open':len(CH.forks(view())['open']),'loose':len(CH.loose(view(),'alice')),'old_signed_lines_preserved':before<=set(r.store.lines()),'head':E.head(r.store.snapshot(),r.trust,'alice')}))
+print('FAIL F1 same-second branch tails remain open and a repeat appends again' if CH.forks(view())['open'] else 'ok F1')
+```
+
+At M:
+before {"open": 1, "loose": 4, "head": {"id": "ee920bd256d124a32e766941b8d634816bc21295f4bfcdb31954b44359fb95cd", "at": 1800000015}}
+run 1 {"rc": 0, "result": {"filed": ["e42063873175118e6beb0c120f391306d99d8c01ba9603950f5e255af13c250d", "72d9dffa01c2266d570c7d1c90e948c51008ba4903224e443c17dddb1c7b2fca", "c738e52f51a5824a066a37ada03435249434254596f6fc84d1c9a77c9d22adb2", "6cbcd03d84f38d8d724e4f411109f7543cf61ecfe4bb098bb3e80f2880842697"], "joined": 4}, "open": 1, "loose": 4, "old_signed_lines_preserved": true, "head": {"id": "ab75d48a0b4a0f5347aeb38b5eb432a9a7f68e4cdd6245ea0d101bae0a34bd93", "at": 1800000015}}
+run 2 {"rc": 0, "result": {"filed": ["8555d89467ec94004404af4214016ec870d631e4fe18427d61d17fc2dfa788ff", "aeebf337b7e997b7cec5fa6401875b6460cef27eb7246a15b022c12f3daae5b7", "e81bfcd01b7bdff679e2d82e8a91273a7ca123071fbd8ca7c2e5eb3f38442860", "70deb0c324957bcfc098b3007346eaaa14e4804198b2fdf34a233650a10a973b"], "joined": 4}, "open": 1, "loose": 4, "old_signed_lines_preserved": true, "head": {"id": "7e8f0716cda74ce0b2df262325192bbdd522e44b97f382e07fbd9f6be5af3a5e", "at": 1800000015}}
+FAIL F1 same-second branch tails remain open and a repeat appends again
+
+At X (git archive X, isolated source):
+before {"open": 1, "loose": 4, "head": {"id": "ee920bd256d124a32e766941b8d634816bc21295f4bfcdb31954b44359fb95cd", "at": 1800000015}}
+run 1 {"rc": 0, "result": {"filed": ["e42063873175118e6beb0c120f391306d99d8c01ba9603950f5e255af13c250d", "72d9dffa01c2266d570c7d1c90e948c51008ba4903224e443c17dddb1c7b2fca", "c738e52f51a5824a066a37ada03435249434254596f6fc84d1c9a77c9d22adb2", "6cbcd03d84f38d8d724e4f411109f7543cf61ecfe4bb098bb3e80f2880842697"], "joined": 4}, "open": 1, "loose": 4, "old_signed_lines_preserved": true, "head": {"id": "ab75d48a0b4a0f5347aeb38b5eb432a9a7f68e4cdd6245ea0d101bae0a34bd93", "at": 1800000015}}
+run 2 {"rc": 0, "result": {"filed": ["8555d89467ec94004404af4214016ec870d631e4fe18427d61d17fc2dfa788ff", "aeebf337b7e997b7cec5fa6401875b6460cef27eb7246a15b022c12f3daae5b7", "e81bfcd01b7bdff679e2d82e8a91273a7ca123071fbd8ca7c2e5eb3f38442860", "70deb0c324957bcfc098b3007346eaaa14e4804198b2fdf34a233650a10a973b"], "joined": 4}, "open": 1, "loose": 4, "old_signed_lines_preserved": true, "head": {"id": "7e8f0716cda74ce0b2df262325192bbdd522e44b97f382e07fbd9f6be5af3a5e", "at": 1800000015}}
+FAIL F1 same-second branch tails remain open and a repeat appends again
+
+Targeted mutant results:
+T414 KILLED R18 clean section baseline PASS; mutant rc=1
+FAIL R18 `warrant review join` files append-only `joined` attests clearing open chain forks idempotently: ([['alice', '1273a972a77305e0fa2e3df236ca5c8fba08b8868bbc1b65a08b55b757a39a9b', ['8a652cbcccd114d7cde7a1dd0459df5a2f95725bd9cce621176c05ede53b5d35', 'e6435f70ec768854439629b8f7b18670629bbfbc004e8e948176130ebd6efa26']]], {'filed': [], 'joined': 0}, {'filed': [], 'joined': 0}, [['alice', '1273a972a773
+T318 KILLED R01c clean section baseline PASS; mutant rc=1
+FAIL R01c `head` after a merge that forked its signer's chain takes the loose tip in with a `joined` attest first, re-signing nothing: the fork is closed and the head version lands on one chain: (1, {'open': [['alice', 'd694cb42359a8204f6e001263083e271b01438c4d6e82005c4c2c36c26bb9629', ['4fed42d0c118160c21cd6f01bad3f89f508e949fe6720f85766ab220c60d5992', 'c1dd595bd002ed4d9f263597150f4ee1ab6ffc22e54aba0fc526db4108bbf2fa']]], 'joined': []})
