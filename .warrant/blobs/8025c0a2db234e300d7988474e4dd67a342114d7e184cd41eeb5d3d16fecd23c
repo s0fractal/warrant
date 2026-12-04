@@ -1,0 +1,75 @@
+Roadmap closure challenge by codex
+Repository: s0fractal/warrant
+M: daa85838c0628c2016ee82d1c216801f3db50626
+D: 442e1b30ff75f70ccd90b4d4f4cc6d338866ffdc4c2d718e9f72d00fbe2c0c1f
+T: e37d168caf715dc0178faf4acfcfcf3d5a5d0acba8b264eddc65f6a73ad219f5
+
+Verdict: challenge; the obligation is not fully done.
+
+F1 (warrant/roadmap.py:128-140): reconcile chooses its open branch from the leaf before testing the effective released state. A schema-valid, admitted but unaccepted open successor with a roadmap/acceptor guard leaves the effective version released, but hides its accepted reason/reopen trigger and emits the pending statement as an IDLE item (or CLOSE if a merged PR serves it), with no pending label. The probe asserts the effective release and the successor's PENDING guard using the base package, then calls the actual CLI. Roadmap view correctly displays the accepted statement/reason; reconcile prints SPOOFED pending statement and drops DEFERRED. Branch selection and settled text must use the effective version; any proposed leaf text must be distinguished as pending.
+
+F2 (warrant/roadmap.py:256): human reconcile silently truncates reason to 120 characters. A normal accepted release whose reason is followed by a reopen trigger after that boundary loses the entire trigger, although JSON reconcile and roadmap view preserve it. Surface the complete accepted reason/trigger in the human projection.
+
+AGENTS.md rule 8 is present and codifies the untaken-paths rule. Existing roadmap_cases (P01-P07, 11 printed checks) passed. These counterexamples add valid input shapes/lengths absent from P07. The reviewed roadmap source is byte-identical to PR #664's accepted code commit 12a73b2e1a1780db088bec0b52cb0d94edcd9c46. No implementation fixes or repository tests were edited in this verdict worktree.
+
+Reproduce from the M checkout: save the Python below outside the checkout, set TMPDIR to a directory outside the checkout, and run python3 -B SCRIPT. It uses only fixture keys from tests/world.py and prints FAIL F1 and FAIL F2 at M.
+
+```python
+import contextlib
+import io
+import json
+import sys
+from pathlib import Path
+sys.path[:0] = [str(Path.cwd() / 'tests')]
+from world import Repo
+from tools_test import cli
+from warrant import roadmap as RM
+from warrant.repo import Repo as ReadRepo
+
+r = Repo()
+r.put('alice', 'schema', RM.OBLIGATION2_SCHEMA)
+g = r.entity('alice', 'goal@1', {'state':'open','key':'G1','text':'work'})
+def obligation(statement):
+    return r.put('alice','entity',{'state':'open','statement':statement,'answers':g,'serves':[]},schema='obligation@2',refs=[g])
+def released(o,reason):
+    rc,out = cli(r.root,'roadmap','release','--obligation',o,'--reason',reason,'--actor','dave','--key',str(r.seed('dave')))
+    assert rc == 0, out
+    leaf = ReadRepo(r.root).report()['lineages'][o]['leaf']
+    r.attest('bob',leaf)
+    return leaf
+
+short = 'Deferred until pilot. Take up again when pilot starts.'
+o = obligation('HONEST effective statement')
+rel = released(o,short)
+pending = r.put('alice','entity',{'state':'open','statement':'SPOOFED pending statement','answers':g,'serves':[]},schema='obligation@2',lineage=rel,refs=[g],guard={'quorum':1,'roles':['roadmap/acceptor'],'match':{'verdict':'accept'},'requires':[]})
+r.t += 30 * RM.DAY
+rep=ReadRepo(r.root).report()
+assert rep['lineages'][o]['state']=='released'
+assert rep['lineages'][o]['effective']==rel
+assert rep['versions'][pending]['guard']=='PENDING'
+for cmd in ('view','reconcile'):
+    rc,out=cli(r.root,'roadmap',cmd,'--now',str(r.t)) if cmd=='reconcile' else cli(r.root,'roadmap',cmd)
+    assert rc==0,out
+    print(cmd, '\n'.join(line for line in out.splitlines() if o[:12] in line))
+    if cmd=='reconcile':
+        print(('FAIL' if 'SPOOFED pending statement' in out and short not in out else 'ok'), 'F1 unaccepted open leaf replaces effective DEFERRED statement and hides accepted reason')
+
+reason='Deferred because current replication is already supplied by git and the pilot has no independent synchronization requirement. Take up again when the air-gapped pilot begins.'
+o2=obligation('Long reason')
+released(o2,reason)
+rc,human=cli(r.root,'roadmap','reconcile','--now',str(r.t))
+rc,raw=cli(r.root,'roadmap','reconcile','--now',str(r.t),'--json')
+assert reason in raw
+assert reason in cli(r.root,'roadmap','view')[1]
+print('human', '\n'.join(line for line in human.splitlines() if o2[:12] in line))
+print(('FAIL' if 'Take up again when the air-gapped pilot begins.' not in human else 'ok'),'F2 human reconcile silently truncates accepted reopen trigger')
+```
+
+Observed output:
+```text
+view - `b5f301cd8e00` **released** (ELIGIBLE; leaf open PENDING: 1 attest(s) by roadmap/acceptor matching {"verdict":"accept"}) HONEST effective statement — Deferred until pilot. Take up again when pilot starts.
+reconcile IDLE b5f301cd8e00 G1: SPOOFED pending statement
+FAIL F1 unaccepted open leaf replaces effective DEFERRED statement and hides accepted reason
+human DEFERRED 7dbbb6f31a85 G1: Long reason — Deferred because current replication is already supplied by git and the pilot has no independent synchronization require
+FAIL F2 human reconcile silently truncates accepted reopen trigger
+```
