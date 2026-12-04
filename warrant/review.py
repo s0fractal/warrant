@@ -39,7 +39,7 @@ from . import chains as CH
 from . import gate as GT
 from . import records as R
 from . import shapes as S
-from .repo import Failed, Repo, checker_problem, code_tree, dump, emit, env_root, git, identity, load_key, main
+from .repo import Failed, Repo, checker_problem, code_tree, dump, emit, env_root, identity, load_key, main
 
 REPLAYER = "review-replayer"          # the replay checker's actor: one key, bound once; its code is in each attest
 TEST_FILE = re.compile(r"[a-z0-9_]{1,80}_test\Z")
