@@ -1,5 +1,9 @@
 [
   {"name": "s0fractal/warrant", "base": "https://raw.githubusercontent.com/s0fractal/warrant/master/"},
   {"name": "s0fractal/minds", "base": "https://raw.githubusercontent.com/s0fractal/minds/main/"},
+  {"name": "s0fractal/manifesto", "base": "https://raw.githubusercontent.com/s0fractal/manifesto/main/"},
+  {"name": "s0fractal/interdict-mesh", "base": "https://raw.githubusercontent.com/s0fractal/interdict-mesh/main/"},
+  {"name": "s0fractal/primitives", "base": "https://raw.githubusercontent.com/s0fractal/primitives/main/"},
+  {"name": "s0fractal/sigma-glyph", "base": "https://raw.githubusercontent.com/s0fractal/sigma-glyph/master/"},
   {"name": "s0fractal/minds, latest release", "base": "https://raw.githubusercontent.com/s0fractal/minds/site/", "release": "minds.published-bundles@1"}
 ]

@@ -46,7 +46,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from world import ROOT, Repo, check, finish
+from world import ROOT, Repo, check, finish, run_sections
 
 from warrant import bootstrap as B          # noqa: E402
 from warrant import differential as DF      # noqa: E402
@@ -972,6 +972,14 @@ def vectors_current(tally):
           p.stdout.strip().splitlines()[-1] if p.stdout.strip() else "", p.stdout[-600:] + p.stderr[-600:])
 
 
+def vectors_check_cases():
+    """J8 standalone: run node impl-js/check_vectors.mjs against committed impl-js/vectors."""
+    p = subprocess.run([NODE, str(ROOT / "impl-js" / "check_vectors.mjs"), str(VECTORS)],
+                       capture_output=True, text=True, check=False, timeout=600)
+    check("J8 node impl-js/check_vectors.mjs agrees with every vector, with no Python", p.returncode == 0,
+          p.stdout.strip().splitlines()[-1] if p.stdout.strip() else "", p.stdout[-600:] + p.stderr[-600:])
+
+
 def frame_parity_cases():
     """J19: warrant.graph.frame (the frame the verifier's `absence` proves over, stage 3) is site/reader.mjs frame(),
     one predicate: on this repository's store, for a lineage of each schema and the widest ones, the reader's --frame
@@ -1008,6 +1016,8 @@ def main():
     if NODE is None:
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
+    if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
+        return run_sections([vectors_check_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -2489,7 +2499,11 @@ def browser_desk_cases():
     finally:
         shutil.rmtree(tmp)
     want = [{"base": "https://raw.githubusercontent.com/s0fractal/warrant/master/", "name": "s0fractal/warrant"},
-            {"base": "https://raw.githubusercontent.com/s0fractal/minds/main/", "name": "s0fractal/minds"}]
+            {"base": "https://raw.githubusercontent.com/s0fractal/minds/main/", "name": "s0fractal/minds"},
+            {"base": "https://raw.githubusercontent.com/s0fractal/manifesto/main/", "name": "s0fractal/manifesto"},
+            {"base": "https://raw.githubusercontent.com/s0fractal/interdict-mesh/main/", "name": "s0fractal/interdict-mesh"},
+            {"base": "https://raw.githubusercontent.com/s0fractal/primitives/main/", "name": "s0fractal/primitives"},
+            {"base": "https://raw.githubusercontent.com/s0fractal/sigma-glyph/master/", "name": "s0fractal/sigma-glyph"}]
     check("J14 the default list: site/stores.json is a plain list of {name, base} holding this repository's store and "
           "minds' (beside its release entries, J16), and it is what the desk reads when no store= is given and none is "
           "kept (no network: the selection alone)",
@@ -2871,7 +2885,7 @@ def browser_door_cases():
           "parseStores leaves it out",
           [(x["index"], x["format"], x["why"]) for x in dflt.get("releases", [])]
           == [("https://raw.githubusercontent.com/s0fractal/minds/site/index.json", "minds.published-bundles@1", None)]
-          and len(dflt.get("stores", [])) == 2, (p.stderr[-300:], dflt))
+          and len(dflt.get("stores", [])) == 6, (p.stderr[-300:], dflt))
     check("J16 without release entries nothing changes: a list's stores are read as before (the plan names no release), "
           "a desk whose stores the address names shows no release, and the CLI answers no releases member for a list with none",
           plan == {"from": "list", "stores": [], "why": []} and "releases" not in (dk_addr.get("desk") or {})

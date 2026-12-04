@@ -39,6 +39,7 @@ E, S, RC = "warrant/engine.py", "warrant/store.py", "warrant/records.py"
 SHAPES_TEST = "tests/shapes_test.py"
 E, S, RC, DR = "warrant/engine.py", "warrant/store.py", "warrant/records.py", "warrant/drift.py"
 VERIFY, VF = "tests/verify_test.py", "warrant/verify.py"
+IMPL_JS = "tests/impl_js_test.py"
 ONE, ONE_SRC, ONE_BUILD = "warrant_verify.py", "tools/verify_single.py", "tools/build_verify.py"
 JCS = "warrant/jcs.py"
 PINS = "warrant/pins.py"        # the comparison of an acceptance's files with a tree: warrant.drift's, and warrant.verify's
@@ -1486,6 +1487,59 @@ MUTANTS = [
      '    if base.startswith("-"):',
      "    if False:",
      "tests/check_pr_test.py", ["CP08"]),
+    ("T409", "warrant/roadmap.py",
+     '    eff = rep["_recs"][olin["effective"]]["body"] if olin.get("effective") else b',
+     "    eff = b",
+     TOOLS, ["P07"]),
+    ("T410", "warrant/roadmap.py",
+     '    tail = f" — {eff_res}" if olin["state"] in ("released", "done") and eff_res else ""',
+     '    tail = ""',
+     TOOLS, ["P07"]),
+    ("T411", "warrant/roadmap.py",
+     '            reason = f" — {x[\'reason\'][:120]}" if x.get("reason") else ""',
+     '            reason = ""',
+     TOOLS, ["P07"]),
+    ("T412", "warrant/roadmap.py",
+     '    p_note = f" [{p_res}]" if v["guard"] == "PENDING" and leaf_state == "released" and p_res else ""',
+     '    p_note = ""',
+     TOOLS, ["P07"]),
+    ("T413", "warrant/roadmap.py",
+     '            eff = recs[lin["effective"]]["body"] if lin.get("effective") else b',
+     '            eff = b',
+     TOOLS, ["P07"]),
+    # JavaScript implementation and readers (impl-js/, site/reader.mjs)
+    ("JS1", "impl-js/warrant.mjs",
+     '      if (sigs.some((s) => keys.some((k) => this.prep.verified.has(`${i} ${s.ed25519} ${s.key} ${k}`)))) { this.recs.set(i, r); this.basis.set(i, "SIGNED"); }',
+     '      if (sigs.length) { this.recs.set(i, r); this.basis.set(i, "SIGNED"); }',
+     IMPL_JS, ["J8"]),
+    ("JS2", "impl-js/warrant.mjs",
+     '    } else if (!maySucceed(r, this.recs.get(rt))) {',
+     '    } else if (false) {',
+     IMPL_JS, ["J8"]),
+    ("JS3", "impl-js/warrant.mjs",
+     '      else if (this.backers(i).length < this.quorum(SCHEMA_AUTHOR)) this.pending.push(i);',
+     '      else if (!this.backers(i).length) this.pending.push(i);',
+     IMPL_JS, ["J8"]),
+    ("JS4", "impl-js/warrant.mjs",
+     '      else if (pin !== null && Object.keys(pin).length && s.closed.includes(getOr(r.body, "state", null)) && r.guard.quorum < 1)',
+     '      else if (false)',
+     IMPL_JS, ["J8"]),
+    ("JS5", "impl-js/warrant.mjs",
+     '  for (const L of out) rep.lineages[L].reliance = PINS_NOT_CHECKED;',
+     '  for (const L of out) void L;',
+     IMPL_JS, ["J26"]),
+    ("JS6", "impl-js/read.mjs",
+     '    if (hashes[k] !== h) throw new Refused(`the transport altered blob ${h}: its bytes do not hash to its name`);',
+     '    if (false) throw new Refused(`the transport altered blob ${h}: its bytes do not hash to its name`);',
+     IMPL_JS, ["J9"]),
+    ("JS7", "site/reader.mjs",
+     '    if (await selfSigned(env, signed, backend)) return { identity: root, by: RULES };',
+     '    if (env) return { identity: root, by: RULES };',
+     IMPL_JS, ["J24"]),
+    ("JS8", "site/reader.mjs",
+     '  if (roots.length !== 1) {',
+     '  if (roots.length === 0) {',
+     IMPL_JS, ["J24"]),
 ]
 
 
@@ -1508,6 +1562,8 @@ def jobs():
 # SURVIVED (WM14 on #605, UM10 on #607, 2026-11-26). The runs a mutant makes start no maintenance.
 NO_GIT_MAINTENANCE = {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false",
                       "GIT_CONFIG_KEY_1": "gc.auto", "GIT_CONFIG_VALUE_1": "0"}
+_NODE_DIR = str(Path(shutil.which("node")).parent) if shutil.which("node") else None
+_BASE_PATH = ":".join(dict.fromkeys([p for p in (_NODE_DIR,) if p] + ["/usr/bin", "/bin", "/opt/homebrew/bin"]))
 
 
 def run(test, cwd, tmp=TMP, extra=None):
@@ -1516,7 +1572,7 @@ def run(test, cwd, tmp=TMP, extra=None):
     tmp.mkdir(parents=True, exist_ok=True)
     try:
         r = subprocess.run([sys.executable, "-B", test], cwd=cwd, capture_output=True, text=True, timeout=900,
-                           env={"PATH": "/usr/bin:/bin:/opt/homebrew/bin", "PYTHONDONTWRITEBYTECODE": "1",
+                           env={"PATH": _BASE_PATH, "PYTHONDONTWRITEBYTECODE": "1",
                                 "HOME": str(Path.home()), "TMPDIR": str(tmp), **NO_GIT_MAINTENANCE, **(extra or {})})
     except subprocess.TimeoutExpired as e:
         return None, (e.stdout or "") if isinstance(e.stdout, str) else (e.stdout or b"").decode(errors="replace")
