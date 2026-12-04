@@ -195,6 +195,8 @@ def config_cases():
     gone = refused_code(CL.check, RP.Repo(r.root))
     check("C16 the claims check refuses a repository whose .warrant/claims.json is absent, not a claims/1 document or names a "
           "path outside it", all(x is not None and x.startswith("CONFIG") for x in (why, shape, gone)), (why, shape, gone))
+    check("C16b an absent .warrant/claims.json explains that claims/1 is optional and points to warrant status",
+          gone is not None and gone.startswith("CONFIG") and "optional" in gone and "warrant status" in gone, gone)
     r = Repo()
     (r.root / "spec").mkdir()
     (r.root / "spec" / "S.md").write_text(SPEC)
@@ -1598,6 +1600,37 @@ def carrier_cases(r):
     carried = RP.checker_problem(dict(body, code=RP.code_at(x, r.root)), r.root)
     check("R10 in a repository that carries the package, a checker's code must be the package at the commit it names, "
           "not the package that runs", running is not None and "CODE_DIFFERS" in running and carried is None, (running, carried))
+    # R18: `warrant.review join` takes in open chain forks append-only and is idempotent.
+    rf = Repo()
+    g_join = rf.entity("alice", "goal@1", {"state": "open", "key": "GJ", "text": "join forks"})
+    head0 = E.head(rf.store.snapshot(), rf.trust, "alice")["id"]
+    fork_lines = []
+    for k, dt in (("a", 10), ("b", 11)):
+        rec = R.record("entity", "alice", rf.t + dt,
+                       {"state": "open", "statement": f"branch {k}", "answers": g_join, "serves": []},
+                       "obligation@1", prev=head0, refs=[g_join])
+        _, raw_ln = R.line(rec, KEYS["alice"])
+        fork_lines.append(raw_ln)
+    rf.store.write_lines(rf.store.lines() + fork_lines)
+    j_before = CH.forks(RP.Repo(rf.root).view())["open"]
+    j_rc1, j_out1 = cli(rf.root, "review", "--root", str(rf.root), "join", "--actor", "alice", "--key", str(rf.seed("alice")))
+    j_rc2, j_out2 = cli(rf.root, "review", "--root", str(rf.root), "join", "--actor", "alice", "--key", str(rf.seed("alice")))
+    j_doc1, j_doc2 = json.loads(j_out1), json.loads(j_out2)
+    j_after = CH.forks(RP.Repo(rf.root).view())["open"]
+    check("R18 `warrant review join` files append-only `joined` attests clearing open chain forks idempotently",
+          len(j_before) == 1 and j_rc1 == 0 and j_doc1.get("joined") == 1 and len(j_doc1.get("filed", [])) == 1
+          and j_after == [] and j_rc2 == 0 and j_doc2 == {"filed": [], "joined": 0},
+          (j_before, j_doc1, j_doc2, j_after))
+    # R19: `warrant.review due` accepts branch/ref names via _resolve_base, leaving flags/unknowns for gate to refuse.
+    due_head = refused_code(RV.run, ["--root", str(r.root), "due", "--base", "HEAD", "--json"])
+    due_bad = refused_code(RV.run, ["--root", str(r.root), "due", "--base", "no-such-ref", "--json"])
+    check("R19 `warrant review due` resolves branch/ref names via _resolve_base and refuses unknown refs as GATE_INPUT",
+          RV._resolve_base(r.root, "HEAD") == x and RV._resolve_base(r.root, x) == x
+          and RV._resolve_base(r.root, "--bad") == "--bad"
+          and RV._resolve_base(r.root, "no-such-ref") == "no-such-ref"
+          and due_head is not None and due_head.startswith("BASE_CONFIG")
+          and due_bad is not None and due_bad.startswith("GATE_INPUT"),
+          (due_head, due_bad, x))
 
 
 def roadmap_cases():

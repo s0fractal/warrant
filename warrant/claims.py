@@ -82,8 +82,16 @@ def sources(cfg):
 def config(root):
     """The repository's `.warrant/claims.json` ({warrant, source, retired, witnesses, mutants}), checked: relative paths
     whose real paths stay in the repository; `source` one path or a non-empty list of distinct ones."""
+    path = Path(root) / ".warrant" / "claims.json"
+    if not path.exists() and not path.is_symlink():
+        raise Failed(
+            "CONFIG",
+            '.warrant/claims.json is absent: claims/1 is optional and only needed for repositories with a formal '
+            'specification; create .warrant/claims.json ({"warrant": "claims/1", "source": ..., "retired": [], '
+            '"witnesses": [...], "mutants": ...}) or use `warrant status` / `warrant assess` without claims',
+        )
     try:
-        doc = json.loads((Path(root) / ".warrant" / "claims.json").read_text())
+        doc = json.loads(path.read_text())
     except (OSError, ValueError) as e:
         raise Failed("CONFIG", f".warrant/claims.json: {type(e).__name__} {e}") from None
     srcs = doc.get("source") if isinstance(doc, dict) else None

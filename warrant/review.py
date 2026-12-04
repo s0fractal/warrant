@@ -252,6 +252,17 @@ def _finding_view(recs, c, x):
             f"{', stands' if x['stands'] else ''}): {str(fb.get('statement'))[:200]}" + (f" [{reps}]" if reps else ""))
 
 
+def _resolve_base(root, base):
+    """Resolve a branch or ref name to its 40-hex commit id for read-only `due`; pass flags and bad inputs through."""
+    if not isinstance(base, str) or not base or base.startswith("-") or S.hex_of(base, 40):
+        return base
+    try:
+        sha = git(root, "rev-parse", "--verify", f"{base}^{{commit}}")
+    except (subprocess.CalledProcessError, OSError):
+        return base
+    return sha if S.hex_of(sha, 40) else base
+
+
 # ---------------------------------------------------------------- commands
 
 def run(argv=None):
@@ -276,8 +287,9 @@ def run(argv=None):
     h.add_argument("--answers", action="append", default=[])
     m = sub.add_parser("merged")
     m.add_argument("--merge", required=True)
-    for p in (o, h, m):
-        p.add_argument("--pr", type=int, required=True)
+    j = sub.add_parser("join")
+    for p in (o, h, m, j):
+        p.add_argument("--pr", type=int, required=(p is not j))
         p.add_argument("--actor", required=True)
         p.add_argument("--key", required=True)
     sub.add_parser("identity")
@@ -290,7 +302,7 @@ def run(argv=None):
     a = ap.parse_args(argv)
     try:
         if a.cmd == "due":
-            return GT.cmd_due(root, a.base, a.json, a.remote)
+            return GT.cmd_due(root, _resolve_base(root, a.base), a.json, a.remote)
         if a.cmd == "gate":
             return GT.cmd_gate(root, a.base, a.merge, a.gate_var == "hold", a.summary, a.pr, a.remote, a.json)
     except GT.Refused as e:  # the gate's refusal is the tool's: exit 2 (a base with no .warrant/merge.json)
@@ -313,6 +325,10 @@ def run(argv=None):
         emit(VW.bound(rep, repo.root, {"REVIEWS.md": view(rep)})["REVIEWS.md"], a.out, root)
         return 0
     key = load_key(a.key, root)
+    if a.cmd == "join":
+        fork_joins = CH.join_records(repo.view(), a.actor)
+        dump({"filed": repo.file(a.actor, key, fork_joins) if fork_joins else [], "joined": len(fork_joins)})
+        return 0
     _, _, name = repo.config()
     # a merge of the base after this actor filed there too forks its chain (CHAIN_FORK): its `joined` attests take
     # the loose tips in first, nothing re-signed, so the record lands on one chain (antigravity's ISM-W6, the form
