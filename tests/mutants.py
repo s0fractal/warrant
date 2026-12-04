@@ -1507,6 +1507,10 @@ MUTANTS = [
      '            eff = recs[lin["effective"]]["body"] if lin.get("effective") else b',
      '            eff = b',
      TOOLS, ["P07"]),
+    ("T414", "warrant/review.py",
+     '        fork_joins = CH.join_records(repo.view(), a.actor)',
+     '        fork_joins = []',
+     TOOLS, ["R18"]),
     # JavaScript implementation and readers (impl-js/, site/reader.mjs)
     ("JS1", "impl-js/warrant.mjs",
      '      if (sigs.some((s) => keys.some((k) => this.prep.verified.has(`${i} ${s.ed25519} ${s.key} ${k}`)))) { this.recs.set(i, r); this.basis.set(i, "SIGNED"); }',

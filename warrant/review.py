@@ -276,8 +276,9 @@ def run(argv=None):
     h.add_argument("--answers", action="append", default=[])
     m = sub.add_parser("merged")
     m.add_argument("--merge", required=True)
-    for p in (o, h, m):
-        p.add_argument("--pr", type=int, required=True)
+    j = sub.add_parser("join")
+    for p in (o, h, m, j):
+        p.add_argument("--pr", type=int, required=(p is not j))
         p.add_argument("--actor", required=True)
         p.add_argument("--key", required=True)
     sub.add_parser("identity")
@@ -313,6 +314,10 @@ def run(argv=None):
         emit(VW.bound(rep, repo.root, {"REVIEWS.md": view(rep)})["REVIEWS.md"], a.out, root)
         return 0
     key = load_key(a.key, root)
+    if a.cmd == "join":
+        fork_joins = CH.join_records(repo.view(), a.actor)
+        dump({"filed": repo.file(a.actor, key, fork_joins) if fork_joins else [], "joined": len(fork_joins)})
+        return 0
     _, _, name = repo.config()
     # a merge of the base after this actor filed there too forks its chain (CHAIN_FORK): its `joined` attests take
     # the loose tips in first, nothing re-signed, so the record lands on one chain (antigravity's ISM-W6, the form
