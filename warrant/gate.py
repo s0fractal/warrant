@@ -1729,7 +1729,10 @@ def _number(n):
 
 def _sha(s):
     if not S.hex_of(s, 40):
-        raise Refused(f"{str(s)[:50]!r} is not a full commit id", "GATE_INPUT")
+        raise Refused(
+            f"{str(s)[:50]!r} is not a full commit id; pass a 40-char commit SHA (e.g. $(git rev-parse HEAD))",
+            "GATE_INPUT",
+        )
     return s
 
 
