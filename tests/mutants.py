@@ -1520,6 +1520,10 @@ MUTANTS = [
      '            return GT.cmd_due(root, _resolve_base(root, a.base), a.json, a.remote)',
      '            return GT.cmd_due(root, a.base, a.json, a.remote)',
      TOOLS, ["R19"]),
+    ("T417", "warrant/gate.py",
+     '            f"{str(s)[:50]!r} is not a full commit id; pass a 40-char commit SHA (e.g. $(git rev-parse HEAD))",',
+     '            f"{str(s)[:50]!r} is not a full commit id",',
+     TOOLS, ["R19b"]),
     # JavaScript implementation and readers (impl-js/, site/reader.mjs)
     ("JS1", "impl-js/warrant.mjs",
      '      if (sigs.some((s) => keys.some((k) => this.prep.verified.has(`${i} ${s.ed25519} ${s.key} ${k}`)))) { this.recs.set(i, r); this.basis.set(i, "SIGNED"); }',

@@ -28,6 +28,7 @@ from warrant import cli as CLI
 from warrant import differential as DF
 from warrant import drift as D
 from warrant import engine as E
+from warrant import gate as GT
 from warrant import jcs as JCS
 from warrant import home as H
 from warrant import keys as K
@@ -1631,6 +1632,21 @@ def carrier_cases(r):
           and due_head is not None and due_head.startswith("BASE_CONFIG")
           and due_bad is not None and due_bad.startswith("GATE_INPUT"),
           (due_head, due_bad, x))
+    # R19b: all four gate entry points keep strict 40-hex SHAs and give an actionable git rev-parse hint on non-SHA inputs.
+    gate_rv = refused_code(RV.run, ["--root", str(r.root), "gate", "--base", "HEAD", "--json"])
+    gate_msgs = [gate_rv]
+    for cmd, flag in (("due", "--base"), ("gate", "--base"), ("brakes", "--at")):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = GT.main(["--root", str(r.root), cmd, flag, "HEAD"])
+        gate_msgs.append((rc, err.getvalue()))
+    check("R19b `review gate`, `gate due`, `gate gate` and `gate brakes` refuse non-SHA refs with GATE_INPUT and an actionable hint",
+          gate_rv is not None and gate_rv.startswith("GATE_INPUT")
+          and "40-char commit SHA" in gate_rv and "git rev-parse" in gate_rv
+          and all(isinstance(item, tuple) and item[0] == 2 and "REFUSED GATE_INPUT" in item[1]
+                  and "40-char commit SHA" in item[1] and "git rev-parse" in item[1]
+                  for item in gate_msgs[1:]),
+          gate_msgs)
 
 
 def roadmap_cases():
