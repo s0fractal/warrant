@@ -885,7 +885,7 @@ def rely_cases():
     rb.store.append(R.record("attest", chk_actor, 100, {"target": rb_rep, "verdict": "accept"}, refs=[rb_rep]), KEYS["carol"], rb.trust)
     rb_bad = rb.entity("alice", "obligation@1", {"state": "done", "statement": "checker short", "serves": [], "refs": ["rb==3.0"]})
     rb.store.append(R.record("attest", bad_actor, 101, {"target": rb_bad, "verdict": "accept"}, refs=[rb_bad]), KEYS["dave"], rb.trust)
-    rb_wait = rb.entity("alice", "obligation@1", {"state": "done", "statement": "unaccepted", "serves": [], "refs": ["rb==4.0"]})
+    rb.entity("alice", "obligation@1", {"state": "done", "statement": "unaccepted", "serves": [], "refs": ["rb==4.0"]})
     rb_ch = rb.entity("alice", "obligation@1", {"state": "done", "statement": "challenged accepted", "serves": [], "refs": ["rb==5.0"]})
     rb.attest("bob", rb_ch)
     rb.put("bob", "challenge", {"statement": "counterexample holds", "target": rb_ch}, refs=[rb_ch])
