@@ -36,11 +36,12 @@ lineage answered reads DO NOT RELY. A store that holds no anchor of this one, or
 as holding; it changes no verdict. An anchor whose witness holds a key of this store's own trust is one account's word,
 and is named so.
 
-Each answered lineage also reports `reliance_basis`:
-    observed  --as ACTOR authored or accepted this standing version under the publisher's trust bindings
-    replayed  accepted by a G4 code-hashed checker (`checker sha256:<64 hex>`)
-    retold    accepted only by other non-checker actor(s)
-    none      not standing (WAITING, DO NOT RELY, SUPERSEDED, NOT A VERSION), broken anchor, or no counted acceptor"""
+Each answered lineage also reports `reliance_basis`, the strongest of these that holds, in this order:
+    own      the name given as --as authored or accepted this standing version (a name the reader states, no key)
+    checker  a code-hashed checker (`checker sha256:<64 hex>`) accepted it: a replay ran where that checker ran,
+             not here; this reader replayed nothing
+    retold   accepted only by other, non-checker actor(s)
+    none     not standing (WAITING, DO NOT RELY, SUPERSEDED, NOT A VERSION), broken anchor, or no counted acceptor"""
 import argparse
 import json
 from pathlib import Path
@@ -69,19 +70,19 @@ def _is_checker_actor(actor):
 
 
 def reliance_basis(verdict_word, author, accepted_by, as_actor=None):
-    """Epistemic basis of a standing verdict:
-    - `observed`: `as_actor` matches the record's author or one of its acceptors;
-    - `replayed`: accepted by a G4 code-hashed checker (`checker sha256:<64 hex>`);
-    - `retold`:   accepted by one or more non-checker actors;
-    - `none`:     not standing (`WAITING`, `DO NOT RELY`, `SUPERSEDED`, `NOT A VERSION`) or no counted acceptor.
+    """What a standing verdict rests on, each word no wider than what it checks:
+    - `own`:     `as_actor` (a name the reader states) is the record's author or one of its acceptors;
+    - `checker`: a code-hashed checker (`checker sha256:<64 hex>`) accepted it; the replay ran where it ran, not here;
+    - `retold`:  accepted by one or more non-checker actors only;
+    - `none`:    not standing (`WAITING`, `DO NOT RELY`, `SUPERSEDED`, `NOT A VERSION`) or no counted acceptor.
     """
     if verdict_word not in STANDING_VERDICTS:
         return "none"
     acc = [a for a in (accepted_by or ()) if isinstance(a, str)]
     if as_actor and (author == as_actor or as_actor in acc):
-        return "observed"
+        return "own"
     if any(_is_checker_actor(a) for a in acc):
-        return "replayed"
+        return "checker"
     if acc:
         return "retold"
     return "none"
@@ -432,7 +433,7 @@ def main(argv=None):
     ap.add_argument("--anchor", action="append", default=[], metavar="ADDRESS",
                     help="a store you chose that anchors this one (repeat); the publisher's v3.json `anchors` are read too")
     ap.add_argument("--as", dest="as_actor", metavar="ACTOR",
-                    help="your actor name under the publisher's .warrant/v3.json trust bindings (marks locally authored/accepted standing records as basis=observed)")
+                    help="your actor name under the publisher's .warrant/v3.json trust bindings (marks standing records that name authored or accepted as basis=own)")
     a = ap.parse_args(argv)
     try:
         if (a.what is None) == (a.releases is None):

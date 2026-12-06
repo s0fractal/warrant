@@ -922,17 +922,18 @@ def rely_cases():
             a_broken = RL._ask(open_obj, "rb==2.0")["answered"][0]
         finally:
             srv2.shutdown()
-    check("A58 reliance_basis distinguishes observed (--as matches author/acceptor), replayed (checker sha256:<64 hex>), "
-          "retold (other acceptor), and none (non-standing, malformed checker not promoted, broken anchor reset)",
+    check("A58 reliance_basis names what it checked: own (the --as name authored or accepted it), checker (a code-hashed "
+          "checker sha256:<64 hex> accepted it; this reader replayed nothing), retold (other acceptors only), and none "
+          "(non-standing, malformed checker not promoted, broken anchor reset)",
           a_ret.get("reliance_basis") == "retold"
-          and a_rep.get("reliance_basis") == "replayed"
+          and a_rep.get("reliance_basis") == "checker"
           and a_bad.get("reliance_basis") == "retold"
           and a_wait.get("reliance_basis") == "none"
           and a_ch.get("verdict") == "DO NOT RELY" and a_ch.get("reliance_basis") == "none"
-          and a_obs_acc.get("reliance_basis") == "observed"
-          and a_obs_aut.get("reliance_basis") == "observed"
+          and a_obs_acc.get("reliance_basis") == "own"
+          and a_obs_aut.get("reliance_basis") == "own"
           and a_broken.get("verdict") == "DO NOT RELY" and a_broken.get("reliance_basis") == "none"
-          and rc_cli == 0 and "basis: replayed" in cli_out,
+          and rc_cli == 0 and "basis: checker" in cli_out,
           (a_ret, a_rep, a_bad, a_wait, a_ch, a_obs_acc, a_obs_aut, a_broken, rc_cli, cli_out))
 
 
