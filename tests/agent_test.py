@@ -873,6 +873,67 @@ def rely_cases():
           and "warrant status" in err_local.get("message", "")
           and "warrant show" in err_local.get("message", ""),
           (rc_local, err_local))
+    bad_actor = "checker sha256:short"
+    chk_actor = "checker sha256:" + "ab" * 32
+    rb = Repo(roles=dict(ROLES, **{"roadmap/acceptor": ["bob", chk_actor, bad_actor]}))
+    rb.trust["keys"][chk_actor] = [KEYS["carol"].public]
+    rb.trust["keys"][bad_actor] = [KEYS["dave"].public]
+    import tempfile as _tf
+    rb_ret = rb.entity("alice", "obligation@1", {"state": "done", "statement": "by peer", "serves": [], "refs": ["rb==1.0"]})
+    rb.attest("bob", rb_ret)
+    rb_rep = rb.entity("alice", "obligation@1", {"state": "done", "statement": "by checker", "serves": [], "refs": ["rb==2.0"]})
+    rb.store.append(R.record("attest", chk_actor, 100, {"target": rb_rep, "verdict": "accept"}, refs=[rb_rep]), KEYS["carol"], rb.trust)
+    rb_bad = rb.entity("alice", "obligation@1", {"state": "done", "statement": "checker short", "serves": [], "refs": ["rb==3.0"]})
+    rb.store.append(R.record("attest", bad_actor, 101, {"target": rb_bad, "verdict": "accept"}, refs=[rb_bad]), KEYS["dave"], rb.trust)
+    rb_wait = rb.entity("alice", "obligation@1", {"state": "done", "statement": "unaccepted", "serves": [], "refs": ["rb==4.0"]})
+    rb_ch = rb.entity("alice", "obligation@1", {"state": "done", "statement": "challenged accepted", "serves": [], "refs": ["rb==5.0"]})
+    rb.attest("bob", rb_ch)
+    rb.put("bob", "challenge", {"statement": "counterexample holds", "target": rb_ch}, refs=[rb_ch])
+    # Broken-anchor store: an anchor repo pointing to rb with missing record resets verdict & reliance_basis to none
+    missing_id = "0" * 64
+    rb.dot.joinpath("v3.json").write_text(json.dumps({"warrant": "repository/3", "repository": "s0fractal/rb", "trust": rb.trust, "profile": rb.profile}))
+    with _tf.TemporaryDirectory() as td_rb:
+        root_rb = Path(td_rb)
+        import shutil as _sh
+        _sh.copytree(rb.dot, root_rb / "pub" / ".warrant")
+        srv2 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(root_rb)))
+        threading.Thread(target=srv2.serve_forever, daemon=True).start()
+        u2 = f"http://127.0.0.1:{srv2.server_address[1]}/pub/"
+        try:
+            a_ret = RL.answer(u2, "rb==1.0")["answered"][0]
+            a_rep = RL.answer(u2, "rb==2.0")["answered"][0]
+            a_bad = RL.answer(u2, "rb==3.0")["answered"][0]
+            a_wait = RL.answer(u2, "rb==4.0")["answered"][0]
+            a_ch = RL.answer(u2, "rb==5.0", as_actor="bob")["answered"][0]
+            a_obs_acc = RL.answer(u2, "rb==1.0", as_actor="bob")["answered"][0]
+            a_obs_aut = RL.answer(u2, "rb==2.0", as_actor="alice")["answered"][0]
+            txt_buf = io.StringIO()
+            orig_checked = RL.RM._checked
+            RL.RM._checked = lambda raw_u, allow=(), _orig=orig_checked: raw_u
+            try:
+                with contextlib.redirect_stdout(txt_buf):
+                    rc_cli = RL.main([u2, "rb==2.0", "--as", "bob"])
+            finally:
+                RL.RM._checked = orig_checked
+            cli_out = txt_buf.getvalue()
+            # Direct broken-anchor check via _ask
+            open_obj = RL._open(u2)
+            open_obj["rows"] = [{"address": "https://anc.test/", "by": "receiver", "anchors": [{"actor": "dave", "missing": [missing_id], "problem": None}], "one_account": []}]
+            a_broken = RL._ask(open_obj, "rb==2.0")["answered"][0]
+        finally:
+            srv2.shutdown()
+    check("A58 reliance_basis distinguishes observed (--as matches author/acceptor), replayed (checker sha256:<64 hex>), "
+          "retold (other acceptor), and none (non-standing, malformed checker not promoted, broken anchor reset)",
+          a_ret.get("reliance_basis") == "retold"
+          and a_rep.get("reliance_basis") == "replayed"
+          and a_bad.get("reliance_basis") == "retold"
+          and a_wait.get("reliance_basis") == "none"
+          and a_ch.get("verdict") == "DO NOT RELY" and a_ch.get("reliance_basis") == "none"
+          and a_obs_acc.get("reliance_basis") == "observed"
+          and a_obs_aut.get("reliance_basis") == "observed"
+          and a_broken.get("verdict") == "DO NOT RELY" and a_broken.get("reliance_basis") == "none"
+          and rc_cli == 0 and "basis: replayed" in cli_out,
+          (a_ret, a_rep, a_bad, a_wait, a_ch, a_obs_acc, a_obs_aut, a_broken, rc_cli, cli_out))
 
 
 def remote_cases():
@@ -1052,22 +1113,17 @@ def mcp_cases():
                                                            "records": (pre.structured_content or {}).get("records")})
                 box = await s.call_tool("warrant_inbox", {})
                 found = await s.call_tool("warrant_find", {"workspace": "w", "kind": "attest", "actor": "bob"})
-                dg = await s.call_tool("warrant_delegate", {"workspace": "w", "op": "grants"})
-                pc = await s.call_tool("warrant_pact", {"workspace": "w", "op": "status"})
-                return names, c, bad, pre, filed, box, found, dg, pc
-    names, c, bad, pre, filed, box, found, dg, pc = asyncio.run(run())
+                return names, c, bad, pre, filed, box, found
+    names, c, bad, pre, filed, box, found = asyncio.run(run())
     got = [x["id"] for x in (found.structured_content or {}).get("records", [])]
     check("M02 stdio MCP: warrant_act previews then files an acceptance as the configured signer; warrant_inbox answers "
-          "over the workspaces; warrant_find names both of the signer's attests; warrant_delegate answers grants; "
-          "warrant_pact answers status",
-          not pre.is_error and not filed.is_error and not box.is_error and not dg.is_error and not pc.is_error
-          and (dg.structured_content or {}).get("warrant") == "delegation/1"
-          and (pc.structured_content or {}).get("warrant") == "pact/1"
+          "over the workspaces; warrant_find names both of the signer's attests",
+          not pre.is_error and not filed.is_error and not box.is_error
           and (filed.structured_content or {}).get("filed") == (pre.structured_content or {}).get("ids") and len(got) == 2,
-          (pre, filed, box, found, dg, pc))
-    check("M01 stdio MCP: sixteen tools; prepare and commit sign as the configured signer; a refusal is a tool error with its JSON",
+          (pre, filed, box, found))
+    check("M01 stdio MCP: fourteen tools; prepare and commit sign as the configured signer; a refusal is a tool error with its JSON",
           names == sorted(["warrant_" + n for n in ("workspace", "context", "read", "graph", "across", "handoff", "prepare", "commit", "explain",
-                                                         "find", "inbox", "act", "remote", "whatif", "delegate", "pact")])
+                                                         "find", "inbox", "act", "remote", "whatif")])
           and not c.is_error and (c.structured_content or {}).get("filed", {}).get("actor") == "bob"
           and bad.is_error and "NOT_FOUND" in bad.content[0].text, (names, c, bad))
 
@@ -2540,21 +2596,6 @@ def tails_cases():
           "byte for byte the same (P10)", pages(cold) == first == again, [len(x) for x in first])
 
 
-def delegate_section_cases():
-    from delegate_test import delegate_cases
-    delegate_cases()
-
-
-def pact_section_cases():
-    from pact_test import pact_cases
-    pact_cases()
-
-
-def witness_section_cases():
-    from witness_test import witness_cases
-    witness_cases()
-
-
 if __name__ == "__main__":
     sys.exit(run_sections([
         operations,
@@ -2569,9 +2610,6 @@ if __name__ == "__main__":
         find_exact_cases,
         remote_cases, rely_cases,
         agent_whatif_cases,
-        delegate_section_cases,
-        pact_section_cases,
-        witness_section_cases,
         mcp_cases,
         home_cases,
         across_cases,
