@@ -1990,6 +1990,66 @@ def prerelease_cases():
           "on #376: merge-base exits 128 there, and False was read as no)",
           held == (["v3.0.0a7"], []) and far == ([], ["v3.0.0a7"]), (held, far))
 
+
+def selection_gate_cases():
+    """Asymmetric selection controls in gate.py: actor_families collapses same-family acceptors into one voice, and
+    fuse_hours turns unconfirmed veto_role challenges into expiring fuses while reproduced ones stay blocking."""
+    def setup_acceptors(s):
+        s.r.profile["roles"]["pr/acceptor"] = ["alice", "bob", "carol"]
+        s.r.trust["keys"]["carol"] = [KEYS["carol"].public]
+        s.r.write_config()
+    fam_cfg = dict(WATCHED, actor_families={"alice": "anthropic", "bob": "anthropic", "carol": "openai"})
+
+    # Alice authored PR and Bob accepted (both "anthropic") -> 1 family < 2, WATCHED_FAMILIES refuses.
+    same_fam = PR(merge=fam_cfg, before_base=setup_acceptors)
+    th_s = git(same_fam.r.root, "rev-parse", "HEAD")
+    a_same = same_fam.assess(checks=green(th_s, completed=NOW - 10 * 3600), now=NOW)
+    check("E104 actor_families collapses distinct actors sharing one model family into a single quorum family",
+          "WATCHED_FAMILIES" in codes(a_same) and a_same.facts.get("families") == ["anthropic"], (a_same.reasons, a_same.facts))
+
+    # Alice + Bob ("anthropic") + Carol ("openai") -> 2 distinct families -> passes WATCHED_FAMILIES.
+    cross_fam = PR(merge=fam_cfg, before_base=setup_acceptors)
+    cross_fam.r.attest("carol", cross_fam.head_v)
+    cross_fam.r.commit("carol accept")
+    th_c = git(cross_fam.r.root, "rev-parse", "HEAD")
+    a_cross = cross_fam.assess(checks=green(th_c, completed=NOW - 25 * 3600), now=NOW)
+    check("E105 acceptors from distinct model families meet watched.families",
+          a_cross.eligible and a_cross.facts.get("families") == ["anthropic", "openai"], (a_cross.reasons, a_cross.facts))
+
+    # Expiring owner fuse vs confirmed (replayer-reproduced) challenge.
+    fuse_cfg = dict(WATCHED, watched=dict(WATCHED["watched"], fuse_hours=24))
+    repro_base = lambda s: (setup_acceptors(s), s.r.profile["roles"].update({"replayer": ["eve"]}), s.r.write_config())
+
+    pr_fuse = PR(merge=fuse_cfg, before_base=setup_acceptors)
+    pr_fuse.r.put("dave", "challenge", {"target": pr_fuse.head_v, "statement": "hold on"}, refs=[pr_fuse.head_v])
+    pr_fuse.r.commit("owner veto")
+    th_f = git(pr_fuse.r.root, "rev-parse", "HEAD")
+    done_f = pr_fuse.r.t - 30 * 3600
+    a_active = pr_fuse.assess(checks=green(th_f, completed=done_f), now=pr_fuse.r.t + 23 * 3600)
+    a_expired = pr_fuse.assess(checks=green(th_f, completed=done_f), now=pr_fuse.r.t + 24 * 3600)
+
+    pr_conf = PR(merge=fuse_cfg, before_base=repro_base)
+    ch = pr_conf.r.put("dave", "challenge", {"target": pr_conf.head_v, "statement": "repro hold"}, refs=[pr_conf.head_v])
+    pr_conf.r.put("eve", "attest", {"target": ch, "on": pr_conf.head_v, "verdict": "reproduces"}, refs=[ch, pr_conf.head_v])
+    pr_conf.r.commit("confirmed veto")
+    th_k = git(pr_conf.r.root, "rev-parse", "HEAD")
+    a_conf = pr_conf.assess(checks=green(th_k, completed=pr_conf.r.t - 30 * 3600), now=pr_conf.r.t + 200 * 3600)
+    check("E106 unconfirmed owner veto expires at fuse_hours (24h here), while a replayer-reproduced veto never expires",
+          "OWNER_VETO" in codes(a_active) and bool(a_active.facts.get("active_fuses"))
+          and a_expired.eligible and bool(a_expired.facts.get("expired_fuses"))
+          and "OWNER_VETO" in codes(a_conf) and bool(a_conf.facts.get("active_fuses")),
+          (a_active.reasons, a_expired.reasons, a_conf.reasons))
+
+    # Bad configs: short constitutional fuse, invalid fuse_hours, invalid family name.
+    bad_af = [
+        dict(CONST, constitutional=dict(CONST["constitutional"], fuse_hours=12), watched=dict(CONST["watched"], fuse_hours=24)),
+        dict(WATCHED, actor_families={"bob": "NotValid!"}),
+        dict(WATCHED, watched=dict(WATCHED["watched"], fuse_hours=0)),
+    ]
+    bad_codes = [codes(PR(merge=m).assess()) for m in bad_af]
+    check("E107 constitutional.fuse_hours < watched.fuse_hours, bad fuse_hours, and bad actor_families are refused as BASE_CONFIG",
+          all(c == {"BASE_CONFIG"} for c in bad_codes), bad_codes)
+
 if __name__ == "__main__":
     sys.exit(run_sections([
         closure_cases,
@@ -2025,4 +2085,5 @@ if __name__ == "__main__":
         after_merge_cases,
         prerelease_cases,
         revert_pending_cases,
+        selection_gate_cases,
     ]))
