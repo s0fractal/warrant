@@ -210,4 +210,4 @@ describes it, with the checks to run from a checkout;
 [CHANGELOG.md](https://github.com/s0fractal/warrant/blob/master/CHANGELOG.md)
 records what changed.
 
-Licensed MIT. See [TRADEMARK.md](https://github.com/s0fractal/warrant/blob/master/docs/TRADEMARK.md) for the name.
+Licensed MIT. See [TRADEMARK.md](https://github.com/s0fractal/warrant/blob/master/docs/TRADEMARK.md) for the name. [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/s0fractal/warrant)
