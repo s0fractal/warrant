@@ -1990,6 +1990,136 @@ def prerelease_cases():
           "on #376: merge-base exits 128 there, and False was read as no)",
           held == (["v3.0.0a7"], []) and far == ([], ["v3.0.0a7"]), (held, far))
 
+
+def selection_gate_cases():
+    """Asymmetric selection controls in gate.py: actor_families collapses same-family acceptors into one voice, and
+    fuse_hours turns unconfirmed veto_role challenges into expiring fuses while reproduced ones stay blocking."""
+    def setup_acceptors(s):
+        s.r.profile["roles"]["pr/acceptor"] = ["alice", "bob", "carol"]
+        s.r.trust["keys"]["carol"] = [KEYS["carol"].public]
+        s.r.write_config()
+    fam_cfg = dict(WATCHED, actor_families={"alice": "anthropic", "bob": "anthropic", "carol": "openai"})
+
+    # Alice authored PR and Bob accepted (both "anthropic") -> 1 family < 2, WATCHED_FAMILIES refuses.
+    same_fam = PR(merge=fam_cfg, before_base=setup_acceptors)
+    th_s = git(same_fam.r.root, "rev-parse", "HEAD")
+    a_same = same_fam.assess(checks=green(th_s, completed=NOW - 10 * 3600), now=NOW)
+    check("E104 actor_families collapses distinct actors sharing one model family into a single quorum family",
+          "WATCHED_FAMILIES" in codes(a_same) and a_same.facts.get("families") == ["anthropic"], (a_same.reasons, a_same.facts))
+
+    # Alice + Bob ("anthropic") + Carol ("openai") -> 2 distinct families -> passes WATCHED_FAMILIES.
+    cross_fam = PR(merge=fam_cfg, before_base=setup_acceptors)
+    cross_fam.r.attest("carol", cross_fam.head_v)
+    cross_fam.r.commit("carol accept")
+    th_c = git(cross_fam.r.root, "rev-parse", "HEAD")
+    a_cross = cross_fam.assess(checks=green(th_c, completed=NOW - 25 * 3600), now=NOW)
+    check("E105 acceptors from distinct model families meet watched.families",
+          a_cross.eligible and a_cross.facts.get("families") == ["anthropic", "openai"], (a_cross.reasons, a_cross.facts))
+
+    # Expiring owner fuse vs confirmed (replayer-reproduced) challenge.
+    fuse_cfg = dict(WATCHED, watched=dict(WATCHED["watched"], fuse_hours=24))
+    repro_base = lambda s: (setup_acceptors(s), s.r.profile["roles"].update({"replayer": ["eve"]}), s.r.write_config())
+
+    pr_fuse = PR(merge=fuse_cfg, before_base=setup_acceptors)
+    pr_fuse.r.put("dave", "challenge", {"target": pr_fuse.head_v, "statement": "hold on"}, refs=[pr_fuse.head_v])
+    pr_fuse.r.commit("owner veto")
+    th_f = git(pr_fuse.r.root, "rev-parse", "HEAD")
+    done_f = pr_fuse.r.t - 30 * 3600
+    a_active = pr_fuse.assess(checks=green(th_f, completed=done_f), now=pr_fuse.r.t + 23 * 3600)
+    a_expired = pr_fuse.assess(checks=green(th_f, completed=done_f), now=pr_fuse.r.t + 24 * 3600)
+
+    pr_conf = PR(merge=fuse_cfg, before_base=repro_base)
+    ch = pr_conf.r.put("dave", "challenge", {"target": pr_conf.head_v, "statement": "repro hold"}, refs=[pr_conf.head_v])
+    pr_conf.r.put("eve", "attest", {"target": ch, "on": pr_conf.head_v, "verdict": "reproduces"}, refs=[ch, pr_conf.head_v])
+    pr_conf.r.commit("confirmed veto")
+    th_k = git(pr_conf.r.root, "rev-parse", "HEAD")
+    a_conf = pr_conf.assess(checks=green(th_k, completed=pr_conf.r.t - 30 * 3600), now=pr_conf.r.t + 200 * 3600)
+    check("E106 unconfirmed owner veto expires at fuse_hours (24h here), while a replayer-reproduced veto never expires",
+          "OWNER_VETO" in codes(a_active) and bool(a_active.facts.get("active_fuses"))
+          and a_expired.eligible and bool(a_expired.facts.get("expired_fuses"))
+          and "OWNER_VETO" in codes(a_conf) and bool(a_conf.facts.get("active_fuses")),
+          (a_active.reasons, a_expired.reasons, a_conf.reasons))
+
+    # Bad configs: short constitutional fuse, invalid fuse_hours, invalid family name.
+    bad_af = [
+        dict(CONST, constitutional=dict(CONST["constitutional"], fuse_hours=12), watched=dict(CONST["watched"], fuse_hours=24)),
+        dict(WATCHED, actor_families={"bob": "NotValid!"}),
+        dict(WATCHED, watched=dict(WATCHED["watched"], fuse_hours=0)),
+    ]
+    bad_codes = [codes(PR(merge=m).assess()) for m in bad_af]
+    check("E107 constitutional.fuse_hours < watched.fuse_hours, bad fuse_hours, and bad actor_families are refused as BASE_CONFIG",
+          all(c == {"BASE_CONFIG"} for c in bad_codes), bad_codes)
+
+    # E108: Fuse and brake agree: an expired unconfirmed veto does not cause enforce_brakes to revert after merge;
+    # a fresh veto inside the brake or a replayer-reproduced old veto DOES open a revert.
+    brake_cfg = dict(WATCHED,
+                     watched=dict(WATCHED["watched"], window_hours=48, solo_window_hours=72, fuse_hours=24),
+                     presence={"login": "owner-login", "days": 14, "since": NOW - 30 * 86400})
+    setup_replayer = lambda s: (setup_acceptors(s), s.r.profile["roles"].update({"replayer": ["eve"]}), s.r.write_config())
+    fb = PR(merge=brake_cfg, before_base=setup_replayer)
+    fb.r.attest("carol", fb.head_v)
+    t_veto = fb.r.t
+    fb.r.put("dave", "challenge", {"target": fb.head_v, "statement": "unconfirmed hold"}, refs=[fb.head_v], at=t_veto)
+    fb.r.commit("owner unconfirmed veto")
+    th_fb = git(fb.r.root, "rev-parse", "HEAD")
+    done_fb = t_veto - 60
+    still_blocked = fb.assess(checks=green(th_fb, completed=done_fb), now=t_veto + 23 * 3600, present=True)
+    ready_after_fuse = fb.assess(checks=green(th_fb, completed=done_fb), now=t_veto + 24 * 3600, present=True)
+    until_fb = t_veto + 24 * 3600 + 48 * 3600
+    git(fb.r.root, "checkout", "-q", "master")
+    git(fb.r.root, "merge", "-q", "--no-ff", "feature",
+        "-m", f"Merge pull request #7\n\nwarrant-gate brake until {until_fb}: #7 head version {fb.head_v}")
+    rb_exp = GT.Base(fb.r.root, git(fb.r.root, "rev-parse", "HEAD"))
+
+    class BrakeGH:
+        def __init__(self):
+            self.calls, self.pulls_opened = [], []
+
+        def pull(self, n):
+            return {"number": n, "labels": []}
+
+        def api(self, path, method="GET", body=None, pages=False):
+            self.calls.append((path, method, body))
+            if path == "pulls" and method == "POST":
+                self.pulls_opened.append(body)
+            if path.startswith("tags"):
+                return [[]]
+            return {"sha": "e" * 40}
+
+        def dispatch(self, w, b):
+            self.calls.append(("dispatch", w, b))
+
+    gh_exp = BrakeGH()
+    brakes_after_exp = GT.enforce_brakes(fb.r.root, rb_exp, gh_exp, [], now=t_veto + 25 * 3600)
+
+    # Fresh unconfirmed veto inside brake still triggers revert.
+    fb.r.put("dave", "challenge", {"target": fb.head_v, "statement": "fresh brake veto"}, refs=[fb.head_v], at=t_veto + 26 * 3600)
+    rb_fresh = GT.Base(fb.r.root, fb.r.commit("fresh veto in brake"))
+    gh_fresh = BrakeGH()
+    brakes_fresh = GT.enforce_brakes(fb.r.root, rb_fresh, gh_fresh, [], now=t_veto + 27 * 3600)
+
+    # Confirmed (replayer-reproduced) old veto past fuse_hours STILL triggers revert during brake.
+    fc = PR(merge=brake_cfg, before_base=setup_replayer)
+    fc.r.attest("carol", fc.head_v)
+    t_c = fc.r.t
+    ch_c = fc.r.put("dave", "challenge", {"target": fc.head_v, "statement": "confirmed brake veto"}, refs=[fc.head_v], at=t_c)
+    fc.r.put("eve", "attest", {"target": ch_c, "on": fc.head_v, "verdict": "reproduces"}, refs=[ch_c, fc.head_v], at=t_c + 60)
+    fc.r.commit("confirmed veto")
+    git(fc.r.root, "checkout", "-q", "master")
+    git(fc.r.root, "merge", "-q", "--no-ff", "feature",
+        "-m", f"Merge pull request #7\n\nwarrant-gate brake until {t_c + 72 * 3600}: #7 head version {fc.head_v}")
+    rb_conf = GT.Base(fc.r.root, git(fc.r.root, "rev-parse", "HEAD"))
+    gh_conf = BrakeGH()
+    brakes_conf = GT.enforce_brakes(fc.r.root, rb_conf, gh_conf, [], now=t_c + 30 * 3600)
+
+    check("E108 fuse and brake agree: expired unconfirmed veto merges without post-merge revert flap, while a fresh veto "
+          "inside the brake or a reproduced old veto still reverts",
+          "OWNER_VETO" in codes(still_blocked) and ready_after_fuse.eligible
+          and brakes_after_exp == [] and not gh_exp.pulls_opened
+          and len(brakes_fresh) == 1 and len(gh_fresh.pulls_opened) == 1
+          and len(brakes_conf) == 1 and len(gh_conf.pulls_opened) == 1,
+          (still_blocked.reasons, ready_after_fuse.reasons, brakes_after_exp, brakes_fresh, brakes_conf))
+
 if __name__ == "__main__":
     sys.exit(run_sections([
         closure_cases,
@@ -2025,4 +2155,5 @@ if __name__ == "__main__":
         after_merge_cases,
         prerelease_cases,
         revert_pending_cases,
+        selection_gate_cases,
     ]))

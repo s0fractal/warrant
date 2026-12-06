@@ -936,6 +936,53 @@ def rely_cases():
           and rc_cli == 0 and "basis: checker" in cli_out,
           (a_ret, a_rep, a_bad, a_wait, a_ch, a_obs_acc, a_obs_aut, a_broken, rc_cli, cli_out))
 
+    # A59 selection_report & --selection CLI: audits grounding ratio, model-family diversity, and owner-waiting backlog.
+    rs = Repo(roles=dict(ROLES, **{"claim/verifier": ["eve", chk_actor], "replayer": ["eve"],
+                                   "roadmap/acceptor": ["bob", "carol"], "pr/owner": ["dave"], "contract/owner": ["dave"]}))
+    rs.trust["keys"][chk_actor] = [KEYS["carol"].public]
+    rs.put("alice", "schema", {"name": "sokol-contract@1", "fields": {"state": "str", "id": "str", "statement": "str"},
+                               "states": {"active": {"roles": ["contract/owner"], "quorum": 1, "match": {"verdict": "accept"}, "requires": []},
+                                          "provisional": None}, "closed": ["active"], "successors": {}})
+    c1 = rs.entity("alice", "claim@1", {"state": "unbacked", "id": "C-SEL1", "source": "SPEC.md", "section": "1",
+                                        "text": "s1", "witnesses": ["w1"], "mutants": ["m1"]})
+    c1_s = rs.entity("alice", "claim@1", {"state": "backed", "id": "C-SEL1", "source": "SPEC.md", "section": "1",
+                                          "text": "s1", "witnesses": ["w1", "w2"], "mutants": ["m1"]}, lineage=c1)
+    rs.store.append(R.record("attest", chk_actor, 200, {"target": c1_s, "verdict": "accept"}, refs=[c1_s]), KEYS["carol"], rs.trust)
+    o2_open = rs.entity("alice", "obligation@1", {"state": "open", "statement": "s2", "serves": []})
+    o2 = rs.entity("alice", "obligation@1", {"state": "done", "statement": "s2, refined", "serves": []}, lineage=o2_open)
+    rs.attest("bob", o2)
+    rs.attest("carol", o2)
+    ph_open = rs.entity("alice", "pr-head@1", {"state": "open", "repository": "s0fractal/sel", "pr": 1, "title": "p"})
+    ph_head = rs.entity("alice", "pr-head@1", {"state": "head", "commit": "a" * 40, "tree": "b" * 40}, lineage=ph_open)
+    rs.attest("bob", ph_head)
+    rs.put("alice", "entity", {"state": "active", "id": "SC-1", "statement": "s3"}, "sokol-contract@1",
+           guard={"roles": ["contract/owner"], "quorum": 1, "match": {"verdict": "accept"}, "requires": []})
+    rs.put("dave", "challenge", {"target": o2, "statement": "non-veto challenge on obligation"}, refs=[o2])
+    rs.put("dave", "challenge", {"target": ph_head, "statement": "unconfirmed owner veto"}, refs=[ph_head])
+    rs.dot.joinpath("v3.json").write_text(json.dumps({"warrant": "repository/3", "repository": "s0fractal/sel", "trust": rs.trust, "profile": rs.profile}))
+    rep_s = RP.Repo(rs.root).report()
+    sel = RL.selection_report(rep_s, profile=rs.profile, merge_cfg={"actor_families": {"bob": "anthropic", "carol": "openai"}})
+    sel_txt = RL.selection_text(sel)
+    s_buf = io.StringIO()
+    with contextlib.redirect_stdout(s_buf):
+        rc_sel = RL.main([str(rs.root), "--selection", "--json"])
+    cli_sel = json.loads(s_buf.getvalue())
+    check("A59 selection_report audits external grounding ratio, model families, witness evolution, and pr-head vetoes",
+          sel["grounding"]["total"] == 3
+          and sel["grounding"]["external_anchored"] == 1
+          and sel["grounding"]["model_only"] == 2
+          and sel["families"]["multi_family"] == 1
+          and sel["evolution"]["strengthenings"] == 1
+          and sel["evolution"]["weakenings_or_rewrites"] == 0
+          and sel["evolution"]["owner_waiting"] == 1
+          and sel["challenges"]["total"] == 2
+          and sel["challenges"]["unconfirmed_owner_vetoes"] == 1
+          and "honest_note" not in sel
+          and "note:" not in sel_txt
+          and "grounding: 1/3 external" in sel_txt
+          and rc_sel == 0 and cli_sel["grounding"]["total"] == 3,
+          (sel, sel_txt, rc_sel, cli_sel))
+
 
 def remote_cases():
     """Another agent's store read by its address (warrant_agent.remote): assessed as its own clone would be under the

@@ -64,9 +64,146 @@ STANDING_VERDICTS = frozenset(("RELY", "RELY ON RECORDS", "NOT DONE"))
 MAX = 5
 
 
+CRITERION_SCHEMAS = frozenset(("claim@1", "obligation@1", "obligation@2", "sokol-contract@1", "pr-head@1"))
+WITNESS_SCHEMAS = frozenset(("claim@1", "sokol-contract@1"))
+STANDING_RELIANCE = frozenset(("ELIGIBLE", "PINS_NOT_CHECKED"))
+
+
 def _is_checker_actor(actor):
     """True iff `actor` is a G4 code-hashed checker (`checker sha256:<64 hex>`)."""
     return isinstance(actor, str) and actor.startswith(CHECKER_PREFIX) and S.hex64(actor[len(CHECKER_PREFIX):])
+
+
+def _is_strict_strengthening(prev_body, cur_body):
+    """True iff `cur_body` preserves statement and strictly strengthens witnesses or tier promotion."""
+    if not isinstance(prev_body, dict) or not isinstance(cur_body, dict):
+        return False
+    if (prev_body.get("statement") or prev_body.get("text")) != (cur_body.get("statement") or cur_body.get("text")):
+        return False
+    pw, cw = set(prev_body.get("witnesses") or ()), set(cur_body.get("witnesses") or ())
+    if pw - cw:
+        return False
+    if len(cw) > len(pw):
+        return True
+    ps, cs = prev_body.get("state"), cur_body.get("state")
+    return (ps, cs) in (("provisional", "active"), ("unbacked", "backed"), ("open", "backed"))
+
+
+def _is_externally_grounded(eff, path, acc, repro_targets, ext_roles):
+    if eff in repro_targets or any(pv in repro_targets for pv in path):
+        return True
+    return any(_is_checker_actor(a) or a in ext_roles for a in acc)
+
+
+def _evolution_summary(lineages, versions, recs):
+    strengthenings = weakenings = owner_waiting = 0
+    for lin in lineages.values():
+        leaf_v = versions.get(lin.get("leaf") or "", {})
+        if lin.get("reliance") == "PENDING" and leaf_v.get("roles") and set(leaf_v["roles"]) <= {"pr/owner", "contract/owner"}:
+            owner_waiting += 1
+        if lin.get("schema") not in WITNESS_SCHEMAS:
+            continue
+        path = lin.get("path") or []
+        for a_id, b_id in zip(path, path[1:]):
+            if a_id in recs and b_id in recs:
+                if _is_strict_strengthening(recs[a_id].get("body"), recs[b_id].get("body")):
+                    strengthenings += 1
+                else:
+                    weakenings += 1
+    return {"strengthenings": strengthenings, "weakenings_or_rewrites": weakenings, "owner_waiting": owner_waiting}
+
+
+def _grounding_and_families(lineages, versions, repro_targets, ext_roles, owner_roles, af_map):
+    total = external_anchored = model_only = owner_signed = 0
+    single_family = multi_family = 0
+    by_family = {}
+    for lin in lineages.values():
+        if lin.get("schema") not in CRITERION_SCHEMAS or lin.get("reliance") not in STANDING_RELIANCE:
+            continue
+        eff = lin.get("effective") or lin.get("leaf")
+        path = lin.get("path") or []
+        total += 1
+        acc = list((versions.get(eff) or {}).get("accepted_by") or ())
+        if _is_externally_grounded(eff, path, acc, repro_targets, ext_roles):
+            external_anchored += 1
+        elif any(a in owner_roles for a in acc):
+            owner_signed += 1
+        else:
+            model_only += 1
+        fams = {af_map.get(a, a) for a in acc}
+        for f in fams:
+            by_family[f] = by_family.get(f, 0) + 1
+        if len(fams) >= 2:
+            multi_family += 1
+        elif fams:
+            single_family += 1
+    ratio = round(external_anchored / total, 4) if total else None
+    grounding = {"total": total, "external_anchored": external_anchored, "model_only": model_only,
+                 "owner_signed": owner_signed, "grounding_ratio": ratio}
+    families = {"single_family": single_family, "multi_family": multi_family, "by_family": dict(sorted(by_family.items()))}
+    return grounding, families
+
+
+def _veto_actors(roles, merge_cfg):
+    veto_roles = {"pr/owner"}
+    for tier in ("watched", "constitutional", "solo"):
+        w = (merge_cfg or {}).get(tier)
+        if isinstance(w, dict) and isinstance(w.get("veto_role"), str):
+            veto_roles.add(w["veto_role"])
+    out = set()
+    for vr in veto_roles:
+        out.update(roles.get(vr) or ())
+    return out
+
+
+def _challenge_summary(challenges, recs, veto_actors):
+    ch_total = len(challenges)
+    ch_repro = sum(1 for c in challenges.values() if any(r[1] == "reproduces" for r in c.get("replays") or ()))
+    unconfirmed_vetoes = 0
+    for cid, c in challenges.items():
+        if (recs.get(cid) or {}).get("actor") not in veto_actors:
+            continue
+        if any(r[1] == "reproduces" for r in c.get("replays") or ()):
+            continue
+        target_rec = recs.get(c.get("target")) or {}
+        if target_rec.get("schema") == "pr-head@1":
+            unconfirmed_vetoes += 1
+    return {"total": ch_total, "reproduced": ch_repro, "unconfirmed_owner_vetoes": unconfirmed_vetoes}
+
+
+def selection_report(rep, profile=None, merge_cfg=None, recs=None):
+    """Audit how criteria in `rep` are selected and grounded (external checks vs model-only vs owner signatures)."""
+    recs = recs if recs is not None else (rep.get("_recs") or {})
+    roles = (profile or {}).get("roles") or {}
+    ext_roles = set(roles.get("claim/verifier") or ()) | set(roles.get("replayer") or ())
+    owner_roles = set(roles.get("pr/owner") or ()) | set(roles.get("contract/owner") or ())
+    af_map = (merge_cfg or {}).get("actor_families") or {}
+    challenges = rep.get("challenges") or {}
+    lineages = rep.get("lineages") or {}
+    versions = rep.get("versions") or {}
+    repro_targets = {ch["target"] for ch in challenges.values()
+                     if any(r[1] == "reproduces" for r in ch.get("replays") or ())}
+    grounding, families = _grounding_and_families(lineages, versions, repro_targets, ext_roles, owner_roles, af_map)
+    return {
+        "grounding": grounding,
+        "families": families,
+        "evolution": _evolution_summary(lineages, versions, recs),
+        "challenges": _challenge_summary(challenges, recs, _veto_actors(roles, merge_cfg)),
+    }
+
+
+def selection_text(s):
+    """Render `selection_report` into concise plain text."""
+    g, f, e, c = s["grounding"], s["families"], s["evolution"], s["challenges"]
+    ratio = f"{g['grounding_ratio']:.4f}" if g["grounding_ratio"] is not None else "n/a"
+    lines = [
+        f"grounding: {g['external_anchored']}/{g['total']} external (ratio {ratio}); model_only {g['model_only']}; owner_signed {g['owner_signed']}",
+        f"families: single={f['single_family']} multi={f['multi_family']}"
+        + (f" ({', '.join(f'{k}:{v}' for k, v in f['by_family'].items())})" if f["by_family"] else ""),
+        f"evolution: strengthenings={e['strengthenings']} weakenings_or_rewrites={e['weakenings_or_rewrites']} owner_waiting={e['owner_waiting']}",
+        f"challenges: total={c['total']} reproduced={c['reproduced']} unconfirmed_owner_vetoes={c['unconfirmed_owner_vetoes']}",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def reliance_basis(verdict_word, author, accepted_by, as_actor=None):
@@ -429,6 +566,8 @@ def main(argv=None):
     ap.add_argument("what", nargs="?")
     ap.add_argument("--releases", metavar="PACKAGE",
                     help="answer every release PACKAGE==VERSION the store names, newest first (the published page)")
+    ap.add_argument("--selection", action="store_true",
+                    help="audit criterion selection, model-family diversity, and external grounding ratio")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--anchor", action="append", default=[], metavar="ADDRESS",
                     help="a store you chose that anchors this one (repeat); the publisher's v3.json `anchors` are read too")
@@ -436,6 +575,25 @@ def main(argv=None):
                     help="your actor name under the publisher's .warrant/v3.json trust bindings (marks standing records that name authored or accepted as basis=own)")
     a = ap.parse_args(argv)
     try:
+        if a.selection:
+            if a.what is not None or a.releases is not None:
+                ap.error("--selection takes only ADDRESS")
+            if Path(a.address).is_dir():
+                from warrant.repo import Repo
+                root_dir = Path(a.address).resolve()
+                repo = Repo(root_dir)
+                _, profile, _ = repo.config()
+                rep = repo.report()
+                mp = root_dir / ".warrant" / "merge.json"
+                mcfg = json.loads(mp.read_text()) if mp.is_file() else None
+                sel = selection_report(rep, profile=profile, merge_cfg=mcfg)
+            else:
+                url = RM._checked(address(a.address), set())
+                o = _open(url, anchors=a.anchor)
+                sel = selection_report(o["rep"], profile=o["ws"].doc.get("profile"), recs=o["view"].recs)
+            sys.stdout.write(json.dumps(sel, sort_keys=True, indent=1, ensure_ascii=False) + "\n" if a.json
+                             else selection_text(sel))
+            return 0
         if (a.what is None) == (a.releases is None):
             ap.error("name WHAT or --releases PACKAGE, one of them")
         _local_hint(a.address)

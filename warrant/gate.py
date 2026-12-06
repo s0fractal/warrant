@@ -64,14 +64,17 @@ from .store import Snapshot, _line_id
 
 GATE = "warrant-review/gate@1"
 GATE_FIELDS = ("gate", "base", "required", "hold_label", "owner_paths")
-WATCHED = "watched"     # optional: {paths, window_hours, solo_window_hours, families, veto_role}: what models merge, the owner watching
+WATCHED = "watched"     # optional: {paths, window_hours, solo_window_hours, families, veto_role, fuse_hours?}: what models merge, the owner watching
 WATCHED_FIELDS = {"paths", "window_hours", "solo_window_hours", "families", "veto_role"}
+FUSE_HOURS = "fuse_hours"
 # optional, beside `watched`: the same policy, plus `notify` (GitHub logins), for what decides merging and trust (the
 # rules, the receiver, the gate itself), with windows no shorter than watched's; the gate comments once when one opens
 CONSTITUTIONAL = "constitutional"
 TIERS = (WATCHED, CONSTITUTIONAL)
-SOLO = "solo"           # optional: {window_hours, veto_role}: one family merges a change to no listed path after the window
+SOLO = "solo"           # optional: {window_hours, veto_role, fuse_hours?}: one family merges a change to no listed path after the window
 SOLO_FIELDS = {"window_hours", "veto_role"}
+ACTOR_FAMILIES = "actor_families"  # optional: {actor: family}: collapses multiple model accounts into one quorum voice
+FAMILY_NAME = re.compile(r"[a-z][a-z0-9-]{0,39}\Z")
 # optional: [{workflow, paths?}]: what the gate starts on the base after its own merge, as it starts the required
 # workflows (a merge with GITHUB_TOKEN starts no push workflow, and GitHub drops most scheduled runs): each workflow
 # when the merge changed a path under one of `paths` (every merge without them), never after a merge of verdicts only
@@ -398,7 +401,7 @@ def gate_config(doc):
 
 def _gate_shape(doc):
     req = doc.get("required") if isinstance(doc, dict) else None
-    return bool(isinstance(doc, dict) and set(GATE_FIELDS) <= set(doc) <= set(GATE_FIELDS) | {*TIERS, SOLO, PRESENCE, AFTER} and doc["gate"] == GATE
+    return bool(isinstance(doc, dict) and set(GATE_FIELDS) <= set(doc) <= set(GATE_FIELDS) | {*TIERS, SOLO, PRESENCE, AFTER, ACTOR_FAMILIES} and doc["gate"] == GATE
                 and isinstance(doc["base"], str) and BRANCH.match(doc["base"]) and isinstance(req, list) and req
                 and all(isinstance(c, dict) and set(c) == {"check", "workflow"} and isinstance(c["check"], str)
                         and CHECK.match(c["check"]) and isinstance(c["workflow"], str) and WORKFLOW.match(c["workflow"]) for c in req)
@@ -407,9 +410,21 @@ def _gate_shape(doc):
                 and isinstance(doc["owner_paths"], list) and all(isinstance(x, str) and OWNER_PATH.match(x) for x in doc["owner_paths"]))
 
 
+def actor_families_problem(af):
+    """None when `af` maps valid actor ids to valid family names (`[a-z][a-z0-9-]*`); else why not."""
+    ok = isinstance(af, dict) and all(isinstance(a, str) and S.is_actor(a) and isinstance(f, str) and FAMILY_NAME.match(f)
+                                      for a, f in af.items())
+    return None if ok else "actor_families is {actor: family}"
+
+
+def actor_family(gate, actor):
+    """The model family for `actor` under `gate`'s `actor_families` map, defaulting to `actor` itself."""
+    return (gate.get(ACTOR_FAMILIES) or {}).get(actor, actor)
+
+
 def policy_problem(doc):
     """None when the optional tiers and the solo rule are a policy: `watched` (watched_problem); `constitutional`
-    (constitutional_problem); `solo` (solo_problem). Else why not."""
+    (constitutional_problem); `solo` (solo_problem); `actor_families` (actor_families_problem). Else why not."""
     w = doc.get(WATCHED)
     why = watched_problem(w, doc["owner_paths"]) if WATCHED in doc else None
     if why is None and CONSTITUTIONAL in doc:
@@ -420,6 +435,8 @@ def policy_problem(doc):
         why = presence_problem(doc[PRESENCE], w)
     if why is None and AFTER in doc:
         why = after_problem(doc[AFTER])
+    if why is None and ACTOR_FAMILIES in doc:
+        why = actor_families_problem(doc[ACTOR_FAMILIES])
     return why
 
 
@@ -454,21 +471,25 @@ def constitutional_problem(c, w, owner):
     why = watched_problem({k: v for k, v in c.items() if k != "notify"}, owner + w["paths"], CONSTITUTIONAL)
     if why is None and (c["window_hours"] < w["window_hours"] or c["solo_window_hours"] < w["solo_window_hours"]):
         why = "a constitutional window is no shorter than the watched one"
+    if why is None and FUSE_HOURS in c and FUSE_HOURS in w and c[FUSE_HOURS] < w[FUSE_HOURS]:
+        why = "a constitutional fuse is no shorter than the watched one"
     return why
 
 
 def solo_problem(solo, w):
-    """`solo` is {window_hours: 0..watched's solo window (720 without one), veto_role: a role}."""
+    """`solo` is {window_hours: 0..watched's solo window (720 without one), veto_role: a role, fuse_hours?: 1..720}."""
     top = w["solo_window_hours"] if w else 720
-    ok = (isinstance(solo, dict) and set(solo) == SOLO_FIELDS and type(solo["window_hours"]) is int
-          and 0 <= solo["window_hours"] <= top and isinstance(solo["veto_role"], str) and ROLE.match(solo["veto_role"]))
-    return None if ok else f"solo is {{window_hours: 0..{top}, veto_role}}"
+    ok = (isinstance(solo, dict) and SOLO_FIELDS <= set(solo) <= (SOLO_FIELDS | {FUSE_HOURS})
+          and type(solo["window_hours"]) is int and 0 <= solo["window_hours"] <= top
+          and isinstance(solo["veto_role"], str) and ROLE.match(solo["veto_role"])
+          and (FUSE_HOURS not in solo or (type(solo[FUSE_HOURS]) is int and 1 <= solo[FUSE_HOURS] <= 720)))
+    return None if ok else f"solo is {{window_hours: 0..{top}, veto_role, fuse_hours?: 1..720}}"
 
 
 def watched_problem(w, owner, name=WATCHED):
     """None when `w` is a watched policy: {paths: a non-empty list of paths none of which is an owner path,
-    window_hours: 1..720, solo_window_hours: window_hours..720, families: 2..5, veto_role: a role}; else why not."""
-    if not (isinstance(w, dict) and set(w) == WATCHED_FIELDS):
+    window_hours: 1..720, solo_window_hours: window_hours..720, families: 2..5, veto_role: a role, fuse_hours?: 1..720}; else why not."""
+    if not (isinstance(w, dict) and WATCHED_FIELDS <= set(w) <= (WATCHED_FIELDS | {FUSE_HOURS})):
         return f"{name} is {{{', '.join(sorted(WATCHED_FIELDS | ({'notify'} if name == CONSTITUTIONAL else set())))}}}"
     if not (isinstance(w["paths"], list) and w["paths"] and all(isinstance(x, str) and OWNER_PATH.match(x) for x in w["paths"])):
         return f"{name}.paths is a non-empty list of paths"
@@ -482,6 +503,8 @@ def watched_problem(w, owner, name=WATCHED):
         return f"{name}.families is an integer of 2..5"
     if not (isinstance(w["veto_role"], str) and ROLE.match(w["veto_role"])):
         return f"{name}.veto_role is a role"
+    if FUSE_HOURS in w and not (type(w[FUSE_HOURS]) is int and 1 <= w[FUSE_HOURS] <= 720):
+        return f"{name}.{FUSE_HOURS} is an integer of 1..720"
     return None
 
 
@@ -936,17 +959,40 @@ def _solo(a, rep, lin, x):
         a.accept = (rep["_recs"][lin["leaf"]]["actor"], lin["leaf"], x)
 
 
+def _veto_challenges(a, rep, leaf, vetoers, fuse_hours, now):
+    """Partition `veto_role` challenges on `leaf` into active vs expired fuses; confirmed (replayer-reproduced) vetoes never expire."""
+    active, expired, confirmed = [], [], []
+    now_ts = time.time() if now is None else now
+    for c, x in sorted(rep["challenges"].items()):
+        if x["target"] != leaf or rep["_recs"].get(c, {}).get("actor") not in vetoers:
+            continue
+        is_confirmed = any(on == leaf and v == "reproduces" for on, v, _ in x.get("replays", ()))
+        if is_confirmed:
+            confirmed.append(c)
+            active.append(c)
+        elif fuse_hours is not None and now_ts - rep["_recs"][c]["at"] >= fuse_hours * 3600:
+            expired.append(c)
+        else:
+            active.append(c)
+    if active:
+        a.facts["active_fuses"] = sorted(set(a.facts.get("active_fuses", [])) | set(active))
+    if expired:
+        a.facts["expired_fuses"] = sorted(set(a.facts.get("expired_fuses", [])) | set(expired))
+    return active, expired, confirmed
+
+
 def _solo_window(a, b, rep, lin, solo, checks, head, now):
-    """(solo_ready, solo_from) of a change to no listed path: its author holds pr/acceptor, no challenge by a holder of
-    the veto role stands against the head version, nothing but the missing acceptance refuses it, and `window_hours`
-    have passed since the required checks completed at the head."""
+    """(solo_ready, solo_from) of a change to no listed path: its author holds pr/acceptor, no active challenge by a
+    holder of the veto role stands against the head version, nothing but the missing acceptance refuses it, and
+    `window_hours` have passed since the required checks completed at the head."""
     author = rep["_recs"][lin["leaf"]]["actor"]
     vetoers = b.holders(solo["veto_role"])
-    veto = [c for c, x in rep["challenges"].items() if x["target"] == lin["leaf"] and rep["_recs"].get(c, {}).get("actor") in vetoers]
+    now = time.time() if now is None else now
+    fuse_hours = solo.get(FUSE_HOURS)
+    veto, _, _ = _veto_challenges(a, rep, lin["leaf"], vetoers, fuse_hours, now)
     if veto:
         a.reasons.append(("OWNER_VETO", f"a {solo['veto_role']} challenged the head version: " + ", ".join(c[:12] for c in sorted(veto))))
     done = checks_completed(b.gate["required"], checks, head)
-    now = time.time() if now is None else now
     others = [c for c, _ in a.reasons + a.shared if c != "NO_ACCEPT"]
     ready = bool(author in b.holders(ACCEPTOR) and not others and done is not None
                  and now - done >= solo["window_hours"] * 3600)
@@ -978,17 +1024,19 @@ def _watched(a, b, rep, lin, w, touched, checks, head, now, tier=WATCHED):
     a.facts[tier] = touched
     v = rep["versions"][lin["leaf"]]
     acceptors = b.holders(ACCEPTOR)
-    families = (set(v["accepted_by"]) & acceptors) | ({rep["_recs"][lin["leaf"]]["actor"]} & acceptors)
+    raw_actors = (set(v["accepted_by"]) & acceptors) | ({rep["_recs"][lin["leaf"]]["actor"]} & acceptors)
+    families = {actor_family(b.gate, act) for act in raw_actors}
+    a.facts["families"] = sorted(families)
     if len(families) < w["families"]:
         a.reasons.append(("WATCHED_FAMILIES", f"a change to {tier} paths ({', '.join(touched[:4])}) needs {w['families']} "
                           f"distinct pr/acceptors, its author counted: {', '.join(sorted(families)) or 'none'}"))
     vetoers = b.holders(w["veto_role"])
-    veto = sorted(c for c, x in rep["challenges"].items()
-                  if x["target"] == lin["leaf"] and rep["_recs"].get(c, {}).get("actor") in vetoers)
+    now = time.time() if now is None else now
+    fuse_hours = w.get(FUSE_HOURS)
+    veto, _, _ = _veto_challenges(a, rep, lin["leaf"], vetoers, fuse_hours, now)
     if veto and not any(r[0] == "OWNER_VETO" for r in a.reasons):
         a.reasons.append(("OWNER_VETO", f"a {w['veto_role']} challenged the head version: " + ", ".join(c[:12] for c in veto)))
     done = checks_completed(b.gate["required"], checks, head)
-    now = time.time() if now is None else now
     if a.facts.get("present"):
         # the owner present: no window before the merge; the brake holds after it for as long as the window would have
         blocking = [c for c, _ in a.reasons + a.shared if c not in ("NO_ACCEPT", "WATCHED_FAMILIES")]
@@ -1275,19 +1323,54 @@ def reverted(root, commit, merge):
     return any(m[1] == merge for _, _, _, msg in first_parent(root, commit) for m in revert_lines(msg))
 
 
-def vetoed(b, rep, gh, k):
-    """Why the merge of brake `k` is vetoed, or None: the hold label on its pull request, or a challenge on its head
-    version by a holder of a veto role (counted or not)."""
+def vetoed(b, rep, gh, k, now=None, root=None):
+    """Why the merge of brake `k` is vetoed, or None: the hold label on its pull request, or an active challenge on its
+    head version by a holder of a veto role (counted or not; an unconfirmed veto expires after `fuse_hours`)."""
     if b.gate["hold_label"] in gh.pull(k["pr"])["labels"]:
         return f"the label {b.gate['hold_label']!r} on #{k['pr']}"
-    return veto_challenge(b, rep, k)
+    return veto_challenge(b, rep, k, now=now, root=root)
 
 
-def veto_challenge(b, rep, k):
-    """Why `rep` holds a veto of brake `k`'s merge: a challenge on its head version by a holder of a veto role, or None."""
+def _brake_tiers(root, b, k):
+    """Gate tier policies that govern the paths changed by brake `k`'s merge (or all configured tiers when `root` is None)."""
+    all_tiers = [b.gate[t] for t in TIERS if t in b.gate]
+    if root is None:
+        return all_tiers
+    try:
+        parents, _, _ = _commit(root, k["merge"])
+    except (Refused, subprocess.CalledProcessError):
+        return all_tiers
+    if len(parents) != 2:
+        return all_tiers
+    changed = changed_paths(root, parents[0], k["merge"]) or []
+    return [b.gate[t] for t in TIERS if t in b.gate and any(_listed(b.gate[t]["paths"], p) for p in changed)]
+
+
+def _veto_active_in_brake(b, k, tiers, c, x, rec, vetoers, now_ts):
+    if x["target"] != k["version"] or rec.get("actor") not in vetoers:
+        return False
+    if any(on == k["version"] and v == "reproduces" for on, v, _ in x.get("replays", ())):
+        return True
+    actor = rec.get("actor")
+    matching = [w for w in tiers if actor in b.holders(w["veto_role"])]
+    if not matching and not tiers and SOLO in b.gate and actor in b.holders(b.gate[SOLO]["veto_role"]):
+        matching = [b.gate[SOLO]]
+    if matching and all(FUSE_HOURS in w for w in matching):
+        fuse_h = max(w[FUSE_HOURS] for w in matching)
+        if now_ts - rec["at"] >= fuse_h * 3600:
+            return False
+    return True
+
+
+def veto_challenge(b, rep, k, now=None, root=None):
+    """Why `rep` holds an active veto of brake `k`'s merge: a non-expired (or replayer-reproduced) challenge on its
+    head version by a holder of a veto role, or None."""
     roles = {w["veto_role"] for t, w in b.gate.items() if t in (*TIERS, SOLO)}
     vetoers = set().union(*(b.holders(r) for r in roles)) if roles else set()
-    veto = sorted(c for c, x in rep["challenges"].items() if x["target"] == k["version"] and rep["_recs"].get(c, {}).get("actor") in vetoers)
+    tiers = _brake_tiers(root, b, k)
+    now_ts = time.time() if now is None else now
+    veto = sorted(c for c, x in rep["challenges"].items()
+                  if _veto_active_in_brake(b, k, tiers, c, x, rep["_recs"].get(c, {}), vetoers, now_ts))
     return f"a challenge by {rep['_recs'][veto[0]]['actor']} on #{k['pr']}'s head version: {veto[0][:12]}" if veto else None
 
 
@@ -1300,7 +1383,7 @@ def timely_veto(root, b, k):
     if at is None:
         return None
     snap, _ = store_at(root, at)
-    return veto_challenge(b, assess_snapshot(b, snap), k)
+    return veto_challenge(b, assess_snapshot(b, snap), k, now=k["until"], root=root)
 
 
 LABEL_RETRY = 7 * 86400   # how long after its end a brake's hold label is still read: a failed revert retried
@@ -1565,15 +1648,15 @@ def _held(b, gh, k, now, held):
     return k["pr"] in held[0]
 
 
-def _ended_veto_seen(b, gh, rep, k, now, held):
+def _ended_veto_seen(b, gh, rep, k, now, held, root=None):
     """Whether an ended brake has a veto standing now: a veto challenge, or (recently ended) the hold label."""
-    return bool(veto_challenge(b, rep, k)) or _held(b, gh, k, now, held)
+    return bool(veto_challenge(b, rep, k, now=now, root=root)) or _held(b, gh, k, now, held)
 
 
 def _timely(root, b, gh, rep, k, now, held):
     """Why an ended brake's veto stood before its end and stands now (a challenge in the base by then, or the label put
     on by then), so a failed revert is retried; None otherwise."""
-    return ((veto_challenge(b, rep, k) and timely_veto(root, b, k))
+    return ((veto_challenge(b, rep, k, now=now, root=root) and timely_veto(root, b, k))
             or (_held(b, gh, k, now, held) and timely_label(b, gh, k)) or None)
 
 
@@ -1587,11 +1670,11 @@ def enforce_brakes(root, b, gh, found, now=None):
     out, now, held = [], time.time() if now is None else now, []
     for k in brakes(root, b.commit, now, open_only=False):
         ended = k["until"] <= now
-        if ended and not _ended_veto_seen(b, gh, rep, k, now, held):     # the cheap tests first: most were never vetoed
+        if ended and not _ended_veto_seen(b, gh, rep, k, now, held, root=root):     # the cheap tests first: most were never vetoed
             continue
         if reverted(root, b.commit, k["merge"]) or k["merge"] in pending:
             continue
-        why = _timely(root, b, gh, rep, k, now, held) if ended else vetoed(b, rep, gh, k)
+        why = _timely(root, b, gh, rep, k, now, held) if ended else vetoed(b, rep, gh, k, now=now, root=root)
         if why:
             out.append((k["pr"], open_revert(root, b, gh, k, why)))
     return out
