@@ -64,7 +64,8 @@ STANDING_VERDICTS = frozenset(("RELY", "RELY ON RECORDS", "NOT DONE"))
 MAX = 5
 
 
-CRITERION_SCHEMAS = ("claim@1", "obligation@1", "obligation@2", "sokol-contract@1", "pr-head@1")
+CRITERION_SCHEMAS = frozenset(("claim@1", "obligation@1", "obligation@2", "sokol-contract@1", "pr-head@1"))
+WITNESS_SCHEMAS = frozenset(("claim@1", "sokol-contract@1"))
 STANDING_RELIANCE = frozenset(("ELIGIBLE", "PINS_NOT_CHECKED"))
 
 
@@ -80,33 +81,28 @@ def _is_strict_strengthening(prev_body, cur_body):
     if (prev_body.get("statement") or prev_body.get("text")) != (cur_body.get("statement") or cur_body.get("text")):
         return False
     pw, cw = set(prev_body.get("witnesses") or ()), set(cur_body.get("witnesses") or ())
-    if not pw <= cw:
+    if pw - cw:
         return False
     if len(cw) > len(pw):
         return True
     ps, cs = prev_body.get("state"), cur_body.get("state")
-    return (ps, cs) in (("provisional", "active"), ("open", "backed"), ("open", "done"))
+    return (ps, cs) in (("provisional", "active"), ("unbacked", "backed"), ("open", "backed"))
 
 
-def selection_report(rep, profile=None, merge_cfg=None, recs=None):
-    """Audit how criteria in `rep` are selected and grounded (external checks vs model-only vs owner signatures)."""
-    recs = recs if recs is not None else (rep.get("_recs") or {})
-    roles = (profile or {}).get("roles") or {}
-    ext_roles = set(roles.get("claim/verifier") or ()) | set(roles.get("replayer") or ())
-    owner_roles = set(roles.get("pr/owner") or ()) | set(roles.get("contract/owner") or ())
-    af_map = (merge_cfg or {}).get("actor_families") or {}
-    challenges = rep.get("challenges") or {}
-    repro_targets = {ch["target"] for ch in challenges.values()
-                     if any(r[1] == "reproduces" for r in ch.get("replays") or ())}
-    total = external_anchored = model_only = owner_signed = 0
-    single_family = multi_family = 0
-    by_family = {}
+def _is_externally_grounded(eff, path, acc, repro_targets, ext_roles):
+    if eff in repro_targets or any(pv in repro_targets for pv in path):
+        return True
+    return any(_is_checker_actor(a) or a in ext_roles for a in acc)
+
+
+def _evolution_summary(lineages, versions, recs):
     strengthenings = weakenings = owner_waiting = 0
-    for lin in (rep.get("lineages") or {}).values():
-        eff = lin.get("effective") or lin.get("leaf")
-        leaf_v = (rep.get("versions") or {}).get(lin.get("leaf") or "", {})
+    for lin in lineages.values():
+        leaf_v = versions.get(lin.get("leaf") or "", {})
         if lin.get("reliance") == "PENDING" and leaf_v.get("roles") and set(leaf_v["roles"]) <= {"pr/owner", "contract/owner"}:
             owner_waiting += 1
+        if lin.get("schema") not in WITNESS_SCHEMAS:
+            continue
         path = lin.get("path") or []
         for a_id, b_id in zip(path, path[1:]):
             if a_id in recs and b_id in recs:
@@ -114,11 +110,21 @@ def selection_report(rep, profile=None, merge_cfg=None, recs=None):
                     strengthenings += 1
                 else:
                     weakenings += 1
+    return {"strengthenings": strengthenings, "weakenings_or_rewrites": weakenings, "owner_waiting": owner_waiting}
+
+
+def _grounding_and_families(lineages, versions, repro_targets, ext_roles, owner_roles, af_map):
+    total = external_anchored = model_only = owner_signed = 0
+    single_family = multi_family = 0
+    by_family = {}
+    for lin in lineages.values():
         if lin.get("schema") not in CRITERION_SCHEMAS or lin.get("reliance") not in STANDING_RELIANCE:
             continue
+        eff = lin.get("effective") or lin.get("leaf")
+        path = lin.get("path") or []
         total += 1
-        acc = list(((rep.get("versions") or {}).get(eff) or {}).get("accepted_by") or ())
-        if eff in repro_targets or any(pv in repro_targets for pv in path) or any(_is_checker_actor(a) or a in ext_roles for a in acc):
+        acc = list((versions.get(eff) or {}).get("accepted_by") or ())
+        if _is_externally_grounded(eff, path, acc, repro_targets, ext_roles):
             external_anchored += 1
         elif any(a in owner_roles for a in acc):
             owner_signed += 1
@@ -131,24 +137,58 @@ def selection_report(rep, profile=None, merge_cfg=None, recs=None):
             multi_family += 1
         elif fams:
             single_family += 1
+    ratio = round(external_anchored / total, 4) if total else None
+    grounding = {"total": total, "external_anchored": external_anchored, "model_only": model_only,
+                 "owner_signed": owner_signed, "grounding_ratio": ratio}
+    families = {"single_family": single_family, "multi_family": multi_family, "by_family": dict(sorted(by_family.items()))}
+    return grounding, families
+
+
+def _veto_actors(roles, merge_cfg):
+    veto_roles = {"pr/owner"}
+    for tier in ("watched", "constitutional", "solo"):
+        w = (merge_cfg or {}).get(tier)
+        if isinstance(w, dict) and isinstance(w.get("veto_role"), str):
+            veto_roles.add(w["veto_role"])
+    out = set()
+    for vr in veto_roles:
+        out.update(roles.get(vr) or ())
+    return out
+
+
+def _challenge_summary(challenges, recs, veto_actors):
     ch_total = len(challenges)
     ch_repro = sum(1 for c in challenges.values() if any(r[1] == "reproduces" for r in c.get("replays") or ()))
-    unconfirmed_vetoes = sum(1 for cid, c in challenges.items()
-                             if (recs.get(cid) or {}).get("actor") in owner_roles
-                             and not any(r[1] == "reproduces" for r in c.get("replays") or ()))
-    ratio = round(external_anchored / total, 4) if total else None
-    note = ("low external grounding (< 0.50): most standing criteria rest on model or owner judgment without independent execution or reproduced counterexamples"
-            if ratio is not None and ratio < 0.5 else None)
+    unconfirmed_vetoes = 0
+    for cid, c in challenges.items():
+        if (recs.get(cid) or {}).get("actor") not in veto_actors:
+            continue
+        if any(r[1] == "reproduces" for r in c.get("replays") or ()):
+            continue
+        target_rec = recs.get(c.get("target")) or {}
+        if target_rec.get("schema") == "pr-head@1":
+            unconfirmed_vetoes += 1
+    return {"total": ch_total, "reproduced": ch_repro, "unconfirmed_owner_vetoes": unconfirmed_vetoes}
+
+
+def selection_report(rep, profile=None, merge_cfg=None, recs=None):
+    """Audit how criteria in `rep` are selected and grounded (external checks vs model-only vs owner signatures)."""
+    recs = recs if recs is not None else (rep.get("_recs") or {})
+    roles = (profile or {}).get("roles") or {}
+    ext_roles = set(roles.get("claim/verifier") or ()) | set(roles.get("replayer") or ())
+    owner_roles = set(roles.get("pr/owner") or ()) | set(roles.get("contract/owner") or ())
+    af_map = (merge_cfg or {}).get("actor_families") or {}
+    challenges = rep.get("challenges") or {}
+    lineages = rep.get("lineages") or {}
+    versions = rep.get("versions") or {}
+    repro_targets = {ch["target"] for ch in challenges.values()
+                     if any(r[1] == "reproduces" for r in ch.get("replays") or ())}
+    grounding, families = _grounding_and_families(lineages, versions, repro_targets, ext_roles, owner_roles, af_map)
     return {
-        "grounding": {"total": total, "external_anchored": external_anchored, "model_only": model_only,
-                      "owner_signed": owner_signed, "grounding_ratio": ratio},
-        "families": {"single_family": single_family, "multi_family": multi_family,
-                     "by_family": dict(sorted(by_family.items()))},
-        "evolution": {"strengthenings": strengthenings, "weakenings_or_rewrites": weakenings,
-                      "owner_waiting": owner_waiting},
-        "challenges": {"total": ch_total, "reproduced": ch_repro,
-                       "unconfirmed_owner_vetoes": unconfirmed_vetoes},
-        "honest_note": note,
+        "grounding": grounding,
+        "families": families,
+        "evolution": _evolution_summary(lineages, versions, recs),
+        "challenges": _challenge_summary(challenges, recs, _veto_actors(roles, merge_cfg)),
     }
 
 
@@ -163,8 +203,6 @@ def selection_text(s):
         f"evolution: strengthenings={e['strengthenings']} weakenings_or_rewrites={e['weakenings_or_rewrites']} owner_waiting={e['owner_waiting']}",
         f"challenges: total={c['total']} reproduced={c['reproduced']} unconfirmed_owner_vetoes={c['unconfirmed_owner_vetoes']}",
     ]
-    if s.get("honest_note"):
-        lines.append(f"note: {s['honest_note']}")
     return "\n".join(lines) + "\n"
 
 

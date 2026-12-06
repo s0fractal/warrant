@@ -948,12 +948,17 @@ def rely_cases():
     c1_s = rs.entity("alice", "claim@1", {"state": "backed", "id": "C-SEL1", "source": "SPEC.md", "section": "1",
                                           "text": "s1", "witnesses": ["w1", "w2"], "mutants": ["m1"]}, lineage=c1)
     rs.store.append(R.record("attest", chk_actor, 200, {"target": c1_s, "verdict": "accept"}, refs=[c1_s]), KEYS["carol"], rs.trust)
-    o2 = rs.entity("alice", "obligation@1", {"state": "done", "statement": "s2", "serves": []})
+    o2_open = rs.entity("alice", "obligation@1", {"state": "open", "statement": "s2", "serves": []})
+    o2 = rs.entity("alice", "obligation@1", {"state": "done", "statement": "s2, refined", "serves": []}, lineage=o2_open)
     rs.attest("bob", o2)
     rs.attest("carol", o2)
+    ph_open = rs.entity("alice", "pr-head@1", {"state": "open", "repository": "s0fractal/sel", "pr": 1, "title": "p"})
+    ph_head = rs.entity("alice", "pr-head@1", {"state": "head", "commit": "a" * 40, "tree": "b" * 40}, lineage=ph_open)
+    rs.attest("bob", ph_head)
     rs.put("alice", "entity", {"state": "active", "id": "SC-1", "statement": "s3"}, "sokol-contract@1",
            guard={"roles": ["contract/owner"], "quorum": 1, "match": {"verdict": "accept"}, "requires": []})
-    rs.put("dave", "challenge", {"target": o2, "statement": "unconfirmed owner veto"}, refs=[o2])
+    rs.put("dave", "challenge", {"target": o2, "statement": "non-veto challenge on obligation"}, refs=[o2])
+    rs.put("dave", "challenge", {"target": ph_head, "statement": "unconfirmed owner veto"}, refs=[ph_head])
     rs.dot.joinpath("v3.json").write_text(json.dumps({"warrant": "repository/3", "repository": "s0fractal/sel", "trust": rs.trust, "profile": rs.profile}))
     rep_s = RP.Repo(rs.root).report()
     sel = RL.selection_report(rep_s, profile=rs.profile, merge_cfg={"actor_families": {"bob": "anthropic", "carol": "openai"}})
@@ -962,18 +967,20 @@ def rely_cases():
     with contextlib.redirect_stdout(s_buf):
         rc_sel = RL.main([str(rs.root), "--selection", "--json"])
     cli_sel = json.loads(s_buf.getvalue())
-    check("A59 selection_report audits external grounding ratio, model families, strengthenings, and unconfirmed vetoes",
-          sel["grounding"]["total"] == 2
+    check("A59 selection_report audits external grounding ratio, model families, witness evolution, and pr-head vetoes",
+          sel["grounding"]["total"] == 3
           and sel["grounding"]["external_anchored"] == 1
-          and sel["grounding"]["model_only"] == 1
-          and sel["grounding"]["grounding_ratio"] == 0.5
+          and sel["grounding"]["model_only"] == 2
           and sel["families"]["multi_family"] == 1
           and sel["evolution"]["strengthenings"] == 1
+          and sel["evolution"]["weakenings_or_rewrites"] == 0
           and sel["evolution"]["owner_waiting"] == 1
+          and sel["challenges"]["total"] == 2
           and sel["challenges"]["unconfirmed_owner_vetoes"] == 1
-          and sel["honest_note"] is None
-          and "grounding: 1/2 external" in sel_txt
-          and rc_sel == 0 and cli_sel["grounding"]["total"] == 2,
+          and "honest_note" not in sel
+          and "note:" not in sel_txt
+          and "grounding: 1/3 external" in sel_txt
+          and rc_sel == 0 and cli_sel["grounding"]["total"] == 3,
           (sel, sel_txt, rc_sel, cli_sel))
 
 

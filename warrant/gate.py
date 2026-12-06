@@ -1323,19 +1323,54 @@ def reverted(root, commit, merge):
     return any(m[1] == merge for _, _, _, msg in first_parent(root, commit) for m in revert_lines(msg))
 
 
-def vetoed(b, rep, gh, k):
-    """Why the merge of brake `k` is vetoed, or None: the hold label on its pull request, or a challenge on its head
-    version by a holder of a veto role (counted or not)."""
+def vetoed(b, rep, gh, k, now=None, root=None):
+    """Why the merge of brake `k` is vetoed, or None: the hold label on its pull request, or an active challenge on its
+    head version by a holder of a veto role (counted or not; an unconfirmed veto expires after `fuse_hours`)."""
     if b.gate["hold_label"] in gh.pull(k["pr"])["labels"]:
         return f"the label {b.gate['hold_label']!r} on #{k['pr']}"
-    return veto_challenge(b, rep, k)
+    return veto_challenge(b, rep, k, now=now, root=root)
 
 
-def veto_challenge(b, rep, k):
-    """Why `rep` holds a veto of brake `k`'s merge: a challenge on its head version by a holder of a veto role, or None."""
+def _brake_tiers(root, b, k):
+    """Gate tier policies that govern the paths changed by brake `k`'s merge (or all configured tiers when `root` is None)."""
+    all_tiers = [b.gate[t] for t in TIERS if t in b.gate]
+    if root is None:
+        return all_tiers
+    try:
+        parents, _, _ = _commit(root, k["merge"])
+    except (Refused, subprocess.CalledProcessError):
+        return all_tiers
+    if len(parents) != 2:
+        return all_tiers
+    changed = changed_paths(root, parents[0], k["merge"]) or []
+    return [b.gate[t] for t in TIERS if t in b.gate and any(_listed(b.gate[t]["paths"], p) for p in changed)]
+
+
+def _veto_active_in_brake(b, k, tiers, c, x, rec, vetoers, now_ts):
+    if x["target"] != k["version"] or rec.get("actor") not in vetoers:
+        return False
+    if any(on == k["version"] and v == "reproduces" for on, v, _ in x.get("replays", ())):
+        return True
+    actor = rec.get("actor")
+    matching = [w for w in tiers if actor in b.holders(w["veto_role"])]
+    if not matching and not tiers and SOLO in b.gate and actor in b.holders(b.gate[SOLO]["veto_role"]):
+        matching = [b.gate[SOLO]]
+    if matching and all(FUSE_HOURS in w for w in matching):
+        fuse_h = max(w[FUSE_HOURS] for w in matching)
+        if now_ts - rec["at"] >= fuse_h * 3600:
+            return False
+    return True
+
+
+def veto_challenge(b, rep, k, now=None, root=None):
+    """Why `rep` holds an active veto of brake `k`'s merge: a non-expired (or replayer-reproduced) challenge on its
+    head version by a holder of a veto role, or None."""
     roles = {w["veto_role"] for t, w in b.gate.items() if t in (*TIERS, SOLO)}
     vetoers = set().union(*(b.holders(r) for r in roles)) if roles else set()
-    veto = sorted(c for c, x in rep["challenges"].items() if x["target"] == k["version"] and rep["_recs"].get(c, {}).get("actor") in vetoers)
+    tiers = _brake_tiers(root, b, k)
+    now_ts = time.time() if now is None else now
+    veto = sorted(c for c, x in rep["challenges"].items()
+                  if _veto_active_in_brake(b, k, tiers, c, x, rep["_recs"].get(c, {}), vetoers, now_ts))
     return f"a challenge by {rep['_recs'][veto[0]]['actor']} on #{k['pr']}'s head version: {veto[0][:12]}" if veto else None
 
 
@@ -1348,7 +1383,7 @@ def timely_veto(root, b, k):
     if at is None:
         return None
     snap, _ = store_at(root, at)
-    return veto_challenge(b, assess_snapshot(b, snap), k)
+    return veto_challenge(b, assess_snapshot(b, snap), k, now=k["until"], root=root)
 
 
 LABEL_RETRY = 7 * 86400   # how long after its end a brake's hold label is still read: a failed revert retried
@@ -1613,15 +1648,15 @@ def _held(b, gh, k, now, held):
     return k["pr"] in held[0]
 
 
-def _ended_veto_seen(b, gh, rep, k, now, held):
+def _ended_veto_seen(b, gh, rep, k, now, held, root=None):
     """Whether an ended brake has a veto standing now: a veto challenge, or (recently ended) the hold label."""
-    return bool(veto_challenge(b, rep, k)) or _held(b, gh, k, now, held)
+    return bool(veto_challenge(b, rep, k, now=now, root=root)) or _held(b, gh, k, now, held)
 
 
 def _timely(root, b, gh, rep, k, now, held):
     """Why an ended brake's veto stood before its end and stands now (a challenge in the base by then, or the label put
     on by then), so a failed revert is retried; None otherwise."""
-    return ((veto_challenge(b, rep, k) and timely_veto(root, b, k))
+    return ((veto_challenge(b, rep, k, now=now, root=root) and timely_veto(root, b, k))
             or (_held(b, gh, k, now, held) and timely_label(b, gh, k)) or None)
 
 
@@ -1635,11 +1670,11 @@ def enforce_brakes(root, b, gh, found, now=None):
     out, now, held = [], time.time() if now is None else now, []
     for k in brakes(root, b.commit, now, open_only=False):
         ended = k["until"] <= now
-        if ended and not _ended_veto_seen(b, gh, rep, k, now, held):     # the cheap tests first: most were never vetoed
+        if ended and not _ended_veto_seen(b, gh, rep, k, now, held, root=root):     # the cheap tests first: most were never vetoed
             continue
         if reverted(root, b.commit, k["merge"]) or k["merge"] in pending:
             continue
-        why = _timely(root, b, gh, rep, k, now, held) if ended else vetoed(b, rep, gh, k)
+        why = _timely(root, b, gh, rep, k, now, held) if ended else vetoed(b, rep, gh, k, now=now, root=root)
         if why:
             out.append((k["pr"], open_revert(root, b, gh, k, why)))
     return out
