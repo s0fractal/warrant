@@ -18,8 +18,7 @@ the page's build within three hours of a change). The same command reads any rep
 ## Repository map (where to look first)
 - **Core protocol (~2,500 lines):** `warrant/{jcs,keys,records,shapes,store,engine,graph,anchor,verify}.py` (no imports from `warrant_agent/`, enforced by `tests/boundary_test.py`)
 - **Agent & remote interface:** `warrant_agent/{rely,anchor,remote,api,mcp_server}.py`
-- **Repository governance loop:** `warrant/{gate,review,claims,roadmap,board,drift}.py`
-- **Protocol extensions:** `warrant/{delegate,pact,witness,dream,pulse}.py` *(note: `grant@1`, `pact@1`, `store@1` currently carry 0 records across live stores)*
+- **Repository governance loop:** `warrant/{gate,review,claims,roadmap,drift}.py`
 
 ## AI-for-AI Ledger Reading Protocol (any `.warrant/` repo)
 - **Assessed state vs. projections:** Only the **assessed** work state of `.warrant/records.jsonl` — after evaluating schemas, guards, standing challenges, and effective lineage versions under the reader's `.warrant/v3.json` (trust keys, roles, quorums) — takes precedence over generated or narrative roadmap Markdown projections.

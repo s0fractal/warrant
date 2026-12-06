@@ -34,7 +34,13 @@ the publisher lists under `anchors` in its v3.json, each such store is read the 
 (warrant.anchor.against): when any names a record that is gone, or its blobs do not make the roots it signed, every
 lineage answered reads DO NOT RELY. A store that holds no anchor of this one, or cannot be read, is named, never read
 as holding; it changes no verdict. An anchor whose witness holds a key of this store's own trust is one account's word,
-and is named so."""
+and is named so.
+
+Each answered lineage also reports `reliance_basis`:
+    observed  --as ACTOR authored or accepted this standing version under the publisher's trust bindings
+    replayed  accepted by a G4 code-hashed checker (`checker sha256:<64 hex>`)
+    retold    accepted only by other non-checker actor(s)
+    none      not standing (WAITING, DO NOT RELY, SUPERSEDED, NOT A VERSION), broken anchor, or no counted acceptor"""
 import argparse
 import json
 from pathlib import Path
@@ -52,7 +58,33 @@ from .errors import AgentError
 
 GITHUB = re.compile(r"(?:https?://)?(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?"
                     r"(?:/tree/([A-Za-z0-9_./-]+?))?/?\Z")
+CHECKER_PREFIX = "checker sha256:"
+STANDING_VERDICTS = frozenset(("RELY", "RELY ON RECORDS", "NOT DONE"))
 MAX = 5
+
+
+def _is_checker_actor(actor):
+    """True iff `actor` is a G4 code-hashed checker (`checker sha256:<64 hex>`)."""
+    return isinstance(actor, str) and actor.startswith(CHECKER_PREFIX) and S.hex64(actor[len(CHECKER_PREFIX):])
+
+
+def reliance_basis(verdict_word, author, accepted_by, as_actor=None):
+    """Epistemic basis of a standing verdict:
+    - `observed`: `as_actor` matches the record's author or one of its acceptors;
+    - `replayed`: accepted by a G4 code-hashed checker (`checker sha256:<64 hex>`);
+    - `retold`:   accepted by one or more non-checker actors;
+    - `none`:     not standing (`WAITING`, `DO NOT RELY`, `SUPERSEDED`, `NOT A VERSION`) or no counted acceptor.
+    """
+    if verdict_word not in STANDING_VERDICTS:
+        return "none"
+    acc = [a for a in (accepted_by or ()) if isinstance(a, str)]
+    if as_actor and (author == as_actor or as_actor in acc):
+        return "observed"
+    if any(_is_checker_actor(a) for a in acc):
+        return "replayed"
+    if acc:
+        return "retold"
+    return "none"
 
 
 def is_id(text):
@@ -163,13 +195,16 @@ def _targets(rep, ids, roots, by_id):
     return targets
 
 
-def _row(t, cap, closed):
+def _row(t, cap, closed, as_actor=None):
     lin = cap.get("lineage") or {}
     word, why = (verdict(cap, closed.get(cap.get("schema"), ())) if lin
                  else ("NOT A VERSION", f"a {cap.get('kind', 'record')}, in no lineage"))
-    b = (cap.get("record") or {}).get("body") or {}
+    rec = cap.get("record") or {}
+    b = rec.get("body") or {}
+    accepted_by = (cap.get("guard") or {}).get("accepted_by", [])
     return {"verdict": word, "why": why, "version": t, "lineage": lin.get("root"), "schema": cap.get("schema"),
-            "state": lin.get("state"), "accepted_by": (cap.get("guard") or {}).get("accepted_by", []),
+            "state": lin.get("state"), "accepted_by": accepted_by,
+            "reliance_basis": reliance_basis(word, rec.get("actor"), accepted_by, as_actor),
             "statement": str(b.get("statement") or b.get("text") or b.get("title") or "")[:240],
             "challenges": sorted(cap.get("challenges") or {}), "grounded": (cap.get("grounded") or {}).get("grounded")}
 
@@ -234,17 +269,17 @@ def _open(url, limits=None, anchors=(), allow=frozenset()):
             "rows": anchored(ws, rep, snap, named, limits, allow)}
 
 
-def _ask(o, what):
+def _ask(o, what, as_actor=None):
     """{address, store, what, matched, answered: [...], anchored: [...]}: the verdict on each lineage `what` names."""
     ws, view, rep, rows = o["ws"], o["view"], o["rep"], o["rows"]
     ids = matches(view.recs, what)
     roots = _roots(rep, ids)
     targets = _targets(rep, ids, roots, is_id(what.strip().lower()))
     caps = api.context(RM._Cfg(ws), {"workspace": "remote", "targets": sorted(set(targets))[:64]})["targets"] if targets else {}
-    answered = [_row(t, caps.get(t) or {}, o["closed"]) for t in targets]
+    answered = [_row(t, caps.get(t) or {}, o["closed"], as_actor=as_actor) for t in targets]
     why = _broken(rows)
     if why:
-        answered = [dict(x, verdict="DO NOT RELY", why=why) for x in answered]
+        answered = [dict(x, verdict="DO NOT RELY", reliance_basis="none", why=why) for x in answered]
     return {"address": o["url"], "what": what, "matched": len(ids), "lineages": len(roots), "answered": answered,
             "anchored": rows,
             "store": {"snapshot": rep["snapshot"], "records": len(o["snap"].lines), "repository": ws.doc.get("repository"),
@@ -252,9 +287,9 @@ def _ask(o, what):
                       "sources_not_read": ws.sources_not_read, "rules": "the publisher's own (.warrant/v3.json)"}}
 
 
-def answer(url, what, limits=None, anchors=(), allow=frozenset()):
+def answer(url, what, limits=None, anchors=(), allow=frozenset(), as_actor=None):
     """`_ask` of one question over the store at `url`."""
-    return _ask(_open(url, limits, anchors, allow), what)
+    return _ask(_open(url, limits, anchors, allow), what, as_actor=as_actor)
 
 
 RELEASE = re.compile(r"(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?\Z")
@@ -273,7 +308,7 @@ def release_key(version):
     return (tuple(nums), {"a": 0, "b": 1, "rc": 2, None: 3}[m[2]], int(m[3] or 0))
 
 
-def releases(url, package, limits=None, anchors=(), allow=frozenset()):
+def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=None):
     """{address, package, store, latest, releases: [...]}: `_ask` of every ref `PACKAGE==VERSION` the store's entities
     name exactly, newest first; `latest` is the newest of them. Read once (the published page, site/releases.txt, is
     this over the store at one commit)."""
@@ -284,9 +319,9 @@ def releases(url, package, limits=None, anchors=(), allow=frozenset()):
     order = sorted(refs, key=lambda n: release_key(n[len(head):]), reverse=True)
     rows = []
     for ref in order:
-        a = _ask(o, ref)
+        a = _ask(o, ref, as_actor=as_actor)
         rows.append({"ref": ref, "version": ref[len(head):], "answered": a["answered"], "lineages": a["lineages"]})
-    one = _ask(o, order[0]) if order else _ask(o, head)
+    one = _ask(o, order[0], as_actor=as_actor) if order else _ask(o, head, as_actor=as_actor)
     return {"address": url, "package": package, "store": one["store"], "anchored": one["anchored"],
             "latest": order[0][len(head):] if order else None, "releases": rows}
 
@@ -303,6 +338,9 @@ def releases_text(r, address):
     def who(x):
         acc = sorted({a for y in x["answered"] for a in y["accepted_by"]})
         return ("accepted by " + ", ".join(acc)) if acc else "accepted by no one"
+    def basis(x):
+        vals = sorted({y.get("reliance_basis") or "none" for y in x["answered"]})
+        return " / ".join(vals) if vals else "none"
     top = r["releases"][0]
     out = [f"{pkg} {r['latest']} (latest): {word(top)}, {who(top)}",
            f"  {top['answered'][0]['why'] if top['answered'] else ''}",
@@ -317,7 +355,7 @@ def releases_text(r, address):
            "", "every release, newest first:"]
     for x in r["releases"]:
         v = x["answered"][0]["version"][:12] if x["answered"] else "-"
-        out.append(f"  {x['version']:<10} {word(x):<16} {who(x)}; version {v}")
+        out.append(f"  {x['version']:<10} {word(x):<16} {who(x)}; version {v}; basis {basis(x)}")
     return "\n".join(out) + "\n"
 
 
@@ -334,6 +372,7 @@ def _lines(x):
     if x["lineage"]:
         out.append(f"  {x['schema']} {x['state']}; version {x['version'][:12]} of lineage {x['lineage'][:12]}"
                    + (f"; accepted by {', '.join(x['accepted_by'])}" if x["accepted_by"] else "")
+                   + (f"; basis: {x['reliance_basis']}" if x.get("reliance_basis") else "")
                    + ("" if x["grounded"] in (None, True) else "; NOT grounded: something it rests on does not stand"))
     if x["challenges"]:
         out.append(f"  challenges on this version: {', '.join(c[:12] for c in x['challenges'])}")
@@ -392,6 +431,8 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--anchor", action="append", default=[], metavar="ADDRESS",
                     help="a store you chose that anchors this one (repeat); the publisher's v3.json `anchors` are read too")
+    ap.add_argument("--as", dest="as_actor", metavar="ACTOR",
+                    help="your actor name under the publisher's .warrant/v3.json trust bindings (marks locally authored/accepted standing records as basis=observed)")
     a = ap.parse_args(argv)
     try:
         if (a.what is None) == (a.releases is None):
@@ -399,12 +440,12 @@ def main(argv=None):
         _local_hint(a.address)
         url = RM._checked(address(a.address), set())
         if a.releases:
-            res = releases(url, a.releases, anchors=a.anchor)
+            res = releases(url, a.releases, anchors=a.anchor, as_actor=a.as_actor)
             sys.stdout.write(json.dumps(res, sort_keys=True, indent=1, ensure_ascii=False) + "\n" if a.json
                              else releases_text(res, a.address))
             top = res["releases"][0]["answered"] if res["releases"] else []
             return 0 if top and all(x["verdict"].startswith("RELY") for x in top) else (1 if top else 2)
-        res = answer(url, a.what, anchors=a.anchor)
+        res = answer(url, a.what, anchors=a.anchor, as_actor=a.as_actor)
     except AgentError as e:
         sys.stdout.write(json.dumps(e.to_json(), sort_keys=True) + "\n")
         return 2
