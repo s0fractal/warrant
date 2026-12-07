@@ -301,7 +301,8 @@ ours serves or computes any of it; `?base=URL` makes a page a link, `&l=ID` one 
   its bytes) or a hashed blob of a store read beside (`with=`), naming that address (a link to the reader there);
   `MISSING`, neither, on a full read; and `NOT_FETCHED`, the reader's own word, neither on a quick read, where no blob
   of this store was asked for (never `PRESENT` on bytes not hashed, never `MISSING` on a question not asked). There is
-  no `LOCATED`: the reader fetches whole stores and has no place that names an id without holding it. A store beside
+  no `LOCATED`: the reader fetches whole stores and has no place that names an id without holding it. Nor `DROPPED`: it
+  reads no Git history, so an id a store dropped reads `MISSING`. A store beside
   that could not be read is named (`unread`) on an answer that did not find the bytes, never guessed `RESOLVED`. The
   CLI prints `{resolve: {ids, refused, completeness: "UNATTESTED"}}`; a value that is not 64 lowercase hex is refused
   by name. The floor summary counts every cited id by its word (`cited`); the rest of the summary is as before.

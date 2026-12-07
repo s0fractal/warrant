@@ -2732,6 +2732,46 @@ def resolve_cases():
           and first_calls == 2 and ident_other is None and after_trust_calls == 3,
           (first_calls, after_trust_calls, ident_other, ids_cached))
 
+def dropped_cases():
+    """Obligation 7980ec05: an id a store cited and later dropped reads DROPPED, with the commit that dropped it, not
+    MISSING, when its clone's history still holds its bytes; an id no history held stays MISSING."""
+    from warrant import home as H
+    from warrant import resolve as RS
+    d = Repo(name="s0fractal/d", git_init=True)
+    gone = d.entity("alice", "obligation@1", {"state": "open", "statement": "later dropped", "serves": []})
+    data = b"a blob the store later dropped"
+    blob = d.blob(data)
+    d.entity("alice", "goal@1", {"state": "open", "key": "Q1", "text": "cites"}, refs=[gone, blob, "ef" * 32])
+    d.commit("held")
+    rec = d.dot / "records.jsonl"
+    kept = [ln for ln in rec.read_text().splitlines()
+            if RS.R.rid(json.loads(ln)["record"]) != gone]
+    rec.write_text("\n".join(kept) + "\n")
+    (d.dot / "blobs" / blob).unlink()
+    dropped_in = d.commit("drop a record and a blob")
+    doc = H.add_repository(H.empty(), str(d.root), "d")
+    by = {r["id"]: r for r in RS.answer(doc)["rows"]}
+    check("RV8 an id its store cited and later dropped reads DROPPED, naming the commit that dropped it (a record line "
+          "removed from records.jsonl, a blob deleted), its bytes hashed to the name; an id no history held stays MISSING "
+          "(obligation 7980ec05)",
+          by.get(gone, {}).get("state") == "DROPPED" and by.get(blob, {}).get("state") == "DROPPED"
+          and by[gone]["where"] == f"git:d:{dropped_in}:.warrant/records.jsonl"
+          and by[blob]["where"] == f"git:d:{dropped_in}:.warrant/blobs/{blob}"
+          and by.get("ef" * 32, {}).get("state") == "MISSING",
+          by)
+    forged = "12" * 32
+    (d.dot / "blobs" / forged).write_bytes(b"bytes that are not 1212...")
+    d.commit("a blob under a name its bytes do not hash to")
+    (d.dot / "blobs" / forged).unlink()
+    d.commit("drop it")
+    try:
+        RS.answer(doc, [forged])
+        refused = None
+    except RS.Mismatch as e:
+        refused = str(e)
+    check("RV9 a dropped blob whose bytes in history do not hash to its name is refused (BYTES_MISMATCH), never DROPPED",
+          refused is not None and "does not hash" in refused, refused)
+
 def voices_cases():
     """W4's stranger path in the core command: `warrant init --voices` and `warrant say`, with nothing but the package."""
     from warrant import commons as CM
@@ -3883,6 +3923,7 @@ if __name__ == "__main__":
         cli_view_binding_cases,
         narrow_cases,
         resolve_cases,
+        dropped_cases,
         harness_cases,
         asked_cases,
     ]))
