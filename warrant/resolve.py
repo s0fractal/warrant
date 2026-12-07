@@ -5,12 +5,16 @@
               object of a registered clone's Git: a cell or atom of a minds chain (refs/vars/heads/*: cas/cells/xx/...,
               cas/atoms/xx/..., named by the sha256 of their bytes);
     LOCATED   a place is known to name it, but its bytes are not here (a tree lists the path, the object is absent);
-    MISSING   none of the above.
+    DROPPED   a store dropped it: its bytes are in a registered clone's Git history of that store (a line removed from
+              records.jsonl, a file deleted from blobs/), hashed to the name, and not at the clone's HEAD; `where`
+              names the commit that dropped it. It says where the bytes were, not why: a retirement and a rewrite read
+              alike;
+    MISSING   none of the above: no store holds it and no registered clone's history of a store ever did.
 
 Where the bytes are is not whether they changed: freshness is `drift`'s, and nothing here says anything about it.
 Bytes that do not hash to their name are a refusal (BYTES_MISMATCH), never MISSING: a transport is not trusted. Nothing
-of a repository is executed or written: the stores are read as data, a clone through `git cat-file`, `ls-tree` and
-`for-each-ref`. The answer carries `root` (every store's snapshot and every Git tip read) and `lens` (the code and the
+of a repository is executed or written: the stores are read as data, a clone through `git cat-file`, `ls-tree`,
+`for-each-ref` and `log`. The answer carries `root` (every store's snapshot and every Git tip read) and `lens` (the code and the
 query), as `across` does. Each store's `identities` entry is the root of its one self-signed rules@1 lineage
 (warrant.graph.identity), or None: a store's `repository` string is one it gives itself, and another can copy it.
 
@@ -31,7 +35,7 @@ from .pins import git
 from .store import Store
 
 FORMAT = "resolve/1"
-STATES = ("PRESENT", "RESOLVED", "LOCATED", "MISSING")
+STATES = ("PRESENT", "RESOLVED", "LOCATED", "DROPPED", "MISSING")
 GIT_PLACES = ("cas/cells", "cas/atoms")           # a minds chain's content-addressed objects, by the sha256 of their bytes
 # Standard VARS-1 cell schema hashes (minds verify/minds_verify.py H_SCHEMA).
 MINDS_SCHEMAS = {
@@ -95,6 +99,9 @@ class Place:
             rows = []
         self.tips = dict(reversed(r.split(" ", 1)) for r in rows if " " in r)
         self.cell_schemas = {}
+        rel = os.path.relpath(os.path.realpath(store_path), os.path.realpath(self.path))
+        self.store_rel = None if rel == ".." or rel.startswith(".." + os.sep) else rel
+        self._dropped_records = None
 
     def holds(self, i):
         return i in self.snap.lines or i in self.snap.blobs
@@ -138,6 +145,51 @@ class Place:
         return None
 
 
+    def dropped(self, i):
+        """("DROPPED", where) of `i` when this clone's history of its store held it and its HEAD does not, or None.
+
+        A record: the newest commit of HEAD's history whose diff of records.jsonl removes a line whose record has the id
+        `i` (each removed line's id is computed from its bytes, so it is `i`'s bytes by construction). A blob: the newest
+        commit that deleted blobs/`i`, its bytes read from that commit's parent and hashed to the name, or refused. Only
+        HEAD's history, as a store is read from the checkout; a removal made only in a merge's resolution is not seen."""
+        if self.store_rel is None or self.holds(i):
+            return None
+        base = "" if self.store_rel == "." else self.store_rel + "/"
+        if self._dropped_records is None:
+            self._dropped_records = self._removed_lines(base + "records.jsonl")
+        if i in self._dropped_records:
+            return "DROPPED", self._dropped_records[i]
+        path = f"{base}blobs/{i}"
+        try:
+            commit = git(self.path, "log", "--diff-filter=D", "--format=%H", "-n", "1", "HEAD", "--", path)
+            data = git(self.path, "cat-file", "blob", f"{commit}^:{path}", raw=True) if commit else None
+        except (subprocess.CalledProcessError, OSError):
+            return None
+        if data is None:
+            return None
+        if _sha(data) != i:
+            raise Mismatch(f"git:{self.name}:{commit}^:{path} does not hash to its name")
+        return "DROPPED", f"git:{self.name}:{commit}:{path}"
+
+    def _removed_lines(self, path):
+        """{record id: where} of every record line HEAD's history removed from `path`, the newest removal of each."""
+        try:
+            log = git(self.path, "log", "-p", "--no-renames", "--no-color", "--format=commit %H", "HEAD", "--", path)
+        except (subprocess.CalledProcessError, OSError):
+            return {}
+        out, commit = {}, None
+        for line in log.splitlines():
+            if line.startswith("commit "):
+                commit = line[len("commit "):]
+            elif line.startswith("-{") and commit:
+                try:
+                    rid = R.rid(json.loads(line[1:])["record"])
+                except (ValueError, KeyError, TypeError):
+                    continue
+                out.setdefault(rid, f"git:{self.name}:{commit}:{path}")
+        return out
+
+
 def places(doc):
     out, unavailable = [], []
     for name, r in sorted(doc["repositories"].items()):
@@ -168,6 +220,10 @@ def state(i, home, others):
             return "RESOLVED", got[1]
     for p in [*home, *others]:
         got = p.in_git(i)
+        if got:
+            return got
+    for p in [*home, *others]:
+        got = p.dropped(i)
         if got:
             return got
     return "MISSING", None

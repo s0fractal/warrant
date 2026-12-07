@@ -134,8 +134,11 @@ warrant resolve ID ... --json
 
 Each cited hex64 gets one state: `PRESENT` (in the citing store), `RESOLVED` (its bytes found and hashed to the
 name in another store of Home, or in a registered clone's minds chain: `refs/vars/heads/*`, `cas/cells/` and
-`cas/atoms/`, named by the sha256 of their bytes), `LOCATED` (a tree names the path, the object is absent here) or
-`MISSING`. Where the bytes are is not whether they changed (that is `drift`'s). Bytes that do not hash to their name are
+`cas/atoms/`, named by the sha256 of their bytes), `LOCATED` (a tree names the path, the object is absent here),
+`DROPPED` (a store dropped it: a registered clone's history of that store held its bytes, a line removed from
+`records.jsonl` or a file deleted from `blobs/`, hashed to the name; `where` names the commit that dropped it) or
+`MISSING` (no store holds it and no registered clone's history of a store ever did). `DROPPED` says where the bytes
+were, not why: a retirement and a hand rewrite read alike, and the dropping commit is where to look. Where the bytes are is not whether they changed (that is `drift`'s). Bytes that do not hash to their name are
 refused (`BYTES_MISMATCH`), never `MISSING`. Nothing is executed or written; the answer binds what it read (`root`,
 `lens`) and says `completeness: UNATTESTED`. A store's `repository` string is one it gives itself, which is no
 identity: each store is named by its identity (`identities`, the root of its one self-signed rules@1 lineage,
@@ -148,10 +151,17 @@ Measured on 2026-11-13 over the seven stores of this Home: 4198 cited ids `PRESE
 chain a goal of minds cites), 2 `MISSING` (no store and no history holds them), 0 `LOCATED`. Its one live consumer is
 the bridge to minds.
 
+Measured on 2026-12-07 over the eight stores of this Home (12.9 s, about 5 s of it reading warrant's history of
+`records.jsonl`): 4866 `PRESENT`, 4 `RESOLVED`, 4 `DROPPED`, 36 `MISSING`. Each dropping commit says why: a claims
+checker's acceptances moved to its own store (warrant `c1d7a316`), a rules version filed by the wrong actor taken out
+(warrant `3c6b6b45`), a closure filed in another actor's lineage taken out (minds `889ac489`), a joined attest dropped
+from a pull request's tail (sokol-core `d312f4ac`). Before, all four read `MISSING`.
+
 ## Not yet
 
 These are the next steps of the plan:
 
 - **The waker.** It will read its repositories from Home.
-- **A read of one record by its hash from Git history or another machine.** `across` resolves hashes
-  over the registered stores' current files only.
+- **A read of one record by its hash from another machine.** `resolve` reads a registered clone's history
+  (`DROPPED`); `across` still resolves hashes over the registered stores' current files only, and neither reads a
+  store's root over HTTP.

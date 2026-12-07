@@ -6,6 +6,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant resolve`: `DROPPED`** (obligation 7980ec05). An id a store cited and later dropped reads `DROPPED`, naming
+  the commit that dropped it, when a registered clone's history of that store holds its bytes (a line removed from
+  `records.jsonl`, its id computed from the line; a file deleted from `blobs/`, hashed to its name or refused as
+  `BYTES_MISMATCH`); before, it read `MISSING` like an id no store ever held. Over this Home, 4 of 40 `MISSING` were
+  dropped ids. HEAD's history only; a removal made only in a merge's resolution is not seen. RV8, RV9; T418-T420.
+
 - **`warrant roadmap reconcile [--days N] [--json]`**: where the plan and the merged work parted, as items a sweep
   decides: CLOSE (an open obligation a merged pull request serves), UNPLANNED (a pull request merged within the window
   serving no obligation), IDLE (an open obligation untouched for the window that no pull request serves), DEFERRED (a
