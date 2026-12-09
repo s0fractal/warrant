@@ -3881,6 +3881,138 @@ def schemas_due_cases():
           and due("bob", r2) == [], (after["schemas"], due("bob"), due("bob", r2)))
 
 
+def subscription_cases():
+    """Subscriptions as records (`store@1`, obligation da1c408c): sources, Home, across and resolve read signed
+    active ELIGIBLE `store@1` records of the reader's own store (never of a source), merging roles per rules@1
+    identity without duplicate copies."""
+    from warrant import across as AC
+    from warrant import gate as GT
+    from warrant import home as H
+    from warrant import resolve as RS
+    from warrant import subscriptions as SUB
+    from warrant_agent import api as AG
+    from warrant_agent.config import Config
+
+    def put_branch(main_repo, branch, side_repo):
+        git(main_repo.root, "checkout", "-q", "--orphan", branch)
+        git(main_repo.root, "rm", "-rqf", "--cached", "--ignore-unmatch", ".")
+        (main_repo.root / ".warrant").mkdir(exist_ok=True)
+        keep = main_repo.dot / "records.jsonl"
+        mine = keep.read_bytes()
+        keep.write_bytes(side_repo.dot.joinpath("records.jsonl").read_bytes())
+        git(main_repo.root, "add", ".warrant/records.jsonl")
+        git(main_repo.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", branch)
+        git(main_repo.root, "checkout", "-q", "-f", "master")
+        keep.write_bytes(mine)
+
+    # SB1 + SB2 + SB3: store@1 source subscription, challenged/retired exclusion, and source non-transitivity
+    r = Repo(git_init=True)
+    r.attest("alice", r.put("bob", "schema", GT.RULES_SCHEMA))
+    r.attest("alice", r.put("bob", "schema", SUB.STORE_SCHEMA))
+    r.put("alice", "entity", {**json.loads((r.dot / "v3.json").read_text()), "state": "in force"}, GT.RULES)
+    o = r.entity("alice", "obligation@1", {"state": "open", "statement": "subscribed goal", "serves": []})
+    d = r.entity("alice", "obligation@1", {"state": "done", "statement": "subscribed goal", "serves": []}, lineage=o)
+    r.commit("base")
+
+    # Side store holding bob's acceptance (allowed actor) + eve's noise + a tricky store@1 record pointing elsewhere
+    hidden_side = Repo()
+    secret_acc = hidden_side.put("bob", "attest", {"target": d, "verdict": "accept"}, refs=[d])
+    put_branch(r, "stores/hidden", hidden_side)
+
+    side = Repo()
+    side.attest("alice", side.put("bob", "schema", SUB.STORE_SCHEMA))
+    acc = side.put("bob", "attest", {"target": d, "verdict": "accept"}, refs=[d])
+    noise = side.entity("eve", "obligation@1", {"state": "open", "statement": "eve noise", "serves": []})
+    side.put("bob", "entity", {
+        "state": "active", "identity": "a" * 64, "where": ["refs/heads/stores/hidden"],
+        "roles": ["roadmap/acceptor"], "name": "hidden", "actors": ["bob"],
+    }, SUB.SCHEMA, refs=["a" * 64])
+    put_branch(r, "stores/bob", side)
+
+    # Without sources.json or store@1, obligation is open
+    before = RP.Repo(r.root).report()
+    sub = r.put("alice", "entity", {
+        "state": "active", "identity": "b" * 64, "where": ["refs/heads/stores/bob"],
+        "roles": ["roadmap/acceptor"], "name": "bob-src", "actors": ["bob"],
+    }, SUB.SCHEMA, refs=["b" * 64])
+    after = RP.Repo(r.root).report()
+    cfg = Config({"agent_api": "warrant-agent/3", "workspaces": {"w": {"repo": str(r.root), "operations": ["context"]}}})
+    ctx = AG.call(cfg, "context", {"workspace": "w", "targets": [d]}).get("ok", {}).get("targets", {}).get(d, {})
+    check("SB1 active ELIGIBLE store@1 subscription loads declared-actor source records across Repo and agent context",
+          before["lineages"][o]["state"] == "open"
+          and after["lineages"][o]["state"] == "done"
+          and acc in after["_recs"] and noise not in after["_recs"]
+          and (ctx.get("lineage") or {}).get("state") == "done",
+          (before["lineages"][o], after["lineages"][o], ctx))
+
+    # SB3: tricky store@1 inside stores/bob must never be followed to stores/hidden
+    side2 = Repo()
+    side2.attest("alice", side2.put("bob", "schema", SUB.STORE_SCHEMA))
+    side2.put("bob", "entity", {
+        "state": "active", "identity": "c" * 64, "where": ["refs/heads/stores/hidden"],
+        "roles": ["roadmap/acceptor"], "name": "hidden2", "actors": ["bob"],
+    }, SUB.SCHEMA, refs=["c" * 64])
+    put_branch(r, "stores/chain", side2)
+    r.put("alice", "entity", {
+        "state": "active", "identity": "c" * 64, "where": ["refs/heads/stores/chain"],
+        "roles": ["roadmap/acceptor"], "name": "chain-src", "actors": ["bob"],
+    }, SUB.SCHEMA, refs=["c" * 64])
+    rep_chain = RP.Repo(r.root).report()
+    check("SB3 a source cannot declare sources: store@1 records inside a source branch are never followed",
+          secret_acc not in rep_chain["_recs"], sorted(rep_chain["_recs"]))
+
+    # SB2: challenging the store@1 record (reproduced by replayer) withdraws the source; retiring another does too
+    chal = r.put("bob", "challenge", {"target": sub, "statement": "revoke subscription"}, refs=[sub])
+    r.put("carol", "attest", {"target": chal, "verdict": "reproduces", "on": sub}, refs=[chal, sub])
+    after_chal = RP.Repo(r.root).report()
+    sub2 = r.put("alice", "entity", {
+        "state": "active", "identity": "d" * 64, "where": ["refs/heads/stores/bob"],
+        "roles": ["roadmap/acceptor"], "name": "bob-src2", "actors": ["bob"],
+    }, SUB.SCHEMA, refs=["d" * 64])
+    r.put("alice", "entity", {
+        "state": "retired", "identity": "d" * 64, "where": ["refs/heads/stores/bob"],
+        "roles": ["roadmap/acceptor"], "name": "bob-src2", "actors": ["bob"],
+    }, SUB.SCHEMA, lineage=sub2, refs=["d" * 64])
+    after_ret = RP.Repo(r.root).report()
+    check("SB2 challenged or retired store@1 subscriptions are ignored by sources",
+          acc not in after_chal["_recs"] and acc not in after_ret["_recs"],
+          (acc in after_chal["_recs"], acc in after_ret["_recs"]))
+
+    # SB4: Home, across and resolve read store@1 from the reader's own store, merging roles per rules@1 identity
+    target = Repo(git_init=True)
+    target.attest("alice", target.put("bob", "schema", GT.RULES_SCHEMA))
+    t_ident = target.put("alice", "entity", {**json.loads((target.dot / "v3.json").read_text()), "state": "in force"}, GT.RULES)
+    cited_rec = target.entity("alice", "obligation@1", {"state": "open", "statement": "held in target", "serves": []})
+    target.commit("target")
+
+    reader = Repo(git_init=True)
+    reader.attest("alice", reader.put("bob", "schema", GT.RULES_SCHEMA))
+    reader.attest("alice", reader.put("bob", "schema", SUB.STORE_SCHEMA))
+    reader.put("alice", "entity", {**json.loads((reader.dot / "v3.json").read_text()), "state": "in force"}, GT.RULES)
+    reader.entity("alice", "obligation@1", {"state": "open", "statement": "cites target", "serves": []}, refs=[cited_rec])
+    reader.put("alice", "entity", {
+        "state": "active", "identity": t_ident, "where": [str(target.root)],
+        "roles": ["replayer"], "name": "target-one",
+    }, SUB.SCHEMA, refs=[t_ident])
+    reader.put("alice", "entity", {
+        "state": "active", "identity": t_ident, "where": [str(target.root)],
+        "roles": ["roadmap/acceptor"], "name": "target-two",
+    }, SUB.SCHEMA, refs=[t_ident])
+    reader.commit("reader")
+
+    home_doc = H.add_repository(H.empty(), str(reader.root), name="reader")
+    listed = H.listing(home_doc, store_root=reader.root)
+    target_rows = [row for row in listed if row.get("identity") == t_ident]
+    res_ans = RS.answer(home_doc, store_root=reader.root)
+    acr_ans = AC.answer(AC.home_readings(home_doc, store_root=reader.root), {"query": "open"})
+    check("SB4 Home, across and resolve read store@1 from the reader's own store, merging roles under one rules@1 identity",
+          len(target_rows) == 1
+          and target_rows[0].get("roles") == ["replayer", "roadmap/acceptor"]
+          and any(row["id"] == cited_rec and row["state"] == "RESOLVED" for row in res_ans["rows"])
+          and any(node["id"] == cited_rec for node in acr_ans["nodes"]),
+          (target_rows, res_ans["rows"], acr_ans["nodes"]))
+
+
 if __name__ == "__main__":
     sys.exit(run_sections([
         claims_cases,
@@ -3926,4 +4058,5 @@ if __name__ == "__main__":
         dropped_cases,
         harness_cases,
         asked_cases,
+        subscription_cases,
     ]))

@@ -16,7 +16,8 @@ from pathlib import Path
 
 from . import keys as K
 from . import shapes as S
-from .store import Refused, confined, dot_of, read_inside
+from . import subscriptions as SUB
+from .store import Refused, Store, confined, dot_of, read_inside
 
 FORMAT = "warrant-home/1"
 NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}\Z")        # a repository's handle, as the agent interface's workspaces
@@ -217,11 +218,83 @@ def identity_of(store_path, trust, profile, *, snap=None):
     return ident
 
 
-def listing(doc):
+def subscriptions_of(store_root):
+    """Per-`identity` `store@1` subscriptions read ONLY from `store_root`'s own store under its v3.json."""
+    real = os.path.realpath(os.path.expanduser(store_root))
+    trust, profile, _ = receiver(real)
+    snap = Store(dot_of(real)).snapshot()
+    return SUB.home_entries_from_store(snap, trust, profile)
+
+
+def _known_identities_and_paths(doc):
+    idents, paths = set(), set()
+    for name, r in doc["repositories"].items():
+        p = os.path.realpath(os.path.expanduser(r["path"]))
+        paths.add(p)
+        try:
+            trust, profile, _ = receiver(p)
+            ident = identity_of(store_of(doc, name), trust, profile)
+            if ident:
+                idents.add(ident)
+        except Exception:  # NOSONAR S112: unreadable home entries stay ignored when deduping
+            continue
+    return idents, paths
+
+
+def _pick_home_path(paths, existing_paths):
+    for p in paths:
+        if p in existing_paths:
+            return None
+        try:
+            receiver(p)
+        except (OSError, ValueError, Refused):
+            continue
+        return p
+    return None
+
+
+def _unique_sub_name(entry, ident, used):
+    raw = entry.get("name") or f"store-{ident[:12]}"
+    base = re.sub(r"[^a-z0-9_.-]", "-", raw.lower()).lstrip("-_.") or f"store-{ident[:12]}"
+    base = base[:63]
+    name = base
+    while name in used:
+        suffix = f"-{len(used) + 1}"
+        name = f"{base[:63 - len(suffix)]}{suffix}"
+    used.add(name)
+    return name
+
+
+def with_store(doc, store_root=None):
+    """`(merged_doc, subs_by_identity)`: extend Home `doc` with `store@1` subscriptions from `store_root`'s
+    own store, deduplicated by `rules@1` identity and path so one store is read without copies."""
+    if not store_root:
+        return doc, {}
+    subs = subscriptions_of(store_root)
+    if not subs:
+        return doc, {}
+    merged = dict(doc, repositories=dict(doc["repositories"]))
+    idents, paths = _known_identities_and_paths(merged)
+    used_names = set(merged["repositories"])
+    for ident, entry in sorted(subs.items()):
+        if ident in idents:
+            continue
+        p = _pick_home_path(entry["paths"], paths)
+        if not p:
+            continue
+        name = _unique_sub_name(entry, ident, used_names)
+        merged["repositories"][name] = {"path": p}
+        idents.add(ident)
+        paths.add(p)
+    return merged, subs
+
+
+def listing(doc, store_root=None):
     """One row per registered repository: where it is, the repository its v3.json names, its store's identity (the root
     of its one self-signed rules@1 lineage, or None), how many record lines its store holds, and its signer with whether
     that repository's trust binds the identity's key to it. Rows of one identity name each other under `same`: one
     store registered at two places, whatever each calls itself (obligation ec6d1ebe)."""
+    doc, subs = with_store(doc, store_root)
     rows = []
     for name, r in sorted(doc["repositories"].items()):
         p = os.path.expanduser(r["path"])
@@ -232,6 +305,8 @@ def listing(doc):
             row.update(repository=repository, records=sum(1 for _ in f.open("rb")) if f.is_file() else 0,
                        bound=None if not r.get("signer") else doc["identities"][r["signer"]]["public"] in trust["keys"].get(r["signer"], []))
             row["identity"] = identity_of(store_of(doc, name), trust, profile)
+            if row["identity"] in subs:
+                row["roles"] = list(subs[row["identity"]]["roles"])
         except (OSError, ValueError) as e:
             row["problem"] = f"{type(e).__name__}: {e}"
         except Exception as e:           # NOSONAR S112: the engine refusing a store names it, and leaves the other rows

@@ -22,6 +22,7 @@ import subprocess
 from pathlib import Path
 
 from . import shapes as S
+from . import subscriptions as SUB
 from .store import Snapshot, read_inside
 
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}\Z")
@@ -105,11 +106,32 @@ def read(root, source):
     return commit, mine, _blobs(root, commit), len(lines) - len(mine)
 
 
-def with_sources(root, snap, doc):
+def _merge_sources(doc_srcs, sub_srcs):
+    """Combine `sources.json` and active `store@1` source declarations without duplicating `(ref, actors)` or names."""
+    out = list(doc_srcs)
+    seen = {(s["ref"], tuple(sorted(s["actors"]))) for s in out}
+    names = {s["name"] for s in out}
+    for s in sub_srcs:
+        key = (s["ref"], tuple(sorted(s["actors"])))
+        if key in seen:
+            continue
+        seen.add(key)
+        name = s["name"]
+        if name in names:
+            name = f"{name[:50]}-{len(names) + 1}"
+        names.add(name)
+        out.append(dict(s, name=name))
+    return out
+
+
+def with_sources(root, snap, doc, *, trust=None, profile=None):
     """(snapshot, sources read) of the repository at `root`: `snap` (its own store) with each declared source's
     records by its actors and its blobs, one snapshot in canonical order; and per source {name, ref, commit, records,
-    left_out} (commit None: the ref is not in this clone). With no source declared, `snap` itself."""
+    left_out} (commit None: the ref is not in this clone). When `trust` and `profile` are passed, active ELIGIBLE
+    `store@1` records in `snap` itself (never from any loaded source) are read beside `sources.json`."""
     srcs = declared(doc)
+    if trust is not None and profile is not None:
+        srcs = _merge_sources(srcs, SUB.sources_from_store(snap, trust, profile))
     if not srcs:
         return snap, []
     lines, blobs, info = set(snap.raw), dict(snap.blobs), []

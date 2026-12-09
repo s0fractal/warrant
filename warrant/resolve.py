@@ -190,7 +190,8 @@ class Place:
         return out
 
 
-def places(doc):
+def places(doc, store_root=None):
+    doc, _ = H.with_store(doc, store_root)
     out, unavailable = [], []
     for name, r in sorted(doc["repositories"].items()):
         try:
@@ -229,10 +230,10 @@ def state(i, home, others):
     return "MISSING", None
 
 
-def answer(doc, ids=None):
-    """The resolve/1 answer over Home `doc`: for `ids`, each id's state; else each id a store cites that it does not
-    hold, with the counts of every state over all cited ids."""
-    ps, unavailable = places(doc)
+def answer(doc, ids=None, store_root=None):
+    """The resolve/1 answer over Home `doc` (extended by `store@1` subscriptions from `store_root` when given):
+    for `ids`, each id's state; else each id a store cites that it does not hold, with counts of every state."""
+    ps, unavailable = places(doc, store_root=store_root)
     rows, counts = [], dict.fromkeys(STATES, 0)
     def _row(i, s, where, cited_by):
         row = {"id": i, "state": s, "where": where, "cited_by": cited_by}
@@ -266,6 +267,7 @@ def answer(doc, ids=None):
 def run(argv=None):
     ap = argparse.ArgumentParser(prog="warrant resolve", description=__doc__.split("\n\n")[0])
     ap.add_argument("ids", nargs="*")
+    ap.add_argument("--store", help="the reader's own repository holding signed store@1 subscriptions")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     bad = [i for i in a.ids if not S.hex64(i)]
@@ -273,7 +275,7 @@ def run(argv=None):
         print(f"REFUSED not a record or blob id: {bad[0][:80]!r}", file=sys.stderr)
         return 2
     try:
-        out = answer(H.load(), a.ids)
+        out = answer(H.load(), a.ids, store_root=a.store)
     except Mismatch as e:
         print(f"REFUSED BYTES_MISMATCH {e}", file=sys.stderr)
         return 2
