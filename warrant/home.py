@@ -247,7 +247,7 @@ def _pick_home_path(paths, existing_paths):
             return None
         try:
             receiver(p)
-        except (OSError, ValueError, Refused):
+        except (OSError, ValueError):
             continue
         return p
     return None
