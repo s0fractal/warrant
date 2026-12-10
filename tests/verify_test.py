@@ -1395,6 +1395,107 @@ def pins_predicate_cases():
           ({L[:12]: (rel(va, L), rel(vs, L), want[L]) for L in want}, rel(la, c), rel(ls, c), rel(lc, c), ls.get("err")))
 
 
+def public_anchor_cases():
+    """External public-log anchoring (`public-anchor@1`, obligation 044f79ca item 4): offline OpenTimestamps v1
+    verification, proof blob integrity checks, and calendar stamping."""
+    import hashlib
+    import http.server
+    import threading
+    from warrant import gate as GT
+    from warrant import merkle as M
+    from warrant import public_anchor as PA
+    from warrant_agent import public_anchor as APA
+
+    digest = hashlib.sha256(b"warrant-records-root-sample").hexdigest()
+    salt = b"\x01\x02\x03\x04"
+    cal_uri = b"https://a.pool.opentimestamps.org"
+    pending_att = PA.TAG_PENDING + PA.encode_varbytes(PA.encode_varbytes(cal_uri))
+    btc_att = PA.TAG_BITCOIN + PA.encode_varbytes(PA.encode_varint(880_001))
+    # Fork: branch 1 appends salt, hashes SHA-256, pending attestation; branch 2 prepends salt, bitcoin attestation.
+    fork_ops = (
+        bytes([PA.OP_FORK, PA.OP_APPEND]) + PA.encode_varbytes(salt) + bytes([PA.OP_SHA256, PA.OP_ATTEST]) + pending_att
+        + bytes([PA.OP_PREPEND]) + PA.encode_varbytes(salt) + bytes([PA.OP_ATTEST]) + btc_att
+    )
+    ots = PA.build_ots_file(digest, fork_ops)
+    ver = PA.verify_ots_proof(digest, ots)
+    want_pending_commit = hashlib.sha256(bytes.fromhex(digest) + salt).hexdigest()
+    want_btc_commit = (salt + bytes.fromhex(digest)).hex()
+    check("PA1 verify_ots_proof evaluates forked append/prepend/sha256 Merkle paths offline and extracts pending & bitcoin attestations",
+          ver["ok"] is True and ver["digest"] == digest
+          and ver["pending"] == [{"calendar": "https://a.pool.opentimestamps.org", "commitment": want_pending_commit}]
+          and ver["bitcoin"] == [{"height": 880_001, "merkle_root": want_btc_commit}],
+          ver)
+
+    bad_cases = [
+        ("wrong magic", b"NOT_OTS" + ots[7:]),
+        ("wrong version", PA.OTS_MAGIC + b"\x02" + ots[len(PA.OTS_MAGIC) + 1:]),
+        ("wrong initial digest", PA.OTS_MAGIC + b"\x01\x08" + b"\x00" * 32 + fork_ops),
+        ("trailing bytes", ots + b"\x00"),
+        ("truncated", ots[:-4]),
+        ("unsupported op", PA.OTS_MAGIC + b"\x01\x08" + bytes.fromhex(digest) + b"\x99"),
+        ("excessive size", b"\x00" * (PA.MAX_PROOF_BYTES + 1)),
+    ]
+    rejected = []
+    for label, blob in bad_cases:
+        try:
+            PA.verify_ots_proof(digest, blob)
+            rejected.append((label, False))
+        except PA.ProofError:
+            rejected.append((label, True))
+    check("PA2 verify_ots_proof refuses bad magic, wrong version/digest, trailing or truncated bytes, unknown ops, and oversize proofs",
+          all(ok for _, ok in rejected), rejected)
+
+    # PA3: record_anchor + check() inside a repository store with rules@1 + public-anchor@1 schemas
+    r = Repo(git_init=True)
+    r.attest("bob", r.put("alice", "schema", GT.RULES_SCHEMA))
+    r.attest("bob", r.put("alice", "schema", PA.SCHEMA))
+    r.put("alice", "entity", {**json.loads((r.dot / "v3.json").read_text()), "state": "in force"}, GT.RULES)
+    r.commit("rules")
+    root_now = M.roots(r.store.snapshot())["records"]
+    simple_ops = bytes([PA.OP_ATTEST]) + PA.TAG_PENDING + PA.encode_varbytes(PA.encode_varbytes(cal_uri))
+    good_ots = PA.build_ots_file(root_now, simple_ops)
+    try:
+        PA.record_anchor(RP.Repo(r.root), "alice", KEYS["alice"], ots)
+        wrong_root_refused = False
+    except RP.Failed as e:
+        wrong_root_refused = e.code == "PUBLIC_ANCHOR_INVALID"
+    rec_id = PA.record_anchor(RP.Repo(r.root), "alice", KEYS["alice"], good_ots)
+    chk_ok = PA.check(RP.Repo(r.root))
+    # Delete proof blob on disk -> check detects missing/unverifiable proof offline
+    proof_hash = RP.Repo(r.root).report()["_recs"][rec_id]["body"]["proof"]
+    (r.dot / "blobs" / proof_hash).unlink()
+    chk_bad = PA.check(RP.Repo(r.root))
+    check("PA3 record_anchor verifies proof against current records root before filing, stores blob, and check detects missing proofs",
+          wrong_root_refused and chk_ok["holds"] is True
+          and chk_ok["anchors"][0]["records"] == root_now
+          and chk_ok["anchors"][0]["matches_current"] is False
+          and chk_bad["holds"] is False and bool(chk_bad["anchors"][0]["problem"]),
+          (wrong_root_refused, chk_ok, chk_bad))
+
+    # PA4: warrant_agent.public_anchor.stamp_digest against local mock calendar server
+    class _CalHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            ln = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(ln)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(bytes([PA.OP_ATTEST]) + PA.TAG_PENDING + PA.encode_varbytes(PA.encode_varbytes(cal_uri)) if len(body) == 32 else b"bad")
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _CalHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        res = APA.stamp_digest(root_now, calendars=[f"http://127.0.0.1:{srv.server_address[1]}"])
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    check("PA4 warrant_agent.public_anchor submits 32-byte root, wraps response into verified v1 .ots, and reports bytes & latency",
+          res["verified"]["ok"] and len(res["ots_bytes"]) > len(PA.OTS_MAGIC) and res["elapsed_ms"] >= 0,
+          res)
+
+
 def refused_code(fn):
     try:
         fn()
@@ -1415,6 +1516,7 @@ def main():
         merkle_cases()
         witness_cases()
         anchor_cases()
+        public_anchor_cases()
         anchor_rely_cases()
         anchor_address_cases()
         anchor_init_cases()
