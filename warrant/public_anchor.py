@@ -5,6 +5,7 @@ so external witnesses and readers do not rely on GitHub account custody alone. T
 OpenTimestamps v1 `.ots` proofs completely offline with stdlib hashlib only (zero network imports in `warrant/`)."""
 import argparse
 import hashlib
+import os
 import sys
 
 from . import graph as G
@@ -13,6 +14,7 @@ from . import records as R
 from . import shapes as S
 from .repo import Failed, Repo, dump, env_root, load_key, main
 from .snapshot import at_commit
+from .store import read_inside
 
 NAME = "public-anchor@1"
 SCHEMA = {
@@ -306,8 +308,7 @@ def run(argv=None):
         dump({"schema": repo.file(a.actor, load_key(a.key, root), [R.record("schema", a.actor, 0, SCHEMA)])[0]})
         return 0
     if a.cmd == "record":
-        from pathlib import Path
-        ots_bytes = Path(a.ots).read_bytes()
+        ots_bytes = read_inside(a.ots, os.getcwd())
         dump({"public_anchor": record_anchor(repo, a.actor, load_key(a.key, root), ots_bytes, commit=a.commit)})
         return 0
     out = check(repo)

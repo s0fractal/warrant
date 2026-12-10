@@ -6,7 +6,6 @@ import argparse
 import json
 import sys
 import time
-import urllib.error
 import urllib.request
 
 from warrant import merkle as M
@@ -22,7 +21,7 @@ DEFAULT_CALENDARS = (
 
 
 def _post_digest(calendar_url: str, digest_bytes: bytes, timeout: int, opener=urllib.request.urlopen) -> bytes:
-    if not (calendar_url.startswith("https://") or calendar_url.startswith("http://127.0.0.1")):
+    if not calendar_url.startswith(("https://", "http://127.0.0.1")):
         raise ValueError(f"calendar URL must be HTTPS: {calendar_url!r}")
     url = calendar_url.rstrip("/") + "/digest"
     req = urllib.request.Request(
@@ -53,7 +52,7 @@ def stamp_digest(digest_hex: str, calendars=DEFAULT_CALENDARS, timeout: int = 15
                 "elapsed_ms": elapsed_ms,
                 "verified": PA.verify_ots_proof(digest_hex, ots),
             }
-        except (OSError, ValueError, urllib.error.URLError) as e:
+        except (OSError, ValueError) as e:
             errors.append(f"{cal}: {e}")
     raise RuntimeError("all OpenTimestamps calendars failed: " + "; ".join(errors))
 
