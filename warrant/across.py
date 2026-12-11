@@ -398,14 +398,17 @@ def answer(readings, q, budget=BUDGET, adapter=None):
     return out
 
 
-def home_readings(doc):
-    """One Reading per repository of a Home; a repository whose operations leave out `graph` is named, not read."""
+def home_readings(doc, store_root=None):
+    """One Reading per repository of a Home (and active `store@1` subscriptions in `store_root` when given);
+    a repository whose operations leave out `graph` is named, not read."""
+    doc, _ = H.with_store(doc, store_root)
+
     def read(name, r):
         if "graph" not in r.get("operations", H.OPERATIONS):
             raise Refusal("NOT_PERMITTED", f"the operator did not permit `graph` for {name!r}")
         path = os.path.expanduser(r["path"])
-        snap = snapshot_of(Store(H.store_of(doc, name)))
-        snap, _ = SRC.with_sources(path, snap, SRC.config_doc(path))
         trust, profile, repository = H.receiver(path)
+        snap = snapshot_of(Store(H.store_of(doc, name)))
+        snap, _ = SRC.with_sources(path, snap, SRC.config_doc(path), trust=trust, profile=profile)
         return snap, trust, profile, repository
     return [Reading(name, lambda name=name, r=r: read(name, r), os.path.expanduser(r["path"])) for name, r in sorted(doc["repositories"].items())]
