@@ -966,8 +966,9 @@ def freshness_cases():
         shutil.copy(r.root / f, r2.root / f)
     L2 = claim(r2, id="V3-3-1")
     x = r2.commit("a claim")
-    put_as(r2, CL.CHECKER, {**{k: v for k, v in body.items() if k != "closure"}, "target": L2, "commit": x,
-                            "tree": git(r2.root, "rev-parse", f"{x}^{{tree}}")}, [L2])
+    put_as(r2, CL.CHECKER, {**{k: v for k, v in body.items() if k != "closure"},
+                            "files": P.resolve_files(body.get("files"), rep.get("_blobs")),
+                            "target": L2, "commit": x, "tree": git(r2.root, "rev-parse", f"{x}^{{tree}}")}, [L2])
     r2.commit("an acceptance whose files carry no closure rule")
     d, rel = gated(r2, L2)
     with contextlib.redirect_stdout(io.StringIO()):
@@ -4121,6 +4122,10 @@ def files_blob_cases():
           and d_stale_1.get("verdict") == "CHANGED" == d_stale_2.get("verdict") == d_goal_stale.get("verdict")
           and rel_stale_1 == D.STALE == rel_stale_2 == rel_goal_stale,
           (blob_files, files_ref, again, d_fresh_1, rel_fresh_1, verified_ok, missing_failed, d_stale_1, rel_stale_1, rel_goal_stale))
+def envelope_cases():
+    import envelope_test
+    for fn in envelope_test.SECTIONS:
+        fn()
 
 
 if __name__ == "__main__":
@@ -4170,4 +4175,5 @@ if __name__ == "__main__":
         asked_cases,
         subscription_cases,
         files_blob_cases,
+        envelope_cases,
     ]))

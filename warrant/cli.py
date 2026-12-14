@@ -26,6 +26,7 @@ from . import across as A
 from . import bootstrap as B
 from . import chains as CH
 from . import engine as E
+from . import envelope as EV
 from . import sources as SRC
 from . import graph as G
 from . import home as H
@@ -182,6 +183,7 @@ HELP = {
     "status": "where the store stands, in a few lines (--actor A: what waits for A)",
     "join": "take the actor's forked chain in (one `joined` attest per loose tip)",
     "show": "one record in plain words: its lineage, state, what its guard waits for, who accepted, who objected",
+    "envelope": "unified Lifecycle Envelope card for a record or lineage (reliance, provenance, grounding, drift, timers)",
 }
 
 
@@ -203,6 +205,7 @@ def show(a):
         raise Refused(f"{a.id[:64]!r} names {len(set(ids))} records or blobs in this store")
     i = ids[0]
     r = view.recs.get(i)
+    root_dir = Path(store).resolve().parent if Path(store).name == ".warrant" else None
     out = {"id": i, "kind": r["kind"] if r else "blob", "schema": r.get("schema") if r else None,
            "actor": r.get("actor") if r else None, "body": r.get("body") if r else None}
     if i in rep["versions"]:
@@ -216,7 +219,25 @@ def show(a):
     out["challenges"] = [{"id": c, "actor": view.recs[c]["actor"], "counted": x["counted"],
                           "statement": str((view.recs[c].get("body") or {}).get("statement", ""))[:200]}
                          for c, x in sorted(rep["challenges"].items()) if x["target"] == i and c in view.recs]
+    out["envelope"] = EV.envelope_of(rep, i, view.recs, profile, root_dir, view.basis)
     return out
+
+
+def envelope_cmd(a):
+    """`envelope ID`: unified Lifecycle Envelope card (--json: raw card)."""
+    store = store_dir(a)
+    trust, profile = receiver(a, store)[:2]
+    snap = Store(store).snapshot()
+    view = E.View(snap, trust, profile)
+    rep = view.report()
+    from . import drift as D
+    rep["_recs"], rep["_basis"] = view.recs, view.basis
+    root_dir = Path(store).resolve().parent if Path(store).name == ".warrant" else None
+    D.reading(rep, root_dir)
+    ids = [i for i in list(snap.lines) + list(snap.blobs) if i.startswith(a.id)]
+    if len(set(ids)) != 1:
+        raise Refused(f"{a.id[:64]!r} names {len(set(ids))} records or blobs in this store")
+    return EV.envelope_of(rep, ids[0], view.recs, profile, root_dir, view.basis)
 
 
 def show_text(x):
@@ -313,6 +334,11 @@ def _parser():
     for n in ("put", "attest"):
         cmds[n].add_argument("--id", action="store_true", help="print the new record's id alone")
     c = cmds["show"]
+    c.add_argument("id", help="a record or blob id, or 8 or more of its first hex digits")
+    c.add_argument("--trust")
+    c.add_argument("--profile")
+    c.add_argument("--json", action="store_true")
+    c = cmds["envelope"]
     c.add_argument("id", help="a record or blob id, or 8 or more of its first hex digits")
     c.add_argument("--trust")
     c.add_argument("--profile")
@@ -624,6 +650,10 @@ def main(argv=None):
         elif a.cmd == "show":
             x = show(a)
             sys.stdout.write(json.dumps(x, indent=1, sort_keys=True) + "\n" if a.json else show_text(x))
+            return 0
+        elif a.cmd == "envelope":
+            x = envelope_cmd(a)
+            sys.stdout.write(json.dumps(x, indent=1, sort_keys=True) + "\n" if a.json else EV.render_envelope(x))
             return 0
         elif a.cmd == "fmt":
             s = Store(store_dir(a))
