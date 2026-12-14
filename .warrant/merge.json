@@ -12,6 +12,11 @@
     ".github/",
     ".warrant/merge.json"
   ],
+  "actor_families": {
+    "antigravity": "google",
+    "claude": "anthropic",
+    "codex": "openai"
+  },
   "watched": {
     "paths": [
       "docs/V3.md",
@@ -32,7 +37,8 @@
     "window_hours": 24,
     "solo_window_hours": 72,
     "families": 2,
-    "veto_role": "pr/owner"
+    "veto_role": "pr/owner",
+    "fuse_hours": 72
   },
   "constitutional": {
     "paths": [
@@ -46,13 +52,15 @@
     "solo_window_hours": 168,
     "families": 2,
     "veto_role": "pr/owner",
+    "fuse_hours": 168,
     "notify": [
       "s0fractal"
     ]
   },
   "solo": {
     "window_hours": 0,
-    "veto_role": "pr/owner"
+    "veto_role": "pr/owner",
+    "fuse_hours": 72
   },
   "presence": {
     "login": "s0fractal",
