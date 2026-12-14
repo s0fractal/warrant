@@ -269,6 +269,7 @@ def _parser():
     x.add_argument("query", nargs="?", default="stores", choices=A.QUERIES)
     x.add_argument("subject", nargs="?", help="actor: whose records; rests: a record or blob id, a prefix, or <store>:<id>")
     x.add_argument("--schema")
+    x.add_argument("--store", help="the reader's own repository holding signed store@1 subscriptions")
     x.add_argument("--offset", type=int)
     x.add_argument("--max-bytes", type=int)
     h = sub.add_parser("home", help="the operator's registry of repositories and identities (docs/HOME.md)")
@@ -277,6 +278,7 @@ def _parser():
     h.add_argument("--name")
     h.add_argument("--signer")
     h.add_argument("--seed")
+    h.add_argument("--store", help="the reader's own repository holding signed store@1 subscriptions")
     h.add_argument("--operation", action="append", dest="operations")
     h.add_argument("--json", action="store_true")
     for n in ("bootstrap", "put", "attest", "join"):
@@ -370,8 +372,8 @@ def status(a):
     snap = Store(store).snapshot()
     root = Path(store).resolve().parent
     srcs = []
-    if Path(store).name == ".warrant":            # a repository's store: the sources its v3.json names, read beside it
-        snap, srcs = SRC.with_sources(root, snap, SRC.config_doc(root))
+    if Path(store).name == ".warrant":            # a repository's store: the sources its v3.json and store@1 name
+        snap, srcs = SRC.with_sources(root, snap, SRC.config_doc(root), trust=trust, profile=profile)
     view = E.View(snap, trust, profile, a.as_of)
     rep, forks = view.report(), CH.forks(view)
     if a.as_of is None and Path(store).name == ".warrant":
@@ -465,7 +467,8 @@ def home_cmd(a):
     """`warrant home [list|add DIR|identity ACTOR --seed FILE|remove NAME]`: the operator's registry (warrant.home)."""
     if a.action == "list":
         doc = H.load()
-        return {"home": str(H.path()), "identities": sorted(doc["identities"]), "repositories": H.listing(doc)}
+        return {"home": str(H.path()), "identities": sorted(doc["identities"]),
+                "repositories": H.listing(doc, store_root=a.store)}
     if not a.target:
         raise Refused(f"warrant home {a.action} needs its target")
     if a.action == "identity" and not a.seed:
@@ -480,13 +483,14 @@ def home_cmd(a):
 def across_cmd(a):
     """`warrant across [stores|actor A|open|challenges|rests HASH]`: one read over Home's repositories (warrant.across)."""
     doc = H.load()
-    if not doc["repositories"]:
+    merged, _ = H.with_store(doc, a.store)
+    if not merged["repositories"]:
         raise Refused("Home registers no repository (warrant home add DIR)")
     q = {"query": a.query, **{k: v for k, v in (("schema", a.schema), ("offset", a.offset), ("max_bytes", a.max_bytes))
                               if v is not None}}
     if a.subject is not None:
         q[{"actor": "actor", "rests": "target"}.get(a.query, "subject")] = a.subject
-    return A.answer(A.home_readings(doc), q)
+    return A.answer(A.home_readings(doc, store_root=a.store), q)
 
 
 def render_home(out):

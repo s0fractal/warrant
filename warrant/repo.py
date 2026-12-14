@@ -63,7 +63,8 @@ class Repo:
         """The store under its receiver; read now (no `snap`), with the sources .warrant/sources.json names beside it."""
         trust, profile, _ = self.config()
         if snap is None:
-            snap, _ = SRC.with_sources(self.root, self.store.snapshot(), SRC.config_doc(self.root))
+            snap, _ = SRC.with_sources(self.root, self.store.snapshot(), SRC.config_doc(self.root),
+                                       trust=trust, profile=profile)
         return E.View(snap, trust, profile)
 
     def report(self, snap=None):

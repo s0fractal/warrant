@@ -190,7 +190,8 @@ class Place:
         return out
 
 
-def places(doc):
+def places(doc, store_root=None):
+    doc, _ = H.with_store(doc, store_root)
     out, unavailable = [], []
     for name, r in sorted(doc["repositories"].items()):
         try:
@@ -229,32 +230,46 @@ def state(i, home, others):
     return "MISSING", None
 
 
-def answer(doc, ids=None):
-    """The resolve/1 answer over Home `doc`: for `ids`, each id's state; else each id a store cites that it does not
-    hold, with the counts of every state over all cited ids."""
-    ps, unavailable = places(doc)
-    rows, counts = [], dict.fromkeys(STATES, 0)
-    def _row(i, s, where, cited_by):
-        row = {"id": i, "state": s, "where": where, "cited_by": cited_by}
-        if s == "RESOLVED" and where:
-            schema = next((p.cell_schemas[where] for p in ps if where in p.cell_schemas), None)
-            if schema is not None:
-                row["schema"] = schema
-        return row
+def _resolve_row(ps, i, s, where, cited_by):
+    row = {"id": i, "state": s, "where": where, "cited_by": cited_by}
+    if s == "RESOLVED" and where:
+        schema = next((p.cell_schemas[where] for p in ps if where in p.cell_schemas), None)
+        if schema is not None:
+            row["schema"] = schema
+    return row
 
-    if ids:
-        for i in sorted(set(ids)):
-            s, where = state(i, [], ps)
-            rows.append(_row(i, s, where, sorted(p.name for p in ps if any(i in cited(r) for r in p.records.values()))))
+
+def _resolve_ids(ps, ids, counts):
+    rows = []
+    for i in sorted(set(ids)):
+        s, where = state(i, [], ps)
+        cited_by = sorted(p.name for p in ps if any(i in cited(r) for r in p.records.values()))
+        rows.append(_resolve_row(ps, i, s, where, cited_by))
+        counts[s] += 1
+    return rows
+
+
+def _resolve_cited(ps, counts):
+    rows = []
+    for _, home in sorted(stores(ps).items()):
+        recs = [r for p in home for r in p.records.values()]
+        needed = sorted(set().union(*(cited(r) for r in recs)) if recs else set())
+        others = [q for q in ps if q not in home]
+        names = [p.name for p in home]
+        for i in needed:
+            s, where = state(i, home, others)
             counts[s] += 1
-    else:
-        for _, home in sorted(stores(ps).items()):
-            recs = [r for p in home for r in p.records.values()]
-            for i in sorted(set().union(*(cited(r) for r in recs)) if recs else set()):
-                s, where = state(i, home, [q for q in ps if q not in home])
-                counts[s] += 1
-                if s != "PRESENT":
-                    rows.append(_row(i, s, where, [p.name for p in home]))
+            if s != "PRESENT":
+                rows.append(_resolve_row(ps, i, s, where, names))
+    return rows
+
+
+def answer(doc, ids=None, store_root=None):
+    """The resolve/1 answer over Home `doc` (extended by `store@1` subscriptions from `store_root` when given):
+    for `ids`, each id's state; else each id a store cites that it does not hold, with counts of every state."""
+    ps, unavailable = places(doc, store_root=store_root)
+    counts = dict.fromkeys(STATES, 0)
+    rows = _resolve_ids(ps, ids, counts) if ids else _resolve_cited(ps, counts)
     root = C.doc_id({"stores": {p.name: p.snap.digest for p in ps}, "git": {p.name: p.tips for p in ps if p.tips},
                      "unavailable": unavailable})
     lens = C.doc_id({"code": E.code_identity(), "query": {"ids": sorted(set(ids or []))}})
@@ -266,6 +281,7 @@ def answer(doc, ids=None):
 def run(argv=None):
     ap = argparse.ArgumentParser(prog="warrant resolve", description=__doc__.split("\n\n")[0])
     ap.add_argument("ids", nargs="*")
+    ap.add_argument("--store", help="the reader's own repository holding signed store@1 subscriptions")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     bad = [i for i in a.ids if not S.hex64(i)]
@@ -273,7 +289,7 @@ def run(argv=None):
         print(f"REFUSED not a record or blob id: {bad[0][:80]!r}", file=sys.stderr)
         return 2
     try:
-        out = answer(H.load(), a.ids)
+        out = answer(H.load(), a.ids, store_root=a.store)
     except Mismatch as e:
         print(f"REFUSED BYTES_MISMATCH {e}", file=sys.stderr)
         return 2
