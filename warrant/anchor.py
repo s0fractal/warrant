@@ -188,51 +188,67 @@ def against(rep, blob, trust, store, now, theirs):
     return {"holds": ok, "anchors": rows, "one_account": one}
 
 
+def _attest_index(rep):
+    att_by_target = {}
+    for r_id, rec in rep["_recs"].items():
+        tgt = (rec.get("body") or {}).get("target") if rec.get("kind") == "attest" else None
+        if tgt:
+            att_by_target.setdefault(tgt, set()).add(r_id)
+    return att_by_target
+
+
+def _collect_lineage_records(target_lins, att_by_target, rep):
+    wanted_ids = set()
+    for lineage_id, lin in target_lins.items():
+        wanted_ids.add(lineage_id)
+        wanted_ids.update(lin["versions"])
+        for v in lin["versions"]:
+            wanted_ids.update(att_by_target.get(v, ()))
+            wanted_ids.update(cid for cid, ch in rep["challenges"].items() if ch["target"] == v)
+    return wanted_ids
+
+
+def _collect_schema_records(rep, att_by_target):
+    wanted_ids = set()
+    for r_id, rec in rep["_recs"].items():
+        if rec.get("kind") == "schema" and (rec.get("body") or {}).get("name") in (NAME, "rules@1"):
+            wanted_ids.add(r_id)
+            wanted_ids.update(att_by_target.get(r_id, ()))
+    for lin in rep["lineages"].values():
+        if lin["schema"] == "rules@1":
+            wanted_ids.update(lin["versions"])
+            for v in lin["versions"]:
+                wanted_ids.update(att_by_target.get(v, ()))
+    return wanted_ids
+
+
+def _collect_added_blobs(target_lins, rep, snap):
+    blobs_out = {}
+    for lin in target_lins.values():
+        for v in lin["versions"]:
+            added = (rep["_recs"].get(v) or {}).get("body", {}).get("added")
+            raw_blob = snap.blob(added) if S.hex64(added) else None
+            if raw_blob is not None:
+                blobs_out[added] = base64.b64encode(raw_blob).decode("ascii")
+    return blobs_out
+
+
 def export_bundle(repo, of_identity=None):
     """Export this store's `anchor@1` lineages (optionally filtered to `of_identity`) as an offline `anchor/1` bundle."""
     snap = repo.store.snapshot()
     rep = repo.report(snap)
     ident = G.identity(rep, snap)["identity"]
     target_lins = lineages(rep, of_identity) if of_identity else {
-        L: lin for L, lin in sorted(rep["lineages"].items()) if lin["schema"] == NAME
+        lineage_id: lin for lineage_id, lin in sorted(rep["lineages"].items()) if lin["schema"] == NAME
     }
-    wanted_ids = set()
-    att_by_target = {}
-    for r_id, rec in rep["_recs"].items():
-        if rec.get("kind") == "attest":
-            tgt = (rec.get("body") or {}).get("target")
-            if tgt:
-                att_by_target.setdefault(tgt, set()).add(r_id)
-    for L, lin in target_lins.items():
-        wanted_ids.add(L)
-        wanted_ids.update(lin["versions"])
-        for v in lin["versions"]:
-            wanted_ids.update(att_by_target.get(v, ()))
-            for cid, ch in rep["challenges"].items():
-                if ch["target"] == v:
-                    wanted_ids.add(cid)
-    # Include schema lineages (anchor@1, rules@1) and rules@1 entity lineage when present so offline readers see schemas.
-    for sname in (NAME, "rules@1"):
-        for r_id, rec in rep["_recs"].items():
-            if rec.get("kind") == "schema" and (rec.get("body") or {}).get("name") == sname:
-                wanted_ids.add(r_id)
-                wanted_ids.update(att_by_target.get(r_id, ()))
-    for L, lin in rep["lineages"].items():
-        if lin["schema"] == "rules@1":
-            wanted_ids.update(lin["versions"])
-            for v in lin["versions"]:
-                wanted_ids.update(att_by_target.get(v, ()))
-    blobs_out = {}
-    for L, lin in target_lins.items():
-        for v in lin["versions"]:
-            added = (rep["_recs"].get(v) or {}).get("body", {}).get("added")
-            if S.hex64(added) and snap.blob(added) is not None:
-                blobs_out[added] = base64.b64encode(snap.blob(added)).decode("ascii")
-    lines_out = []
-    for raw in snap.raw:
-        rid = R.rid(json.loads(raw)["record"])
-        if rid in wanted_ids:
-            lines_out.append(raw.decode("utf-8").rstrip("\n"))
+    att_by_target = _attest_index(rep)
+    wanted_ids = _collect_lineage_records(target_lins, att_by_target, rep) | _collect_schema_records(rep, att_by_target)
+    blobs_out = _collect_added_blobs(target_lins, rep, snap)
+    lines_out = [
+        raw.decode("utf-8").rstrip("\n")
+        for raw in snap.raw
+        if R.rid(json.loads(raw)["record"]) in wanted_ids
+    ]
     return {
         "warrant": ANCHOR_BUNDLE,
         "repository": repo.config()[2],
@@ -240,6 +256,17 @@ def export_bundle(repo, of_identity=None):
         "lines": lines_out,
         "blobs": blobs_out,
     }
+
+
+def _run_export(repo, a):
+    if a.of is not None and not S.hex64(a.of):
+        raise Failed("BAD_REQUEST", "--of is a store identity (64 lowercase hex digits)")
+    bundle = export_bundle(repo, a.of)
+    if a.out:
+        Path(a.out).write_bytes(json.dumps(bundle, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n")  # NOSONAR S8707
+    else:
+        dump(bundle)
+    return 0
 
 
 def run(argv=None):
@@ -267,14 +294,7 @@ def run(argv=None):
     if getattr(a, "commit", None) is not None and not S.hex_of(a.commit, 40):
         raise Failed("BAD_REQUEST", "--commit is a full commit id")
     if a.cmd == "export":
-        if a.of is not None and not S.hex64(a.of):
-            raise Failed("BAD_REQUEST", "--of is a store identity (64 lowercase hex digits)")
-        bundle = export_bundle(repo, a.of)
-        if a.out:
-            Path(a.out).write_bytes(json.dumps(bundle, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n")  # NOSONAR S8707
-        else:
-            dump(bundle)
-        return 0
+        return _run_export(repo, a)
     if a.cmd == "schema":
         dump({"schema": repo.file(a.actor, load_key(a.key, root), [R.record("schema", a.actor, 0, SCHEMA)])[0]})
         return 0

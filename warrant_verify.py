@@ -40,7 +40,7 @@ DIGESTS = {
     "warrant/graph.py": "77ec66da843431e57467fd8f10b140c985a0d55f991310dee2cf9d172d403197",
     "warrant/store.py": "f569d538c09f7b6049e2c8a0ea9fcc8add176d4e7adb166511aba42604f62588",
     "warrant/engine.py": "955df6cfaee275464f2e62cccb6af9daa8950743e2d5b02c88c14a249647f047",
-    "warrant/verify.py": "3974d651f31ae6edd00938f484805c26cc602e33d3a7f06fc508277fcd103d6c",
+    "warrant/verify.py": "10dfbb46124e48b674bf1513b296d61a5edfbc0fc10ef94777e906b973574692",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -2588,14 +2588,7 @@ def describe(rep, ids):
 
 # ---------------------------------------------------------------- the answer
 
-def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX_BYTES, witness=None, extends=None, anchors=()):
-    """The answer (a JSON object, module docstring) for the bytes of a package file. `require`: the roots the receiver
-    asks about (none: the package's own); `checkout`: what read_checkout gave, or None."""
-    for why in (E.trust_problem(trust), E.profile_problem(profile)):
-        if why:
-            raise Usage(why)
-    receiver = {"trust": C.doc_id(trust), "profile": C.doc_id(profile), "as_of": as_of}
-    asked = {"by": "receiver" if require else "package", "roots": sorted(set(require))}
+def _assess_package(raw, receiver, asked, trust, profile, as_of, limit):
     try:
         if len(raw) > limit:
             raise Refusal("TOO_LARGE", limit=limit)
@@ -2606,14 +2599,14 @@ def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX
             view = E.View(snap, trust, profile, as_of)
         except (Refused, R.Invalid) as e:
             raise Refusal("LIMITS", str(e)) from None
+        return pkg, snap, view, None
     except Refusal as e:
-        return _refused(e, receiver, asked)
+        return None, None, None, _refused(e, receiver, asked)
     except Refused as e:                                 # the snapshot beyond the engine's limits
-        return _refused(Refusal("LIMITS", str(e)), receiver, asked)
-    if not require:
-        asked["roots"] = sorted(set(pkg["roots"]))
-    rep = view.report()
-    ans = _answer(snap, view, rep, dict(receiver, as_of=view.as_of), asked, checkout)
+        return None, None, None, _refused(Refusal("LIMITS", str(e)), receiver, asked)
+
+
+def _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witness, extends, anchors):
     if witness is not None:
         ans["absence"] = absence(witness, snap, rep, asked["roots"], trust, profile, extends)
         ans["rely"] = ans["rely"] and ans["absence"]["holds"]
@@ -2627,20 +2620,36 @@ def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX
         ans["rely"] = ans["rely"] and anc["holds"]
     if witness is not None or pa is not None or anchors:
         ans["established"], ans["not_established"] = _sentences(ans)
+
+
+def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX_BYTES, witness=None, extends=None, anchors=()):
+    """The answer (a JSON object, module docstring) for the bytes of a package file. `require`: the roots the receiver
+    asks about (none: the package's own); `checkout`: what read_checkout gave, or None."""
+    for why in (E.trust_problem(trust), E.profile_problem(profile)):
+        if why:
+            raise Usage(why)
+    receiver = {"trust": C.doc_id(trust), "profile": C.doc_id(profile), "as_of": as_of}
+    asked = {"by": "receiver" if require else "package", "roots": sorted(set(require))}
+    pkg, snap, view, refused = _assess_package(raw, receiver, asked, trust, profile, as_of, limit)
+    if refused is not None:
+        return refused
+    if not require:
+        asked["roots"] = sorted(set(pkg["roots"]))
+    rep = view.report()
+    ans = _answer(snap, view, rep, dict(receiver, as_of=view.as_of), asked, checkout)
+    _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witness, extends, anchors)
     return ans
 
 
 def _public_anchors(snap, view, rep, absence=None):
     """Offline OpenTimestamps verification of `public-anchor@1` lineages in the package; None when the package holds none."""
-    lins = [(L, lin) for L, lin in sorted(rep["lineages"].items()) if lin["schema"] == PUBLIC_ANCHOR]
+    lins = [(lineage_id, lin) for lineage_id, lin in sorted(rep["lineages"].items()) if lin["schema"] == PUBLIC_ANCHOR]
     if not lins:
         return None
     ident = G.identity(rep, snap)["identity"]
     pkg_root = M.roots(snap)["records"]
     wit_root = (absence or {}).get("records")
-    rows = []
-    for L, lin in lins:
-        rows.append(_verify_one_public_anchor(L, lin, snap, view, ident, pkg_root, wit_root))
+    rows = [_verify_one_public_anchor(lineage_id, lin, snap, view, ident, pkg_root, wit_root) for lineage_id, lin in lins]
     holds = bool(rows) and not any(r["problem"] for r in rows)
     return {
         "holds": holds,
@@ -2654,9 +2663,9 @@ def _public_anchors(snap, view, rep, absence=None):
     }
 
 
-def _verify_one_public_anchor(L, lin, snap, view, ident, pkg_root, wit_root):
+def _verify_one_public_anchor(lineage_id, lin, snap, view, ident, pkg_root, wit_root):
     if lin["forks"] or not lin["leaf"]:
-        return {"lineage": L, "leaf": lin["leaf"], "actor": view.recs[L]["actor"], "records": None,
+        return {"lineage": lineage_id, "leaf": lin["leaf"], "actor": view.recs[lineage_id]["actor"], "records": None,
                 "log": None, "calendar": None, "bitcoin_height": None, "matches_package": False,
                 "matches_witness": False if wit_root else None, "verified": None,
                 "problem": "public-anchor@1 lineage forked or has no leaf"}
@@ -2677,7 +2686,7 @@ def _verify_one_public_anchor(L, lin, snap, view, ident, pkg_root, wit_root):
         except O.ProofError as e:
             problem = str(e)
     return {
-        "lineage": L, "leaf": leaf, "actor": rec["actor"], "records": rec_root,
+        "lineage": lineage_id, "leaf": leaf, "actor": rec["actor"], "records": rec_root,
         "log": body.get("log"), "calendar": body.get("calendar"), "bitcoin_height": body.get("bitcoin_height"),
         "matches_package": rec_root == pkg_root,
         "matches_witness": (rec_root == wit_root) if wit_root else None,
@@ -2721,16 +2730,7 @@ def _unpack_anchor_doc(doc, limit):
         return unpack(doc, limit=limit)
     if w != ANCHOR_BUNDLE:
         raise Refusal("NOT_A_PACKAGE", f"expected {ANCHOR_BUNDLE} or {PACKAGE}")
-    if not (isinstance(doc.get("lines"), list) and all(isinstance(x, str) for x in doc["lines"])
-            and isinstance(doc.get("blobs"), dict) and all(isinstance(b, str) and _BASE64.fullmatch(b) for b in doc["blobs"].values())):
-        raise Refusal("NOT_A_PACKAGE", f"malformed {ANCHOR_BUNDLE} bundle")
-    blobs = {h: base64.b64decode(b) for h, b in doc["blobs"].items()}
-    lines = [x.encode("utf-8", "surrogatepass") + b"\n" for x in doc["lines"]]
-    if limit is not None and sum(map(len, lines)) + sum(map(len, blobs.values())) > limit:
-        raise Refusal("TOO_LARGE", limit=limit)
-    if not all(S.hex64(h) and C.digest(b) == h for h, b in blobs.items()):
-        raise Refusal("BAD_BLOB")
-    return lines, blobs
+    return unpack({"warrant": PACKAGE, "roots": [], "lines": doc.get("lines"), "blobs": doc.get("blobs")}, limit=limit)
 
 
 def _check_anchors(anchors, snap, view, rep, trust, profile, limit):
@@ -2752,6 +2752,24 @@ def _check_anchors(anchors, snap, view, rep, trust, profile, limit):
     }
 
 
+def _collect_anchor_rows(anc_snap, anc_view, anc_rep, ident, now_ids, pkg_keys, trust):
+    rows, one_account = [], set()
+    for lineage_id, lin in sorted(anc_rep["lineages"].items()):
+        if lin["schema"] != ANCHOR or anc_view.recs[lineage_id]["body"].get("store") != ident:
+            continue
+        have, why = _anchor_lineage_held(anc_snap.blob, anc_view.recs, lin)
+        actor = anc_view.recs[lineage_id]["actor"]
+        if set(trust.get("keys", {}).get(actor, [])) & pkg_keys:
+            one_account.add(actor)
+        leaf = lin["leaf"]
+        rows.append({
+            "lineage": lineage_id, "actor": actor, "leaf": leaf,
+            "at": anc_view.recs[leaf]["body"].get("commit") if leaf else None,
+            "held": len(have or ()), "missing": sorted((have or set()) - now_ids), "problem": why,
+        })
+    return rows, sorted(one_account)
+
+
 def _assess_one_anchor(doc, ident, now_ids, pkg_keys, trust, profile, limit):
     if not ident:
         return {"holds": False, "anchors": [], "one_account": [], "problem": "package holds no rules@1 identity"}
@@ -2762,26 +2780,13 @@ def _assess_one_anchor(doc, ident, now_ids, pkg_keys, trust, profile, limit):
     except (Refusal, Refused, R.Invalid) as e:
         return {"holds": False, "anchors": [], "one_account": [], "problem": f"invalid anchor bundle: {e}"}
     anc_rep = anc_view.report()
-    rows, one_account = [], set()
-    for L, lin in sorted(anc_rep["lineages"].items()):
-        if lin["schema"] != ANCHOR or anc_view.recs[L]["body"].get("store") != ident:
-            continue
-        have, why = _anchor_lineage_held(anc_snap.blob, anc_view.recs, lin)
-        actor = anc_view.recs[L]["actor"]
-        if set(trust.get("keys", {}).get(actor, [])) & pkg_keys:
-            one_account.add(actor)
-        leaf = lin["leaf"]
-        rows.append({
-            "lineage": L, "actor": actor, "leaf": leaf,
-            "at": anc_view.recs[leaf]["body"].get("commit") if leaf else None,
-            "held": len(have or ()), "missing": sorted((have or set()) - now_ids), "problem": why,
-        })
+    rows, one_account = _collect_anchor_rows(anc_snap, anc_view, anc_rep, ident, now_ids, pkg_keys, trust)
     if not rows:
         extra = f" ({len(anc_rep['rejected'])} rejected under receiver trust)" if anc_rep["rejected"] else ""
         return {"holds": False, "anchors": [], "one_account": [],
                 "problem": f"no trusted {ANCHOR} lineage for store {ident[:12]}{extra}"}
     ok = not any(r["missing"] or r["problem"] for r in rows)
-    return {"holds": ok, "anchors": rows, "one_account": sorted(one_account), "problem": None}
+    return {"holds": ok, "anchors": rows, "one_account": one_account, "problem": None}
 
 
 WITNESS, WITNESS_ROLE, SNAPSHOT = "witness/1", "witness", "snapshot@1"
