@@ -41,6 +41,7 @@ import time
 from warrant import across as A
 from warrant import drift as D
 from warrant import engine as E
+from warrant import envelope as EV
 from warrant import graph as G
 from warrant import jcs as C
 from warrant import keys as K
@@ -61,7 +62,7 @@ from .errors import CODES, AgentError, need
 
 PACKAGE = V.PACKAGE
 _this = sys.modules[__name__]
-GRAPH_OPS = ("around", "path", "why", "grounded", "frontier", "ledger", "export", "impact", "delta")
+GRAPH_OPS = ("around", "path", "why", "grounded", "envelope", "frontier", "ledger", "export", "impact", "delta")
 HANDOFF_OPS = ("export", "inspect", "import")
 
 
@@ -216,6 +217,10 @@ def graph(cfg, req):
     if op in ("around", "path", "why", "grounded"):
         i = _resolve(snap, req.get("target"))
         data = G.grounded(rep, i, view.recs) if op == "grounded" else getattr(G, op)(rep, i)   # answers needs the records
+        query = {"op": op, "target": i}
+    elif op == "envelope":
+        i = _resolve(snap, req.get("target"))
+        data = EV.envelope_of(rep, i, view.recs, profile, ws.repo, view.basis)
         query = {"op": op, "target": i}
     elif op == "ledger":
         data, query = G.ledger(rep, view.recs), {"op": op}

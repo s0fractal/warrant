@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Unified Lifecycle Envelope tests (warrant.envelope, `warrant envelope`, `show --json`, `graph op=envelope`).
+
+    python3 tests/envelope_test.py
+"""
+import contextlib
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+from world import KEYS, Repo, check, git, run_sections
+
+from warrant import claims as CL
+from warrant import cli as CLI
+from warrant import drift as D
+from warrant import engine as E
+from warrant import envelope as EV
+from warrant import graph as G
+from warrant import records as R
+from warrant_agent import api as AG
+from warrant_agent.config import Config
+
+TEST_PINNED = '''def check(name, ok):
+    print(("ok   " if ok else "FAIL ") + name)
+
+
+check("EP1 a pinned check", True)
+'''
+
+
+def _cli(cwd, *argv):
+    out, old, env = io.StringIO(), os.getcwd(), os.environ.pop("WARRANT_REPO_ROOT", None)
+    try:
+        os.chdir(cwd)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                code = CLI.main(list(argv))
+            except SystemExit as e:
+                code = e.code
+    finally:
+        os.chdir(old)
+        if env is not None:
+            os.environ["WARRANT_REPO_ROOT"] = env
+    return code, out.getvalue()
+
+
+def _setup_repo_with_families(families=True):
+    r = Repo(git_init=True)
+    o = r.entity("alice", "obligation@1", {"state": "open", "statement": "s", "serves": []})
+    d = r.entity("alice", "obligation@1", {"state": "done", "statement": "s", "serves": []}, lineage=o)
+    cfg = {"solo": {"window_hours": 0, "fuse_hours": 72}}
+    if families:
+        cfg["actor_families"] = {"bob": "anthropic", "carol": "openai"}
+    (Path(r.root) / ".warrant" / "merge.json").write_text(json.dumps(cfg))
+    return r, o, d
+
+
+def _report_for(r, trust=None, profile=None):
+    trust = trust or r.trust
+    profile = profile or r.profile
+    view = E.View(r.store.snapshot(), trust, profile)
+    rep = view.report()
+    rep["_recs"], rep["_basis"] = view.recs, view.basis
+    D.reading(rep, Path(r.root))
+    return view, rep
+
+
+def provenance_cases():
+    # EV1: replayed vs retold vs observed_here vs unaccepted
+    r, o, d = _setup_repo_with_families()
+    view, rep = _report_for(r)
+    env_obs = EV.envelope_of(rep, o, view.recs, r.profile, r.root, view.basis)
+    env_unacc = EV.envelope_of(rep, d, view.recs, r.profile, r.root, view.basis)
+
+    # Retold: bob accepts d without closure/files
+    r.attest("bob", d)
+    view2, rep2 = _report_for(r)
+    env_retold = EV.envelope_of(rep2, d, view2.recs, r.profile, r.root, view2.basis)
+
+    # Replayed: claims-checker accepts claim@1 with closure + files
+    c_id = r.entity("alice", "claim@1", {
+        "state": "backed", "id": "ep.claim", "source": "SPEC.md", "section": "1",
+        "text": "q", "witnesses": ["test_ep:EP1"], "mutants": []
+    })
+    f_test = Path(r.root) / "test_ep.py"
+    f_test.write_text(TEST_PINNED)
+    commit = r.commit("add test_ep")
+    blob = git(r.root, "hash-object", "test_ep.py")
+    trust = {"warrant": "trust/3", "keys": {**r.trust["keys"], CL.CHECKER: [KEYS["dave"].public]}}
+    profile = {"warrant": "profile/3", "roles": {**r.profile["roles"], "claim/verifier": [CL.CHECKER]}}
+    r.t += 1
+    rec = R.record("attest", CL.CHECKER, r.t, {
+        "target": c_id, "verdict": "accept", "commit": commit, "closure": "imports/1",
+        "files": {"test_ep.py": blob}, "mutants": "abc"
+    }, refs=[c_id], prev=None)
+    r.store.append(rec, KEYS["dave"], trust)
+    view_c, rep_c = _report_for(r, trust, profile)
+    env_replayed = EV.envelope_of(rep_c, c_id, view_c.recs, profile, r.root, view_c.basis)
+
+    check("EV1 provenance_tier distinguishes observed_here, unaccepted, retold, and replayed",
+          env_obs["reliance"]["provenance_tier"] == "observed_here"
+          and env_unacc["reliance"]["provenance_tier"] == "unaccepted"
+          and env_retold["reliance"]["provenance_tier"] == "retold"
+          and env_replayed["reliance"]["provenance_tier"] == "replayed",
+          (env_obs["reliance"], env_unacc["reliance"], env_retold["reliance"], env_replayed["reliance"]))
+
+
+def grounding_horizon_cases():
+    # EV2: grounding, open_challenges, next_actions, and distinct actor_families
+    r, o, d = _setup_repo_with_families()
+    r.attest("bob", d, until=r.t + 1000, seen={"root": "0" * 64, "challenges": []})
+    ch = r.put("dave", "challenge", {"target": d, "statement": "counterexample"}, refs=[d])
+    r.attest("carol", ch, verdict="reproduces", on=d)
+    view, rep = _report_for(r)
+    env = EV.envelope_of(rep, d, view.recs, r.profile, r.root, view.basis)
+    check("EV2 envelope surfaces open_challenges, families, non-grounded status, and answer_challenge action",
+          not env["grounding"]["grounded"]
+          and ch in env["grounding"]["open_challenges"]
+          and env["grounding"]["attested_by"] == ["bob"]
+          and env["grounding"]["families"] == ["anthropic"]
+          and "answer_challenge" in env["next_actions"],
+          env)
+
+    # EV3: horizon aggregation tracks active vs expired attests and earliest_until
+    r2, _, d2 = _setup_repo_with_families()
+    past_until = r2.t - 10
+    future_until = r2.t + 500
+    a1 = r2.attest("bob", d2, until=past_until)
+    _, rep_m = _report_for(r2)
+    ch2 = r2.put("carol", "challenge", {"target": d2, "statement": "note"}, refs=[d2])
+    seen_now = G.seen_of(rep_m, d2)
+    a2 = r2.attest("bob", d2, until=future_until, seen=seen_now)
+    view_h, rep_h = _report_for(r2)
+    env_h = EV.envelope_of(rep_h, d2, view_h.recs, r2.profile, r2.root, view_h.basis)
+    check("EV3 horizon aggregates earliest_until, expired_count, and active_count",
+          env_h["horizon"]["earliest_until"] == past_until
+          and env_h["horizon"]["expired_count"] == 1
+          and env_h["horizon"]["active_count"] == 1
+          and a1 != a2 and ch2 in rep_h["challenges"],
+          env_h["horizon"])
+
+
+def drift_timers_cli_agent_cases():
+    # EV4 & EV5: drift propagation + timers from merge.json + EV6 CLI + EV7 warrant_agent
+    r = Repo(git_init=True)
+    (Path(r.root) / ".warrant" / "merge.json").write_text(json.dumps({
+        "actor_families": {"dave": "checker-fam"},
+        "solo": {"window_hours": 12, "fuse_hours": 72},
+    }))
+    f_test = Path(r.root) / "test_pin.py"
+    f_test.write_text(TEST_PINNED)
+    commit = r.commit("pin file")
+    blob = git(r.root, "hash-object", "test_pin.py")
+    c_id = r.entity("alice", "claim@1", {
+        "state": "backed", "id": "ep.drift", "source": "SPEC.md", "section": "1",
+        "text": "q", "witnesses": ["test_pin:EP1"], "mutants": []
+    })
+    trust = {"warrant": "trust/3", "keys": {**r.trust["keys"], CL.CHECKER: [KEYS["dave"].public]}}
+    profile = {"warrant": "profile/3", "roles": {**r.profile["roles"], "claim/verifier": [CL.CHECKER]}}
+    r.t += 1
+    rec = R.record("attest", CL.CHECKER, r.t, {
+        "target": c_id, "verdict": "accept", "commit": commit, "closure": "imports/1",
+        "files": {"test_pin.py": blob}, "mutants": "abc"
+    }, refs=[c_id], prev=None)
+    r.store.append(rec, KEYS["dave"], trust)
+    r.trust, r.profile = trust, profile
+    r.write_config()
+
+    # Clean state: UNCHANGED + timers
+    view1, rep1 = _report_for(r, trust, profile)
+    env_clean = EV.envelope_of(rep1, c_id, view1.recs, profile, r.root, view1.basis)
+    check("EV5 timers read solo.window_hours and solo.fuse_hours from merge.json",
+          env_clean["timers"]["window_hours"] == 12
+          and env_clean["timers"]["fuse_hours"] == 72
+          and env_clean["drift"]["status"] == "UNCHANGED"
+          and env_clean["next_actions"] == ["none"],
+          env_clean)
+
+    # Mutate pinned file so drift turns CHANGED -> STALE -> reaccept_stale
+    f_test.write_text(TEST_PINNED + "\n# changed\n")
+    r.commit("edit pin file")
+
+    # EV6 CLI: warrant envelope ID (--json and text) + warrant show ID --json
+    code_j, out_j = _cli(r.root, "envelope", c_id[:12], "--json")
+    code_t, out_t = _cli(r.root, "envelope", c_id[:12])
+    code_s, out_s = _cli(r.root, "show", c_id[:12], "--json")
+    ej = json.loads(out_j or "{}")
+    sj = json.loads(out_s or "{}")
+    check("EV4 drift CHANGED propagates into reliance STALE, changed_files, and reaccept_stale",
+          code_j == 0 and code_s == 0
+          and ej.get("drift", {}).get("status") == "CHANGED"
+          and "test_pin.py" in ej.get("drift", {}).get("changed_files", [])
+          and ej.get("reliance", {}).get("status") == "STALE"
+          and "reaccept_stale" in ej.get("next_actions", [])
+          and sj.get("envelope") == ej,
+          (code_j, ej, sj.get("envelope")))
+    check("EV6 CLI `warrant envelope` renders plain-text summary",
+          code_t == 0 and c_id[:12] in out_t and "drift: CHANGED" in out_t and "reaccept_stale" in out_t,
+          (code_t, out_t))
+
+    # EV7 warrant_agent graph(op="envelope")
+    seed_file = Path(tempfile.mkdtemp(prefix="warrant-env-seed-")) / "bob.seed"
+    try:
+        seed_file.write_text(KEYS["bob"].seed_hex())
+        cfg = Config({
+            "agent_api": "warrant-agent/3",
+            "workspaces": {
+                "w": {
+                    "repo": str(r.root),
+                    "signer": {"actor": "bob", "key": str(seed_file)},
+                    "operations": ["context", "read", "graph"],
+                    "limits": {"store_bytes": 64 << 20, "context_bytes": 65536, "read_bytes": 1 << 18},
+                }
+            },
+        })
+        res = AG.call(cfg, "graph", {"workspace": "w", "op": "envelope", "target": c_id[:12]})
+        data = res.get("ok", {}).get("data") or {}
+        check("EV7 warrant_agent graph(op='envelope') returns envelope card with root and lens",
+              "ok" in res and data.get("id") == c_id
+              and data.get("drift", {}).get("status") == "CHANGED"
+              and data == ej
+              and len(res["ok"].get("root", "")) == 64 and len(res["ok"].get("lens", "")) == 64,
+              res)
+    finally:
+        shutil.rmtree(seed_file.parent, ignore_errors=True)
+
+    # EV8: Claude finding 73bd33ea reproducer + lapsed until without --as-of
+    eff = "e" * 64
+    lin = {"effective": eff}
+    checker_actor = "checker sha256:" + "c0" * 32
+    recs_chk = {
+        eff: {"kind": "entity", "guard": {"quorum": 1, "roles": ["claim/verifier"]}},
+        "a" * 64: {"kind": "attest", "actor": checker_actor, "body": {"target": eff, "verdict": "accept"}},
+    }
+    rep_chk = {"versions": {eff: {"accepted_by": [checker_actor]}}}
+    t1 = EV.provenance_tier(rep_chk, lin, recs_chk)
+
+    recs_pin = {
+        eff: {"kind": "entity", "guard": {"quorum": 1, "roles": ["pr/acceptor"]}},
+        "a" * 64: {"kind": "attest", "actor": "claude", "body": {"target": eff, "verdict": "accept", "files": {"warrant/x.py": "f" * 64}}},
+    }
+    rep_pin = {"versions": {eff: {"accepted_by": ["claude"]}}}
+    t2 = EV.provenance_tier(rep_pin, lin, recs_pin)
+
+    # Custom profile replayer role vs non-replayer role
+    prof_custom = {"roles": {"replayer": ["worker-r"], "claim/verifier": ["codex"], "roadmap/acceptor": ["codex"]}}
+    recs_role = {
+        eff: {"kind": "entity", "guard": {"quorum": 1, "roles": ["roadmap/acceptor"]}},
+        "a" * 64: {"kind": "attest", "actor": "codex", "body": {"target": eff, "verdict": "accept"}},
+    }
+    rep_role = {"versions": {eff: {"accepted_by": ["codex"]}}}
+    t3 = EV.provenance_tier(rep_role, lin, recs_role, profile=prof_custom)
+
+    # Lapsed until without as_of in report must still count expired against current wall clock
+    lapsed_att = "b" * 64
+    rep_wall = {
+        "lineages": {}, "versions": {}, "challenges": {},
+        "graph": {"nodes": [], "edges": [["a", "b", eff], [lapsed_att, "attest", eff]]},
+    }
+    recs_wall = {lapsed_att: {"kind": "attest", "actor": "bob", "body": {"target": eff, "verdict": "accept", "until": 1_000_000_000}}}
+    hrz_wall = EV._horizon_summary(rep_wall, eff, eff, recs_wall)
+
+    check("EV8 provenance_tier follows replayer/verifier roles (not files field) and lapsed until expires without as_of",
+          t1 == "replayed" and t2 == "retold" and t3 == "retold"
+          and hrz_wall["expired_count"] == 1 and hrz_wall["active_count"] == 0,
+          (t1, t2, t3, hrz_wall))
+
+
+SECTIONS = [provenance_cases, grounding_horizon_cases, drift_timers_cli_agent_cases]
+
+if __name__ == "__main__":
+    sys.exit(run_sections(SECTIONS))
