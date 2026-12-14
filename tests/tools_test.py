@@ -4044,6 +4044,12 @@ def subscription_cases():
           (sub_names, picked_home, long_pick, merged_names))
 
 
+def envelope_cases():
+    import envelope_test
+    for fn in envelope_test.SECTIONS:
+        fn()
+
+
 if __name__ == "__main__":
     sys.exit(run_sections([
         claims_cases,
@@ -4090,4 +4096,5 @@ if __name__ == "__main__":
         harness_cases,
         asked_cases,
         subscription_cases,
+        envelope_cases,
     ]))
