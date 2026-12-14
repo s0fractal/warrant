@@ -27,6 +27,7 @@ witness and A's writers are one account, the anchor is that account's word, and 
 A store read by its address, with no clone, is warrant_agent.anchor's (`warrant-agent anchor`): the core reads no
 network."""
 import argparse
+import base64
 import json
 import sys
 from pathlib import Path
@@ -39,6 +40,8 @@ from . import shapes as S
 from .pins import git
 from .repo import Failed, Repo, dump, env_root, load_key, main
 from .snapshot import at_commit
+
+ANCHOR_BUNDLE = "anchor/1"
 
 SCHEMA = {"name": "anchor@1",
           "fields": {"state": "str", "store": "str", "repository": "str", "commit": "str", "records": "str",
@@ -185,6 +188,87 @@ def against(rep, blob, trust, store, now, theirs):
     return {"holds": ok, "anchors": rows, "one_account": one}
 
 
+def _attest_index(rep):
+    att_by_target = {}
+    for r_id, rec in rep["_recs"].items():
+        tgt = (rec.get("body") or {}).get("target") if rec.get("kind") == "attest" else None
+        if tgt:
+            att_by_target.setdefault(tgt, set()).add(r_id)
+    return att_by_target
+
+
+def _collect_lineage_records(target_lins, att_by_target, rep):
+    wanted_ids = set()
+    for lineage_id, lin in target_lins.items():
+        wanted_ids.add(lineage_id)
+        wanted_ids.update(lin["versions"])
+        for v in lin["versions"]:
+            wanted_ids.update(att_by_target.get(v, ()))
+            wanted_ids.update(cid for cid, ch in rep["challenges"].items() if ch["target"] == v)
+    return wanted_ids
+
+
+def _collect_schema_records(rep, att_by_target):
+    wanted_ids = set()
+    for r_id, rec in rep["_recs"].items():
+        if rec.get("kind") == "schema" and (rec.get("body") or {}).get("name") in (NAME, "rules@1"):
+            wanted_ids.add(r_id)
+            wanted_ids.update(att_by_target.get(r_id, ()))
+    for lin in rep["lineages"].values():
+        if lin["schema"] == "rules@1":
+            wanted_ids.update(lin["versions"])
+            for v in lin["versions"]:
+                wanted_ids.update(att_by_target.get(v, ()))
+    return wanted_ids
+
+
+def _collect_added_blobs(target_lins, rep, snap):
+    blobs_out = {}
+    for lin in target_lins.values():
+        for v in lin["versions"]:
+            added = (rep["_recs"].get(v) or {}).get("body", {}).get("added")
+            raw_blob = snap.blob(added) if S.hex64(added) else None
+            if raw_blob is not None:
+                blobs_out[added] = base64.b64encode(raw_blob).decode("ascii")
+    return blobs_out
+
+
+def export_bundle(repo, of_identity=None):
+    """Export this store's `anchor@1` lineages (optionally filtered to `of_identity`) as an offline `anchor/1` bundle."""
+    snap = repo.store.snapshot()
+    rep = repo.report(snap)
+    ident = G.identity(rep, snap)["identity"]
+    target_lins = lineages(rep, of_identity) if of_identity else {
+        lineage_id: lin for lineage_id, lin in sorted(rep["lineages"].items()) if lin["schema"] == NAME
+    }
+    att_by_target = _attest_index(rep)
+    wanted_ids = _collect_lineage_records(target_lins, att_by_target, rep) | _collect_schema_records(rep, att_by_target)
+    blobs_out = _collect_added_blobs(target_lins, rep, snap)
+    lines_out = [
+        raw.decode("utf-8").rstrip("\n")
+        for raw in snap.raw
+        if R.rid(json.loads(raw)["record"]) in wanted_ids
+    ]
+    return {
+        "warrant": ANCHOR_BUNDLE,
+        "repository": repo.config()[2],
+        "identity": ident,
+        "lines": lines_out,
+        "blobs": blobs_out,
+    }
+
+
+def _run_export(repo, a):
+    if a.of is not None and not S.hex64(a.of):
+        raise Failed("BAD_REQUEST", "--of is a store identity (64 lowercase hex digits)")
+    bundle = export_bundle(repo, a.of)
+    if a.out:
+        Path(a.out).write_bytes(json.dumps(bundle, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n")  # NOSONAR S8707
+    else:
+        dump(bundle)
+    return 0
+
+
 def run(argv=None):
     root, argv = env_root(list(sys.argv[1:] if argv is None else argv))
     ap = argparse.ArgumentParser(prog="warrant anchor")
@@ -194,6 +278,9 @@ def run(argv=None):
         p.add_argument("--actor", required=True)
         p.add_argument("--key", required=True)
     sub.add_parser("check")
+    exp = sub.add_parser("export")
+    exp.add_argument("--of", help="filter exported anchor@1 lineages to one store rules@1 identity")
+    exp.add_argument("--out", help="write the exported anchor/1 JSON bundle to FILE")
     for n in ("witness", "check"):
         sub.choices[n].add_argument("--of", required=True, help="a clone on disk (an address: warrant-agent anchor)")
         sub.choices[n].add_argument("--commit")
@@ -206,6 +293,8 @@ def run(argv=None):
     repo = Repo(root)
     if getattr(a, "commit", None) is not None and not S.hex_of(a.commit, 40):
         raise Failed("BAD_REQUEST", "--commit is a full commit id")
+    if a.cmd == "export":
+        return _run_export(repo, a)
     if a.cmd == "schema":
         dump({"schema": repo.file(a.actor, load_key(a.key, root), [R.record("schema", a.actor, 0, SCHEMA)])[0]})
         return 0
