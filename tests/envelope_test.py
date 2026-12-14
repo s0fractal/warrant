@@ -228,6 +228,47 @@ def drift_timers_cli_agent_cases():
     finally:
         shutil.rmtree(seed_file.parent, ignore_errors=True)
 
+    # EV8: Claude finding 73bd33ea reproducer + lapsed until without --as-of
+    eff = "e" * 64
+    lin = {"effective": eff}
+    checker_actor = "checker sha256:" + "c0" * 32
+    recs_chk = {
+        eff: {"kind": "entity", "guard": {"quorum": 1, "roles": ["claim/verifier"]}},
+        "a" * 64: {"kind": "attest", "actor": checker_actor, "body": {"target": eff, "verdict": "accept"}},
+    }
+    rep_chk = {"versions": {eff: {"accepted_by": [checker_actor]}}}
+    t1 = EV.provenance_tier(rep_chk, lin, recs_chk)
+
+    recs_pin = {
+        eff: {"kind": "entity", "guard": {"quorum": 1, "roles": ["pr/acceptor"]}},
+        "a" * 64: {"kind": "attest", "actor": "claude", "body": {"target": eff, "verdict": "accept", "files": {"warrant/x.py": "f" * 64}}},
+    }
+    rep_pin = {"versions": {eff: {"accepted_by": ["claude"]}}}
+    t2 = EV.provenance_tier(rep_pin, lin, recs_pin)
+
+    # Custom profile replayer role vs non-replayer role
+    prof_custom = {"roles": {"replayer": ["worker-r"], "claim/verifier": ["codex"], "roadmap/acceptor": ["codex"]}}
+    recs_role = {
+        eff: {"kind": "entity", "guard": {"quorum": 1, "roles": ["roadmap/acceptor"]}},
+        "a" * 64: {"kind": "attest", "actor": "codex", "body": {"target": eff, "verdict": "accept"}},
+    }
+    rep_role = {"versions": {eff: {"accepted_by": ["codex"]}}}
+    t3 = EV.provenance_tier(rep_role, lin, recs_role, profile=prof_custom)
+
+    # Lapsed until without as_of in report must still count expired against current wall clock
+    lapsed_att = "b" * 64
+    rep_wall = {
+        "lineages": {}, "versions": {}, "challenges": {},
+        "graph": {"nodes": [], "edges": [["a", "b", eff], [lapsed_att, "attest", eff]]},
+    }
+    recs_wall = {lapsed_att: {"kind": "attest", "actor": "bob", "body": {"target": eff, "verdict": "accept", "until": 1_000_000_000}}}
+    hrz_wall = EV._horizon_summary(rep_wall, eff, eff, recs_wall)
+
+    check("EV8 provenance_tier follows replayer/verifier roles (not files field) and lapsed until expires without as_of",
+          t1 == "replayed" and t2 == "retold" and t3 == "retold"
+          and hrz_wall["expired_count"] == 1 and hrz_wall["active_count"] == 0,
+          (t1, t2, t3, hrz_wall))
+
 
 SECTIONS = [provenance_cases, grounding_horizon_cases, drift_timers_cli_agent_cases]
 

@@ -5,10 +5,12 @@ horizons, byte-pin drift, merge-gate timers, and actionable next steps over one 
 without mutating the store."""
 import json
 import subprocess
+import time
 from pathlib import Path
 
 from . import claims as C
 from . import drift as D
+from . import engine as E
 from . import graph as G
 
 _ATTEST = "attest"
@@ -18,6 +20,7 @@ _REPLAYED = "replayed"
 _RETOLD = "retold"
 _OBSERVED = "observed_here"
 _UNPINNED = "UNPINNED"
+_REPLAY_ROLES = frozenset({"replayer", "claim/verifier"})
 
 
 def _merge_config(root):
@@ -50,15 +53,25 @@ def _counted_acceptances(rep, eff, recs):
     return out
 
 
-def _has_replay_proof(r):
-    """Whether acceptance record `r` carries verifier replay closure or file-pin evidence."""
-    if r.get("actor") == C.CHECKER:
+def _is_replay_attest(r, eff_rec, profile):
+    """True when `r` was filed by a replay/verifier actor or carries a replay verdict."""
+    actor = r.get("actor")
+    if actor in (C.CHECKER, "review-replayer"):
         return True
-    body = r.get("body") or {}
-    return bool(body.get("closure")) or isinstance(body.get("files"), dict)
+    if isinstance(actor, str) and actor.startswith("checker sha256:"):
+        return True
+    if (r.get("body") or {}).get("verdict") in E.REPLAY:
+        return True
+    if not isinstance(profile, dict):
+        return False
+    roles = profile.get("roles") or {}
+    if actor in (roles.get("replayer") or ()):
+        return True
+    guard_roles = set(((eff_rec or {}).get("guard") or {}).get("roles") or ())
+    return actor in (roles.get("claim/verifier") or ()) and (not guard_roles or bool(guard_roles & _REPLAY_ROLES))
 
 
-def provenance_tier(rep, lin, recs=None, target_id=None):
+def provenance_tier(rep, lin, recs=None, target_id=None, profile=None):
     """Classify effective provenance: replayed | observed_here | retold | unaccepted."""
     recs = recs if recs is not None else rep.get("_recs") or {}
     if not lin or not lin.get("effective"):
@@ -66,12 +79,13 @@ def provenance_tier(rep, lin, recs=None, target_id=None):
     eff = lin["effective"]
     if target_id and target_id in rep.get("versions", {}) and eff != target_id:
         return _UNACCEPTED
+    eff_rec = recs.get(eff)
     accepts = _counted_acceptances(rep, eff, recs)
-    if any(_has_replay_proof(r) for _, r in accepts):
+    if any(_is_replay_attest(r, eff_rec, profile) for _, r in accepts):
         return _REPLAYED
     if accepts:
         return _RETOLD
-    guard = (recs.get(eff) or {}).get("guard")
+    guard = (eff_rec or {}).get("guard")
     if guard is None or (isinstance(guard, dict) and guard.get("quorum", 0) == 0):
         return _OBSERVED
     return _UNACCEPTED
@@ -89,9 +103,7 @@ def _grounding_summary(rep, target_id, eff, recs, profile, merge_cfg):
     """Build the grounding + attestation summary for `target_id`."""
     g = G.grounded(rep, target_id, recs) if target_id in rep.get("versions", {}) else None
     _, _, into = G.index(rep)
-    scope_ids = {target_id}
-    if eff:
-        scope_ids.add(eff)
+    scope_ids = {target_id, eff} - {None}
     open_challenges = sorted({
         c for xid in scope_ids for rel, c in into.get(xid, ())
         if rel == "challenge" and (rep["challenges"].get(c) or {}).get("stands")
@@ -107,34 +119,60 @@ def _grounding_summary(rep, target_id, eff, recs, profile, merge_cfg):
     }
 
 
-def _horizon_summary(rep, target_id, eff, recs):
+def _resolve_horizon_now(rep, as_of):
+    """Effective comparison timestamp: explicit `as_of`, else max(report as_of, current wall time)."""
+    if isinstance(as_of, int) and not isinstance(as_of, bool):
+        return as_of
+    raw = rep.get("as_of")
+    rep_as_of = raw if isinstance(raw, int) and not isinstance(raw, bool) else 0
+    return max(rep_as_of, int(time.time()))
+
+
+def _classify_attest_horizon(rep, aid, recs, now):
+    """Return `(until, is_expired, is_active)` for one attest record."""
+    body = (recs.get(aid) or {}).get("body") or {}
+    until = body.get("until")
+    h = G.horizon(rep, aid, recs)
+    has_until = isinstance(until, int) and not isinstance(until, bool)
+    until_val = until if has_until else None
+    is_expired = (has_until and until <= now) or bool(h and h["unseen"])
+    is_active = not is_expired and (h is not None or has_until)
+    return until_val, is_expired, is_active
+
+
+def _horizon_summary(rep, target_id, eff, recs, as_of=None):
     """Aggregate attestation horizons (`G.horizon` unseen challenges and `until` bounds)."""
     _, _, into = G.index(rep)
-    scope_ids = {target_id}
-    if eff:
-        scope_ids.add(eff)
+    scope_ids = {target_id, eff} - {None}
     att_ids = sorted({a for xid in scope_ids for rel, a in into.get(xid, ()) if rel == _ATTEST})
-    as_of = rep.get("as_of")
+    now = _resolve_horizon_now(rep, as_of)
     earliest_until = None
     expired_count = 0
     active_count = 0
     for aid in att_ids:
-        body = (recs.get(aid) or {}).get("body") or {}
-        until = body.get("until")
-        h = G.horizon(rep, aid, recs)
-        has_until = isinstance(until, int) and not isinstance(until, bool)
-        if has_until:
-            earliest_until = until if earliest_until is None else min(earliest_until, until)
-        is_expired = (has_until and isinstance(as_of, int) and until <= as_of) or bool(h and h["unseen"])
-        if is_expired:
-            expired_count += 1
-        elif h is not None or has_until:
-            active_count += 1
+        until_val, is_expired, is_active = _classify_attest_horizon(rep, aid, recs, now)
+        if until_val is not None:
+            earliest_until = until_val if earliest_until is None else min(earliest_until, until_val)
+        expired_count += int(is_expired)
+        active_count += int(is_active)
     return {
         "earliest_until": earliest_until,
         "expired_count": expired_count,
         "active_count": active_count,
     }
+
+
+def _collect_drift_files(rep, lin_root, recs, root, eff_basis):
+    """Run shallow drift comparison on `lin_root`, returning `(verdict, changed, moved)` or None."""
+    try:
+        row = D.drift(dict(rep, _recs=recs, _basis=eff_basis), root, since=False).get(lin_root)
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return None
+    if not row:
+        return None
+    changed = [f["path"] for f in row.get("files", []) if f["verdict"] in ("CHANGED", "GONE")]
+    moved = [f["path"] for f in row.get("files", []) if f["verdict"] == "MOVED"]
+    return row["verdict"], sorted(set(changed)), sorted(set(moved))
 
 
 def _drift_summary(rep, lin_root, lin, recs, root, basis):
@@ -147,19 +185,10 @@ def _drift_summary(rep, lin_root, lin, recs, root, basis):
     changed, moved = [], []
     eff_basis = basis if basis is not None else rep.get("_basis")
     if root is not None and status != _UNPINNED and eff_basis is not None:
-        rep_with = dict(rep, _recs=recs, _basis=eff_basis)
-        try:
-            row = D.drift(rep_with, root, since=False).get(lin_root)
-        except (OSError, subprocess.CalledProcessError, ValueError):
-            row = None
-        if row:
-            status = row["verdict"]
-            for f in row.get("files", []):
-                if f["verdict"] in ("CHANGED", "GONE"):
-                    changed.append(f["path"])
-                elif f["verdict"] == "MOVED":
-                    moved.append(f["path"])
-    return {"status": status, "changed_files": sorted(set(changed)), "moved_files": sorted(set(moved))}
+        collected = _collect_drift_files(rep, lin_root, recs, root, eff_basis)
+        if collected is not None:
+            status, changed, moved = collected
+    return {"status": status, "changed_files": changed, "moved_files": moved}
 
 
 def _timers_summary(root, merge_cfg):
@@ -199,13 +228,18 @@ def _next_actions(lin, reliance_status, grounding, drift):
     return actions or ["none"]
 
 
+def _record_kind(rec, node):
+    """Resolve record kind from `rec`, falling back to `node` or `blob`."""
+    if rec:
+        return rec["kind"]
+    return node["kind"] if node else "blob"
+
+
 def envelope_of(rep, target_id, recs=None, profile=None, root=None, basis=None):
     """Build the unified Lifecycle Envelope card for `target_id` over report `rep`."""
     recs = recs if recs is not None else rep.get("_recs") or {}
     nodes = G.index(rep)[0]
-    node = nodes.get(target_id)
-    rec = recs.get(target_id)
-    kind = rec["kind"] if rec else (node["kind"] if node else "blob")
+    kind = _record_kind(recs.get(target_id), nodes.get(target_id))
     lin_root = G.lineage_of(rep, target_id)
     lin = rep["lineages"].get(lin_root) if lin_root else None
     eff = lin.get("effective") if lin else None
@@ -222,7 +256,7 @@ def envelope_of(rep, target_id, recs=None, profile=None, root=None, basis=None):
     }
     reliance_card = {
         "status": reliance_status,
-        "provenance_tier": provenance_tier(rep, lin, recs, target_id),
+        "provenance_tier": provenance_tier(rep, lin, recs, target_id, profile),
         "waiting": list(ver.get("waiting") or ()) if ver else [],
     }
     grounding_card = _grounding_summary(rep, target_id, eff, recs, profile, merge_cfg)

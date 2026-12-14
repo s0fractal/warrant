@@ -1344,7 +1344,7 @@ MUTANTS = [
      IMPL_JS, ["J24"]),
     # Unified Lifecycle Envelope (warrant/envelope.py, warrant_agent/api.py)
     ("EM01", "warrant/envelope.py",
-     '    if any(_has_replay_proof(r) for _, r in accepts):',
+     '    if any(_is_replay_attest(r, eff_rec, profile) for _, r in accepts):',
      '    if False:',
      "tests/envelope_test.py", ["EV1"]),
     ("EM02", "warrant/envelope.py",
@@ -1356,8 +1356,8 @@ MUTANTS = [
      '        if False',
      "tests/envelope_test.py", ["EV2"]),
     ("EM04", "warrant/envelope.py",
-     '            earliest_until = until if earliest_until is None else min(earliest_until, until)',
-     '            earliest_until = until if earliest_until is None else max(earliest_until, until)',
+     '            earliest_until = until_val if earliest_until is None else min(earliest_until, until_val)',
+     '            earliest_until = until_val if earliest_until is None else max(earliest_until, until_val)',
      "tests/envelope_test.py", ["EV3"]),
     ("EM05", "warrant/envelope.py",
      '    if reliance_status == D.STALE or drift["status"] == "CHANGED":',
@@ -1371,6 +1371,14 @@ MUTANTS = [
      '        data = EV.envelope_of(rep, i, view.recs, profile, ws.repo, view.basis)',
      '        data = {}',
      "tests/envelope_test.py", ["EV7"]),
+    ("EM08", "warrant/envelope.py",
+     '    if isinstance(actor, str) and actor.startswith("checker sha256:"):',
+     '    if False:',
+     "tests/envelope_test.py", ["EV8"]),
+    ("EM09", "warrant/envelope.py",
+     '    return max(rep_as_of, int(time.time()))',
+     '    return rep_as_of',
+     "tests/envelope_test.py", ["EV8"]),
 ]
 
 
