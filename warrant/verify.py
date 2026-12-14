@@ -49,12 +49,14 @@ from . import engine as E
 from . import graph as G
 from . import jcs as C
 from . import merkle as M
+from . import ots as O
 from . import pins as P
 from . import records as R
 from . import shapes as S
 from .store import Refused, Snapshot
 
 PACKAGE = "package/3"
+PUBLIC_ANCHOR, ANCHOR, ANCHOR_BUNDLE = "public-anchor@1", "anchor@1", "anchor/1"
 # warrant.claims' own words (it reads the repository, so this verifier does not import it; tests/verify_test VP3 holds
 # them equal): the claims checker's actor, the claim schema and the closure its files are compared under
 CHECKER, CLAIM, CLOSURE = "claims-checker", "claim@1", "imports/1"
@@ -152,7 +154,7 @@ def describe(rep, ids):
 
 # ---------------------------------------------------------------- the answer
 
-def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX_BYTES, witness=None, extends=None):
+def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX_BYTES, witness=None, extends=None, anchors=()):
     """The answer (a JSON object, module docstring) for the bytes of a package file. `require`: the roots the receiver
     asks about (none: the package's own); `checkout`: what read_checkout gave, or None."""
     for why in (E.trust_problem(trust), E.profile_problem(profile)):
@@ -181,8 +183,171 @@ def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX
     if witness is not None:
         ans["absence"] = absence(witness, snap, rep, asked["roots"], trust, profile, extends)
         ans["rely"] = ans["rely"] and ans["absence"]["holds"]
+    pa = _public_anchors(snap, view, rep, ans.get("absence"))
+    if pa is not None:
+        ans["public_anchors"] = pa
+        ans["rely"] = ans["rely"] and pa["holds"]
+    if anchors:
+        anc = _check_anchors(anchors, snap, view, rep, trust, profile, limit)
+        ans["anchors"] = anc
+        ans["rely"] = ans["rely"] and anc["holds"]
+    if witness is not None or pa is not None or anchors:
         ans["established"], ans["not_established"] = _sentences(ans)
     return ans
+
+
+def _public_anchors(snap, view, rep, absence=None):
+    """Offline OpenTimestamps verification of `public-anchor@1` lineages in the package; None when the package holds none."""
+    lins = [(L, lin) for L, lin in sorted(rep["lineages"].items()) if lin["schema"] == PUBLIC_ANCHOR]
+    if not lins:
+        return None
+    ident = G.identity(rep, snap)["identity"]
+    pkg_root = M.roots(snap)["records"]
+    wit_root = (absence or {}).get("records")
+    rows = []
+    for L, lin in lins:
+        rows.append(_verify_one_public_anchor(L, lin, snap, view, ident, pkg_root, wit_root))
+    holds = bool(rows) and not any(r["problem"] for r in rows)
+    return {
+        "holds": holds,
+        "records": pkg_root,
+        "anchors": rows,
+        "does_not_establish": (
+            "Offline `.ots` verification confirms the Merkle path from an anchored `records` root to its "
+            "calendar or Bitcoin commitment; pending commitments still depend on calendar honesty until "
+            "checked against independent Bitcoin block headers."
+        ),
+    }
+
+
+def _verify_one_public_anchor(L, lin, snap, view, ident, pkg_root, wit_root):
+    if lin["forks"] or not lin["leaf"]:
+        return {"lineage": L, "leaf": lin["leaf"], "actor": view.recs[L]["actor"], "records": None,
+                "log": None, "calendar": None, "bitcoin_height": None, "matches_package": False,
+                "matches_witness": False if wit_root else None, "verified": None,
+                "problem": "public-anchor@1 lineage forked or has no leaf"}
+    leaf = lin["leaf"]
+    rec = view.recs[leaf]
+    body = rec["body"]
+    proof_id = body.get("proof")
+    rec_root = body.get("records")
+    blob = snap.blob(proof_id) if S.hex64(proof_id) else None
+    verified, problem = None, None
+    if ident and body.get("store") != ident:
+        problem = f"public-anchor@1 store {str(body.get('store'))[:12]} does not match package identity {ident[:12]}"
+    elif blob is None:
+        problem = "proof blob missing"
+    else:
+        try:
+            verified = O.verify_ots_proof(rec_root, blob)
+        except O.ProofError as e:
+            problem = str(e)
+    return {
+        "lineage": L, "leaf": leaf, "actor": rec["actor"], "records": rec_root,
+        "log": body.get("log"), "calendar": body.get("calendar"), "bitcoin_height": body.get("bitcoin_height"),
+        "matches_package": rec_root == pkg_root,
+        "matches_witness": (rec_root == wit_root) if wit_root else None,
+        "verified": verified, "problem": problem,
+    }
+
+
+def _ids_of_anchor_blob(blob):
+    if blob is None or len(blob) % 32:
+        return None
+    ids = [blob[i:i + 32].hex() for i in range(0, len(blob), 32)]
+    return ids if ids == sorted(set(ids)) else None
+
+
+def _anchor_lineage_held(blob_fn, recs, lin):
+    if not lin["leaf"] or lin["forks"]:
+        return None, f"FORKED ({len(lin['forks'])}): the witness showed two histories"
+    chain, v = [], lin["leaf"]
+    while v is not None:
+        chain.append(v)
+        v = recs[v].get("lineage")
+    have = set()
+    for v in reversed(chain):
+        b = recs[v]["body"]
+        got = _ids_of_anchor_blob(blob_fn(b["added"]) if S.hex64(b.get("added")) else None)
+        if got is None:
+            return None, f"{v[:12]}: its `added` is no blob of sorted ids in this store"
+        if have & set(got):
+            return None, f"{v[:12]}: its `added` names ids an earlier version had"
+        have |= set(got)
+        if M.root([bytes.fromhex(i) for i in sorted(have)]) != b["records"] or len(have) != b["size"]:
+            return None, f"{v[:12]}: its blobs do not make the records root it signed"
+    return have, None
+
+
+def _unpack_anchor_doc(doc, limit):
+    if not isinstance(doc, dict):
+        raise Refusal("NOT_A_PACKAGE", "anchor input is not a JSON object")
+    w = doc.get("warrant")
+    if w == PACKAGE:
+        return unpack(doc, limit=limit)
+    if w != ANCHOR_BUNDLE:
+        raise Refusal("NOT_A_PACKAGE", f"expected {ANCHOR_BUNDLE} or {PACKAGE}")
+    if not (isinstance(doc.get("lines"), list) and all(isinstance(x, str) for x in doc["lines"])
+            and isinstance(doc.get("blobs"), dict) and all(isinstance(b, str) and _BASE64.fullmatch(b) for b in doc["blobs"].values())):
+        raise Refusal("NOT_A_PACKAGE", f"malformed {ANCHOR_BUNDLE} bundle")
+    blobs = {h: base64.b64decode(b) for h, b in doc["blobs"].items()}
+    lines = [x.encode("utf-8", "surrogatepass") + b"\n" for x in doc["lines"]]
+    if limit is not None and sum(map(len, lines)) + sum(map(len, blobs.values())) > limit:
+        raise Refusal("TOO_LARGE", limit=limit)
+    if not all(S.hex64(h) and C.digest(b) == h for h, b in blobs.items()):
+        raise Refusal("BAD_BLOB")
+    return lines, blobs
+
+
+def _check_anchors(anchors, snap, view, rep, trust, profile, limit):
+    """Assess external `anchor/1` or `package/3` anchor bundles strictly under receiver `trust` and `profile`."""
+    ident = G.identity(rep, snap)["identity"]
+    now_ids = set(snap.lines)
+    pkg_actors = {r["actor"] for r in view.recs.values()}
+    pkg_keys = {k for a in pkg_actors for k in trust.get("keys", {}).get(a, [])}
+    bundles = [_assess_one_anchor(doc, ident, now_ids, pkg_keys, trust, profile, limit) for doc in anchors]
+    return {
+        "holds": bool(bundles) and all(b["holds"] for b in bundles),
+        "store": ident,
+        "bundles": bundles,
+        "does_not_establish": (
+            "Cross-store anchors confirm that every record ID held in the witnessed snapshot is present in "
+            "this package under the receiver's own trust; while an anchor actor's key overlaps this store's "
+            "writers (`one_account`), the anchor is that account's word."
+        ),
+    }
+
+
+def _assess_one_anchor(doc, ident, now_ids, pkg_keys, trust, profile, limit):
+    if not ident:
+        return {"holds": False, "anchors": [], "one_account": [], "problem": "package holds no rules@1 identity"}
+    try:
+        lines, blobs = _unpack_anchor_doc(doc, limit)
+        anc_snap = snapshot(lines, blobs)
+        anc_view = E.View(anc_snap, trust, profile)
+    except (Refusal, Refused, R.Invalid) as e:
+        return {"holds": False, "anchors": [], "one_account": [], "problem": f"invalid anchor bundle: {e}"}
+    anc_rep = anc_view.report()
+    rows, one_account = [], set()
+    for L, lin in sorted(anc_rep["lineages"].items()):
+        if lin["schema"] != ANCHOR or anc_view.recs[L]["body"].get("store") != ident:
+            continue
+        have, why = _anchor_lineage_held(anc_snap.blob, anc_view.recs, lin)
+        actor = anc_view.recs[L]["actor"]
+        if set(trust.get("keys", {}).get(actor, [])) & pkg_keys:
+            one_account.add(actor)
+        leaf = lin["leaf"]
+        rows.append({
+            "lineage": L, "actor": actor, "leaf": leaf,
+            "at": anc_view.recs[leaf]["body"].get("commit") if leaf else None,
+            "held": len(have or ()), "missing": sorted((have or set()) - now_ids), "problem": why,
+        })
+    if not rows:
+        extra = f" ({len(anc_rep['rejected'])} rejected under receiver trust)" if anc_rep["rejected"] else ""
+        return {"holds": False, "anchors": [], "one_account": [],
+                "problem": f"no trusted {ANCHOR} lineage for store {ident[:12]}{extra}"}
+    ok = not any(r["missing"] or r["problem"] for r in rows)
+    return {"holds": ok, "anchors": rows, "one_account": sorted(one_account), "problem": None}
 
 
 WITNESS, WITNESS_ROLE, SNAPSHOT = "witness/1", "witness", "snapshot@1"
@@ -501,6 +666,7 @@ def _sentences(ans):
         no.append(f"absence: {_n(len(ab['uncounted']), 'record')} the witness saw against the frame "
                   f"{'is' if len(ab['uncounted']) == 1 else 'are'} in the package, of an actor your trust binds no key "
                   "to: their signatures cannot be checked here and you count them for nothing; they are not hidden from you")
+    _anchor_sentences(ans, yes, no)
     if co["unavailable"]:
         no.append(f"completeness: {_n(len(co['unavailable']), 'record or blob', 'records or blobs')} that the roots rest "
                   "on, named and not in the package: " + ", ".join(x[:12] for x in co["unavailable"]))
@@ -519,6 +685,26 @@ def _sentences(ans):
     for i, r in ans["roots"].items():
         _root_sentences(i, r, tree, ans["checkout"] is not None, yes, no)
     return yes, no
+
+
+def _anchor_sentences(ans, yes, no):
+    pa = ans.get("public_anchors")
+    if pa:
+        if pa["holds"]:
+            yes.append(f"public-anchor: {_n(len(pa['anchors']), 'OpenTimestamps proof')} verified offline against its anchored records root")
+        else:
+            bad = [f"{a['lineage'][:12]} ({a['problem']})" for a in pa["anchors"] if a["problem"]]
+            no.append("public-anchor: verification failed: " + "; ".join(bad))
+    anc = ans.get("anchors")
+    if anc:
+        if anc["holds"]:
+            total = sum(len(b["anchors"]) for b in anc["bundles"])
+            yes.append(f"anchors: all anchored records held across {_n(total, 'anchor lineage')} under receiver trust")
+        else:
+            probs = [b["problem"] for b in anc["bundles"] if b.get("problem")]
+            missing = [f"{a['actor']} {a['lineage'][:12]} missing {len(a['missing'])}"
+                       for b in anc["bundles"] for a in b["anchors"] if a["missing"] or a["problem"]]
+            no.append("anchors: NOT HELD: " + "; ".join(probs + missing))
 
 
 def _root_sentences(i, r, tree, asked_tree, yes, no):
@@ -627,6 +813,8 @@ def _run(argv, prog):
     ap.add_argument("--max-bytes", type=int, default=MAX_BYTES, help=f"refuse a larger package (default {MAX_BYTES})")
     ap.add_argument("--witness", help="a witness/1 file: a witness's snapshots and proofs against its roots (absence)")
     ap.add_argument("--extends", help="with --witness: a snapshot id accepted before; the one used must descend from it")
+    ap.add_argument("--anchor", action="append", default=[],
+                    help="an anchor/1 or package/3 file holding anchor@1 lineages of this store (repeatable)")
     a = ap.parse_args(argv)
     if a.extends is not None and (a.witness is None or not S.hex64(a.extends)):
         raise Usage("--extends names a snapshot id (64 lowercase hex digits), with --witness")
@@ -641,8 +829,9 @@ def _run(argv, prog):
     except OSError as e:
         raise Usage(f"the package {a.package}: {type(e).__name__}") from None
     wit = None if a.witness is None else _own(a.witness, "--witness")
+    anc = [_own(p, "--anchor") for p in a.anchor]
     ans = verify(raw, trust, profile, a.as_of, a.require, None if a.checkout is None else read_checkout(a.checkout), a.max_bytes,
-                 wit, a.extends)
+                 wit, a.extends, anc)
     line = C.canon(ans) + b"\n"
     out = getattr(sys.stdout, "buffer", None)            # the bytes, whatever encoding the terminal has
     if out is None:

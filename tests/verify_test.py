@@ -1496,6 +1496,113 @@ def public_anchor_cases():
           res)
 
 
+def verify_anchor_cases():
+    """Obligation 044f79ca item 1: `warrant verify` checks in-package `public-anchor@1` OTS proofs and external
+    `--anchor` cross-store bundles under receiver trust, offline and identically in `warrant_verify.py`."""
+    from warrant import public_anchor as PA
+
+    # VA1: in-package public-anchor@1 with valid .ots passes; tampered .ots fails rely
+    r = anchored_store("s0fractal/va1")
+    r.attest("bob", r.put("alice", "schema", PA.SCHEMA))
+    duty = r.entity("alice", "obligation@1", {"state": "open", "statement": "anchored duty", "serves": []})
+    done = r.entity("alice", "obligation@1", {"state": "done", "statement": "anchored duty", "serves": []}, lineage=duty)
+    r.attest("bob", done)
+    r.commit("duty done")
+    cal_uri = b"https://a.pool.opentimestamps.org"
+    ops = bytes([PA.OP_ATTEST]) + PA.TAG_PENDING + PA.encode_varbytes(PA.encode_varbytes(cal_uri))
+    good_ots = PA.build_ots_file(M.roots(r.store.snapshot())["records"], ops)
+    PA.record_anchor(RP.Repo(r.root), "alice", KEYS["alice"], good_ots)
+    pkg_ok = {
+        "warrant": V.PACKAGE,
+        "roots": [done],
+        "lines": [b.decode().strip() for b in r.store.snapshot().raw],
+        "blobs": {h: base64.b64encode(b).decode("ascii") for h, b in r.store.snapshot().blobs.items()},
+    }
+    p_ok = put("va1-ok.json", pkg_ok)
+    c_ok, ans_ok = run([p_ok, "--config", str(r.dot / "v3.json")], keep=False)
+
+    # Tampered proof blob (different valid-hash blob whose .ots initial digest mismatches records root)
+    bad_ots = PA.OTS_MAGIC + b"\x01\x08" + (b"\x11" * 32) + ops
+    bad_hash = hashlib.sha256(bad_ots).hexdigest()
+    pkg_bad = json.loads(json.dumps(pkg_ok))
+    pkg_bad["blobs"][bad_hash] = base64.b64encode(bad_ots).decode("ascii")
+    pa_recs = [ln for ln in pkg_bad["lines"] if json.loads(ln)["record"].get("schema") == PA.NAME]
+    pa_id = R.rid(json.loads(pa_recs[0])["record"])
+    pkg_bad["lines"] = [
+        R.line(R.record("entity", "alice", json.loads(ln)["record"]["at"],
+                        {**json.loads(ln)["record"]["body"], "proof": bad_hash},
+                        PA.NAME, prev=json.loads(ln)["record"]["prev"],
+                        refs=sorted([json.loads(ln)["record"]["body"]["store"], bad_hash])),
+               KEYS["alice"])[1].decode().strip()
+        if R.rid(json.loads(ln)["record"]) == pa_id else ln
+        for ln in pkg_bad["lines"]
+    ]
+    c_bad, ans_bad = run([put("va1-bad.json", pkg_bad), "--config", str(r.dot / "v3.json")], keep=False)
+    check("VA1 warrant verify checks in-package public-anchor@1 OTS proofs offline: valid proof holds, mismatched proof fails rely",
+          c_ok == 0 and ans_ok["rely"] is True and ans_ok["public_anchors"]["holds"] is True
+          and c_bad == 1 and ans_bad["rely"] is False and ans_bad["public_anchors"]["holds"] is False,
+          (c_ok, ans_ok.get("public_anchors"), c_bad, ans_bad.get("public_anchors")))
+
+    # VA2: cross-store anchor/1 export + verify --anchor detects HELD vs NOT_HELD after history rewrite
+    a, b = anchored_store("s0fractal/va2-a", carol=False), anchored_store("s0fractal/va2-b")
+    b.put("alice", "schema", AN.SCHEMA)
+    duty_a = a.entity("alice", "obligation@1", {"state": "open", "statement": "cross anchored", "serves": []})
+    done_a = a.entity("alice", "obligation@1", {"state": "done", "statement": "cross anchored", "serves": []}, lineage=duty_a)
+    a.attest("bob", done_a)
+    a.commit("done_a")
+    AN.witness(RP.Repo(b.root), a.root, "carol", KEYS["carol"])
+    anc_bundle = AN.export_bundle(RP.Repo(b.root), of_identity=AN.identity_of(a.store.snapshot(), json.loads((a.dot / "v3.json").read_text()))[0])
+    anc_path = put("va2-anchor.json", anc_bundle)
+    # Receiver trusts both a's keys and carol's witness key, and accepts anchor@1 from b's schema/author
+    recv_trust = {"warrant": "trust/3", "keys": {**a.trust["keys"], "carol": b.trust["keys"]["carol"]}}
+    recv_profile = a.profile
+    pkg_a = {
+        "warrant": V.PACKAGE,
+        "roots": [done_a],
+        "lines": [b_.decode().strip() for b_ in a.store.snapshot().raw],
+        "blobs": {},
+    }
+    cfg_va2 = put("va2-recv.json", {"trust": recv_trust, "profile": recv_profile})
+    c_held, ans_held = run([put("va2-pkg-held.json", pkg_a), "--config", cfg_va2, "--anchor", anc_path], keep=False)
+    # Rewrite: drop `duty_a` line from package while asking about `done_a` (or another record)
+    other_duty = a.entity("alice", "obligation@1", {"state": "open", "statement": "extra", "serves": []})
+    pkg_dropped = {
+        "warrant": V.PACKAGE,
+        "roots": [other_duty],
+        "lines": [b_.decode().strip() for b_ in a.store.snapshot().raw
+                  if R.rid(json.loads(b_)["record"]) != done_a],
+        "blobs": {},
+    }
+    p_drop = put("va2-pkg-drop.json", pkg_dropped)
+    c_drop, ans_drop = run([p_drop, "--config", cfg_va2, "--anchor", anc_path], keep=False)
+    check("VA2 warrant anchor export produces anchor/1 and warrant verify --anchor enforces held vs NOT_HELD on dropped records",
+          anc_bundle["warrant"] == "anchor/1" and c_held == 0 and ans_held["rely"] is True
+          and ans_held["anchors"]["holds"] is True and ans_held["anchors"]["bundles"][0]["one_account"] == []
+          and c_drop == 1 and ans_drop["rely"] is False and ans_drop["anchors"]["holds"] is False
+          and done_a in ans_drop["anchors"]["bundles"][0]["anchors"][0]["missing"],
+          (c_held, ans_held.get("anchors"), c_drop, ans_drop.get("anchors")))
+
+    # VA3: untrusted anchor signer (not in receiver's trust) cannot vouch via embedded bundle trust
+    anc_embedded = put("va3-embedded.json", {**anc_bundle, "trust": b.trust, "profile": b.profile})
+    untrusted_cfg = put("va3-untrusted.json", {"trust": a.trust, "profile": a.profile})
+    c_untrust, ans_untrust = run([put("va2-pkg-held2.json", pkg_a), "--config", untrusted_cfg, "--anchor", anc_embedded], keep=False)
+    check("VA3 verify --anchor refuses an anchor bundle signed by a key outside the receiver's trust",
+          c_untrust == 1 and ans_untrust["rely"] is False and ans_untrust["anchors"]["holds"] is False
+          and "no trusted anchor@1 lineage" in (ans_untrust["anchors"]["bundles"][0]["problem"] or ""),
+          (c_untrust, ans_untrust.get("anchors")))
+
+    # VA4: standalone warrant_verify.py matches warrant.verify bytes & exit code with --anchor and public-anchor@1
+    p_held = put("va4-pkg-held.json", pkg_a)
+    out_ok = subprocess.run([sys.executable, "-I", "-S", str(SINGLE), p_ok, "--config", str(r.dot / "v3.json")],
+                            capture_output=True, text=True)
+    out_anc = subprocess.run([sys.executable, "-I", "-S", str(SINGLE), p_held, "--config", cfg_va2, "--anchor", anc_path],
+                             capture_output=True, text=True)
+    check("VA4 standalone warrant_verify.py matches warrant.verify output and exit codes on public-anchor@1 and --anchor",
+          out_ok.returncode == c_ok and out_ok.stdout == C.canon(ans_ok).decode() + "\n"
+          and out_anc.returncode == c_held and out_anc.stdout == C.canon(ans_held).decode() + "\n",
+          (out_ok.returncode, out_anc.returncode, out_ok.stderr[-200:], out_anc.stderr[-200:]))
+
+
 def refused_code(fn):
     try:
         fn()
@@ -1517,6 +1624,7 @@ def main():
         witness_cases()
         anchor_cases()
         public_anchor_cases()
+        verify_anchor_cases()
         anchor_rely_cases()
         anchor_address_cases()
         anchor_init_cases()
