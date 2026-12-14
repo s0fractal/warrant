@@ -64,7 +64,7 @@ def _resting(rep, L):
 def _report(api, ws, snap, trust, profile):
     view = E.View(snap, trust, profile)
     rep = view.report()
-    rep["_recs"], rep["_basis"] = view.recs, view.basis
+    rep["_recs"], rep["_basis"], rep["_blobs"] = view.recs, view.basis, view.snap.blobs
     D.reading(rep, ws.repo)       # the gate beside a checkout, PINS_NOT_CHECKED for a store alone (Codex e91f50f1)
     return rep
 

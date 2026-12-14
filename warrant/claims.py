@@ -45,10 +45,11 @@ from pathlib import Path, PurePosixPath
 
 from . import chains as CH
 from . import imports as IM
+from . import jcs as C
 from . import records as R
 from . import pins as P
 from .pins import blobs
-from .store import Snapshot
+from .store import Snapshot, Store
 from .repo import Failed, Repo, checker_code, checker_problem, code_tree, dump, emit, env_root, git, identity, inside, load_key, main, tree_id
 
 CONFIG = "claims/1"
@@ -246,13 +247,14 @@ def checked(rep):
 
 def acceptances(rep):
     """{version: [(commit, files, closure)]} of the claims checker's signed acceptances, `files` as each names them
-    (None in one signed before they were named), `closure` the rule they were named by: CLOSURE when they are the
-    import closure of what ran (warrant.imports), None in one signed before (its files are the test and mutated
-    files only, so a shared module it ran is not among them)."""
-    out = {}
+    (None in one signed before they were named; inline {path: blob} or resolved from `_blobs`), `closure` the rule
+    they were named by: CLOSURE when they are the import closure of what ran (warrant.imports), None in one signed before
+    (its files are the test and mutated files only, so a shared module it ran is not among them)."""
+    out, _blobs = {}, rep.get("_blobs")
     for i, r in sorted(rep["_recs"].items()):
         if r["kind"] == "attest" and r["actor"] == CHECKER and rep["_basis"].get(i) == "SIGNED" and r["body"].get("verdict") == "accept":
-            out.setdefault(r["body"]["target"], []).append((r["body"].get("commit"), r["body"].get("files"),
+            out.setdefault(r["body"]["target"], []).append((r["body"].get("commit"),
+                                                            P.resolve_files(r["body"].get("files"), _blobs),
                                                             r["body"].get("closure")))
     return out
 
@@ -447,15 +449,17 @@ def replay(repo, key, into=None):
                 and any(c == CLOSURE and files == now[L] for _, files, c in done.get(leaf, [])))
     todo = {L: b for L, b in live(rep).items() if L in now and not fresh(L)}
     ran, killed = run_checks(root, [w for b in todo.values() for w in b["witnesses"]], {m for b in todo.values() for m in b["mutants"]})
+    dest = repo.store if into is None else Store(Path(into))
     recs = []
     for L, b in sorted(todo.items()):
         files = now[L]
         ok = held(b, ran, killed) and files is not None
         if ok:
             leaf = rep["lineages"][L]["leaf"]
+            files_id = dest.put_blob(C.canon(files))
             recs.append(R.record("attest", CHECKER, 0, {"target": leaf, "verdict": "accept", "commit": commit, "tree": tree, **me,
                                                         "witnesses": b["witnesses"], "mutants": b["mutants"],
-                                                        "files": files, "closure": CLOSURE}, refs=[leaf]))
+                                                        "files": files_id, "closure": CLOSURE}, refs=sorted({leaf, files_id})))
         print(f"{'ACCEPT' if ok else 'HELD  '} {b['id']} {L[:12]}")
     print(f"claims checker: {len(todo)} of {len(now)} backed claims run, {len(now) - len(todo)} fresh at this commit")
     if into is not None:             # a branch of its chain it left in another store (the switch to its own store): taken in
@@ -493,7 +497,7 @@ def verify(repo, base, done=frozenset(), verified=None):
             by_commit.setdefault(b["commit"], []).append((i, b["target"], v["body"]))
     held = [i for rows in by_commit.values() for i, _, _ in rows if i in done]
     by_commit = {x: kept for x, rows in by_commit.items() if (kept := [row for row in rows if row[0] not in done])}
-    pins = {i: recs[i]["body"].get("files") for rows in by_commit.values() for i, _, _ in rows}
+    pins = {i: P.resolve_files(recs[i]["body"].get("files"), rep.get("_blobs")) for rows in by_commit.values() for i, _, _ in rows}
     for x, rows in sorted(by_commit.items()):
         bad += _reexecuted(repo, x, rows, pins)
     if bad:

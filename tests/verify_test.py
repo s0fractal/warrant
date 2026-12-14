@@ -1602,6 +1602,30 @@ def verify_anchor_cases():
           and out_anc.returncode == c_held and out_anc.stdout == C.canon(ans_held).decode() + "\n",
           (out_ok.returncode, out_anc.returncode, out_ok.stderr[-200:], out_anc.stderr[-200:]))
 
+    # VA5: handoff export + warrant verify resolves blob-referenced acceptance files
+    rb, xb, blob_b, db = pinned()
+    files_blob_id = rb.store.put_blob(C.canon({"lib/code.py": blob_b}))
+    ab = rb.attest("bob", db, commit=xb, files=files_blob_id)
+    rb.commit("blob-referenced pin")
+    pkg_blob = export(rb, db).get("package", {})
+    fresh_b = at(rb)
+    code_b0, ans_b0 = ask(pkg_blob, rb, "--checkout", fresh_b)
+    (rb.root / "lib" / "code.py").write_text("X = 9\n")
+    yb = rb.commit("change pinned file")
+    code_b1, ans_b1 = ask(pkg_blob, rb, "--checkout", at(rb))
+    pkg_drop_blob = {**pkg_blob, "blobs": {h: v for h, v in pkg_blob["blobs"].items() if h != files_blob_id}}
+    code_drop, ans_drop_b = ask(pkg_drop_blob, rb, "--checkout", fresh_b)
+    check("VA5 handoff export packages files blobs and warrant verify resolves them identically (FRESH/STALE/UNKNOWN)",
+          files_blob_id in pkg_blob["blobs"]
+          and code_b0 == 0 and pins_of(ans_b0, db).get("verdict") == "FRESH"
+          and pins_of(ans_b0, db)["acceptances"][0]["attest"] == ab
+          and pins_of(ans_b0, db)["acceptances"][0]["files"] == [{"path": "lib/code.py", "blob": blob_b, "verdict": "UNCHANGED", "detail": ""}]
+          and code_b1 == 1 and root(ans_b1, db).get("lineage", {}).get("reliance") == "STALE"
+          and pins_of(ans_b1, db)["acceptances"][0]["files"][0]["detail"] == f"since {yb[:12]}"
+          and code_drop == 1 and pins_of(ans_drop_b, db).get("verdict") == "STALE"
+          and pins_of(ans_drop_b, db)["acceptances"][0]["verdict"] == "UNKNOWN",
+          (files_blob_id in pkg_blob["blobs"], code_b0, ans_b0.get("established"), code_b1, code_drop, pins_of(ans_drop_b, db)))
+
 
 def refused_code(fn):
     try:

@@ -130,6 +130,7 @@ class Store:
 
     def put_blob(self, data):
         h = hashlib.sha256(data).hexdigest()
+        self.blobs.mkdir(parents=True, exist_ok=True)
         p = confined(self.blobs / h, self.blobs)
         if not os.path.exists(p):
             fd, tmp = tempfile.mkstemp(prefix=".blob.", dir=self.blobs)     # named apart from the content

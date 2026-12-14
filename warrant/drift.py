@@ -49,8 +49,9 @@ from pathlib import Path
 
 from . import claims as C
 from . import graph as G
-from .pins import FRESH, blobs, compare, paths_of
+from .pins import FRESH, blobs, compare, paths_of, resolve_files
 from .pins import verdict as _verdict
+from . import shapes as S
 from .repo import Failed, Repo, dump, env_root, git, main
 
 STALE = "STALE"
@@ -71,18 +72,20 @@ def resolve(root, rev):
 
 def pinned(rep):
     """{version: [(commit, files, rule)]} of the pinned acceptances (above): every signed `attest` accepting a version
-    that names `files` as a map and that the version's guard counts, and the claims checker's even when it names none
-    (`files` None). `rule` is CLOSURE for any other actor's (its files are what it says it rests on) and the claims
-    checker's own `closure` for its."""
-    out = {}
+    that names `files` (inline map or 64-hex blob ref resolved from `_blobs`) and that the version's guard counts, and
+    the claims checker's even when it names none (`files` None). `rule` is CLOSURE for any other actor's (its files are
+    what it says it rests on) and the claims checker's own `closure` for its."""
+    out, _blobs = {}, rep.get("_blobs")
     for i, r in sorted(rep["_recs"].items()):
         b = r["body"] if isinstance(r.get("body"), dict) else {}
         if r["kind"] != "attest" or rep["_basis"].get(i) != "SIGNED" or b.get("verdict") != "accept":
             continue
         if r["actor"] == C.CHECKER:
-            out.setdefault(b["target"], []).append((b.get("commit"), b.get("files"), b.get("closure")))
+            out.setdefault(b["target"], []).append((b.get("commit"), resolve_files(b.get("files"), _blobs), b.get("closure")))
         elif isinstance(b.get("files"), dict) and counted(rep, r):
             out.setdefault(b["target"], []).append((b.get("commit"), b["files"], C.CLOSURE))
+        elif isinstance(b.get("files"), str) and S.hex64(b.get("files")) and counted(rep, r):
+            out.setdefault(b["target"], []).append((b.get("commit"), resolve_files(b.get("files"), _blobs), C.CLOSURE))
     return out
 
 

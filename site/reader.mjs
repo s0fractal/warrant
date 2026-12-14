@@ -93,10 +93,11 @@ async function named(lines, backend) {
       walk(r.refs);
       walk(r.body);
       if (r.kind === "attest" && r.schema === MIGRATION && hex64(r.body.target)) maps.add(r.body.target);
+      if (r.kind === "attest" && isMap(r.body) && r.body.verdict === "accept" && hex64(r.body.files)) maps.add(r.body.files);
     } catch { /* an unreadable line is the assessment's to reject */ }
   }
   const idOf = async (r) => { try { return await backend.sha256(canon(r)); } catch { return null; } };   // not canonical: the assessment rejects it
-  for (const id of await Promise.all(records.map(idOf))) all.delete(id);
+  for (const id of await Promise.all(records.map(idOf))) { all.delete(id); maps.delete(id); }
   return { all, maps };
 }
 
@@ -328,15 +329,24 @@ function counted(r, rec) {
   return Object.entries(g.match || {}).every(([k, m]) => Object.hasOwn(rec.body, k) && canonStr(rec.body[k]) === canonStr(m));
 }
 
+function resolveFiles(files, blobs) {
+  if (typeof files === "string" && hex64(files) && blobs?.has(files)) {
+    try { return JSON.parse(new TextDecoder().decode(blobs.get(files))); } catch { return files; }
+  }
+  return files;
+}
+
 function acceptances(r) {
   const basis = new Map(r.rep.graph.nodes.map((n) => [n[0], n[5]]));
+  const blobs = r.store?.blobs;
   const out = new Map();
   for (const [id, rec] of [...r.recs].sort((a, b) => utf16(a[0], b[0]))) {
     if (rec.kind !== "attest" || basis.get(id) !== "SIGNED" || !isMap(rec.body) || rec.body.verdict !== "accept") continue;
     const own = rec.actor === CHECKER;
-    if (!own && !(isMap(rec.body.files) && counted(r, rec))) continue;
+    const files = resolveFiles(rec.body.files, blobs);
+    if (!own && !((isMap(files) || (typeof rec.body.files === "string" && hex64(rec.body.files))) && counted(r, rec))) continue;
     if (!out.has(rec.body.target)) out.set(rec.body.target, []);
-    out.get(rec.body.target).push({ id, commit: rec.body.commit ?? null, files: rec.body.files, closure: own ? rec.body.closure : CLOSURE });
+    out.get(rec.body.target).push({ id, commit: rec.body.commit ?? null, files, closure: own ? rec.body.closure : CLOSURE });
   }
   return out;
 }

@@ -526,9 +526,10 @@ def _pins(view, v, accepted, checkout):
     extra = [{"attest": a, "actor": CHECKER} for a in sorted(view.attests.get(v, []))
              if a not in counted and view.recs[a]["actor"] == CHECKER and view.basis.get(a) == "SIGNED"
              and view.recs[a]["body"].get("verdict") == "accept"]
+    blobs = getattr(view.snap, "blobs", None)
     for a in accepted + extra:
         b = view.recs[a["attest"]]["body"]
-        files = b.get("files")
+        files = P.resolve_files(b.get("files"), blobs)
         checker = a["actor"] == CHECKER
         if files is None and not checker:
             continue

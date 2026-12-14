@@ -47,7 +47,7 @@ def report_of(root, snap):
     trust, profile, _ = RP.Repo(root).config()
     v = EN.View(snap, trust, profile)
     rep = v.report()
-    rep["_recs"], rep["_basis"] = v.recs, v.basis
+    rep["_recs"], rep["_basis"], rep["_blobs"] = v.recs, v.basis, v.snap.blobs
     D.reading(rep, root)      # a past view's reliance as now's: its pins compared with this checkout, else PINS_NOT_CHECKED (Codex 2c59d04e)
     return rep
 

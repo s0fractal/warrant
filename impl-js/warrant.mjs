@@ -1106,7 +1106,7 @@ export function notChecked(rep, lines) {
   for (const [i] of [...lines].sort((a, b) => utf16(a[0], b[0]))) {
     const r = rec(i);
     if (r.kind !== "attest" || basis.get(i) !== "SIGNED" || !isObj(r.body) || r.body.verdict !== "accept") continue;
-    if (r.actor === CHECKER || (isObj(r.body.files) && counted(r))) done.add(r.body.target);
+    if (r.actor === CHECKER || ((isObj(r.body.files) || (isStr(r.body.files) && /^[0-9a-f]{64}$/.test(r.body.files))) && counted(r))) done.add(r.body.target);
   }
   const out = [];
   for (const [L, lin] of Object.entries(rep.lineages)) {  // drift.covered, then not_checked
