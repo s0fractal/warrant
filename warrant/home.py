@@ -254,15 +254,8 @@ def _pick_home_path(paths, existing_paths):
 
 
 def _unique_sub_name(entry, ident, used):
-    raw = entry.get("name") or f"store-{ident[:12]}"
-    base = re.sub(r"[^a-z0-9_.-]", "-", raw.lower()).lstrip("-_.") or f"store-{ident[:12]}"
-    base = base[:63]
-    name = base
-    while name in used:
-        suffix = f"-{len(used) + 1}"
-        name = f"{base[:63 - len(suffix)]}{suffix}"
-    used.add(name)
-    return name
+    fallback = f"store-{ident[:12]}"
+    return SUB.unique_name(entry.get("name"), used, fallback)
 
 
 def with_store(doc, store_root=None):

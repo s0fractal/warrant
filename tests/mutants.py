@@ -489,6 +489,7 @@ MUTANTS = [
     ("T422", "warrant/sources.py", '    if trust is not None and profile is not None:\n        srcs = _merge_sources(srcs, SUB.sources_from_store(snap, trust, profile))', '    if False:\n        srcs = _merge_sources(srcs, SUB.sources_from_store(snap, trust, profile))', TOOLS, ["SB1"]),
     ("T423", "warrant/home.py", '    doc, subs = with_store(doc, store_root)', '    doc, subs = doc, {}', TOOLS, ["SB4"]),
     ("T424", "warrant/subscriptions.py", '        for r in sub["roles"]:\n            if r not in entry["roles"]:\n                entry["roles"].append(r)\n        entry["roles"].sort()', '        entry["roles"] = sorted(sub["roles"])', TOOLS, ["SB4"]),
+    ("T425", "warrant/subscriptions.py", '    while cand in used:\n        suffix = f"-{n}"\n        cand = f"{base[:max_len - len(suffix)]}{suffix}"\n        n += 1', '    if cand in used:\n        cand = f"{base[:max_len - 2]}-2"', TOOLS, ["SB5"]),
     ("T305", "warrant/across.py", '    readings = united(readings)\n', '', TOOLS, ["RV4"]),
     ("T306", "warrant/across.py", 'identity({x.key: x.rep for x in read}', 'identity({x.name: x.rep for x in read}', TOOLS, ["RV4"]),
     ("T294", "warrant/review.py", '    return DENIED if JAIL_DENIED.search(out) else "no_result"\n', '    return "no_result"\n', TOOLS, ["R03b"]),

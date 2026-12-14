@@ -116,10 +116,8 @@ def _merge_sources(doc_srcs, sub_srcs):
         if key in seen:
             continue
         seen.add(key)
-        name = s["name"]
-        if name in names:
-            name = f"{name[:50]}-{len(names) + 1}"
-        names.add(name)
+        fallback = f"store-{s['identity'][:12]}" if s.get("identity") else "source"
+        name = SUB.unique_name(s["name"], names, fallback)
         out.append(dict(s, name=name))
     return out
 

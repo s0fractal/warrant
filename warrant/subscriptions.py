@@ -98,6 +98,24 @@ def _local_path(w):
     return os.path.realpath(os.path.expanduser(w))
 
 
+def _normalize_handle(raw, fallback, max_len=63):
+    clean = re.sub(r"[^a-z0-9_.-]", "-", (raw or "").lower()).lstrip("-_.")
+    return (clean or fallback)[:max_len]
+
+
+def unique_name(raw, used, fallback, *, first=None, max_len=63):
+    """Return a handle of at most `max_len` chars not in `used`, recording it in `used`."""
+    base = _normalize_handle(raw, fallback, max_len=max_len)
+    cand = _normalize_handle(first, base, max_len=max_len) if first else base
+    n = 2
+    while cand in used:
+        suffix = f"-{n}"
+        cand = f"{base[:max_len - len(suffix)]}{suffix}"
+        n += 1
+    used.add(cand)
+    return cand
+
+
 def sources_from_store(snap, trust, profile):
     """Source dicts `{name, ref, actors, identity, roles}` derived from active ELIGIBLE `store@1` subscriptions.
 
@@ -110,12 +128,11 @@ def sources_from_store(snap, trust, profile):
         if not actors:
             continue
         refs = [w for w in sub["where"] if _is_git_ref(w)]
+        fallback = f"store-{sub['identity'][:12]}"
+        base = sub["name"] or fallback
         for idx, ref in enumerate(refs):
-            base = sub["name"] or f"store-{sub['identity'][:12]}"
-            cand = base if idx == 0 and base not in used_names else f"{base[:50]}-{idx + 1}"
-            while cand in used_names:
-                cand = f"{base[:48]}-{len(used_names) + 1}"
-            used_names.add(cand)
+            first = base if idx == 0 else f"{base[:50]}-{idx + 1}"
+            cand = unique_name(base, used_names, fallback, first=first)
             out.append({
                 "name": cand,
                 "ref": ref,

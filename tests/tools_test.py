@@ -3889,6 +3889,7 @@ def subscription_cases():
     from warrant import gate as GT
     from warrant import home as H
     from warrant import resolve as RS
+    from warrant import sources as SRC
     from warrant import subscriptions as SUB
     from warrant_agent import api as AG
     from warrant_agent.config import Config
@@ -4011,6 +4012,36 @@ def subscription_cases():
           and any(row["id"] == cited_rec and row["state"] == "RESOLVED" for row in res_ans["rows"])
           and any(node["id"] == cited_rec for node in acr_ans["nodes"]),
           (target_rows, res_ans["rows"], acr_ans["nodes"]))
+
+    # SB5: store@1 name collisions terminate cleanly across subscriptions, home, and _merge_sources (finding 916a9884)
+    def mk_sub(idx, name, refs=None):
+        return {
+            "identity": f"{idx:064x}", "lineage": str(idx), "version": f"v{idx}",
+            "where": refs or [f"refs/heads/s{idx}"], "roles": [], "name": name, "actors": ["claude"],
+        }
+    orig_subs = SUB.subscriptions
+    try:
+        SUB.subscriptions = lambda *a: [mk_sub(1, "a-1"), mk_sub(2, "a-4"), mk_sub(3, "a"), mk_sub(4, "a"),
+                                        mk_sub(5, "m", ["refs/heads/m1", "refs/heads/m2", "refs/heads/m3"])]
+        sub_names = [s["name"] for s in SUB.sources_from_store(None, None, None)]
+    finally:
+        SUB.subscriptions = orig_subs
+    used_home = {"w", "w-2", "w-3"}
+    picked_home = H._unique_sub_name({"name": "w"}, "0" * 64, used_home)
+    long_base = "z" * 63
+    long_pick = H._unique_sub_name({"name": long_base}, "0" * 64, {long_base, f"{long_base[:61]}-2"})
+    merged = SRC._merge_sources(
+        [{"name": "x-3", "ref": "refs/heads/a", "actors": ["claude"]},
+         {"name": "x", "ref": "refs/heads/b", "actors": ["claude"]}],
+        [{"name": "x", "ref": "refs/heads/c", "actors": ["claude"], "identity": "0" * 64, "roles": []}],
+    )
+    merged_names = [s["name"] for s in merged]
+    check("SB5 store@1 name collisions increment to a fresh unique handle <=63 chars without looping",
+          len(set(sub_names)) == len(sub_names) == 7
+          and picked_home not in {"w", "w-2", "w-3"}
+          and len(long_pick) <= 63 and long_pick not in {long_base, f"{long_base[:61]}-2"}
+          and len(set(merged_names)) == len(merged_names) == 3,
+          (sub_names, picked_home, long_pick, merged_names))
 
 
 if __name__ == "__main__":
