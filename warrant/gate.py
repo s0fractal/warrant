@@ -1483,6 +1483,14 @@ def published_with(root, gh, merge):
     return sorted(held), sorted(unknown)
 
 
+def _stored(gh, entry):
+    """A tree entry of revert_plan as GitHub takes it: a file rebuilt from its later version is no blob there yet."""
+    if "bytes" not in entry:
+        return entry
+    blob = gh.api("git/blobs", "POST", {"content": base64.b64encode(entry["bytes"]).decode(), "encoding": "base64"})["sha"]
+    return dict({k: v for k, v in entry.items() if k != "bytes"}, sha=blob)
+
+
 def open_revert(root, b, gh, k, why, found=()):
     """Open the gate's revert of the merge of brake `k` as a pull request from gate/revert/<pr>-<merge>, made through
     GitHub's API with the workflow's token, and start the required workflows on it; the outcome as text. One of `found`
@@ -1491,9 +1499,7 @@ def open_revert(root, b, gh, k, why, found=()):
     if err:
         return f"revert of #{k['pr']} NOT made: {err}"
     try:
-        for e in plan:                 # a file rebuilt from its later version is in no tree yet
-            if "bytes" in e:
-                e["sha"] = gh.api("git/blobs", "POST", {"content": base64.b64encode(e.pop("bytes")).decode(), "encoding": "base64"})["sha"]
+        plan = [_stored(gh, e) for e in plan]
         tree = gh.api("git/trees", "POST", {"base_tree": git(root, "rev-parse", f"{b.commit}^{{tree}}").decode().strip(), "tree": plan})["sha"]
         msg = f"Revert #{k['pr']} (vetoed in its brake window)\n\nwarrant-gate revert of {k['merge']}\nvetoed: {why}\n"
         commit = gh.api("git/commits", "POST", {"message": msg, "tree": tree, "parents": [b.commit]})["sha"]
