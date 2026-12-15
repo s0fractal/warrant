@@ -50,8 +50,9 @@ Also:
   flaw by the hash of an opening (`warrant.graph.opening`: the version's body, the flaw, a salt) in a record filed before
   the version, and reveals the opening with a challenge once the verdicts are in. `warrant.graph.ledger` then charges each
   actor that accepted the version (`missed`) and credits each that had challenged it (`caught`). The order is read from
-  citations and the author's chain, never from dates, and a reveal no replayer reproduced charges nobody. No new kind of
-  record; no rule reads the ledger. CY1 to CY6; T428 to T433.
+  citations and the author's chain, never from dates, the reveal must state the
+  very flaw committed to, and one no replayer reproduced charges nobody. No new kind of record; no rule reads the
+  ledger. CY1 to CY8; T428 to T435.
 
 - **`warrant roadmap reconcile`: the merge that filed an obligation does not answer it.** A pull request that files an
   obligation, or a revision saying what is still owed, and leaves it open was listed CLOSE at once by its own merge, and

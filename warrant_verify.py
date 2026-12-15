@@ -37,7 +37,7 @@ DIGESTS = {
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "d78433cfaad7c8a3f6646d65160fad59c5e60ab7f698437c1c87586b043a151c",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
-    "warrant/graph.py": "7668379979feb50a85ddae96002dca7259afb4a7dc8ab8808bcfb9e78128b777",
+    "warrant/graph.py": "0e22b682824cf7f0f8eb16d8ba532eaec09611948edbc12ffd4a857b9addb9cf",
     "warrant/store.py": "66087df6b60f7e0a440ccbafed8d8d4d125b2de9a5b4c0a35e7395e675d210cf",
     "warrant/engine.py": "955df6cfaee275464f2e62cccb6af9daa8950743e2d5b02c88c14a249647f047",
     "warrant/verify.py": "ce1703b7a57ca5c4d88619219d181f035770b12b27099c83623660a6efca95a6",
@@ -1145,8 +1145,6 @@ call the same ones. Every state shown is the report's, never recomputed.
 
 `root` is the snapshot digest; `lens` the content address of everything else that decides a result:
 the engine's code, the adapter's, the trust, the profile and the query."""
-import json
-
 from . import jcs as C
 from . import records as R
 from . import shapes as S
@@ -1416,10 +1414,12 @@ def canaries(rep, recs, blobs):
 
         1. commit    the planter files any record whose `refs` hold the id of an opening's blob; the blob stays home;
         2. plant     the version is filed, its record after the commitment in the planter's chain (or citing it);
-        3. reveal    once the verdicts are in, the planter publishes the blob and challenges the version, the
-                     challenge's `refs` holding the blob and the challenges others filed on it.
+        3. reveal    once the verdicts are in, the planter publishes the blob and challenges the version: the
+                     challenge's `statement` is the flaw, word for word, its `refs` hold the blob and the challenges
+                     others filed on the version.
 
-    It is one only if the opening names this version's body, if the version comes after the commitment by links (`refs`,
+    It is one only if the opening names this version's body and the flaw the challenge states (else "something is wrong",
+    committed to with every version, would turn any later find into a plant), if the version comes after the commitment by links (`refs`,
     `prev`; never `at`, the planter's own word: a flaw found later could be passed off as planted), and if a replayer
     reproduced the challenge on it: a planter's word that a version is bad charges nobody. Who reads the store sees that
     something was committed, not what; a planter that commits only when it plants gives that away."""
@@ -1430,11 +1430,11 @@ def canaries(rep, recs, blobs):
             continue
         for b in recs[c].get("refs", []):
             try:
-                doc = json.loads(blobs[b]) if b in blobs else None
-            except ValueError:                       # UnicodeDecodeError is one
+                doc = C.loads(blobs[b]) if b in blobs else None
+            except ValueError:                       # evidence that is no strict JSON, or nests too deep, is no opening
                 continue
             if not isinstance(doc, dict) or doc.get("canary") != CANARY or not S.hex64(doc.get("salt")) \
-                    or doc.get("body") != C.doc_id(recs[v]["body"]):
+                    or doc.get("body") != C.doc_id(recs[v]["body"]) or doc.get("flaw") != recs[c]["body"].get("statement"):
                 continue
             if any(b in r.get("refs", []) and r["actor"] == recs[c]["actor"] and _cites(recs, v, i, memo, chain=True)
                    for i, r in recs.items()):

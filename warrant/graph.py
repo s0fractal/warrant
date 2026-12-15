@@ -21,8 +21,6 @@ call the same ones. Every state shown is the report's, never recomputed.
 
 `root` is the snapshot digest; `lens` the content address of everything else that decides a result:
 the engine's code, the adapter's, the trust, the profile and the query."""
-import json
-
 from . import jcs as C
 from . import records as R
 from . import shapes as S
@@ -292,10 +290,12 @@ def canaries(rep, recs, blobs):
 
         1. commit    the planter files any record whose `refs` hold the id of an opening's blob; the blob stays home;
         2. plant     the version is filed, its record after the commitment in the planter's chain (or citing it);
-        3. reveal    once the verdicts are in, the planter publishes the blob and challenges the version, the
-                     challenge's `refs` holding the blob and the challenges others filed on it.
+        3. reveal    once the verdicts are in, the planter publishes the blob and challenges the version: the
+                     challenge's `statement` is the flaw, word for word, its `refs` hold the blob and the challenges
+                     others filed on the version.
 
-    It is one only if the opening names this version's body, if the version comes after the commitment by links (`refs`,
+    It is one only if the opening names this version's body and the flaw the challenge states (else "something is wrong",
+    committed to with every version, would turn any later find into a plant), if the version comes after the commitment by links (`refs`,
     `prev`; never `at`, the planter's own word: a flaw found later could be passed off as planted), and if a replayer
     reproduced the challenge on it: a planter's word that a version is bad charges nobody. Who reads the store sees that
     something was committed, not what; a planter that commits only when it plants gives that away."""
@@ -306,11 +306,11 @@ def canaries(rep, recs, blobs):
             continue
         for b in recs[c].get("refs", []):
             try:
-                doc = json.loads(blobs[b]) if b in blobs else None
-            except ValueError:                       # UnicodeDecodeError is one
+                doc = C.loads(blobs[b]) if b in blobs else None
+            except ValueError:                       # evidence that is no strict JSON, or nests too deep, is no opening
                 continue
             if not isinstance(doc, dict) or doc.get("canary") != CANARY or not S.hex64(doc.get("salt")) \
-                    or doc.get("body") != C.doc_id(recs[v]["body"]):
+                    or doc.get("body") != C.doc_id(recs[v]["body"]) or doc.get("flaw") != recs[c]["body"].get("statement"):
                 continue
             if any(b in r.get("refs", []) and r["actor"] == recs[c]["actor"] and _cites(recs, v, i, memo, chain=True)
                    for i, r in recs.items()):
