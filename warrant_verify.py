@@ -34,7 +34,7 @@ DIGESTS = {
     "warrant/shapes.py": "290685204b8457314661d2055ab973115a4c1356f6e03ed8b5cae2ad6f0a4761",
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "2864fb67dfb255ce59df7805b99d0e8f7ea85bf5833a366606d1bcf72eb90fa3",
-    "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
+    "warrant/ots.py": "778666a0b84496f38bab5952f19ed80e8e0a6b8795ccdc59f6912e1b28b8c8a4",
     "warrant/pins.py": "84e49ab00a5959abccaefd100b6ea63421141915830ebb52915d7fdfe7f538b6",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
     "warrant/graph.py": "b46f8d36e80b6470ef78ed443c13dc322f15034cee4e308e0fb46336b30d458f",
@@ -852,6 +852,21 @@ def verify_ots_proof(expected_digest_hex: str, ots_bytes: bytes) -> dict:
             "requires an external Bitcoin block-header check for independent finality."
         ),
     }
+
+
+def upgrade_ots(digest_hex: str, ots_bytes: bytes, timestamp: bytes) -> bytes:
+    """`ots_bytes` with what its last calendar answers for its pending commitment (`GET /timestamp/<commitment>`, once
+    the calendar's own transaction is in a block) grafted beside that pending attestation; nothing of it is dropped.
+    Refused unless the answer leads the commitment to a Bitcoin attestation the proof had not."""
+    had = verify_ots_proof(digest_hex, ots_bytes)
+    uri = had["pending"][-1]["calendar"].encode("utf-8") if had["pending"] else b""
+    last = bytes([OP_ATTEST]) + TAG_PENDING + encode_varbytes(encode_varbytes(uri))
+    if not had["pending"] or not bytes(ots_bytes).endswith(last):
+        raise ProofError("the proof does not end in a pending attestation: nothing to upgrade")
+    out = bytes(ots_bytes[:-len(last)]) + bytes([OP_FORK]) + last + bytes(timestamp)
+    if len(verify_ots_proof(digest_hex, out)["bitcoin"]) <= len(had["bitcoin"]):
+        raise ProofError("the calendar's answer holds no Bitcoin attestation")
+    return out
 
 
 def build_ots_file(digest_hex: str, calendar_response: bytes) -> bytes:

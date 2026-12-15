@@ -39,6 +39,7 @@ E, S, RC = "warrant/engine.py", "warrant/store.py", "warrant/records.py"
 SHAPES_TEST = "tests/shapes_test.py"
 E, S, RC, DR = "warrant/engine.py", "warrant/store.py", "warrant/records.py", "warrant/drift.py"
 VERIFY, VF = "tests/verify_test.py", "warrant/verify.py"
+PUB, APUB = "warrant/public_anchor.py", "warrant_agent/public_anchor.py"
 IMPL_JS = "tests/impl_js_test.py"
 ONE, ONE_SRC, ONE_BUILD = "warrant_verify.py", "tools/verify_single.py", "tools/build_verify.py"
 JCS = "warrant/jcs.py"
@@ -381,7 +382,21 @@ MUTANTS = [
     ("WM40", "warrant/ots.py", '    if not data.startswith(OTS_MAGIC):\n        raise ProofError("missing OpenTimestamps v1 magic header")', '    if False:\n        raise ProofError("missing OpenTimestamps v1 magic header")', VERIFY, ["PA2"]),
     ("WM41", "warrant/ots.py", '    if initial != bytes.fromhex(expected_digest_hex):\n        raise ProofError("proof initial digest does not match expected root")', '    if False:\n        raise ProofError("proof initial digest does not match expected root")', VERIFY, ["PA2", "PA3"]),
     ("WM42", "warrant/ots.py", '    if cur.remaining() != 0:\n        raise ProofError(f"{cur.remaining()} trailing byte(s) after proof")', '    if False:\n        raise ProofError("ignored")', VERIFY, ["PA2"]),
-    ("WM43", "warrant/public_anchor.py", '        rows.append({\n            "lineage": L,\n            "actor": rec["actor"],\n            "records": body.get("records"),\n            "matches_current": body.get("records") == current,\n            "log": body.get("log"),\n            "calendar": body.get("calendar"),\n            "bitcoin_height": body.get("bitcoin_height"),\n            "verified": verified,\n            "problem": problem,\n        })', '        rows.append({\n            "lineage": L,\n            "actor": rec["actor"],\n            "records": body.get("records"),\n            "matches_current": body.get("records") == current,\n            "log": body.get("log"),\n            "calendar": body.get("calendar"),\n            "bitcoin_height": body.get("bitcoin_height"),\n            "verified": verified,\n            "problem": None,\n        })', VERIFY, ["PA3"]),
+    ("WM43", "warrant/public_anchor.py", '            "problem": problem,\n', '            "problem": None,\n', VERIFY, ["PA3", "PA5"]),
+    # a stamp against the history: the commit it is of, what is gone, what moved to a source; the calendar's block
+    ("PS1", PUB, '        problem = problem or history["problem"]\n', '', VERIFY, ["PA5", "PA6"]),
+    ("PS2", PUB, '                  "problem": NO_COMMIT if commit is None else\n', '                  "problem": None if commit is None else\n', VERIFY, ["PA6"]),
+    ("PS3", PUB, 'at_commit(repo.root, commit or head_commit(repo.root)) if was', 'repo.store.snapshot() if was', VERIFY, ["PA10"]),
+    ("PS13", PUB, '    return next(iter(Snapshot([line + b"\\n"], {}).lines), "")\n', '    import json\n    return R.rid(json.loads(line)["record"])\n', VERIFY, ["PA5"]),
+    ("PS4", PUB, '        moved = in_sources(root, ids - now) if ids - now else {}\n', '        moved = {}\n', VERIFY, ["PA7"]),
+    ("PS5", PUB, '            if path == RECORDS or (path', '            if path == RECORDS or False and (path', VERIFY, ["PA7"]),
+    ("PS6", PUB, '                left -= got\n', '                got = left\n', VERIFY, ["PA7"]),
+    ("PS7", PUB, '[::-1].hex()}', '.hex()}', VERIFY, ["PA8"]),
+    ("PS8", "warrant/ots.py", '    if len(verify_ots_proof(digest_hex, out)["bitcoin"]) <= len(had["bitcoin"]):\n', '    if not verify_ots_proof(digest_hex, out):\n', VERIFY, ["PA8"]),
+    ("PS9", "warrant/ots.py", ' + bytes([OP_FORK]) + last + bytes(timestamp)', ' + bytes(timestamp)', VERIFY, ["PA8"]),
+    ("PS10", APUB, '    if cal not in calendars:\n', '    if False:\n', VERIFY, ["PA9"]),
+    ("PS11", APUB, 'open(a.ots, "xb")', 'open(a.ots, "wb")', VERIFY, ["PA9"]),
+    ("PS12", APUB, 'got, after=leaf)', 'got)', VERIFY, ["PA8"]),
     ("WM44", VF, '        ans["rely"] = ans["rely"] and pa["holds"]', '        ans["rely"] = ans["rely"]', VERIFY, ["VA1"]),
     ("WM45", VF, '        ans["rely"] = ans["rely"] and anc["holds"]', '        ans["rely"] = ans["rely"]', VERIFY, ["VA2", "VA3"]),
     ("WM46", VF, '            "held": len(have or ()), "missing": sorted((have or set()) - now_ids), "problem": why,', '            "held": len(have or ()), "missing": [], "problem": why,', VERIFY, ["VA2"]),

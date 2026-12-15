@@ -1555,6 +1555,152 @@ def public_anchor_cases():
           res)
 
 
+def public_anchor_history_cases():
+    """A stamp against the history (obligation 044f79ca, the public log): which commit's records it is of, whether the
+    store still holds them, and the calendar's block once there is one."""
+    import urllib.error
+    from warrant import public_anchor as PA
+    from warrant_agent import public_anchor as APA
+
+    cal = "https://alice.btc.calendar.opentimestamps.org"
+    pending = lambda uri: bytes([PA.OP_ATTEST]) + PA.TAG_PENDING + PA.encode_varbytes(PA.encode_varbytes(uri.encode()))
+    block = bytes([PA.OP_ATTEST]) + PA.TAG_BITCOIN + PA.encode_varbytes(PA.encode_varint(880_001))
+    duty = lambda n: {"state": "open", "statement": f"duty {n}", "serves": []}
+
+    def world(name):
+        r = anchored_store(name)
+        r.attest("bob", r.put("alice", "schema", PA.SCHEMA))
+        first = r.entity("alice", "obligation@1", duty(1))
+        return r, first, r.commit("a duty")
+
+    def stamp(r, uri=cal):
+        return PA.record_anchor(RP.Repo(r.root), "alice", KEYS["alice"],
+                                PA.build_ots_file(M.roots(SN.at_commit(r.root, PA.head_commit(r.root)))["records"], pending(uri)))
+
+    def drop(r, *ids):
+        """The store without `ids`, as whoever rewrites it by hand would leave it."""
+        f = r.dot / "records.jsonl"
+        gone = [ln for ln in f.read_bytes().splitlines(True) if R.rid(json.loads(ln)["record"]) in ids]
+        f.write_bytes(b"".join(ln for ln in f.read_bytes().splitlines(True) if ln not in gone))
+        return gone
+
+    r, first, at = world("s0fractal/pa5")
+    with open(r.dot / "records.jsonl", "ab") as f:          # a line no snapshot reads: no leaf of any root
+        f.write(b'{"record":{"actor":"alice"},"sig":null}\n')
+    at = r.commit("a line that is no record")
+    r.entity("alice", "obligation@1", duty("not committed"))
+    try:
+        filed = stamp(r)
+    except RP.Failed as e:
+        filed = e.code
+    check("PA10 a stamp of the records HEAD holds is filed over a store that has gained others since", S.hex64(filed), filed)
+    if not S.hex64(filed):
+        return
+    r.commit("the stamp")
+    later = r.entity("alice", "obligation@1", duty(2))
+    r.commit("another duty")
+    grown = PA.check(RP.Repo(r.root))
+    drop(r, later)                                       # added after the stamp: no word of the stamp's
+    after = PA.check(RP.Repo(r.root))
+    drop(r, first)
+    lost = PA.check(RP.Repo(r.root))
+    row = lost["anchors"][0]
+    check("PA5 check names the commit whose records it is of "
+          "while the store grows, and a stamped record gone from the store fails it by id, one added later does not",
+          grown["holds"] is True and [(x["commit"], x["missing"], x["matches_current"]) for x in grown["anchors"]] == [(at, [], False)]
+          and after["holds"] is True and lost["holds"] is False and row["commit"] == at and row["missing"] == [first]
+          and first[:12] in row["problem"], (at, grown, after, lost))
+
+    proof = row["verified"] and RP.Repo(r.root).store.snapshot().blob(RP.Repo(r.root).report()["_recs"][row["lineage"]]["body"]["proof"])
+    git(r.root, "checkout", "-q", "--orphan", "rewritten")
+    r.commit("the same store, with another past")
+    orphan = PA.check(RP.Repo(r.root))
+    loose = PA.check_proof(RP.Repo(r.root), proof)
+    check("PA6 a history rewritten from its start holds no commit with the stamped records: check fails and says so, for a "
+          "stamp in a record and for one held as a file",
+          orphan["holds"] is False and orphan["anchors"][0]["commit"] is None and orphan["anchors"][0]["problem"] == PA.NO_COMMIT
+          and loose["holds"] is False and loose["problem"] == PA.NO_COMMIT and loose["records"] == row["records"], (orphan, loose))
+
+    r, first, at = world("s0fractal/pa7")
+    stamp(r)
+    r.commit("the stamp")
+    gone = drop(r, first)
+    moved = {}
+    other = [ln for ln in r.store.lines() if R.rid(json.loads(ln)["record"]) != first][:1]
+    for where, held in (("archive/2026-12/records.jsonl", gone), ("records.jsonl", gone), ("archive/2026-11/records.jsonl", other)):
+        blob = subprocess.run(["git", "-C", str(r.root), "hash-object", "-w", "--stdin"], input=b"".join(held),
+                              capture_output=True, check=True).stdout.decode().strip()
+        env = dict(os.environ, GIT_INDEX_FILE=str(TMP / f"pa7-{len(moved)}.index"))
+        subprocess.run(["git", "-C", str(r.root), "update-index", "--add", "--cacheinfo", f"100644,{blob},.warrant/{where}"], env=env, check=True)
+        tree = subprocess.run(["git", "-C", str(r.root), "write-tree"], env=env, capture_output=True, check=True).stdout.decode().strip()
+        git(r.root, "update-ref", "refs/heads/stores/alice", git(r.root, "commit-tree", tree, "-m", "moved").strip())
+        undeclared = PA.check(RP.Repo(r.root))["holds"]
+        (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+            {"name": "alice", "ref": "refs/heads/stores/alice", "actors": ["alice"]}]}))
+        got = PA.check(RP.Repo(r.root))
+        moved[where] = (undeclared, got["holds"], got["anchors"][0]["moved"], got["anchors"][0]["missing"])
+        (r.dot / "sources.json").unlink()
+    check("PA7 a stamped record moved to a store this one declares as a source, or to a shelf of it, is moved and not lost; a "
+          "branch no declaration names keeps nothing, and a declared one that lacks the record does not stand for it",
+          moved == {"archive/2026-12/records.jsonl": (False, True, {"alice": 1}, []), "records.jsonl": (False, True, {"alice": 1}, []),
+                    "archive/2026-11/records.jsonl": (False, False, {}, [first])}, moved)
+
+    r, first, at = world("s0fractal/pa8")
+    leaf = stamp(r)
+    asked = []
+
+    def answers(body):
+        def opener(req, timeout):
+            asked.append(req.full_url)
+            if body is None:
+                raise urllib.error.HTTPError(req.full_url, 404, "Pending confirmation in Bitcoin blockchain", {}, None)
+            return contextlib.closing(io.BytesIO(body))
+        return opener
+    up = lambda body: APA.upgrade_store(RP.Repo(r.root), "alice", KEYS["alice"], opener=answers(body))
+    waits, empty = up(None), up(pending(cal))
+    n = len(RP.Repo(r.root).store.lines())
+    filed = up(bytes([PA.OP_SHA256]) + block)
+    again = up(bytes([PA.OP_SHA256]) + block)
+    rep = RP.Repo(r.root).report()
+    lin = next(x for x in rep["lineages"].values() if x["schema"] == PA.NAME)
+    body, was = rep["_recs"][lin["leaf"]]["body"], rep["_recs"][leaf]["body"]
+    got = PA.check(RP.Repo(r.root))
+    seen = got["anchors"][0]
+    want = hashlib.sha256(bytes.fromhex(was["records"])).digest()
+    check("PA8 upgrade asks the proof's own calendar for its commitment: a 404 and an answer with no block file nothing; a block "
+          "files the next version of the same stamp, the pending attestation kept, its Merkle root shown as explorers show it",
+          [x["filed"] for x in waits + empty] == [None, None] and "no block" in waits[0]["why"] and n == len(RP.Repo(r.root).store.lines()) - 1
+          and asked[0] == f"{cal}/timestamp/{was['records']}" and len(filed) == 1 and filed[0]["filed"] == lin["leaf"] and again == []
+          and body["bitcoin_height"] == 880_001 and {k: body[k] for k in ("records", "size", "digest", "store")} == {k: was[k] for k in ("records", "size", "digest", "store")}
+          and got["holds"] is True and seen["commit"] == at and len(seen["verified"]["pending"]) == 1
+          and seen["look_up"] == [{"height": 880_001, "merkle_root": want[::-1].hex()}], (waits, empty, filed, again, seen))
+
+    asked.clear()
+    r, first, at = world("s0fractal/pa9")
+    stamp(r, "https://calendar.invalid")
+    refused = up(bytes([PA.OP_SHA256]) + block)
+    f = TMP / "pa9.ots"
+    f.write_bytes(b"an older stamp")
+    old_cwd, out = os.getcwd(), io.StringIO()
+    stamping, APA.stamp_digest = APA.stamp_digest, lambda digest, **_: {
+        "ots_bytes": PA.build_ots_file(digest, pending(cal)), "calendar": cal, "elapsed_ms": 1, "verified": {}}
+    try:
+        with contextlib.redirect_stdout(out):
+            code = APA.main(["--root", str(r.root), "stamp", "--ots", str(f)])
+            kept = f.read_bytes()
+            f.unlink()
+            fresh = APA.main(["--root", str(r.root), "stamp", "--ots", str(f)])
+    finally:
+        APA.stamp_digest = stamping
+        os.chdir(old_cwd)
+    told = PA.check_proof(RP.Repo(r.root), f.read_bytes())
+    check("PA9 a calendar a proof names that this reader does not know is never asked; a stamp kept as a file is never written over "
+          "an older one, and is checked with no record of it",
+          asked == [] and refused[0]["filed"] is None and "does not ask" in refused[0]["why"]
+          and code == 1 and kept == b"an older stamp" and fresh == 0 and told["holds"] is True and told["commit"] == at
+          and told["missing"] == [], (asked, refused, code, kept, fresh, told))
+
+
 def verify_anchor_cases():
     """Obligation 044f79ca item 1: `warrant verify` checks in-package `public-anchor@1` OTS proofs and external
     `--anchor` cross-store bundles under receiver trust, offline and identically in `warrant_verify.py`."""
@@ -1708,6 +1854,7 @@ def main():
         witness_cases()
         anchor_cases()
         public_anchor_cases()
+        public_anchor_history_cases()
         verify_anchor_cases()
         anchor_rely_cases()
         anchor_address_cases()

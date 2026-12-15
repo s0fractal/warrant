@@ -1,17 +1,28 @@
 """Network client for external OpenTimestamps anchoring (`warrant_agent.public_anchor`, obligation 044f79ca item 4).
 
 Submits a store's 32-byte SHA-256 `records` Merkle root to public OpenTimestamps calendars (`POST /digest`),
-wraps and verifies the `.ots` response via `warrant.public_anchor`, and optionally records it into the store."""
+wraps and verifies the `.ots` response via `warrant.public_anchor`, and optionally records it into the store.
+
+    python -m warrant_agent.public_anchor stamp   --ots FILE | --actor A --key K    # the records HEAD holds
+    python -m warrant_agent.public_anchor upgrade --ots FILE | --actor A --key K    # some hours later: the block
+    python -m warrant_agent.public_anchor measure                                   # a stamp kept nowhere
+
+What leaves this machine is one SHA-256 digest; what it is of, `warrant.public_anchor check` tells from the clone."""
 import argparse
 import json
+import os
 import sys
 import time
+import urllib.error
 import urllib.request
+from pathlib import Path
 
 from warrant import merkle as M
 from warrant import public_anchor as PA
 from warrant import shapes as S
 from warrant.repo import Failed, Repo, load_key
+from warrant.snapshot import at_commit
+from warrant.store import read_inside
 
 DEFAULT_CALENDARS = (
     "https://a.pool.opentimestamps.org",
@@ -57,55 +68,120 @@ def stamp_digest(digest_hex: str, calendars=DEFAULT_CALENDARS, timeout: int = 15
     raise RuntimeError("all OpenTimestamps calendars failed: " + "; ".join(errors))
 
 
-def measure_store(root=None, calendars=DEFAULT_CALENDARS, timeout: int = 15, opener=urllib.request.urlopen) -> dict:
-    """Dry-run measurement: stamp current `records` root against OpenTimestamps without writing any record or blob."""
-    repo = Repo(root)
-    snap = repo.store.snapshot()
-    r = M.roots(snap)
+# The calendars whose commitments `upgrade` asks about. A proof names its calendar itself, and a proof may come from
+# anyone: an address it names that is not one of these (or given by --calendar) is not read.
+CALENDARS = frozenset((
+    "https://alice.btc.calendar.opentimestamps.org",
+    "https://bob.btc.calendar.opentimestamps.org",
+    "https://finney.calendar.eternitywall.com",
+    "https://btc.calendar.catallaxy.com",
+))
+
+
+def upgrade_proof(digest_hex, ots_bytes, calendars=CALENDARS, timeout: int = 15, opener=urllib.request.urlopen):
+    """The proof with its calendar's Bitcoin attestation grafted in, or None while the calendar has none yet (a 404:
+    its transaction waits for a block, some hours after the stamp)."""
+    had = PA.verify_ots_proof(digest_hex, ots_bytes)
+    if not had["pending"]:
+        raise PA.ProofError("the proof holds no pending attestation")
+    cal, commitment = had["pending"][-1]["calendar"].rstrip("/"), had["pending"][-1]["commitment"]
+    if cal not in calendars:
+        raise PA.ProofError(f"the proof names a calendar this reader does not ask: {cal[:80]!r}")
+    req = urllib.request.Request(f"{cal}/timestamp/{commitment}", headers={
+        "Accept": "application/vnd.opentimestamps.v1", "User-Agent": "warrant-public-anchor/0.1"})
+    try:
+        with opener(req, timeout=timeout) as resp:
+            answer = resp.read(PA.MAX_PROOF_BYTES + 1)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+    return PA.upgrade_ots(digest_hex, ots_bytes, answer)
+
+
+def stamp_store(repo, calendars=DEFAULT_CALENDARS, timeout: int = 15, opener=urllib.request.urlopen):
+    """(report, proof) of a stamp of the records HEAD holds: a root in no commit could be found again by nobody."""
+    commit = PA.head_commit(repo.root)
+    r = M.roots(at_commit(repo.root, commit))
     res = stamp_digest(r["records"], calendars=calendars, timeout=timeout, opener=opener)
     return {
         "repository": repo.config()[2],
+        "commit": commit,
         "records_root": r["records"],
         "records_count": r["size"]["records"],
         "calendar": res["calendar"],
         "proof_bytes": len(res["ots_bytes"]),
         "elapsed_ms": res["elapsed_ms"],
         "verified": res["verified"],
-    }
+    }, res["ots_bytes"]
+
+
+def measure_store(root=None, calendars=DEFAULT_CALENDARS, timeout: int = 15, opener=urllib.request.urlopen) -> dict:
+    """Dry-run measurement: stamp HEAD's `records` root against OpenTimestamps without writing any record or blob."""
+    return stamp_store(Repo(root), calendars, timeout, opener)[0]
+
+
+def upgrade_store(repo, actor, key, calendars=CALENDARS, timeout: int = 15, opener=urllib.request.urlopen):
+    """File the next version of each of `actor`'s stamps whose calendar now has its block; [{lineage, filed, why}]."""
+    rep, rows = repo.report(), []
+    for L, lin in PA._lineages(rep).items():
+        leaf = lin["leaf"]
+        body = rep["_recs"][leaf]["body"] if leaf else None
+        if body is None or rep["_recs"][L]["actor"] != actor or body.get("bitcoin_height") is not None:
+            continue
+        blob = repo.store.snapshot().blob(body["proof"])
+        try:
+            got = upgrade_proof(body["records"], blob, calendars, timeout, opener)
+            filed = got and PA.record_anchor(repo, actor, key, got, after=leaf)
+            rows.append({"lineage": L, "filed": filed, "why": None if got else "its calendar has no block for it yet"})
+        except (OSError, PA.ProofError) as e:
+            rows.append({"lineage": L, "filed": None, "why": str(e)})
+    return rows
+
+
+def upgrade_file(repo, path, calendars, timeout):
+    """Upgrade a proof held as a file, in place; what `warrant.public_anchor check --ots` says of it, and whether it grew."""
+    old = read_inside(path, os.getcwd())
+    digest = PA.digest_of(old)
+    new = upgrade_proof(digest, old, calendars, timeout)
+    if new:
+        Path(f"{path}.new").write_bytes(new)
+        os.replace(f"{path}.new", path)
+    return dict(PA.check_proof(repo, new or old), upgraded=bool(new))
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="warrant-agent public-anchor")
+    ap = argparse.ArgumentParser(prog="python -m warrant_agent.public_anchor", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", help="repository root directory")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("measure", "stamp"):
+    for name in ("measure", "stamp", "upgrade"):
         p = sub.add_parser(name)
         p.add_argument("--calendar", action="append", default=[], help="OpenTimestamps calendar URL (repeatable)")
         p.add_argument("--timeout", type=int, default=15)
-        if name == "stamp":
-            p.add_argument("--actor", required=True)
-            p.add_argument("--key", required=True)
+        if name != "measure":
+            p.add_argument("--ots", metavar="FILE", help="keep the proof in FILE and file no record")
+            p.add_argument("--actor")
+            p.add_argument("--key")
     a = ap.parse_args(argv)
-    calendars = tuple(a.calendar) if a.calendar else DEFAULT_CALENDARS
+    if a.cmd != "measure" and bool(a.ots) == bool(a.actor and a.key):
+        ap.error("give --ots FILE, or --actor and --key to file a record")
     try:
         repo = Repo(a.root)
-        snap = repo.store.snapshot()
-        r = M.roots(snap)
-        res = stamp_digest(r["records"], calendars=calendars, timeout=a.timeout)
-        out = {
-            "repository": repo.config()[2],
-            "records_root": r["records"],
-            "records_count": r["size"]["records"],
-            "calendar": res["calendar"],
-            "proof_bytes": len(res["ots_bytes"]),
-            "elapsed_ms": res["elapsed_ms"],
-            "verified": res["verified"],
-        }
-        if a.cmd == "stamp":
-            out["public_anchor"] = PA.record_anchor(repo, a.actor, load_key(a.key, repo.root), res["ots_bytes"])
+        if a.cmd == "upgrade":
+            calendars = frozenset(c.rstrip("/") for c in a.calendar) or CALENDARS
+            out = (upgrade_file(repo, a.ots, calendars, a.timeout) if a.ots else
+                   {"stamps": upgrade_store(repo, a.actor, load_key(a.key, repo.root), calendars, a.timeout)})
+        else:
+            out, ots = stamp_store(repo, tuple(a.calendar) or DEFAULT_CALENDARS, a.timeout)
+            if a.cmd == "stamp" and a.ots:
+                with open(a.ots, "xb") as f:        # never over another stamp: an older one proves more
+                    f.write(ots)
+            elif a.cmd == "stamp":
+                out["public_anchor"] = PA.record_anchor(repo, a.actor, load_key(a.key, repo.root), ots, commit=out["commit"])
         sys.stdout.write(json.dumps(out, indent=1, sort_keys=True) + "\n")
         return 0
-    except (Failed, RuntimeError, PA.ProofError) as e:
+    except (Failed, OSError, RuntimeError, PA.ProofError) as e:
         sys.stdout.write(json.dumps({"error": str(e)}, sort_keys=True) + "\n")
         return 1
 

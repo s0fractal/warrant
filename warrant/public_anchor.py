@@ -2,9 +2,19 @@
 
 Commits a store's `records` Merkle root to an independent append-only public log (OpenTimestamps calendars / Bitcoin)
 so external witnesses and readers do not rely on GitHub account custody alone. This module parses and verifies
-OpenTimestamps v1 `.ots` proofs completely offline with stdlib hashlib only (zero network imports in `warrant/`)."""
+OpenTimestamps v1 `.ots` proofs completely offline with stdlib hashlib only (zero network imports in `warrant/`).
+
+A proof alone says that some digest is old. `check` says what the digest is of: it finds the commit of this clone whose
+records have that root, and names each of those records the store no longer holds. So once a block holds a stamp,
+history older than the block can be rewritten only in sight: the stamped root is then in no commit, or its records are
+gone. What was added after the stamp, and what was rewritten before it, it does not show.
+
+    python -m warrant.public_anchor check [--ots FILE]     # exit 0: every proof holds and its records are still here
+    python -m warrant.public_anchor record --ots FILE --actor A --key K
+    warrant-agent's half, the network: python -m warrant_agent.public_anchor stamp|upgrade"""
 import argparse
 import os
+import subprocess
 import sys
 
 from . import graph as G
@@ -12,6 +22,7 @@ from . import merkle as M
 from . import ots as _ots
 from . import records as R
 from . import shapes as S
+from . import sources as SRC
 from .ots import (
     MAX_ARG_BYTES as MAX_ARG_BYTES,
     MAX_DEPTH as MAX_DEPTH,
@@ -30,6 +41,7 @@ from .ots import (
     build_ots_file as build_ots_file,
     encode_varbytes as encode_varbytes,
     encode_varint as encode_varint,
+    upgrade_ots as upgrade_ots,
     verify_ots_proof as verify_ots_proof,
 )
 
@@ -51,6 +63,7 @@ __all__ = [
     "build_ots_file",
     "encode_varbytes",
     "encode_varint",
+    "upgrade_ots",
     "verify_ots_proof",
     "NAME",
     "SCHEMA",
@@ -58,9 +71,10 @@ __all__ = [
     "check",
     "run",
 ]
+from .pins import git
 from .repo import Failed, Repo, dump, env_root, load_key, main
-from .snapshot import at_commit
-from .store import read_inside
+from .snapshot import RECORDS, at_commit
+from .store import Snapshot, read_inside
 
 _Reader = _ots._Reader
 _parse_attestation = _ots._parse_attestation
@@ -87,20 +101,148 @@ SCHEMA = {
 }
 
 
+DOES_NOT = ("Offline `.ots` verification confirms the Merkle path from the anchored `records` root to its "
+            "calendar or Bitcoin commitment; pending commitments still depend on calendar honesty until upgraded "
+            "and checked against independent Bitcoin headers (`look_up`).")
+
+
 def _lineages(rep):
     return {L: lin for L, lin in sorted(rep["lineages"].items()) if lin["schema"] == NAME}
 
 
-def record_anchor(repo, actor, key, ots_bytes, *, commit=None, log="opentimestamps"):
-    """Verify `ots_bytes` against the repository's `records` root, store the proof blob, and file `public-anchor@1`."""
-    snap = at_commit(repo.root, commit) if commit else repo.store.snapshot()
+def head_commit(root):
+    """The commit a stamp is made of: the store as HEAD holds it. A root of records in no commit could be found again by
+    nobody (`stamped`)."""
+    try:
+        return git(root, "rev-parse", "--verify", "HEAD^{commit}")
+    except subprocess.CalledProcessError:
+        raise Failed("PUBLIC_ANCHOR_COMMIT", "a stamp is of a commit's records; this store is in no commit") from None
+
+
+def _id_of(line):
+    """The id of the record a line holds, or "" when a snapshot rejects the line: the stamped root has no leaf for it."""
+    return next(iter(Snapshot([line + b"\n"], {}).lines), "")
+
+
+def _states(root):
+    """(commit, {record id}) of every commit of HEAD's history that changed the records, newest first; read by one
+    `git cat-file --batch`, each distinct line's id computed once."""
+    commits = git(root, "rev-list", "--full-history", "HEAD", "--", RECORDS).split()
+    ids = {}
+    cat = subprocess.Popen(["git", "--no-replace-objects", "-C", str(root), "cat-file", "--batch"],
+                           stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:
+        for c in commits:
+            cat.stdin.write(f"{c}:{RECORDS}\n".encode())
+            cat.stdin.flush()
+            head = cat.stdout.readline().split()
+            if len(head) != 3:                      # `<name> missing`: a commit that removed the file
+                continue
+            lines = cat.stdout.read(int(head[2]) + 1)[:-1].split(b"\n")
+            new = [ln for ln in lines if ln and ln not in ids]
+            if new:
+                ids.update((ln, _id_of(ln)) for ln in new)
+            yield c, {ids[ln] for ln in lines if ln} - {""}
+    finally:
+        cat.stdin.close()
+        cat.stdout.close()
+        cat.wait()
+
+
+def stamped(root, wanted):
+    """{records root: (commit, {record id})} of each root in `wanted` ({root: size, or None when it is not known}) that
+    some commit of HEAD's history held: the newest such commit. A root in no commit is left out."""
+    out, left = {}, dict(wanted)
+    for commit, ids in _states(root):
+        if not left:
+            break
+        if any(size in (None, len(ids)) for size in left.values()):
+            got = M.root([bytes.fromhex(i) for i in sorted(ids)])
+            if got in left:
+                out[got] = (commit, ids)
+                del left[got]
+    return out
+
+
+NO_COMMIT = ("no commit of this clone's history holds the stamped records: the history was rewritten, the clone is "
+             "shallow, or another store was stamped")
+
+
+def in_sources(root, ids):
+    """{source: [id]} of the records in `ids` this repository's declared sources hold, served or on their shelves
+    (`.warrant/archive/`, claims.shelve): a record moved to the store of the actor that files it is not a lost one."""
+    out, left = {}, set(ids)
+    for s in SRC.declared(SRC.config_doc(root)):
+        commit = SRC._commit(root, s["ref"]) if left else None
+        if commit is None:
+            continue
+        for path in git(root, "ls-tree", "-r", "--name-only", "--full-tree", commit, "--", ".warrant/").splitlines():
+            if path == RECORDS or (path.startswith(".warrant/archive/") and path.endswith("/records.jsonl")):
+                got = left & {_id_of(ln) for ln in git(root, "cat-file", "blob", f"{commit}:{path}", raw=True).split(b"\n") if ln}
+                left -= got
+                out[s["name"]] = sorted({*out.get(s["name"], ()), *got})
+    return {name: got for name, got in out.items() if got}
+
+
+def against_history(root, wanted, now):
+    """{records root: {commit, moved, missing, problem}}: the commit whose records each root in `wanted` is the root of,
+    and of them the ids the store (`now`) holds no longer: `moved` counts those a declared source holds, `missing` names
+    the rest. A proof alone says some digest is old; this says what it is of."""
+    try:
+        found = stamped(root, wanted)
+    except subprocess.CalledProcessError:
+        found = {}
+    out = {}
+    for w in wanted:
+        commit, ids = found.get(w, (None, set()))
+        moved = in_sources(root, ids - now) if ids - now else {}
+        gone = sorted((ids - now).difference(*moved.values()))
+        out[w] = {"commit": commit, "moved": {name: len(got) for name, got in moved.items()}, "missing": gone,
+                  "problem": NO_COMMIT if commit is None else
+                  f"{len(gone)} record(s) stamped are gone from the store and its sources: {', '.join(i[:12] for i in gone[:5])}" if gone else None}
+    return out
+
+
+def look_up(verified):
+    """[{height, merkle_root}] as a block explorer or a node shows them (the root's bytes reversed): what a reader
+    compares with the block's own header, the step this command does not take."""
+    return [{"height": b["height"], "merkle_root": bytes.fromhex(b["merkle_root"])[::-1].hex()}
+            for b in (verified or {}).get("bitcoin", ())]
+
+
+def digest_of(ots_bytes):
+    """The digest a `.ots` file says it is of: after the magic, the version and the first operation, one byte each."""
+    head = len(_ots.OTS_MAGIC) + 2
+    return bytes(ots_bytes[head:head + 32]).hex()
+
+
+def check_proof(repo, ots_bytes):
+    """What a `.ots` proof held as a file, in no record, establishes about this store: `check`'s answer for it alone."""
+    digest = digest_of(ots_bytes)
+    try:
+        verified = verify_ots_proof(digest, ots_bytes)
+    except ProofError as e:
+        raise Failed("PUBLIC_ANCHOR_INVALID", str(e)) from None
+    got = against_history(repo.root, {digest: None}, set(repo.store.snapshot().lines))[digest]
+    return {"repository": repo.config()[2], "records": digest, **got, "holds": got["problem"] is None,
+            "verified": verified, "look_up": look_up(verified), "does_not_establish": DOES_NOT}
+
+
+def record_anchor(repo, actor, key, ots_bytes, *, commit=None, log="opentimestamps", after=None):
+    """Verify `ots_bytes` against the `records` root at `commit` (HEAD by default), store the proof blob, and file
+    `public-anchor@1`: a lineage of its own, or the next version of the one whose leaf is `after` (its upgraded proof,
+    of the same records)."""
+    was = repo.report()["_recs"][after]["body"] if after else None
+    snap = at_commit(repo.root, commit or head_commit(repo.root)) if was is None else None
     rep = repo.report()
     ident = G.identity(rep, repo.store.snapshot())["identity"]
     if not ident:
         raise Failed("ANCHOR_IDENTITY", "repository has no self-signed rules@1 identity")
-    r = M.roots(snap)
+    if was is None:
+        r = M.roots(snap)
+        was = {"records": r["records"], "size": r["size"]["records"], "digest": snap.digest, "log": log}
     try:
-        verified = verify_ots_proof(r["records"], ots_bytes)
+        verified = verify_ots_proof(was["records"], ots_bytes)
     except ProofError as e:
         raise Failed("PUBLIC_ANCHOR_INVALID", str(e)) from None
     proof_id = repo.store.put_blob(bytes(ots_bytes))
@@ -109,25 +251,28 @@ def record_anchor(repo, actor, key, ots_bytes, *, commit=None, log="opentimestam
     body = {
         "state": "anchored",
         "store": ident,
-        "records": r["records"],
-        "size": r["size"]["records"],
-        "digest": snap.digest,
-        "log": log,
+        **{k: was[k] for k in ("records", "size", "digest", "log")},
         "proof": proof_id,
         "calendar": cal,
         "bitcoin_height": height,
     }
-    return repo.file(actor, key, [R.record("entity", actor, 0, body, NAME, refs=[ident, proof_id])])[0]
+    return repo.file(actor, key, [R.record("entity", actor, 0, body, NAME, lineage=after, refs=[ident, proof_id])])[0]
 
 
 def check(repo):
-    """Verify every `public-anchor@1` record in `repo` offline against its proof blob and the current records root."""
+    """Verify every `public-anchor@1` lineage's leaf in `repo` offline: its proof blob against the root it names, and that
+    root against the history (`against_history`): the stamped records are some commit's, and the store holds them all."""
     snap = repo.store.snapshot()
     rep = repo.report()
     current = M.roots(snap)["records"]
-    rows = []
-    for L, lin in _lineages(rep).items():
+    rows, lins = [], _lineages(rep)
+    leaves = [rep["_recs"][lin["leaf"]]["body"] for lin in lins.values() if lin["leaf"]]
+    told = against_history(repo.root, {b["records"]: b["size"] for b in leaves}, set(snap.lines)) if leaves else {}
+    for L, lin in lins.items():
         leaf = lin["leaf"]
+        if not leaf:
+            rows.append({"lineage": L, "actor": rep["_recs"][L]["actor"], "problem": "the lineage is forked: it has no leaf"})
+            continue
         rec = rep["_recs"][leaf]
         body = rec["body"]
         blob = snap.blob(body["proof"]) if S.hex64(body.get("proof")) else None
@@ -140,11 +285,17 @@ def check(repo):
                 verified = verify_ots_proof(body["records"], blob)
             except ProofError as e:
                 problem = str(e)
+        history = told[body["records"]]
+        problem = problem or history["problem"]
         rows.append({
             "lineage": L,
             "actor": rec["actor"],
             "records": body.get("records"),
             "matches_current": body.get("records") == current,
+            "commit": history["commit"],
+            "moved": history["moved"],
+            "missing": history["missing"],
+            "look_up": look_up(verified),
             "log": body.get("log"),
             "calendar": body.get("calendar"),
             "bitcoin_height": body.get("bitcoin_height"),
@@ -157,11 +308,7 @@ def check(repo):
         "current_records": current,
         "anchors": rows,
         "holds": holds,
-        "does_not_establish": (
-            "Offline `.ots` verification confirms the Merkle path from the anchored `records` root to its "
-            "calendar or Bitcoin commitment; pending commitments still depend on calendar honesty until upgraded "
-            "and checked against independent Bitcoin headers."
-        ),
+        "does_not_establish": DOES_NOT,
     }
 
 
@@ -177,7 +324,9 @@ def run(argv=None):
     p_rec.add_argument("--actor", required=True)
     p_rec.add_argument("--key", required=True)
     p_rec.add_argument("--commit")
-    sub.add_parser("check").add_argument("--json", action="store_true")
+    p_chk = sub.add_parser("check")
+    p_chk.add_argument("--json", action="store_true")
+    p_chk.add_argument("--ots", help="a `.ots` file held in no record: find the commit whose records it stamps")
     a = ap.parse_args(argv)
     repo = Repo(root)
     if a.cmd == "schema":
@@ -187,7 +336,7 @@ def run(argv=None):
         ots_bytes = read_inside(a.ots, os.getcwd())
         dump({"public_anchor": record_anchor(repo, a.actor, load_key(a.key, root), ots_bytes, commit=a.commit)})
         return 0
-    out = check(repo)
+    out = check_proof(repo, read_inside(a.ots, os.getcwd())) if a.ots else check(repo)
     dump(out)
     return 0 if out["holds"] else 1
 

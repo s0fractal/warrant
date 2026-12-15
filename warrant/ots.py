@@ -173,6 +173,21 @@ def verify_ots_proof(expected_digest_hex: str, ots_bytes: bytes) -> dict:
     }
 
 
+def upgrade_ots(digest_hex: str, ots_bytes: bytes, timestamp: bytes) -> bytes:
+    """`ots_bytes` with what its last calendar answers for its pending commitment (`GET /timestamp/<commitment>`, once
+    the calendar's own transaction is in a block) grafted beside that pending attestation; nothing of it is dropped.
+    Refused unless the answer leads the commitment to a Bitcoin attestation the proof had not."""
+    had = verify_ots_proof(digest_hex, ots_bytes)
+    uri = had["pending"][-1]["calendar"].encode("utf-8") if had["pending"] else b""
+    last = bytes([OP_ATTEST]) + TAG_PENDING + encode_varbytes(encode_varbytes(uri))
+    if not had["pending"] or not bytes(ots_bytes).endswith(last):
+        raise ProofError("the proof does not end in a pending attestation: nothing to upgrade")
+    out = bytes(ots_bytes[:-len(last)]) + bytes([OP_FORK]) + last + bytes(timestamp)
+    if len(verify_ots_proof(digest_hex, out)["bitcoin"]) <= len(had["bitcoin"]):
+        raise ProofError("the calendar's answer holds no Bitcoin attestation")
+    return out
+
+
 def build_ots_file(digest_hex: str, calendar_response: bytes) -> bytes:
     """Wrap raw OpenTimestamps calendar `/digest` body into a complete v1 `.ots` file and verify it."""
     if not S.hex64(digest_hex):

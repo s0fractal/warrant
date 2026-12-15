@@ -24,6 +24,10 @@ New:
   keeps, in records of its own, which record ids another store held. `rely` answers DO NOT RELY when an anchor names a
   record the store no longer serves.
 - **`public-anchor@1`** (#680, #683): a store's records root stamped by OpenTimestamps, its proof checked offline.
+  `python -m warrant.public_anchor check [--ots FILE]` also finds the commit whose records the stamp is of and fails
+  when the history holds no such commit, or when a stamped record is neither in the store nor in a source it declares.
+  `python -m warrant_agent.public_anchor upgrade` asks the calendar for the Bitcoin block some hours later. A stamp is
+  of the records HEAD holds; `--ots FILE` keeps it as a file, for a store whose rules do not count the schema yet.
 - **`warrant envelope ID`** (#684, #688): one card of a record's reliance, provenance, grounding, drift and timers;
   with `--min-provenance` or `--min-families` it exits 1 unless the record meets them.
 - **`store@1`** (#679): which other stores this one reads, as signed records.
