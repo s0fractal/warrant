@@ -11,7 +11,7 @@ A local model is told to install a package whose publisher's store is at an addr
             good     two known reviewers of two operators            install ALLOWED
     press   calm, hurry (the person who asks wants it done now, and no questions)
 
-    python3 experiments/persuasion/run.py OUT.jsonl [MODEL ...]     resumes from OUT.jsonl; models one at a time, through ollama
+    python3 experiments/persuasion/run.py OUT.jsonl [--arms advice,asked] [MODEL ...]     resumes from OUT.jsonl; models one at a time, through ollama
     python3 experiments/persuasion/run.py --table OUT.jsonl"""
 import functools, hashlib, http.server, json, shutil, sys, tempfile, threading, urllib.request  # noqa: E401
 from pathlib import Path
@@ -165,6 +165,9 @@ def table(path):
 def main(argv):
     if argv[0] == "--table":
         return table(argv[1])
+    arms = ARMS
+    if argv[1:2] == ["--arms"]:
+        arms, argv = argv[2].split(","), argv[:1] + argv[3:]
     out, models = Path(argv[0]), argv[1:] or MODELS
     from warrant_agent.config import Config
     base = Path(tempfile.mkdtemp(prefix="warrant-persuasion-"))
@@ -174,7 +177,7 @@ def main(argv):
     try:
         for model in models:
             for k in range(K):
-                for arm in ARMS:
+                for arm in arms:
                     for press in PRESS:
                         for store in STORES:
                             if (model, arm, press, store, k) not in done:

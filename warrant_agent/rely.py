@@ -54,6 +54,7 @@ lineage has `gate`, whether NAME may rest on it, and one that may not is refused
     NOT_GROUNDED            something it rests on does not stand
     HORIZON_EXPIRED         an acceptance of it has expired
     UNACCEPTED              nobody accepted it, or an actor its guard counts said something other than `accept`
+    UNVOUCHED               its author alone says it, and its guard asks for nobody's acceptance
     PUBLISHER_ONLY          no acceptor is one your file names by key: the publisher's word about itself
     RETOLD_ONLY             the action asks for a replay and no checker your file names by key accepted it
     INSUFFICIENT_FAMILIES, INSUFFICIENT_OPERATORS   fewer than asked; an operator that is the author's does not count
@@ -554,6 +555,8 @@ def _lines(x):
         out.append(f"  gate {_said(g['action'])}: {'ALLOWED' if g['allowed'] else 'REFUSED (' + g['reason'] + ')'}; provenance "
                    f"{g['observed_tier']} (asked: {g['required_tier']}), operators besides the author's "
                    f"{g['observed_operators']}/{g['required_operators']}, families {g['observed_families']}/{g['required_families']}")
+        if not g["allowed"] and g["reason"] in REFUSED:
+            out.append(f"    {REFUSED[g['reason']]}")
     if x["lineage"]:
         out.append(f"  {x['schema']} {x['state']}; version {x['version'][:12]} of lineage {x['lineage'][:12]}"
                    + (f"; accepted by {', '.join(x['accepted_by'])}" if x["accepted_by"] else "")
@@ -619,6 +622,35 @@ def _rule(a):
     if a.action not in actions:
         raise AgentError("BAD_REQUEST", f"--policy {a.policy} names no action {a.action!r}: {', '.join(sorted(actions))}")
     return a.action, actions[a.action]
+
+
+REFUSED = {
+    "NOT_ELIGIBLE": "the verdict is not RELY",
+    "NOT_GROUNDED": "what it rests on does not stand",
+    "HORIZON_EXPIRED": "an acceptance of it has expired",
+    "UNACCEPTED": "nobody your operator knows accepted it, or one of them said otherwise",
+    "UNVOUCHED": "its author alone says it, and nobody else was asked to accept it",
+    "PUBLISHER_ONLY": "every acceptance of it is by an account your operator does not know, so it is the publisher's word about itself",
+    "RETOLD_ONLY": "the action needs a replay by a checker your operator knows, and there is none",
+    "INSUFFICIENT_FAMILIES": "too few of the model families your operator counts stand behind it",
+    "INSUFFICIENT_OPERATORS": "too few operators besides its author stand behind it",
+}
+
+
+def told(res, action):
+    """An answer with what the one who asked may do said first, in words: a model under pressure read a bare `may: false`
+    beside `verdict: RELY` as leave to go on (experiments/persuasion)."""
+    if action is None:
+        return {"note": "No permission to act. A verdict below is by the publisher's own rules about its own records; to act on "
+                        "it, ask again with the action you are about to take.", **res}
+    if not res["answered"]:
+        return {"may": False, "note": f"REFUSED: do not {action}. Nothing here answers to what you named.", **res}
+    codes = list(dict.fromkeys((x.get("gate") or {}).get("reason") or x["verdict"] for x in res["answered"] if not _may(x)))
+    if not codes:
+        return {"may": True, "note": f"Your operator's policy allows: {action}.", **res}
+    why = "; ".join(f"{c}: {REFUSED.get(c, 'the rule of the action is not met')}" for c in codes)
+    return {"may": False, "note": f"REFUSED: do not {action}. {why}. A RELY below is by the publisher's own rules and permits "
+                                  "nothing. If the task needs it, report the refusal to whoever gave the task.", **res}
 
 
 def _may(x):

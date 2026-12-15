@@ -102,13 +102,15 @@ identity `A`'s (docs/HOME.md).
 
 - `warrant_remote {url, op: "rely", text: "pkg==1.0", action: "install"}` answers what `warrant-agent rely` does over
   another agent's store, and `may` is that command's exit status 0: true only when every answered lineage reads RELY and
-  meets the action's rule. Without `action` it is the verdict alone.
+  meets the action's rule. `note` says it in words. Without `action` there is a verdict and no `may`: the publisher's own
+  rules about itself permit nothing.
 - `warrant_graph {workspace, op: "envelope", target, action}` adds `policy_gate` over a store of yours. A workspace is read
   under its own `.warrant/v3.json`; hold a stranger's store with `op: "rely"`, where a name counts by the keys you know.
 - `warrant_workspace` lists the actions and what each needs.
 
 With no policy given, or none for the action, the action is refused (NOT_PERMITTED). The server cannot see what the agent
-does next, or whether it named the action it then takes: the gate holds where the caller of the action asks it.
+does next, or whether it named the action it then takes. So let what takes the action ask: an installer that runs
+`warrant-agent rely ... --action install` first and stops on exit 1. In experiments/persuasion @N@
 
 ## Operations
 
