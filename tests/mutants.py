@@ -385,7 +385,7 @@ MUTANTS = [
     ("WM43", "warrant/public_anchor.py", '            "problem": problem,\n', '            "problem": None,\n', VERIFY, ["PA3", "PA5"]),
     # a stamp against the history: the commit it is of, what is gone, what moved to a source; the calendar's block
     ("PS1", PUB, '        problem = problem or history["problem"]\n', '', VERIFY, ["PA5", "PA6"]),
-    ("PS2", PUB, '                  "problem": NO_COMMIT if commit is None else\n', '                  "problem": None if commit is None else\n', VERIFY, ["PA6"]),
+    ("PS2", PUB, '            problem = NO_COMMIT\n', '            problem = None\n', VERIFY, ["PA6"]),
     ("PS3", PUB, 'at_commit(repo.root, commit or head_commit(repo.root)) if was', 'repo.store.snapshot() if was', VERIFY, ["PA10"]),
     ("PS13", PUB, '    return next(iter(Snapshot([line + b"\\n"], {}).lines), "")\n', '    import json\n    return R.rid(json.loads(line)["record"])\n', VERIFY, ["PA5"]),
     ("PS4", PUB, '        moved = in_sources(root, ids - now) if ids - now else {}\n', '        moved = {}\n', VERIFY, ["PA7"]),
@@ -395,7 +395,8 @@ MUTANTS = [
     ("PS8", PUB, '    if len(verify_ots_proof(digest_hex, out)["bitcoin"]) <= len(had["bitcoin"]):\n', '    if not verify_ots_proof(digest_hex, out):\n', VERIFY, ["PA8"]),
     ("PS9", PUB, ' + bytes([OP_FORK]) + last + bytes(timestamp)', ' + bytes(timestamp)', VERIFY, ["PA8"]),
     ("PS10", APUB, '    if cal not in calendars:\n', '    if False:\n', VERIFY, ["PA9"]),
-    ("PS11", APUB, 'open(a.ots, "xb")', 'open(a.ots, "wb")', VERIFY, ["PA9"]),
+    ("PS11", APUB, 'open(keep, "xb")', 'open(keep, "wb")', VERIFY, ["PA9"]),
+    ("PS14", APUB, 'keep = confined(a.ots, os.getcwd())', 'keep = a.ots', VERIFY, ["PA9"]),
     ("PS12", APUB, 'got, after=leaf)', 'got)', VERIFY, ["PA8"]),
     ("WM44", VF, '        ans["rely"] = ans["rely"] and pa["holds"]', '        ans["rely"] = ans["rely"]', VERIFY, ["VA1"]),
     ("WM45", VF, '        ans["rely"] = ans["rely"] and anc["holds"]', '        ans["rely"] = ans["rely"]', VERIFY, ["VA2", "VA3"]),

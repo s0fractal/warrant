@@ -1679,13 +1679,15 @@ def public_anchor_history_cases():
     r, first, at = world("s0fractal/pa9")
     stamp(r, "https://calendar.invalid")
     refused = up(bytes([PA.OP_SHA256]) + block)
-    f = TMP / "pa9.ots"
+    f = Path(tempfile.mkdtemp(dir=TMP)).resolve() / "pa9.ots"
     f.write_bytes(b"an older stamp")
     old_cwd, out = os.getcwd(), io.StringIO()
     stamping, APA.stamp_digest = APA.stamp_digest, lambda digest, **_: {
         "ots_bytes": PA.build_ots_file(digest, pending(cal)), "calendar": cal, "elapsed_ms": 1, "verified": {}}
     try:
         with contextlib.redirect_stdout(out):
+            outside = APA.main(["--root", str(r.root), "stamp", "--ots", str(f.parent / "elsewhere.ots")]), (f.parent / "elsewhere.ots").exists()
+            os.chdir(f.parent)
             code = APA.main(["--root", str(r.root), "stamp", "--ots", str(f)])
             kept = f.read_bytes()
             f.unlink()
@@ -1695,9 +1697,9 @@ def public_anchor_history_cases():
         os.chdir(old_cwd)
     told = PA.check_proof(RP.Repo(r.root), f.read_bytes())
     check("PA9 a calendar a proof names that this reader does not know is never asked; a stamp kept as a file is never written over "
-          "an older one, and is checked with no record of it",
+          "an older one nor outside the current directory, and is checked with no record of it",
           asked == [] and refused[0]["filed"] is None and "does not ask" in refused[0]["why"]
-          and code == 1 and kept == b"an older stamp" and fresh == 0 and told["holds"] is True and told["commit"] == at
+          and outside == (1, False) and code == 1 and kept == b"an older stamp" and fresh == 0 and told["holds"] is True and told["commit"] == at
           and told["missing"] == [], (asked, refused, code, kept, fresh, told))
 
 

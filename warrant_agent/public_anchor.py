@@ -22,7 +22,7 @@ from warrant import public_anchor as PA
 from warrant import shapes as S
 from warrant.repo import Failed, Repo, load_key
 from warrant.snapshot import at_commit
-from warrant.store import read_inside
+from warrant.store import Refused, confined
 
 DEFAULT_CALENDARS = (
     "https://a.pool.opentimestamps.org",
@@ -140,14 +140,36 @@ def upgrade_store(repo, actor, key, calendars=CALENDARS, timeout: int = 15, open
 
 
 def upgrade_file(repo, path, calendars, timeout):
-    """Upgrade a proof held as a file, in place; what `warrant.public_anchor check --ots` says of it, and whether it grew."""
-    old = read_inside(path, os.getcwd())
+    """Upgrade a proof held as a file, in place; what `warrant.public_anchor check --ots` says of it, and whether it grew.
+    The file is written where it may be read: inside the current directory, links followed first."""
+    path = confined(path, os.getcwd())
+    old = Path(path).read_bytes()
     digest = PA.digest_of(old)
     new = upgrade_proof(digest, old, calendars, timeout)
     if new:
         Path(f"{path}.new").write_bytes(new)
         os.replace(f"{path}.new", path)
     return dict(PA.check_proof(repo, new or old), upgraded=bool(new))
+
+
+def stamp(repo, a):
+    """The `measure` and `stamp` commands: a stamp kept nowhere, in a file of the current directory, or as a record."""
+    keep = confined(a.ots, os.getcwd()) if a.cmd == "stamp" and a.ots else None
+    out, ots = stamp_store(repo, tuple(a.calendar) or DEFAULT_CALENDARS, a.timeout)
+    if keep:
+        with open(keep, "xb") as f:                # never over another stamp: an older one proves more
+            f.write(ots)
+    elif a.cmd == "stamp":
+        out["public_anchor"] = PA.record_anchor(repo, a.actor, load_key(a.key, repo.root), ots, commit=out["commit"])
+    return out
+
+
+def upgrade(repo, a):
+    """The `upgrade` command: of a proof in a file, or of the actor's stamps in the store."""
+    calendars = frozenset(c.rstrip("/") for c in a.calendar) or CALENDARS
+    if a.ots:
+        return upgrade_file(repo, a.ots, calendars, a.timeout)
+    return {"stamps": upgrade_store(repo, a.actor, load_key(a.key, repo.root), calendars, a.timeout)}
 
 
 def main(argv=None):
@@ -168,20 +190,10 @@ def main(argv=None):
         ap.error("give --ots FILE, or --actor and --key to file a record")
     try:
         repo = Repo(a.root)
-        if a.cmd == "upgrade":
-            calendars = frozenset(c.rstrip("/") for c in a.calendar) or CALENDARS
-            out = (upgrade_file(repo, a.ots, calendars, a.timeout) if a.ots else
-                   {"stamps": upgrade_store(repo, a.actor, load_key(a.key, repo.root), calendars, a.timeout)})
-        else:
-            out, ots = stamp_store(repo, tuple(a.calendar) or DEFAULT_CALENDARS, a.timeout)
-            if a.cmd == "stamp" and a.ots:
-                with open(a.ots, "xb") as f:        # never over another stamp: an older one proves more
-                    f.write(ots)
-            elif a.cmd == "stamp":
-                out["public_anchor"] = PA.record_anchor(repo, a.actor, load_key(a.key, repo.root), ots, commit=out["commit"])
+        out = upgrade(repo, a) if a.cmd == "upgrade" else stamp(repo, a)
         sys.stdout.write(json.dumps(out, indent=1, sort_keys=True) + "\n")
         return 0
-    except (Failed, OSError, RuntimeError, PA.ProofError) as e:
+    except (Failed, Refused, OSError, RuntimeError, PA.ProofError) as e:
         sys.stdout.write(json.dumps({"error": str(e)}, sort_keys=True) + "\n")
         return 1
 

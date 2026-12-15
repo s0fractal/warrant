@@ -211,9 +211,12 @@ def against_history(root, wanted, now):
         commit, ids = found.get(w, (None, set()))
         moved = in_sources(root, ids - now) if ids - now else {}
         gone = sorted((ids - now).difference(*moved.values()))
-        out[w] = {"commit": commit, "moved": {name: len(got) for name, got in moved.items()}, "missing": gone,
-                  "problem": NO_COMMIT if commit is None else
-                  f"{len(gone)} record(s) stamped are gone from the store and its sources: {', '.join(i[:12] for i in gone[:5])}" if gone else None}
+        problem = None
+        if commit is None:
+            problem = NO_COMMIT
+        elif gone:
+            problem = f"{len(gone)} record(s) stamped are gone from the store and its sources: {', '.join(i[:12] for i in gone[:5])}"
+        out[w] = {"commit": commit, "moved": {name: len(got) for name, got in moved.items()}, "missing": gone, "problem": problem}
     return out
 
 
