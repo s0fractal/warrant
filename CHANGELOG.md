@@ -57,6 +57,9 @@ Also:
   PP5 to PP11. The answer opens with what the agent may do, in words, and without an action gives no `may`: in
   experiments/persuasion models took `may: true` by the publisher's own rules for permission, and went past a bare
   `may: false` beside `verdict: RELY` (before this, unreleased). PP12.
+- **The owner's brake reaches a merge whose files moved on**: the gate's revert takes out the merge's own lines and keeps
+  every later change, where it used to give up when a file had changed at all. A later change of the same lines is still no
+  revert, and the files are named. A revert left behind by the base is made again on its pull request. TB1 to TB5.
 - **A reader's own history in its gate** (WAR-5): an action's rule may state `max_refuted`, and an operator counts for it only
   while the reader's own stores saw at most that many versions it stood behind refuted after they were accepted, found
   by its keys. `warrant-agent rely --history DIR`, `warrant envelope`, and over MCP the server's workspaces. RH1 to RH8.
