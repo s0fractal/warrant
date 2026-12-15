@@ -239,7 +239,7 @@ def graph(cfg, req):
             if min_fam is not None:
                 query["min_families"] = min_fam
     elif op == "ledger":
-        data, query = G.ledger(rep, view.recs), {"op": op}
+        data, query = G.ledger(rep, view.recs, view.snap.blobs), {"op": op}
     elif op == "frontier":
         actor = req.get("actor") or _signer(ws)
         need(S.is_actor(actor), "BAD_REQUEST", "actor is an actor id")

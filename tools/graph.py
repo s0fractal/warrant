@@ -58,12 +58,16 @@ def witnesses(rep):
     """WITNESSES.md: the witness ledger (warrant.graph.ledger) as a view."""
     out = ["# Witness ledger", "", f"Generated from `.warrant/records.jsonl` (snapshot `{rep['snapshot'][:12]}`); a build artifact. "
            "It grants nothing, and no rule reads it.", "",
-           "| actor | acceptances | refuted | challenges | replayed |", "|---|---|---|---|---|"]
+           "| actor | acceptances | refuted | challenges | replayed | canaries missed | caught |",
+           "|---|---|---|---|---|---|---|"]
     rows = G.ledger(rep)
-    out += [f"| {a} | {len(x['accepted'])} | {len(x['refuted'])} | {len(x['challenged'])} | {len(x['replayed'])} |" for a, x in rows.items()]
+    out += [f"| {a} | {len(x['accepted'])} | {len(x['refuted'])} | {len(x['challenged'])} | {len(x['replayed'])} | "
+            f"{len(x['missed'])} | {len(x['caught'])} |" for a, x in rows.items()]
     for a, x in rows.items():
         out += [f"- {a}: acceptance of `{v[:12]}` refuted by challenge `{c[:12]}`, reproduced" for v, c in x["refuted"]]
         out += [f"- {a}: challenge `{c[:12]}` reproduced on its target" for c in x["replayed"]]
+        out += [f"- {a}: accepted the canary `{v[:12]}`, revealed by challenge `{c[:12]}`" for v, c in x["missed"]]
+        out += [f"- {a}: challenged the canary `{v[:12]}` before challenge `{c[:12]}` revealed it" for v, c in x["caught"]]
     return "\n".join(out) + "\n"
 
 

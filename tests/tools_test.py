@@ -1769,6 +1769,52 @@ def git_merge_cases():
     check("P06f `reconcile` reads merges from HEAD's history: a pull request whose last head is in it was merged when the "
           "first-parent commit that brought it was made, with no `merged` observation; one whose last head is not was "
           "not; an observation still counts where Git shows no merge", got == {before: [1], seen: [4]}, got)
+    newest = json.loads(out)["merges"] if code == 0 else out
+    # P06g (MAN-1, IM-1 and the duty of 3.0.0a11, 2026-12-15): the pull request that filed an obligation, or revised it,
+    # and left it open is not what answers it. Real commits here: each merge brings the store as it then stood.
+    r = Repo()
+    git(r.root, "init", "-q", "-b", "master")
+    (r.dot / "records.jsonl").touch()
+
+    def land(n, serves, *made):
+        """PR n, its branch holding what `made` filed and its own records, merged into master."""
+        git(r.root, "switch", "-q", "-c", f"pr{n}")
+        serves = serves or [f(r) for f in made]
+        (r.root / "work").write_text(str(n))
+        git(r.root, "add", "-A")
+        git(r.root, "commit", "-q", "-m", f"work {n}")
+        head = git(r.root, "rev-parse", "HEAD")
+        top = r.entity("alice", "pr-head@1", {"state": "open", "pr": n, "title": f"pr {n}", "serves": serves})
+        r.entity("alice", "pr-head@1", {"state": "head", "commit": head, "tree": tree}, lineage=top)
+        git(r.root, "add", "-A")
+        git(r.root, "commit", "-q", "-m", f"records {n}")
+        git(r.root, "switch", "-q", "master")
+        r.t += 60                                   # merged after its records were filed; world.git gives one fixed date
+        who = {f"GIT_{w}_{k}": v for w in ("AUTHOR", "COMMITTER")
+               for k, v in (("NAME", "t"), ("EMAIL", "t@t"), ("DATE", f"{r.t} +0000"))}
+        subprocess.run(["git", "-C", str(r.root), "merge", "-q", "--no-ff", "-m", f"merge {n}", f"pr{n}"],
+                       capture_output=True, check=True, env=dict(os.environ, **who))
+        return serves[0]
+    git(r.root, "add", "-A")
+    git(r.root, "commit", "-q", "-m", "base")
+    filed = land(1, [], lambda r: r.entity("alice", "obligation@1", {"state": "open", "statement": "filed here", "serves": []}))
+
+    def sweep(days):
+        code, out = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--now", str(r.t + days * RM.DAY), "--json")
+        return [(x["kind"], x["id"], x.get("pulls")) for x in json.loads(out)["reconcile"] if x["kind"] in ("CLOSE", "IDLE")] if code == 0 else out
+    alone, later = sweep(1), sweep(30)
+    land(2, [filed])
+    served = sweep(1)
+    check("P06g a pull request whose own merge brought an obligation's last version is not listed as answering it: filed "
+          "and left open it is no CLOSE, and IDLE once the window passes; the next pull request that serves it is a CLOSE",
+          (alone, later, served) == ([], [("IDLE", filed, None)], [("CLOSE", filed, [2])]), (alone, later, served))
+    code, out = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--now", str(r.t))
+    _, two = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--now", str(r.t), "--json")
+    bare = Repo()
+    _, none = cli(bare.root, "roadmap", "--root", str(bare.root), "reconcile", "--now", str(bare.t))
+    check("P06h `reconcile` says how far it saw: the merges read from Git and the newest one's time, or that there were none",
+          newest == {"git": 2, "newest": t0 + 10 * hour} and json.loads(two)["merges"] == {"git": 2, "newest": r.t} and f"; 2 merge(s) read from Git, newest {time.strftime('%Y-%m-%d', time.gmtime(r.t))}" in out
+          and "; 0 merge(s) read from Git, none" in none, (newest, two, out[-200:], none))
 
 
 def reconcile_cases():
@@ -2463,8 +2509,10 @@ def ledger_cases():
     rows = G.ledger(r.report(), recs())
     check("WL1 the witness ledger: an acceptance is refuted, and a challenge credited, only by a replayer's `reproduces` on "
           "that challenge's own target; one run on another version, or by a non-replayer, refutes and credits nothing",
-          rows.get("bob") == {"accepted": sorted([a, b]), "refuted": [[a, ca]], "challenged": [], "replayed": []}
-          and rows.get("eve") == {"accepted": [], "refuted": [], "challenged": sorted([ca, cb]), "replayed": [ca]}, rows)
+          rows.get("bob") == {"accepted": sorted([a, b]), "refuted": [[a, ca]], "challenged": [], "replayed": [],
+                                      "missed": [], "caught": []}
+          and rows.get("eve") == {"accepted": [], "refuted": [], "challenged": sorted([ca, cb]), "replayed": [ca],
+                                          "missed": [], "caught": []}, rows)
     # Codex challenge on c1cace09dd7c: an acceptance made after the refutation, citing the challenge and its replay,
     # was read as refuted; "later" was not checked.
     c2 = r.entity("alice", "obligation@1", {"state": "done", "statement": "c", "serves": []},
@@ -2529,6 +2577,83 @@ def ledger_cases():
     check("WL7 only an attest that counts toward the version's guard (every member of its match) is an acceptance: one "
           "short of the match, before the replay, refutes nobody; one that matches does",
           partial[1] and full[1], (partial[0], full[0]))
+
+
+def canary_cases():
+    """Canaries in the witness ledger (roadmap WAR-3, 4b77843dd4a6): a flaw committed to by hash before the version that
+    carries it is filed, revealed after the verdicts."""
+    from warrant import graph as G
+    from warrant import jcs as C
+    salt = "5a" * 32
+
+    def body(s):
+        return {"state": "done", "statement": s, "serves": []}
+
+    def plant(r, s, commit="before", planter="alice", committer=None, about=None):
+        """(version, opening's bytes): an obligation's done version, its flaw committed to before or after it is filed."""
+        data = G.opening(body(about or s), f"{s}: the count is off by one", salt)
+        seal = lambda: r.entity(committer or planter, "obligation@1", {"state": "open", "statement": f"sealed {s}", "serves": []},  # noqa: E731
+                                refs=[C.digest(data)])
+        held = [seal()] if commit == "before" else []
+        v = r.entity(planter, "obligation@1", body(s),
+                     lineage=r.entity(planter, "obligation@1", {"state": "open", "statement": s, "serves": []}),
+                     refs=held if committer else [])          # another's commitment is in no chain of the planter's: cited
+        if commit == "after":
+            seal()
+        return v, data
+
+    def reveal(r, v, data, cites=(), by="alice", run=True):
+        c = r.put(by, "challenge", {"target": v, "statement": "a canary"}, refs=sorted([v, r.blob(data), *cites]))
+        if run:
+            r.put("carol", "attest", {"target": c, "verdict": "reproduces", "on": v}, refs=[c, v])
+        return c
+
+    def rows(r):
+        rep = RP.Repo(r.root).report()
+        return {a: (x["missed"], x["caught"]) for a, x in G.ledger(rep).items() if x["missed"] or x["caught"]}, rep["problems"]
+    r = Repo()
+    v, data = plant(r, "planted")
+    sealed = rows(r)
+    r.attest("bob", v)
+    mine = r.put("eve", "challenge", {"target": v, "statement": "the count is wrong"}, refs=[v])
+    c = reveal(r, v, data, [mine])
+    got = rows(r)
+    check("CY1 a canary: a flaw committed to by hash, the version filed after it, two actors' verdicts, then the opening "
+          "published with a challenge a replayer reproduced; the ledger charges the one that accepted and credits the one "
+          "that had challenged it, and an unrevealed commitment is no problem of the store and names nobody",
+          sealed == ({}, []) and got == ({"bob": ([[v, c]], []), "eve": ([], [[v, c]])}, []), (sealed, got))
+    r = Repo()
+    late, data = plant(r, "found later", commit="after")
+    r.attest("bob", late)
+    reveal(r, late, data)
+    check("CY2 a flaw committed to after its version was filed is no canary: a mistake found later is not a plant, whatever "
+          "the dates say", rows(r) == ({}, []), rows(r))
+    r = Repo()
+    other, data = plant(r, "one thing", about="another thing")
+    foreign, data2 = plant(r, "sealed by another", committer="dave")
+    for x, d in ((other, data), (foreign, data2)):
+        r.attest("bob", x)
+        reveal(r, x, d)
+    check("CY3 an opening that names another body, or one the revealer did not commit to itself, makes no canary",
+          rows(r) == ({}, []), rows(r))
+    r = Repo()
+    v, data = plant(r, "only said to be wrong")
+    r.attest("bob", v)
+    reveal(r, v, data, run=False)
+    check("CY4 a reveal no replayer reproduced charges nobody: the planter's word is not evidence", rows(r) == ({}, []), rows(r))
+    r = Repo()
+    v, data = plant(r, "two late ones")
+    c = reveal(r, v, data)
+    r.put("eve", "challenge", {"target": v, "statement": "me too"}, refs=[v])
+    r.put("bob", "attest", {"target": v, "verdict": "accept"}, refs=[v, c])
+    check("CY5 an acceptance that cites the reveal is not charged, and a challenge the reveal does not cite is not credited",
+          rows(r) == ({}, []), rows(r))
+    try:
+        G.opening({}, "x", "short")
+        refused = False
+    except ValueError:
+        refused = True
+    check("CY6 an opening without a 64-hex salt is refused: a guessed flaw could be tried against the commitment", refused)
 
 
 def _rep_snap(r):
@@ -4217,6 +4342,7 @@ if __name__ == "__main__":
         impact_cases,
         differential_cases,
         ledger_cases,
+        canary_cases,
         grounded_cases,
         identity_cases,
         observer_cases,

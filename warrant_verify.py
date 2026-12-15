@@ -37,7 +37,7 @@ DIGESTS = {
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "d78433cfaad7c8a3f6646d65160fad59c5e60ab7f698437c1c87586b043a151c",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
-    "warrant/graph.py": "77ec66da843431e57467fd8f10b140c985a0d55f991310dee2cf9d172d403197",
+    "warrant/graph.py": "7668379979feb50a85ddae96002dca7259afb4a7dc8ab8808bcfb9e78128b777",
     "warrant/store.py": "66087df6b60f7e0a440ccbafed8d8d4d125b2de9a5b4c0a35e7395e675d210cf",
     "warrant/engine.py": "955df6cfaee275464f2e62cccb6af9daa8950743e2d5b02c88c14a249647f047",
     "warrant/verify.py": "ce1703b7a57ca5c4d88619219d181f035770b12b27099c83623660a6efca95a6",
@@ -1134,7 +1134,9 @@ call the same ones. Every state shown is the report's, never recomputed.
                            versions and its challenged lineages
   delta(rep0, rep1)        nodes added and removed, lineages whose state or reliance changed
   impact(rep0, rep1)       the lineages the changed records bear on, and what rests on those
-  ledger(rep, recs)        the witness ledger: per actor, acceptances later refuted, challenges that replayed
+  ledger(rep, recs, blobs) the witness ledger: per actor, acceptances later refuted, challenges that replayed, canaries
+                           accepted and caught
+  canaries(rep, recs, blobs)   versions planted with a flaw committed to before they were filed, once revealed
   identity(rep, snap)      the store's identity: the root of its one self-signed rules@1 lineage, or why it has none
   grounded(rep, id, recs)  whether a version stands on ground: it, and every entity version it rests on by `refs`
                            and `requires`, transitively, is the effective version of an ELIGIBLE lineage
@@ -1143,8 +1145,11 @@ call the same ones. Every state shown is the report's, never recomputed.
 
 `root` is the snapshot digest; `lens` the content address of everything else that decides a result:
 the engine's code, the adapter's, the trust, the profile and the query."""
+import json
+
 from . import jcs as C
 from . import records as R
+from . import shapes as S
 
 WALK = ("lineage", "requires", "ref", "attest", "challenge")       # `prev` orders a writer's chain; it is no dependency
 MAX_NODES = 2000
@@ -1393,7 +1398,52 @@ def impact(rep0, rep1):
     return {"delta": d, "lineages": out}
 
 
-def ledger(rep, recs=None):
+CANARY = "canary/1"
+
+
+def opening(body, flaw, salt):
+    """The bytes of a canary's opening: what a version with this `body` gets wrong, sealed by `salt` (64 hex digits from
+    a secure source: without it a reviewer holding the version could try guesses of `flaw` against the commitment). It
+    names the body and not the version's id, which rests on the planter's chain and so on the commitment itself."""
+    if not S.hex64(salt):
+        raise ValueError("a canary's salt is 64 hex digits")
+    return C.canon({"canary": CANARY, "body": C.doc_id(body), "flaw": flaw, "salt": salt})
+
+
+def canaries(rep, recs, blobs):
+    """[(version, challenge)] of the revealed canaries: versions planted with a known flaw, to see who accepts them.
+    Planting one takes no new kind of record:
+
+        1. commit    the planter files any record whose `refs` hold the id of an opening's blob; the blob stays home;
+        2. plant     the version is filed, its record after the commitment in the planter's chain (or citing it);
+        3. reveal    once the verdicts are in, the planter publishes the blob and challenges the version, the
+                     challenge's `refs` holding the blob and the challenges others filed on it.
+
+    It is one only if the opening names this version's body, if the version comes after the commitment by links (`refs`,
+    `prev`; never `at`, the planter's own word: a flaw found later could be passed off as planted), and if a replayer
+    reproduced the challenge on it: a planter's word that a version is bad charges nobody. Who reads the store sees that
+    something was committed, not what; a planter that commits only when it plants gives that away."""
+    out, memo = [], {}
+    for c, x in sorted(rep["challenges"].items()):
+        v = x["target"]
+        if v not in recs or not any(on == v and w == "reproduces" for on, w, _ in x["replays"]):
+            continue
+        for b in recs[c].get("refs", []):
+            try:
+                doc = json.loads(blobs[b]) if b in blobs else None
+            except ValueError:                       # UnicodeDecodeError is one
+                continue
+            if not isinstance(doc, dict) or doc.get("canary") != CANARY or not S.hex64(doc.get("salt")) \
+                    or doc.get("body") != C.doc_id(recs[v]["body"]):
+                continue
+            if any(b in r.get("refs", []) and r["actor"] == recs[c]["actor"] and _cites(recs, v, i, memo, chain=True)
+                   for i, r in recs.items()):
+                out.append((v, c))
+                break
+    return out
+
+
+def ledger(rep, recs=None, blobs=None):
     """The witness ledger, per actor: `accepted`, the versions whose guard the actor's acceptance counts toward;
     `refuted`, of those, [version, challenge] where a replayer attested `reproduces` on that challenge with `on` that
     version *later* than one of the actor's acceptances of it (an acceptance: an attest of the actor's on that version
@@ -1403,11 +1453,16 @@ def ledger(rep, recs=None):
     is not; only where neither cites the other is it the dates, the acceptance's no later than the replay's (Codex
     challenge on c1cace09dd7c: an acceptance citing the refutation was read as refuted; Codex challenge caae1baae65e:
     citing a challenge not yet reproduced exempted a later refutation, and a date outranked a citation); `challenged`, the challenges the actor filed; `replayed`, of those, the
-    ones a replayer reproduced on their own target. Read from the report (versions' accepted_by, challenges' replays,
+    ones a replayer reproduced on their own target; `missed` and `caught`, [version, challenge] of the canaries
+    (`canaries`) the actor accepted, in a guard's role or in none, before the reveal, and those it had challenged itself
+    when the reveal cites that challenge (its own date is no evidence that it came before). One that did both is in
+    both; a planter and a version's author are in neither. `caught` alone rates no one: an actor that challenges
+    everything catches every canary, so read it beside `challenged` and `replayed`. Read from the report (versions' accepted_by, challenges' replays,
     the graph, the records' refs and dates): it grants nothing, and no rule reads it. `at` is each filer's own word, which is
     why it orders only what no citation does. A challenge answered without a replay (a successor
     accepted) credits nobody here."""
     recs = rep.get("_recs", {}) if recs is None else recs     # {id: record}: a repository's report carries it
+    blobs = rep.get("_blobs") or {} if blobs is None else blobs
     _, _, into = index(rep)
     actor = {n[0]: n[3] for n in rep["graph"]["nodes"]}
     rows, reproduced, memo = {}, {}, {}
@@ -1418,7 +1473,8 @@ def ledger(rep, recs=None):
         if _cites(recs, m["id"], r, memo):
             return False
         return m["at"] <= recs[r]["at"]
-    row = lambda a: rows.setdefault(a, {"accepted": [], "refuted": [], "challenged": [], "replayed": []})
+    row = lambda a: rows.setdefault(a, {"accepted": [], "refuted": [], "challenged": [], "replayed": [],
+                                         "missed": [], "caught": []})
     for c, x in sorted(rep["challenges"].items()):
         row(actor[c])["challenged"].append(c)
         if any(on == x["target"] and v == "reproduces" for on, v, _ in x["replays"]):
@@ -1436,19 +1492,28 @@ def ledger(rep, recs=None):
                     and all(recs[i]["body"].get(k, _NOWHERE) == x for k, x in match.items())]   # match (engine._attested)
             row(a)["refuted"] += [[v, c] for c, runs in reproduced.get(v, [])
                                   if any(before(m, r) for m in mine for r in runs)]
+    for v, c in canaries(rep, recs, blobs):
+        said = [dict(recs[i], id=i) for rel, i in into.get(v, []) if rel in ("attest", "challenge") and i in recs
+                and recs[i]["actor"] not in (recs[v]["actor"], recs[c]["actor"])]
+        for a in sorted({r["actor"] for r in said if r["kind"] == "attest" and r["body"].get("verdict") == "accept" and before(r, c)}):
+            row(a)["missed"].append([v, c])
+        for a in sorted({r["actor"] for r in said if r["kind"] == "challenge" and _cites(recs, c, r["id"], memo)}):
+            row(a)["caught"].append([v, c])
     return dict(sorted(rows.items()))
 
 
 _NOWHERE = object()      # a member an attest does not have equals nothing, null included
 
 
-def _cites(recs, x, y, memo):
-    """Whether record `x` cites record `y`, directly or through records it cites (ids are hashes: no cycle)."""
-    key = (x, y)
+def _cites(recs, x, y, memo, chain=False):
+    """Whether record `x` cites record `y`, directly or through records it cites (ids are hashes: no cycle); with
+    `chain`, `prev` counts as a citation too: each record commits to its actor's chain before it."""
+    key = (x, y, chain)
     if key not in memo:
         seen, todo = {x}, [x]
         while todo:
-            for z in recs[todo.pop()].get("refs", []):
+            r = recs[todo.pop()]
+            for z in r.get("refs", []) + ([r["prev"]] if chain and r.get("prev") else []):
                 if z == y:
                     seen = None
                     break
