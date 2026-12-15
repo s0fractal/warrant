@@ -54,6 +54,7 @@ lineage has `gate`, whether NAME may rest on it, and one that may not is refused
     NOT_GROUNDED            something it rests on does not stand
     HORIZON_EXPIRED         an acceptance of it has expired
     UNACCEPTED              nobody accepted it, or an actor its guard counts said something other than `accept`
+    REFUTED_BEFORE          without the operators your own stores saw refuted more than the rule's max_refuted times it is not met
     UNVOUCHED               its author alone says it, and its guard asks for nobody's acceptance
     PUBLISHER_ONLY          no acceptor is one your file names by key: the publisher's word about itself
     RETOLD_ONLY             the action asks for a replay and no checker your file names by key accepted it
@@ -426,18 +427,22 @@ def _open(url, limits=None, anchors=(), allow=frozenset()):
             "rows": anchored(ws, rep, snap, named, limits, allow)}
 
 
-def _gate(rep, recs, x, action, rule):
-    """Whether `action` may rest on the answered lineage `x` under `rule` (envelope.check_action)."""
+def _gate(rep, recs, x, action, rule, operators=None, history=None):
+    """Whether `action` may rest on the answered lineage `x` under `rule` (envelope.check_action), with the reader's own
+    `history` of those who stand behind it when the rule asks for one (envelope.remember)."""
     none = {"actors": [], "operators": [], "families": [], "unnamed": []}
     b = x.get("behind") or {"author": none, "accepted": none}
     if not EV.consents(rep, x["version"], recs):
         b = dict(b, accepted=none)
-    known = [a for a in b["accepted"]["actors"] if a not in b["accepted"]["unnamed"]]
-    tier = ("replayed" if any(_is_checker_actor(a) for a in known) else "retold" if known
-            else "asserted" if b["accepted"]["actors"] else "unaccepted")
-    return EV.check_action({"reliance": {"status": "ELIGIBLE" if x["verdict"] == "RELY" else x["verdict"], "provenance_tier": tier},
-                            "grounding": {"grounded": x["grounded"]},
-                            "horizon": EV._horizon_summary(rep, x["version"], x["version"], recs)}, b, action, rule)
+
+    def check(b):
+        known = [a for a in b["accepted"]["actors"] if a not in b["accepted"]["unnamed"]]
+        tier = ("replayed" if any(_is_checker_actor(a) for a in known) else "retold" if known
+                else "asserted" if b["accepted"]["actors"] else "unaccepted")
+        return EV.check_action({"reliance": {"status": "ELIGIBLE" if x["verdict"] == "RELY" else x["verdict"], "provenance_tier": tier},
+                                "grounding": {"grounded": x["grounded"]},
+                                "horizon": EV._horizon_summary(rep, x["version"], x["version"], recs)}, b, action, rule)
+    return EV.remember(check(b), b, operators, history, rule, check)
 
 
 def _ask(o, what, as_actor=None):
@@ -455,7 +460,7 @@ def _ask(o, what, as_actor=None):
     if why:
         answered = [dict(x, verdict="DO NOT RELY", reliance_basis="none", why=why) for x in answered]
     if o.get("rule") is not None:
-        answered = [dict(x, gate=_gate(rep, view.recs, x, *o["rule"])) for x in answered]
+        answered = [dict(x, gate=_gate(rep, view.recs, x, *o["rule"], o["operators"], o["history"])) for x in answered]
     return {"address": o["url"], "what": what, "matched": len(ids), "lineages": len(roots), "answered": answered,
             "anchored": rows,
             "store": {"snapshot": rep["snapshot"], "records": len(o["snap"].lines), "repository": ws.doc.get("repository"),
@@ -463,9 +468,10 @@ def _ask(o, what, as_actor=None):
                       "sources_not_read": ws.sources_not_read, "rules": "the publisher's own (.warrant/v3.json)"}}
 
 
-def answer(url, what, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None, rule=None):
-    """`_ask` of one question over the store at `url`; `rule`: (action, its rule in the receiver's action-policy/1)."""
-    return _ask(dict(_open(url, limits, anchors, allow), operators=operators, rule=rule), what, as_actor=as_actor)
+def answer(url, what, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None, rule=None, history=None):
+    """`_ask` of one question over the store at `url`; `rule`: (action, its rule in the receiver's action-policy/1);
+    `history`: gate.history of the receiver's own stores, for a rule that asks for one."""
+    return _ask(dict(_open(url, limits, anchors, allow), operators=operators, rule=rule, history=history), what, as_actor=as_actor)
 
 
 RELEASE = re.compile(r"(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?\Z")
@@ -484,11 +490,11 @@ def release_key(version):
     return (tuple(nums), {"a": 0, "b": 1, "rc": 2, None: 3}[m[2]], int(m[3] or 0))
 
 
-def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None, rule=None):
+def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None, rule=None, history=None):
     """{address, package, store, latest, releases: [...]}: `_ask` of every ref `PACKAGE==VERSION` the store's entities
     name exactly, newest first; `latest` is the newest of them. Read once (the published page, site/releases.txt, is
     this over the store at one commit)."""
-    o = dict(_open(url, limits, anchors, allow), operators=operators, rule=rule)
+    o = dict(_open(url, limits, anchors, allow), operators=operators, rule=rule, history=history)
     head = package + "=="
     refs = {n for r in o["view"].recs.values() if r.get("kind") == "entity" and isinstance(r.get("body"), dict)
             for n in _names(r["body"]) if n.startswith(head) and release_key(n[len(head):]) is not None}
@@ -624,10 +630,30 @@ def _rule(a):
     return a.action, actions[a.action]
 
 
+def _history(a, rule, operators):
+    """gate.history over the checkouts --history names; a rule that asks for one is refused without, and the other way round."""
+    asks = rule is not None and "max_refuted" in rule[1]
+    if asks != bool(a.history):
+        raise AgentError("BAD_REQUEST", "a rule with max_refuted reads your own stores: name each checkout with --history DIR"
+                         if asks else "--history DIR is read only for an action whose rule in --policy has max_refuted")
+    if not asks:
+        return None
+    why = EV.history_problem(rule[1], operators)
+    if why:
+        raise AgentError("BAD_REQUEST", f"--operators {a.operators}: {why}")
+    from warrant.repo import Failed, Repo
+    try:
+        own = [(x.report(), x.config()[0]["keys"]) for x in (Repo(Path(d).resolve()) for d in a.history)]
+        return GT.history(rule, [(rep, keys, rep["_recs"], rep["_blobs"]) for rep, keys in own])
+    except (Failed, OSError, ValueError) as e:
+        raise AgentError("BAD_REQUEST", f"--history: {e}") from e
+
+
 REFUSED = {
     "NOT_ELIGIBLE": "the verdict is not RELY",
     "NOT_GROUNDED": "what it rests on does not stand",
     "HORIZON_EXPIRED": "an acceptance of it has expired",
+    "REFUTED_BEFORE": "those who stand behind it stood behind something your own stores have since refuted",
     "UNACCEPTED": "nobody your operator knows accepted it, or one of them said otherwise",
     "UNVOUCHED": "its author alone says it, and nobody else was asked to accept it",
     "PUBLISHER_ONLY": "every acceptance of it is by an account your operator does not know, so it is the publisher's word about itself",
@@ -677,10 +703,13 @@ def main(argv=None):
     ap.add_argument("--operators", metavar="FILE", help="your operators/1 file: name the operators and model families behind each answer")
     ap.add_argument("--policy", metavar="FILE", help="your action-policy/1 file: what each action may rest on (with --action, --operators)")
     ap.add_argument("--action", metavar="NAME", help="the action of --policy you are about to take: refused (exit 1) unless its rule is met")
+    ap.add_argument("--history", action="append", default=[], metavar="DIR",
+                    help="a checkout of yours whose store remembers what was refuted after it was accepted (repeat): for a rule with max_refuted")
     a = ap.parse_args(argv)
     try:
         operators = None if a.operators is None else GT.own(a.operators, "--operators", G.operators_problem)
         rule = _rule(a)
+        history = _history(a, rule, operators)
         if a.selection:
             if a.what is not None or a.releases is not None or rule is not None:
                 ap.error("--selection takes only ADDRESS")
@@ -705,12 +734,12 @@ def main(argv=None):
         _local_hint(a.address)
         url = RM._checked(address(a.address), set())
         if a.releases:
-            res = releases(url, a.releases, anchors=a.anchor, as_actor=a.as_actor, operators=operators, rule=rule)
+            res = releases(url, a.releases, anchors=a.anchor, as_actor=a.as_actor, operators=operators, rule=rule, history=history)
             sys.stdout.write(json.dumps(res, sort_keys=True, indent=1, ensure_ascii=False) + "\n" if a.json
                              else releases_text(res, a.address))
             top = res["releases"][0]["answered"] if res["releases"] else []
             return 0 if top and all(_may(x) for x in top) else (1 if top else 2)
-        res = answer(url, a.what, anchors=a.anchor, as_actor=a.as_actor, operators=operators, rule=rule)
+        res = answer(url, a.what, anchors=a.anchor, as_actor=a.as_actor, operators=operators, rule=rule, history=history)
     except AgentError as e:
         sys.stdout.write(json.dumps(e.to_json(), sort_keys=True) + "\n")
         return 2

@@ -93,6 +93,17 @@ takes the same three flags over your own checkout, where the trust is yours; an 
 two files are its operator's (docs/AGENT.md, "What an action needs"). It does not show that a named operator is honest
 or looked closely; it shows that the word is theirs and not the publisher's.
 
+**What you have seen refuted yourself.** A rule may add `"max_refuted": N`. An operator then counts for the action only while
+at most N versions it stood behind were refuted in your own stores: a version it accepted, or wrote and somebody accepted,
+and a replayer reproduced a challenge on afterwards, or a canary it missed. So two readers with one policy may answer
+differently about the same store, each by its own history. The command reads the checkouts you name with `--history DIR`
+(repeat), `warrant envelope` its own store, the MCP server its workspaces. An operator is found there by the `keys` your
+operators file states, so under such a rule every entry needs them, and an acceptor the file does not name counts for
+nothing. The gate says whose versions in `refuted`, the refusal is `REFUTED_BEFORE`, and another operator's word still
+counts. A challenge reproduced before anyone accepted is a review at work and charges nobody: counted too, it would mark
+most the author whose work is read most. Refutations are counted, not weighed against how much an operator accepted, and
+they do not expire; N is yours.
+
 The gate is the exit status because an advisory answer is not enough: a model under deadline
 pressure acted on a stale conclusion beside an honest freshness note in 72 of 72 runs (docs/V3.md §15).
 

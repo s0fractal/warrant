@@ -208,6 +208,15 @@ def read(cfg, req):
             "next": off + len(chunk) if off + len(chunk) < len(data) else None, "untrusted": True}
 
 
+def own_history(cfg, rule):
+    """gate.history over every workspace of this server, each read under its own rules, for a rule that asks for one."""
+    def stores():
+        for ws in cfg.workspaces.values():
+            snap, view, trust, _ = _assess(ws)
+            yield _report(ws, view), trust["keys"], view.recs, snap.blobs
+    return GT.history(rule, stores())
+
+
 def graph(cfg, req):
     _closed(req, ("workspace", "op"), ("target", "actor", "range", "format", "min_provenance", "min_families", "action"))
     ws = cfg.workspace(req["workspace"])
@@ -238,7 +247,7 @@ def graph(cfg, req):
         data = EV.envelope_of(rep, i, view.recs, profile, ws.repo, view.basis)
         query = {"op": op, "target": i}
         if rule is not None:
-            EV.hold(data, rep, i, view.recs, operators, trust["keys"], *rule)
+            EV.hold(data, rep, i, view.recs, operators, trust["keys"], *rule, profile, own_history(cfg, rule))
             query["action"] = rule[0]
         if min_prov is not None or min_fam is not None:
             data["policy_gate"] = EV.check_provenance(data, min_prov or EV._RETOLD, min_fam or 1)

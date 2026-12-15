@@ -37,7 +37,7 @@ DIGESTS = {
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "84e49ab00a5959abccaefd100b6ea63421141915830ebb52915d7fdfe7f538b6",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
-    "warrant/graph.py": "bbd4a76b6ab012d39c5e00bdec885b8f984c5e11794cd30e6ff5df5ff586ef0f",
+    "warrant/graph.py": "b46f8d36e80b6470ef78ed443c13dc322f15034cee4e308e0fb46336b30d458f",
     "warrant/store.py": "66087df6b60f7e0a440ccbafed8d8d4d125b2de9a5b4c0a35e7395e675d210cf",
     "warrant/engine.py": "955df6cfaee275464f2e62cccb6af9daa8950743e2d5b02c88c14a249647f047",
     "warrant/verify.py": "3d3588e5f7d9a3eb5fb4880e49e610798b40451a0bc0fb868794068ed7388b95",
@@ -1578,6 +1578,19 @@ def ledger(rep, recs=None, blobs=None):
         for a in sorted({r["actor"] for r in said if r["kind"] == "challenge" and _cites(recs, c, r["id"], memo)}):
             row(a)["caught"].append([v, c])
     return dict(sorted(rows.items()))
+
+
+def refuted_keys(rep, keys, recs, blobs):
+    """{public key: [[version, challenge], ...]}: the versions this receiver relied on and saw refuted, under the keys `keys`
+    (its trust, {actor: [key]}) binds to whoever stood behind them: each acceptor the ledger charges (`refuted`, and a
+    canary it `missed`), and the version's author. A refutation of a version nobody had accepted is a review at work and
+    charges nobody: counted too, it would mark most the author whose work is read most."""
+    actor, out = {n[0]: n[3] for n in rep["graph"]["nodes"]}, {}
+    for a, row in ledger(rep, recs, blobs).items():
+        for v, c in row["refuted"] + row["missed"]:
+            for k in {k for who in (a, actor.get(v)) for k in keys.get(who) or ()}:
+                out.setdefault(k, set()).add((v, c))
+    return {k: [list(x) for x in sorted(vs)] for k, vs in sorted(out.items())}
 
 
 _NOWHERE = object()      # a member an attest does not have equals nothing, null included

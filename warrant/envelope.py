@@ -38,7 +38,7 @@ _DENY_TIER_REASON = {
     _ASSERTED: "PUBLISHER_ONLY",
 }
 POLICY = "action-policy/1"
-_RULE = {"min_provenance", "min_operators", "min_families"}
+_RULE = {"min_provenance", "min_operators", "min_families", "max_refuted"}
 
 
 def _merge_config(root):
@@ -302,16 +302,45 @@ def envelope_of(rep, target_id, recs=None, profile=None, root=None, basis=None):
 
 def policy_problem(doc):
     """None when `doc` is an action-policy/1: the receiver's own rule of what an action may rest on, {"warrant":
-    "action-policy/1", "actions": {NAME: {"min_provenance": retold|replayed, "min_operators"?: N, "min_families"?: N}}};
-    else why not. An unknown member is refused: a misspelt one would silently be a weaker rule."""
-    count = lambda n: type(n) is int and n >= 1  # noqa: E731
+    "action-policy/1", "actions": {NAME: {"min_provenance": retold|replayed, "min_operators"?: N, "min_families"?: N,
+    "max_refuted"?: N from 0}}}; else why not. An unknown member is refused: a misspelt one would silently be a weaker rule."""
+    count = lambda n, least=1: type(n) is int and n >= least  # noqa: E731
     ok = isinstance(doc, dict) and set(doc) == {"warrant", "actions"} and doc["warrant"] == POLICY \
         and isinstance(doc["actions"], dict) and bool(doc["actions"]) and all(
             S.is_actor(n) and isinstance(r, dict) and "min_provenance" in r and set(r) <= _RULE
-            and r["min_provenance"] in GATE_TIERS and all(count(v) for k, v in r.items() if k != "min_provenance")
+            and r["min_provenance"] in GATE_TIERS and all(count(v, 0 if k == "max_refuted" else 1) for k, v in r.items() if k != "min_provenance")
             for n, r in doc["actions"].items())
     return None if ok else (f"a policy is {{warrant: {POLICY}, actions: {{name: {{min_provenance: {' or '.join(GATE_TIERS)}, "
-                            "min_operators?: 1 or more, min_families?: 1 or more}}}")
+                            "min_operators?: 1 or more, min_families?: 1 or more, max_refuted?: 0 or more}}}")
+
+
+def history_problem(rule, operators):
+    """None when a rule's `max_refuted` can be read with this operators file, else why not: a history is kept by key."""
+    bare = sorted(a for a, x in operators["actors"].items() if not x.get("keys")) if "max_refuted" in rule else []
+    return f"max_refuted finds an operator's history by its keys, and the operators file states none for {', '.join(bare)}" if bare else None
+
+
+def remember(gate, behind, operators, history, rule, again):
+    """`gate` with the reader's own `history` (graph.refuted_keys of its own stores, joined) held against those who stand
+    behind the version. Under a rule with `max_refuted` N an operator counts only while at most N versions it stood behind
+    were refuted there after they were accepted; its accounts are one, and an acceptor the file does not name, whose
+    history nobody can look up, counts for nothing. `again(behind)`: the gate over the smaller tally."""
+    if "max_refuted" not in rule:
+        return gate
+    seen = {}
+    for x in operators["actors"].values():
+        seen.setdefault(x["operator"], set()).update(v for k in x["keys"] for v, _ in history.get(k, ()))
+    t, who = behind["accepted"], operators["actors"]
+    out = {o: sorted(seen[o]) for o in t["operators"] if len(seen[o]) > rule["max_refuted"]}
+    left = [a for a in t["actors"] if a not in t["unnamed"] and who[a]["operator"] not in out]
+    now = gate
+    if gate["allowed"]:
+        now = again(dict(behind, accepted={"actors": left, "unnamed": [], "operators": sorted({who[a]["operator"] for a in left}),
+                                           "families": sorted({who[a]["family"] for a in left if "family" in who[a]})}))
+        if out and not now["allowed"]:
+            now["reason"] = "REFUTED_BEFORE"
+    now.update(max_refuted=rule["max_refuted"], refuted=out)
+    return now
 
 
 def consents(rep, v, recs):
@@ -344,11 +373,16 @@ def check_action(env, behind, action, rule):
     return gate
 
 
-def hold(card, rep, v, recs, operators, keys, action, rule):
+def hold(card, rep, v, recs, operators, keys, action, rule, profile=None, history=None):
     """`card` (envelope_of version `v`) with `behind`, who stands behind it by the receiver's `operators`, and `policy_gate`:
     whether `action` may rest on it under its `rule`."""
     card["behind"] = G.behind(rep, v, operators, keys)
-    card["policy_gate"] = check_action(card, card["behind"], action, rule)
+
+    def again(b):
+        fewer = dict(rep, versions=dict(rep["versions"], **{v: dict(rep["versions"][v], accepted_by=b["accepted"]["actors"])}))
+        lin = rep["lineages"].get(G.lineage_of(rep, v))
+        return check_action(dict(card, reliance=dict(card["reliance"], provenance_tier=provenance_tier(fewer, lin, recs, v, profile))), b, action, rule)
+    card["policy_gate"] = remember(check_action(card, card["behind"], action, rule), card["behind"], operators, history, rule, again)
     if card["policy_gate"]["allowed"] and not consents(rep, v, recs):
         card["policy_gate"].update(allowed=False, reason="UNACCEPTED")
     return card
