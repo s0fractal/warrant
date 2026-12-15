@@ -6,6 +6,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant roadmap reconcile` reads merges from Git.** It knew a pull request was merged only from a filed `merged`
+  observation. This repository's gate files none, so its sweep had seen no merge after 2026-11-14 and said nothing.
+  A pull request whose last head is in HEAD's history now counts as merged when the first-parent commit that brought
+  it was made; an observation still counts where Git shows none. Here: 6 CLOSE and 5 UNPLANNED where there were 0.
+  P06f; RC8 to RC11.
+
 - **`warrant roadmap reconcile`: a revision answers the merges before it.** An open obligation was listed CLOSE for good
   once any pull request serving it had merged, even after a revision said what is still owed. It is now listed only when
   a pull request serving it merged since its last version. Found on 044f79ca, revised in the same change. P06e; RC1b.
