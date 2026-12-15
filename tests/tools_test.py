@@ -1769,6 +1769,52 @@ def git_merge_cases():
     check("P06f `reconcile` reads merges from HEAD's history: a pull request whose last head is in it was merged when the "
           "first-parent commit that brought it was made, with no `merged` observation; one whose last head is not was "
           "not; an observation still counts where Git shows no merge", got == {before: [1], seen: [4]}, got)
+    newest = json.loads(out)["merges"] if code == 0 else out
+    # P06g (MAN-1, IM-1 and the duty of 3.0.0a11, 2026-12-15): the pull request that filed an obligation, or revised it,
+    # and left it open is not what answers it. Real commits here: each merge brings the store as it then stood.
+    r = Repo()
+    git(r.root, "init", "-q", "-b", "master")
+    (r.dot / "records.jsonl").touch()
+
+    def land(n, serves, *made):
+        """PR n, its branch holding what `made` filed and its own records, merged into master."""
+        git(r.root, "switch", "-q", "-c", f"pr{n}")
+        serves = serves or [f(r) for f in made]
+        (r.root / "work").write_text(str(n))
+        git(r.root, "add", "-A")
+        git(r.root, "commit", "-q", "-m", f"work {n}")
+        head = git(r.root, "rev-parse", "HEAD")
+        top = r.entity("alice", "pr-head@1", {"state": "open", "pr": n, "title": f"pr {n}", "serves": serves})
+        r.entity("alice", "pr-head@1", {"state": "head", "commit": head, "tree": tree}, lineage=top)
+        git(r.root, "add", "-A")
+        git(r.root, "commit", "-q", "-m", f"records {n}")
+        git(r.root, "switch", "-q", "master")
+        r.t += 60                                   # merged after its records were filed; world.git gives one fixed date
+        who = {f"GIT_{w}_{k}": v for w in ("AUTHOR", "COMMITTER")
+               for k, v in (("NAME", "t"), ("EMAIL", "t@t"), ("DATE", f"{r.t} +0000"))}
+        subprocess.run(["git", "-C", str(r.root), "merge", "-q", "--no-ff", "-m", f"merge {n}", f"pr{n}"],
+                       capture_output=True, check=True, env=dict(os.environ, **who))
+        return serves[0]
+    git(r.root, "add", "-A")
+    git(r.root, "commit", "-q", "-m", "base")
+    filed = land(1, [], lambda r: r.entity("alice", "obligation@1", {"state": "open", "statement": "filed here", "serves": []}))
+
+    def sweep(days):
+        code, out = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--now", str(r.t + days * RM.DAY), "--json")
+        return [(x["kind"], x["id"], x.get("pulls")) for x in json.loads(out)["reconcile"] if x["kind"] in ("CLOSE", "IDLE")] if code == 0 else out
+    alone, later = sweep(1), sweep(30)
+    land(2, [filed])
+    served = sweep(1)
+    check("P06g a pull request whose own merge brought an obligation's last version is not listed as answering it: filed "
+          "and left open it is no CLOSE, and IDLE once the window passes; the next pull request that serves it is a CLOSE",
+          (alone, later, served) == ([], [("IDLE", filed, None)], [("CLOSE", filed, [2])]), (alone, later, served))
+    code, out = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--now", str(r.t))
+    _, two = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--now", str(r.t), "--json")
+    bare = Repo()
+    _, none = cli(bare.root, "roadmap", "--root", str(bare.root), "reconcile", "--now", str(bare.t))
+    check("P06h `reconcile` says how far it saw: the merges read from Git and the newest one's time, or that there were none",
+          newest == {"git": 2, "newest": t0 + 10 * hour} and json.loads(two)["merges"] == {"git": 2, "newest": r.t} and f"; 2 merge(s) read from Git, newest {time.strftime('%Y-%m-%d', time.gmtime(r.t))}" in out
+          and "; 0 merge(s) read from Git, none" in none, (newest, two, out[-200:], none))
 
 
 def reconcile_cases():

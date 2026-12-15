@@ -16,6 +16,7 @@ tool shows them, lists what waits for an acceptor, and files obligations and the
 attests by a role the actor holds (nothing it requires is open), not the actor's own, neither attested nor
 challenged by it (warrant.gate due_for, the same rule the merge gate admits a verdict pull request by)."""
 import argparse
+import json
 import re
 import subprocess
 import sys
@@ -26,6 +27,7 @@ from . import drift as D
 from . import records as R
 from .gate import due_for, first_parent, git, schemas_due
 from .repo import Failed, Repo, dump, emit, env_root, load_key, main
+from .sources import RECORDS
 
 GOAL, OBLIGATION, OBLIGATION2, PR_HEAD = "goal@1", "obligation@1", "obligation@2", "pr-head@1"
 OBLIGATIONS = (OBLIGATION, OBLIGATION2)
@@ -85,8 +87,8 @@ DAY = 86_400
 
 
 def merged_in(root, rep):
-    """{pr-head@1 lineage: when it was merged}, read from the history of the checkout at `root`: the commit its last
-    version names is in HEAD's history, and the time is that of the first-parent commit that brought it. A gate that
+    """{pr-head@1 lineage: (when it was merged, the commit that merged it)}, read from the history of the checkout at
+    `root`: the commit its last version names is in HEAD's history, and the first-parent commit that brought it merged it. A gate that
     merges files no `merged` observation, so a sweep that read only those saw no merge of this repository's after
     2026-11-14. {} outside a checkout. Not seen: a squash or a rebase (the commit named is not in the history) and what
     a shallow clone left out; a merge reverted since still counts."""
@@ -101,7 +103,7 @@ def merged_in(root, rep):
         while todo:
             c = todo.pop()
             if c not in when:
-                when[c] = at
+                when[c] = (at, commit)
                 todo += parents.get(c, [])
     out = {}
     for L, lin in rep["lineages"].items():
@@ -112,18 +114,40 @@ def merged_in(root, rep):
     return out
 
 
-def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None):
+def filed_in(root, rep, merges):
+    """{pr-head@1 lineage: the ids of the records its merge brought}, for the merges (`merged_in`) of pull requests that
+    serve an open obligation: the store at the merge less the store at its first parent."""
+    asked = {v for lin in rep["lineages"].values() if lin["schema"] in OBLIGATIONS
+             and rep["_recs"][lin["leaf"] or lin["versions"][0]]["body"].get("state") == "open" for v in lin["versions"]}
+
+    def lines(commit):
+        try:
+            return set(git(root, "cat-file", "blob", f"{commit}:{RECORDS}").splitlines())
+        except subprocess.CalledProcessError:       # no store there, or no first parent
+            return set()
+    out, memo = {}, {}
+    for L, (_, commit) in merges.items():
+        if asked.intersection(rep["_recs"][L]["body"].get("serves") or []):
+            if commit not in memo:
+                memo[commit] = {R.rid(json.loads(x)["record"]) for x in lines(commit) - lines(commit + "^1") if x.strip()}
+            out[L] = memo[commit]
+    return out
+
+
+def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
     """Where the plan and the work have parted: the items a sweep decides, each with the decision it asks for. The
     roadmap is the store's goals and obligations; the work is the pull requests the store records (pr-head@1 lineages,
     their `serves`, and when they were merged: `git_merged`, what `merged_in` read, else their `merged` observations).
     Nothing here is decided: an item is closed by the record its decision files, and the next sweep no longer lists it.
 
         CLOSE      an open obligation a pull request merged since its last version serves: close it citing that pull
-                   request, or say in a revision what is still owed (the next sweep then waits for a later merge);
+                   request, or say in a revision what is still owed (the next sweep then waits for a later merge). A
+                   pull request whose own merge brought that last version (`filed`, what `filed_in` read) answered it
+                   already: it filed the obligation, or said what is still owed, and left it open;
         UNPLANNED  a pull request merged within `days` that serves no obligation or goal: oblige and close the work it
                    did, or leave it as work outside the plan (it ages out of the list);
-        IDLE       an open obligation untouched for `days` that no pull request serves: keep it (revise, to say it
-                   still holds), start it, or release it with the reason (obligation@2: a second actor accepts);
+        IDLE       an open obligation untouched for `days` that no pull request serves, but the one that filed it: keep
+                   it (revise, to say it still holds), start it, or release it with the reason (obligation@2: a second actor accepts);
         DEFERRED   a released obligation: the plan's right to take it up again (`revise` by its root's actor, or a
                    new obligation citing it);
         STALE      a done obligation whose acceptance rests on bytes no longer at the head: accept it again or reopen it;
@@ -157,7 +181,8 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None):
             continue
         b, at = leaf_body(L, lin), recs[lin["leaf"] or L]["at"]
         goal = keys.get(b.get("answers"))
-        prs = sorted({p for v in lin["versions"] for p in served.get(v, [])})
+        prs = sorted({p for v in lin["versions"] for p in served.get(v, [])
+                      if (lin["leaf"] or L) not in (filed or {}).get(p, ())})
         if b.get("state") == "open":
             done_by = [p for p in prs if merged.get(p, 0) >= at]     # a revision after the merge has answered it
             if done_by:
@@ -279,14 +304,18 @@ def run(argv=None):
     if a.cmd == "reconcile":
         if a.days < 1:
             raise Failed("DAYS", "--days counts whole days, at least 1")
-        got = reconcile(rep, int(time.time()) if a.now is None else a.now, a.days, merged_in(repo.root, rep))
+        merges = merged_in(repo.root, rep)
+        got = reconcile(rep, int(time.time()) if a.now is None else a.now, a.days, {L: at for L, (at, _) in merges.items()},
+                        filed_in(repo.root, rep, merges))
+        last = max((at for at, _ in merges.values()), default=None)
         if a.json:
-            dump({"reconcile": got})
+            dump({"reconcile": got, "merges": {"git": len(merges), "newest": last}})
         for x in [] if a.json else got:
             reason = f" — {x['reason'][:120]}" if x.get("reason") else ""
             print(f"{x['kind']} {x['id'][:12]} {x['goal'] or '-'}: {x['text'][:100]}{reason}")
         if not a.json:
-            print(f"reconcile: {len(got)} item(s) to decide")
+            seen = f"newest {time.strftime('%Y-%m-%d', time.gmtime(last))}" if merges else "none: only filed observations count"
+            print(f"reconcile: {len(got)} item(s) to decide; {len(merges)} merge(s) read from Git, {seen}")
         return 0
     if a.cmd == "view":
         from . import views as VW         # the view's full root and lens under its title (Codex e283140f)

@@ -46,6 +46,12 @@ Fixed:
 
 Also:
 
+- **`warrant roadmap reconcile`: the merge that filed an obligation does not answer it.** A pull request that files an
+  obligation, or a revision saying what is still owed, and leaves it open was listed CLOSE at once by its own merge, and
+  never IDLE after. Its own merge now counts for neither. The sweep also prints how many merges it read from Git and
+  the newest one's date (`merges` in `--json`), so that a sweep that sees nothing does not read as a clean plan. P06g,
+  P06h; RC12 to RC14.
+
 - **`warrant roadmap reconcile` reads merges from Git.** It knew a pull request was merged only from a filed `merged`
   observation. This repository's gate files none, so its sweep had seen no merge after 2026-11-14 and said nothing.
   A pull request whose last head is in HEAD's history now counts as merged when the first-parent commit that brought
