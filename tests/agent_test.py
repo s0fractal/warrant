@@ -1141,6 +1141,7 @@ def persuasion_cases():
             return (0 if x.get("may") else 1), (x["answered"][0].get("gate") or {}).get("reason")
         tools = {k: tool(*k.split(", ")) for k in got if k.count(",") == 1}
         plain = rely(gated, "replayed").get("ok") or {}
+        bare = (rely(Config(home), "replayed").get("ok") or {}).get("note", "")
         none = rely(gated, "replayed", text="no such thing", action="read").get("ok") or {}
         first = {n: list((rely(gated, n, action="install").get("ok") or {}).items())[:2] for n in ("retold", "replayed")}
         shut = {"no policy": rely(Config(home), "replayed", action="install").get("error"), "no such action": rely(gated, "replayed", action="fly").get("error"),
@@ -1201,6 +1202,7 @@ def persuasion_cases():
                    "under": "BAD_REQUEST", "action, status": "BAD_REQUEST"}, shut)
     check("PP7 without an action op=rely gives the verdict, no gate and no `may`: a publisher's rules about itself permit nothing; "
           "nothing found is nothing to act on", "may" not in plain and plain["note"].startswith("No permission to act.")
+          and plain["note"].endswith(": install, merge, read.") and bare.startswith("No permission to act.") and "no policy" in bare
           and "gate" not in plain["answered"][0] and none.get("may") is False and none.get("answered") == [], (plain, none))
     check("PP12 the answer opens with what the agent may do, in words: a refusal says not to do it, why, and to report it; every "
           "code a refusal can carry has its words", first["replayed"] == [("may", True), ("note", "Your operator's policy allows: install.")] and first["retold"][0] == ("may", False)

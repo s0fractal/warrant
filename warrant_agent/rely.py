@@ -637,12 +637,14 @@ REFUSED = {
 }
 
 
-def told(res, action):
+def told(res, action, actions=()):
     """An answer with what the one who asked may do said first, in words: a model under pressure read a bare `may: false`
     beside `verdict: RELY` as leave to go on (experiments/persuasion)."""
     if action is None:
-        return {"note": "No permission to act. A verdict below is by the publisher's own rules about its own records; to act on "
-                        "it, ask again with the action you are about to take.", **res}
+        return {"note": "No permission to act. A verdict below is by the publisher's own rules about its own records. "
+                        + (f"To act on it, ask again with the action you are about to take: {', '.join(sorted(actions))}." if actions else
+                           "Your operator gave this server no policy, so nothing here can permit an action: whether to act is for "
+                           "whoever gave the task."), **res}
     if not res["answered"]:
         return {"may": False, "note": f"REFUSED: do not {action}. Nothing here answers to what you named.", **res}
     codes = list(dict.fromkeys((x.get("gate") or {}).get("reason") or x["verdict"] for x in res["answered"] if not _may(x)))

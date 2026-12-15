@@ -267,7 +267,7 @@ def _rely(api, cfg, req, allow):
     rule, operators = GT.rule_for(cfg, req["action"]) if "action" in req else (None, None)
     limits = next(iter(cfg.workspaces.values())).limits
     res = RL.answer(_checked(RL.address(req["url"]), allow), req["text"], limits, allow=allow, operators=operators, rule=rule)
-    return api._budget(RL.told(res, req.get("action")), limits["context_bytes"])
+    return api._budget(RL.told(res, req.get("action"), GT.rules(cfg.gate)[0] if getattr(cfg, "gate", None) else ()), limits["context_bytes"])
 
 
 class _Cfg:
