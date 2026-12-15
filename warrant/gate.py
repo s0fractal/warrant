@@ -48,6 +48,7 @@ branch again just before (TOCTOU), giving GitHub the assessed head (it refuses t
 moved), and then dispatches the required workflows on the base branch (a GITHUB_TOKEN merge starts none)."""
 import base64
 import calendar
+import difflib
 import importlib.machinery
 import json
 import os
@@ -135,7 +136,7 @@ class Refused(Exception):
 # The only options any caller passes; every other argument is an operand and may not look like an option.
 GIT_OPTIONS = {"-r", "-z", "-l", "-q", "-C", "-n", "--quiet", "--verify", "--end-of-options", "--full-tree", "--no-renames",
                "--no-commit-id", "--name-only", "--is-ancestor", "--batch", "--no-tags", "--detach", "--force", "--check",
-               "--parents", "--write-tree", "--no-messages", "--first-parent", "-", "--"}
+               "--parents", "--write-tree", "--stdin", "--no-messages", "--first-parent", "-", "--"}
 
 
 def git(root, *args, stdin=None):
@@ -1413,19 +1414,54 @@ def _kept(path):
     return path == RECORDS or path.startswith(BLOBS)
 
 
+TAKE_BACK_LINES = 20_000
+
+
+def take_back(before, after, now):
+    """`now` without the change `before` -> `after`, every later change kept; None when the two touch the same lines. Each
+    run of lines the change wrote must stand in `now` as it was written, and goes back to what it was; lines the change
+    only removed go back between the two lines they stood between. Lines added right beside it are no conflict, as they
+    are to Git: most later changes of a test file or a changelog are just that. Only text of whole lines is read, and no
+    more of them than can be compared in a gate's run."""
+    if any(b"\0" in x or (x and not x.endswith(b"\n")) or x.count(b"\n") > TAKE_BACK_LINES for x in (before, after, now)):
+        return None
+    old, new, here = (x.splitlines(True) for x in (before, after, now))
+    kept = difflib.SequenceMatcher(None, new, here, autojunk=False).get_matching_blocks()
+    out, edits = list(here), []
+    for op, i, j, p, q in difflib.SequenceMatcher(None, new, old, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        at = [m.b + i - m.a for m in kept if m.a <= i and j <= m.a + m.size and (i < j or m.a < i < m.a + m.size)]
+        if not at:
+            return None
+        edits.append((at[0], j - i, old[p:q]))
+    for start, size, lines in reversed(edits):
+        out[start:start + size] = lines
+    return b"".join(out)
+
+
 def revert_plan(root, base, merge):
     """([tree entry], None) that revert `merge` (its change against its first parent) on top of `base`, the store's
-    records kept; (None, why) when it is no merge or a path it changed has changed again since (no exact revert)."""
+    records kept: a path untouched since goes back as it was, a file changed again since loses the merge's lines and
+    keeps the later ones (take_back; its entry also holds its `bytes`, which no commit has yet). (None, why) when it is
+    no merge or a later change touches the same lines: no revert is made in part."""
     parents, _, _ = _commit(root, merge)
     if len(parents) != 2:
         return None, f"{merge[:12]} is not a merge"
     rows = {c: {p: (m, t, o) for m, t, o, p in entries(root, c, ".")} for c in (parents[0], merge, base)}
     before, after, now = rows[parents[0]], rows[merge], rows[base]
     changed = sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p) and not _kept(p))
-    bad = [p for p in changed if now.get(p) != after.get(p) or any(r.get(p, ("", "blob"))[1] != "blob" for r in (before, after))]
+    moved = [p for p in changed if now.get(p) != after.get(p)]
+    both = [p for p in moved if all(p in r and r[p][0] in FILE_MODES for r in (before, after, now)) and now[p][0] == after[p][0]]
+    held = objects(root, [r[p][2] for p in both for r in (before, after, now)])
+    made = {p: take_back(*(held[r[p][2]] for r in (before, after, now))) for p in both}
+    bad = [p for p in changed if (p in moved and made.get(p) is None) or any(r.get(p, ("", "blob"))[1] != "blob" for r in (before, after))]
     if bad:
-        return None, f"changed again since, or not a file: {', '.join(bad[:4])}"
-    return [{"path": p, "mode": before[p][0], "type": "blob", "sha": before[p][2]} if p in before
+        return None, (f"its lines changed again since, or no text file: {', '.join(bad[:8])}"
+                      + (f" and {len(bad) - 8} more" if len(bad) > 8 else ""))
+    return [{"path": p, "mode": before[p][0], "type": "blob", "bytes": made[p],
+             "sha": git(root, "hash-object", "--stdin", stdin=made[p]).decode().strip()} if p in made
+            else {"path": p, "mode": before[p][0], "type": "blob", "sha": before[p][2]} if p in before
             else {"path": p, "mode": after[p][0], "type": "blob", "sha": None} for p in changed], None
 
 
@@ -1447,13 +1483,23 @@ def published_with(root, gh, merge):
     return sorted(held), sorted(unknown)
 
 
-def open_revert(root, b, gh, k, why):
+def _stored(gh, entry):
+    """A tree entry of revert_plan as GitHub takes it: a file rebuilt from its later version is no blob there yet."""
+    if "bytes" not in entry:
+        return entry
+    blob = gh.api("git/blobs", "POST", {"content": base64.b64encode(entry["bytes"]).decode(), "encoding": "base64"})["sha"]
+    return dict({k: v for k, v in entry.items() if k != "bytes"}, sha=blob)
+
+
+def open_revert(root, b, gh, k, why, found=()):
     """Open the gate's revert of the merge of brake `k` as a pull request from gate/revert/<pr>-<merge>, made through
-    GitHub's API with the workflow's token, and start the required workflows on it; the outcome as text."""
+    GitHub's API with the workflow's token, and start the required workflows on it; the outcome as text. One of `found`
+    already open from that branch (its revert was made on a base whose files moved since) gets the new commit."""
     plan, err = revert_plan(root, b.commit, k["merge"])
     if err:
         return f"revert of #{k['pr']} NOT made: {err}"
     try:
+        plan = [_stored(gh, e) for e in plan]
         tree = gh.api("git/trees", "POST", {"base_tree": git(root, "rev-parse", f"{b.commit}^{{tree}}").decode().strip(), "tree": plan})["sha"]
         msg = f"Revert #{k['pr']} (vetoed in its brake window)\n\nwarrant-gate revert of {k['merge']}\nvetoed: {why}\n"
         commit = gh.api("git/commits", "POST", {"message": msg, "tree": tree, "parents": [b.commit]})["sha"]
@@ -1479,13 +1525,16 @@ def open_revert(root, b, gh, k, why):
             reached = "Whether a published version holds it could not be read."
         elif not held and not unknown:
             reached = "No published version holds it (every tag was checked)."
-        gh.api("pulls", "POST", {"title": f"Revert #{k['pr']} (vetoed in its brake window)", "head": branch, "base": b.gate["base"],
-                                 "body": f"The gate reverts {k['merge']}: {why}. The store's records are kept. {reached}"})
+        again = any(x.pr.get("branch") == branch and x.pr.get("head_repo") == b.repository
+                    and x.pr.get("author") == f"{ACTIONS_APP}[bot]" for x in found)
+        if not again:
+            gh.api("pulls", "POST", {"title": f"Revert #{k['pr']} (vetoed in its brake window)", "head": branch, "base": b.gate["base"],
+                                     "body": f"The gate reverts {k['merge']}: {why}. The store's records and every later change are kept. {reached}"})
         for w in sorted({c["workflow"] for c in b.gate["required"]}):
             gh.dispatch(w, branch)
     except Refused as e:
         return f"revert of #{k['pr']} FAILED: {e}"
-    return f"revert of #{k['pr']} opened from {branch}"
+    return f"revert of #{k['pr']} {'made again on' if again else 'opened from'} {branch}"
 
 
 def union_plan(root, base, head):
@@ -1677,14 +1726,14 @@ def enforce_brakes(root, b, gh, found, now=None):
             continue
         why = _timely(root, b, gh, rep, k, now, held) if ended else vetoed(b, rep, gh, k, now=now, root=root)
         if why:
-            out.append((k["pr"], open_revert(root, b, gh, k, why)))
+            out.append((k["pr"], open_revert(root, b, gh, k, why, found)))
     return out
 
 
 def _revert_only(a, root, b, pr, head):
     """None when the pull request is the gate's exact revert of a braked merge of the base (opened by the workflow's
-    bot, one commit naming the merge, its parent on the base, changing exactly what the merge changed back to what it
-    was, records kept, nothing changed there since); else why not."""
+    bot, one commit naming the merge, its parent on the base, its change byte for byte the one
+    revert_plan makes there, and none of its paths changed on the base since); else why not."""
     if pr.get("author") != f"{ACTIONS_APP}[bot]" or pr.get("head_repo") != b.repository:
         return f"#{pr['number']} under {REVERT_BRANCH} was not opened by the gate from this repository"
     parents, _, msg = _commit(root, head)
@@ -1694,7 +1743,7 @@ def _revert_only(a, root, b, pr, head):
     merge, parent = m[1], parents[0]
     if not any(k["merge"] == merge for k in brakes(root, b.commit, open_only=False)) or not is_ancestor(root, parent, b.commit):
         return f"{merge[:12]} is no braked merge of the base, or the revert's parent is not on the base"
-    plan, err = revert_plan(root, b.commit, merge)
+    plan, err = revert_plan(root, parent, merge)
     if err:
         return err
     # each path's mode and type as well as its object (Codex 7a84e332 on #356: the same blobs with an owner path made
@@ -1705,6 +1754,10 @@ def _revert_only(a, root, b, pr, head):
     moved = {p for p in set(got) | set(was) if got.get(p) != was.get(p)}
     if any(got.get(p) != o for p, o in want.items()) or not moved <= set(want):
         return "the head is not the exact revert of the merge it names"
+    base = {p: (m, t, o) for m, t, o, p in entries(root, b.commit, ".")}
+    since = sorted(p for p in want if base.get(p) != was.get(p))
+    if since:
+        return f"made before the base changed {', '.join(since[:4])}: the next run makes it again"
     a.facts["revert"], a.verdict, a.accept = merge, True, (f"{ACTIONS_APP}[bot]", merge, parent)
     return None
 

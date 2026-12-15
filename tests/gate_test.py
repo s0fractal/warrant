@@ -1361,6 +1361,119 @@ def refresh_cases():
           (got, held.calls, moved_h.calls, plain_h.calls, other_h.calls))
 
 
+def take_back_cases():
+    """The owner's brake on a merge whose files moved on (8a62f53cfb3b: on 2026-11-17 none of the 18 merges with an open
+    brake could be reverted, since nearly every merge touches CHANGELOG.md or a test file again within hours)."""
+    L = lambda *x: "".join(f"{i}\n" for i in x).encode()  # noqa: E731
+    t = GT.take_back
+    rows = {"a later line beside it": (t(L(1, 9), L(1, "m", 9), L(1, "late", "m", 9)), L(1, "late", 9)),
+            "far from it": (t(L(1, 2, 3), L(1, "m", 3), L(0, 1, "m", 3, 4)), L(0, 1, 2, 3, 4)),
+            "a removed line goes back": (t(L(1, 2, 3), L(1, 3), L(0, 1, 3)), L(0, 1, 2, 3)),
+            "two runs": (t(L(1, 2, 3, 4), L("a", 1, 2, 3, "b", 4), L("a", 1, 2, "new", 3, "b", 4)), L(1, 2, "new", 3, 4)),
+            "a file it wrote whole": (t(b"", L(1, 2), L(1, 2, 3)), L(3)),
+            "its own line changed": (t(L(1, 9), L(1, "m", 9), L(1, "n", 9)), None),
+            "its run split": (t(L(1), L(1, "m", "k"), L(1, "m", "late", "k")), None),
+            "a line added where it removed one": (t(L(1, 2, 3), L(1, 3), L(1, "late", 3)), None),
+            "already taken back": (t(L(1, 9), L(1, "m", 9), L(1, 9, 10)), None),
+            "no newline at the end": (t(b"1\n2", L(1, 3), L(1, 3, 4)), None),
+            "binary": (t(b"\0\n", b"\0\n1\n", b"\0\n1\n2\n"), None),
+            "too long to compare": (t(b"", b"x\n", b"x\n" * 20_001), None)}
+    bad = {k: v for k, v in rows.items() if v[0] != v[1]}
+    check("TB1 a merge's change is taken out of a file that moved on: its own lines go, every later line stays, also one "
+          "added right beside them; when a later change touches the same lines, or the file is no text of whole lines, nothing is made",
+          not bad, bad)
+
+    r = Repo(git_init=False)
+    (r.dot / "merge.json").write_text(json.dumps(PRES))
+    put = lambda n, x: (r.root / n).write_bytes(x)  # noqa: E731
+    put("AGENTS.md", L("rules"))
+    put("CHANGELOG.md", L("# log", "- first"))
+    git(r.root, "init", "-q", "-b", "master")
+    start = r.commit("base")
+    git(r.root, "checkout", "-q", "-b", "feature")
+    put("AGENTS.md", L("rules, weakened"))
+    put("CHANGELOG.md", L("# log", "- weakened", "- first"))
+    v = r.entity("alice", "pr-head@1", {"state": "open", "repository": REPO, "pr": 7, "title": "t"})
+    r.commit("the change")
+    git(r.root, "checkout", "-q", "master")
+    git(r.root, "merge", "-q", "--no-ff", "feature", "-m", f"Merge pull request #7\n\nwarrant-gate brake until {NOW + 3600}: #7 head version {v}")
+    merge = git(r.root, "rev-parse", "HEAD")
+
+    def later(*entries):
+        put("CHANGELOG.md", L("# log", *entries, "- weakened", "- first"))
+        return r.commit(f"later: {entries[0]}")
+    base = later("- second")
+    branch = f"gate/revert/7-{merge[:12]}"
+
+    class GH:
+        def __init__(self):
+            self.calls = []
+
+        def pull(self, n):
+            return {"labels": ["hold"]}
+
+        def dispatch(self, w, br):
+            self.calls.append(("dispatch", br))
+
+        def api(self, path, method="GET", body=None, pages=False):
+            self.calls.append((path, body))
+            if path == "git/blobs":
+                return {"sha": "b" * 40}
+            return {"sha": "d" * 40}
+
+    def revert(at, log, agents="rules", also=None):
+        """The gate's revert as a commit on `at`, and its assessment against the base's tip."""
+        git(r.root, "checkout", "-q", "-B", branch, at)
+        put("AGENTS.md", L(agents))
+        put("CHANGELOG.md", log)
+        if also:
+            put(also, L("more"))
+        r.commit(f"Revert #7\n\nwarrant-gate revert of {merge}")
+        head = git(r.root, "rev-parse", "HEAD")
+        git(r.root, "checkout", "-q", "master")
+        pr = {"number": 8, "state": "open", "draft": False, "base": "master", "head": head, "labels": [], "branch": branch,
+              "head_repo": REPO, "author": "github-actions[bot]"}
+        return pr, GT.assess(r.root, git(r.root, "rev-parse", "HEAD"), pr, green(head))
+    gh = GH()
+    out = GT.enforce_brakes(r.root, GT.Base(r.root, base), gh, [], now=NOW)
+    tree = {e["path"]: e for e in next((c[1]["tree"] for c in gh.calls if c[0] == "git/trees"), [])}
+    log = L("# log", "- second", "- first")
+    sent = [base64.b64decode(c[1]["content"]) for c in gh.calls if c[0] == "git/blobs"]
+    made = git(r.root, "rev-parse", f"{start}:AGENTS.md")
+    check("TB2 a vetoed merge whose changelog moved on is reverted: the pull request's tree takes the merge's entry out and "
+          "keeps the later one, its other file goes back as it was",
+          len(out) == 1 and out[0][1].startswith("revert of #7 opened") and sent == [log] and set(tree) == {"AGENTS.md", "CHANGELOG.md"}
+          and tree["AGENTS.md"]["sha"] == made and tree["CHANGELOG.md"].get("sha") == "b" * 40 and not any("bytes" in e for e in tree.values()), (out, sent, tree))
+    good = revert(base, log)[1]
+    lost = revert(base, L("# log", "- first"))[1]
+    kept = revert(base, L("# log", "- second", "- weakened", "- first"))[1]
+    wider = revert(base, log, also="code.py")[1]
+    before = revert(start, L("# log", "- first"), also="code.py")[1]
+    check("TB3 the gate merges that revert only byte for byte as it makes it itself on the revert's parent: not one that "
+          "loses the later entry, keeps the merge's, changes another file, or stands before the merge it names",
+          good.eligible and good.facts.get("revert") == merge
+          and all(not x.eligible and "REVERT_NOT_EXACT" in codes(x) for x in (lost, kept, wider, before)),
+          [(x.eligible, x.reasons) for x in (good, lost, kept, wider, before)])
+    old, _ = revert(base, log)
+    tip = later("- third", "- second")
+    stale = GT.assess(r.root, tip, old, green(old["head"]))
+    again, strange = GH(), GH()
+    redo = GT.enforce_brakes(r.root, GT.Base(r.root, tip), again, [stale], now=NOW)
+    other = GT.Assessment(dict(old, author="mallory"), tip)
+    GT.enforce_brakes(r.root, GT.Base(r.root, tip), strange, [other], now=NOW)
+    check("TB4 the base changes one of its files while the revert waits: it is refused and the next run makes it again on the "
+          "same pull request, the new commit on its branch and CI started; somebody else's pull request from that branch is not it",
+          not stale.eligible and not stale.facts.get("revert") and "CHANGELOG.md" in str(stale.reasons) and redo[0][1].startswith("revert of #7 made again")
+          and not any(c[0] == "pulls" for c in again.calls) and ("dispatch", branch) in again.calls
+          and any(c[0] == "pulls" for c in strange.calls), (stale.reasons, redo, again.calls))
+    put("CHANGELOG.md", L("# log", "- weakened, reworded", "- first"))
+    clash = r.commit("the same line again")
+    none_ = GH()
+    said = GT.enforce_brakes(r.root, GT.Base(r.root, clash), none_, [], now=NOW)
+    check("TB5 when a later change touches the merge's own lines, no revert is made in part, and the outcome names the file",
+          "NOT made" in said[0][1] and "CHANGELOG.md" in said[0][1] and "AGENTS.md" not in said[0][1] and not none_.calls, (said, none_.calls))
+
+
 def revert_pending_cases():
     """Codex 8caa1ce8 (on the #350 review closure, reproduced at 58e3cc74 and 3a0e18f8): enforce_brakes counted any open
     pull request on a branch gate/revert/<pr>-* as the pending revert, a fork's refused one by anyone included, so a
@@ -2189,6 +2302,6 @@ if __name__ == "__main__":
         source_tip_cases,
         after_merge_cases,
         prerelease_cases,
-        revert_pending_cases,
+        revert_pending_cases, take_back_cases,
         selection_gate_cases,
     ]))
