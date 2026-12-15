@@ -2602,8 +2602,8 @@ def canary_cases():
             seal()
         return v, data
 
-    def reveal(r, v, data, cites=(), by="alice", run=True):
-        c = r.put(by, "challenge", {"target": v, "statement": "a canary"}, refs=sorted([v, r.blob(data), *cites]))
+    def reveal(r, v, data, cites=(), by="alice", run=True, says=None):
+        c = r.put(by, "challenge", {"target": v, "statement": says or json.loads(data)["flaw"]}, refs=sorted([v, r.blob(data), *cites]))
         if run:
             r.put("carol", "attest", {"target": c, "verdict": "reproduces", "on": v}, refs=[c, v])
         return c
@@ -2654,6 +2654,24 @@ def canary_cases():
     except ValueError:
         refused = True
     check("CY6 an opening without a 64-hex salt is refused: a guessed flaw could be tried against the commitment", refused)
+    r = Repo()
+    v, data = plant(r, "something is wrong")
+    r.attest("bob", v)
+    reveal(r, v, data, says="the total overflows, found last week")
+    check("CY7 a reveal that states another flaw than the one committed to is no canary: a vague commitment filed with "
+          "every version does not turn a later find into a plant", rows(r) == ({}, []), rows(r))
+    r = Repo()
+    v, data = plant(r, "beside hostile evidence")
+    r.attest("bob", v)
+    nested = (b"[" * n + b"]" * n for n in range(200000, 200064))
+    first = next(b for b in nested if C.digest(b) < C.digest(data))          # refs are sorted: it is read before the opening
+    c = reveal(r, v, data, [r.blob(first), r.blob(b"\xff\x00"), r.blob(b"[]")])
+    try:
+        got = rows(r)
+    except RecursionError:
+        got = "RecursionError"
+    check("CY8 evidence beside the opening that is no strict JSON, or nests past any limit, is passed over and does not "
+          "stop the ledger", got == ({"bob": ([[v, c]], [])}, []), got)
 
 
 def _rep_snap(r):
