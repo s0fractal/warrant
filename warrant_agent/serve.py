@@ -167,9 +167,10 @@ def _left_out(r, machines):
 
 
 def feed(rep, limit=200, actor=None, machines=False, omitted=None):
-    """The newest records first (by `at`, then id): a list of {id, at, kind, actor, sentence, lineage}; `limit=None`
-    keeps them all. `omitted` (a dict) counts what it left out of the actor's records and why: migration records
-    (`transition`, never drawn) and, unless `machines`, those of automatic actors (`machines`)."""
+    """The newest records first (by `at`, then id): a list of {id, at, kind, actor, sentence, lineage, target}, where
+    `target` is the record an attest or a challenge is about, else the record itself; `limit=None` keeps them all.
+    `omitted` (a dict) counts what it left out of the actor's records and why: migration records (`transition`, never
+    drawn) and, unless `machines`, those of automatic actors (`machines`)."""
     out, omitted = [], {} if omitted is None else omitted
     for i, r in rep["_recs"].items():
         if actor and r["actor"] != actor:
