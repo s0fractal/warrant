@@ -53,6 +53,7 @@ from warrant import differential as DF      # noqa: E402
 from warrant import engine as E             # noqa: E402
 from warrant import jcs as C                # noqa: E402
 from warrant import keys as K               # noqa: E402
+from warrant import pins as P               # noqa: E402
 from warrant import records as R            # noqa: E402
 from warrant import shapes as SH            # noqa: E402
 from warrant import store as ST             # noqa: E402
@@ -1025,6 +1026,7 @@ def main():
     browser_reader_cases()
     browser_sources_cases()
     browser_pins_cases()
+    browser_files_blob_cases()
     browser_others_cases()
     browser_changes_cases()
     browser_desk_cases()
@@ -1286,7 +1288,7 @@ def browser_reader_cases():
     from warrant import drift as DR
     # the pinned acceptances as the freshness gate reads them (drift.pinned): files named, or the claims checker's; an
     # attest naming a commit alone pins no bytes (Codex's acceptance ad48d46a of the handoff dcd17c3b, #407)
-    speaks = set(DR.pinned({**py, "_recs": view.recs, "_basis": view.basis}))
+    speaks = set(DR.pinned({**py, "_recs": view.recs, "_basis": view.basis, "_blobs": view.snap.blobs}))
     want = {L: ("PINS_NOT_CHECKED" if x["reliance"] == "ELIGIBLE" and x["effective"] in speaks else x["reliance"])
             for L, x in py["lineages"].items()}
     by_state = {}
@@ -1598,12 +1600,12 @@ def browser_pins_cases():
     L3 = TT.claim(r, id="V3-3-3")
     TT.put_as(r, CL.CHECKER, {**body, "target": L3, "files": {}}, [L3])
     L5 = TT.claim(r, id="V3-3-5")
-    TT.put_as(r, CL.CHECKER, {**body, "target": L5, "files": {p: "0" * 40 for p in body["files"]}}, [L5])
+    TT.put_as(r, CL.CHECKER, {**body, "target": L5, "files": {p: "0" * 40 for p in P.resolve_files(body["files"], rep.get("_blobs"))}}, [L5])
     r.t += 1                                                               # the checker's name, another's key: rejected
     r.store.append(RR.record("attest", CL.CHECKER, r.t, {**body, "target": L5}, refs=[L5]), KEYS["alice"], r.trust)
     TT.put_as(r, CL.CHECKER, {**body, "target": L5, "verdict": "reject"}, [L5])                  # the checker, not accepting
     L7 = TT.claim(r, id="V3-3-7")
-    TT.put_as(r, CL.CHECKER, {**body, "target": L7, "files": {p: "0" * 40 for p in body["files"]}}, [L7])
+    TT.put_as(r, CL.CHECKER, {**body, "target": L7, "files": {p: "0" * 40 for p in P.resolve_files(body["files"], rep.get("_blobs"))}}, [L7])
     r.attest("carol", L7, **{k: v for k, v in body.items() if k not in ("verdict", "target")})   # a verifier, fresh files
     os.symlink("code.py", r.root / "lib" / "alias.py")
     r.commit("a symlink")
@@ -2369,7 +2371,7 @@ def _desk_expected(root):
     view = E.View(ST.Store(Path(root) / ".warrant").snapshot(), doc["trust"], doc["profile"], None)
     rep = view.report()
     from warrant import drift as DR
-    speaks = set(DR.pinned({**rep, "_recs": view.recs, "_basis": view.basis}))     # as J10: drift.pinned's rule
+    speaks = set(DR.pinned({**rep, "_recs": view.recs, "_basis": view.basis, "_blobs": view.snap.blobs}))     # as J10: drift.pinned's rule
     reliance = {}
     for x in rep["lineages"].values():
         w = "PINS_NOT_CHECKED" if x["reliance"] == "ELIGIBLE" and x["effective"] in speaks else x["reliance"]
@@ -3682,6 +3684,45 @@ def browser_toward_cases():
           and "\u27e8U+202E\u27e9\u27e8U+200B\u27e9" in drawn["t"] and drawn["kids"][0] == drawn["t"] and drawn["kids"][1] == " tail"
           and drawn["t"].replace("\u27e8U+202E\u27e9", "\u202e").replace("\u27e8U+200B\u27e9", "\u200b") == hostile
           and drawn["title"] == hostile and drawn["plain"] == "ok \u27e8U+2067\u27e9x", drawn)
+
+
+def browser_files_blob_cases():
+    """site/reader.mjs and impl-js/warrant.mjs resolve blob-referenced acceptance files in quick mode as in Python."""
+    import contextlib
+    import io
+    import tools_test as TT
+    from warrant import claims as CL
+    quiet = contextlib.redirect_stdout(io.StringIO())
+    with quiet:
+        r, L = TT.drift_repo()
+    # Add a second non-checker blob-pinned goal lineage so impl-js notChecked also exercises blob refs
+    g_root = r.entity("alice", "goal@1", {"state": "open", "key": "G-BLOB", "text": "blob pin goal"})
+    g_met = r.entity("alice", "goal@1", {"state": "met", "key": "G-BLOB", "text": "blob pin goal", "established": ["held"]}, lineage=g_root)
+    files_blob_id = r.store.put_blob(C.canon({"lib/code.py": TT.git(r.root, "rev-parse", "HEAD:lib/code.py")}))
+    r.attest("bob", g_met, commit=TT.git(r.root, "rev-parse", "HEAD"), files=files_blob_id)
+    r.commit("add non-checker blob pin")
+    js_fresh, summ_fresh, _ = _read_served(r.root, "--pins")
+    js_quick_no_pins, _, _ = _read_served(r.root)
+    js_warrant_proc = subprocess.run([NODE, str(JS), "assess", "--store", str(r.root / ".warrant"),
+                                      "--config", str(r.root / ".warrant" / "v3.json")],
+                                     capture_output=True, text=True, check=False, timeout=60)
+    js_assess = json.loads(js_warrant_proc.stdout) if js_warrant_proc.stdout.strip() else {}
+    (r.root / "lib" / "code.py").write_text("X = 7\n")
+    r.commit("change pinned code")
+    js_stale, _, _ = _read_served(r.root, "--pins")
+    # Drop files blob -> JS reader reports STALE (missing blob cannot be compared as fresh)
+    checker_acc = next(rec for rec in _report(r.root)["_recs"].values() if rec["kind"] == "attest" and rec["actor"] == CL.CHECKER)
+    (r.root / ".warrant" / "blobs" / checker_acc["body"]["files"]).unlink()
+    js_missing, _, _ = _read_served(r.root, "--pins")
+    check("J27 site/reader.mjs and impl-js/warrant.mjs handle blob-referenced acceptance files (quick fetch, fresh, stale, missing blob)",
+          summ_fresh.get("blobs", {}).get("read", 0) >= 2
+          and js_fresh.get(L) == "ELIGIBLE" and js_fresh.get(g_root) == "ELIGIBLE"
+          and js_quick_no_pins.get(L) == "PINS_NOT_CHECKED" and js_quick_no_pins.get(g_root) == "PINS_NOT_CHECKED"
+          and js_stale.get(L) == "STALE" and js_stale.get(g_root) == "STALE"
+          and js_missing.get(L) == "STALE"
+          and (js_assess.get("lineages") or {}).get(g_root, {}).get("reliance") == "PINS_NOT_CHECKED",
+          (summ_fresh.get("blobs"), js_fresh.get(L), js_fresh.get(g_root), js_quick_no_pins.get(g_root),
+           js_stale.get(L), js_missing.get(L), (js_assess.get("lineages") or {}).get(g_root)))
 
 
 if __name__ == "__main__":

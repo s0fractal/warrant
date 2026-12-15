@@ -31,6 +31,7 @@ from warrant import gate as GT
 from warrant import jcs as JCS
 from warrant import home as H
 from warrant import keys as K
+from warrant import pins as P
 from warrant import records as R
 from warrant import repo as RP
 from warrant import review as RV
@@ -624,7 +625,7 @@ def drift_cases():
         return Config({"agent_api": "warrant-agent/3", "workspaces": {"w": {"repo": str(r.root), "operations": ["context", "graph"]}}})
     r, L = drift_repo()
     rep = RP.Repo(r.root).report()
-    pin = next(x["body"].get("files") for x in rep["_recs"].values() if x["kind"] == "attest" and x["actor"] == CL.CHECKER)
+    pin = P.resolve_files(next(x["body"].get("files") for x in rep["_recs"].values() if x["kind"] == "attest" and x["actor"] == CL.CHECKER), rep.get("_blobs"))
     (r.root / "README").write_text("unrelated\n")
     r.commit("an unrelated file")
     d0, rel0 = gated(r, L)
@@ -965,8 +966,9 @@ def freshness_cases():
         shutil.copy(r.root / f, r2.root / f)
     L2 = claim(r2, id="V3-3-1")
     x = r2.commit("a claim")
-    put_as(r2, CL.CHECKER, {**{k: v for k, v in body.items() if k != "closure"}, "target": L2, "commit": x,
-                            "tree": git(r2.root, "rev-parse", f"{x}^{{tree}}")}, [L2])
+    put_as(r2, CL.CHECKER, {**{k: v for k, v in body.items() if k != "closure"},
+                            "files": P.resolve_files(body.get("files"), rep.get("_blobs")),
+                            "target": L2, "commit": x, "tree": git(r2.root, "rev-parse", f"{x}^{{tree}}")}, [L2])
     r2.commit("an acceptance whose files carry no closure rule")
     d, rel = gated(r2, L2)
     with contextlib.redirect_stdout(io.StringIO()):
@@ -4044,6 +4046,82 @@ def subscription_cases():
           (sub_names, picked_home, long_pick, merged_names))
 
 
+def files_blob_cases():
+    # FB1: claims replay deduplicates identical files maps into one blob; drift and verify resolve both forms
+    import contextlib
+    import io
+    quiet = contextlib.redirect_stdout(io.StringIO())
+    r = checker_repo()
+    (r.root / "lib").mkdir()
+    (r.root / "lib" / "code.py").write_text("X = 1\n")
+    (r.root / "tests" / "mutants.py").write_text(HARNESS.replace("warrant/engine.py", "lib/code.py"))
+    l1 = claim(r, id="FB-1")
+    l2 = claim(r, id="FB-2")
+    base = r.commit("two claims sharing one import closure")
+    with quiet:
+        filed = CL.replay(RP.Repo(r.root), CHECKER_KEY)
+    r.commit("replay accepts both claims")
+    rep = RP.Repo(r.root).report()
+    accepts = [rep["_recs"][i] for i in filed]
+    blobs_dir = r.root / ".warrant" / "blobs"
+    blob_files = [p.name for p in sorted(blobs_dir.iterdir())] if blobs_dir.is_dir() else []
+    files_ref = accepts[0]["body"]["files"]
+    resolved_map = P.resolve_files(files_ref, rep.get("_blobs"))
+    with quiet:
+        again = CL.replay(RP.Repo(r.root), CHECKER_KEY)
+    d_fresh_1, rel_fresh_1 = gated(r, l1)
+    d_fresh_2, rel_fresh_2 = gated(r, l2)
+    # verify passes with the blob present (catch failures so mutants still reach check())
+    try:
+        verified_ok = CL.verify(RP.Repo(r.root), base)
+    except RP.Failed:
+        verified_ok = -1
+    # non-checker counted acceptance on goal@1 citing the blob ref resolves via drift.pinned & gate
+    g_root = r.entity("alice", "goal@1", {"state": "open", "key": "G-BLOB-PY", "text": "blob pinned goal"})
+    g_met = r.entity("alice", "goal@1", {"state": "met", "key": "G-BLOB-PY", "text": "blob pinned goal", "established": ["held"]}, lineage=g_root)
+    lead_acc = r.attest("bob", g_met, commit=git(r.root, "rev-parse", "HEAD"), files=files_ref)
+    # legacy inline files dict on l2 beside checker's blob ref
+    inline_acc = r.attest("bob", l2, commit=git(r.root, "rev-parse", "HEAD"), files={"lib/code.py": resolved_map["lib/code.py"]} if isinstance(resolved_map, dict) else {})
+    r.commit("non-checker blob and inline pins")
+    pinned_map = D.pinned(RP.Repo(r.root).report())
+    _, rel_goal_fresh = gated(r, g_root)
+    # Verify fails if the referenced files blob is missing
+    missing_failed = False
+    blob_path = blobs_dir / files_ref if isinstance(files_ref, str) else None
+    if blob_path is not None and blob_path.is_file():
+        saved_blob = blob_path.read_bytes()
+        blob_path.unlink()
+        try:
+            try:
+                CL.verify(RP.Repo(r.root), base)
+            except RP.Failed as e:
+                missing_failed = e.code == "CLAIM_REPLAY_DIFFERS"
+        finally:
+            blob_path.write_bytes(saved_blob)
+    # Edit code -> both blob-pinned claims and non-checker blob-pinned goal read CHANGED / STALE
+    (r.root / "lib" / "code.py").write_text("X = 2\n")
+    r.commit("edit pinned module")
+    d_stale_1, rel_stale_1 = gated(r, l1)
+    d_stale_2, rel_stale_2 = gated(r, l2)
+    d_goal_stale, rel_goal_stale = gated(r, g_root)
+    check("FB1 claims replay deduplicates identical import-closure files maps into one blob; second replay skips both; "
+          "drift and verify resolve both blob-referenced and inline pins and reject missing blobs",
+          len(accepts) == 2 and isinstance(files_ref, str) and len(files_ref) == 64
+          and accepts[1]["body"]["files"] == files_ref
+          and all(files_ref in rec["refs"] for rec in accepts)
+          and len(blob_files) == 1 and blob_files[0] == files_ref
+          and isinstance(resolved_map, dict) and set(resolved_map) == {"lib/code.py", "tests/q_test.py"}
+          and again == []
+          and d_fresh_1.get("verdict") == "UNCHANGED" == d_fresh_2.get("verdict")
+          and rel_fresh_1 == "ELIGIBLE" == rel_fresh_2 == rel_goal_fresh
+          and verified_ok == 2
+          and lead_acc in RP.Repo(r.root).report()["_recs"]
+          and inline_acc in RP.Repo(r.root).report()["_recs"]
+          and any(f == resolved_map for _, f, _ in pinned_map.get(g_met, []))
+          and missing_failed
+          and d_stale_1.get("verdict") == "CHANGED" == d_stale_2.get("verdict") == d_goal_stale.get("verdict")
+          and rel_stale_1 == D.STALE == rel_stale_2 == rel_goal_stale,
+          (blob_files, files_ref, again, d_fresh_1, rel_fresh_1, verified_ok, missing_failed, d_stale_1, rel_stale_1, rel_goal_stale))
 def envelope_cases():
     import envelope_test
     for fn in envelope_test.SECTIONS:
@@ -4096,5 +4174,6 @@ if __name__ == "__main__":
         harness_cases,
         asked_cases,
         subscription_cases,
+        files_blob_cases,
         envelope_cases,
     ]))

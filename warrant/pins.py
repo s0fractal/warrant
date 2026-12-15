@@ -13,6 +13,7 @@ tree:
 `warrant drift` (warrant.drift) reads a repository's claims through this, and `warrant verify` (warrant.verify) the
 acceptances behind a package's roots. It reads Git's trees and history and runs nothing of the repository's; the
 paths and commits come from records, so only a full commit id reaches Git and a path is literal."""
+import json
 import subprocess
 
 from . import shapes as S
@@ -37,6 +38,19 @@ def blobs(root, commit):
 def paths_of(head):
     """{blob: path} of a tree's {path: blob}: where a blob is now, the first of its paths in order."""
     return {b: p for p, b in sorted(head.items(), reverse=True)}
+
+
+def resolve_files(files, blobs=None):
+    """Resolve an acceptance's `files` member: a dict inline as before, or a 64-hex content-addressed blob id in
+    `blobs` holding canonical JSON for that map; returns `files` unchanged otherwise (so `unreadable` refuses a
+    missing or corrupt blob)."""
+    if isinstance(files, str) and S.hex64(files) and blobs and files in blobs:
+        try:
+            doc = json.loads(blobs[files].decode("utf-8"))
+            return doc if isinstance(doc, dict) else files
+        except (UnicodeDecodeError, ValueError):
+            return files
+    return files
 
 
 def unreadable(files):

@@ -91,9 +91,11 @@ def _report(ws, view):
     than its head's reads STALE, not ELIGIBLE (warrant.drift, G14). A workspace of a store alone has no tree to compare
     the pins with: a lineage the gate covers reads PINS_NOT_CHECKED, never ELIGIBLE (docs/V3.md §10)."""
     rep = view.report()
+    rep["_blobs"] = view.snap.blobs
     rep["_recs"], rep["_basis"] = view.recs, view.basis
     D.reading(rep, ws.repo)
-    del rep["_recs"], rep["_basis"]
+    del rep["_recs"]
+    del rep["_basis"], rep["_blobs"]
     return rep
 
 
@@ -249,6 +251,7 @@ def _graph_range(ws, op, rng):
     for s, at in ((s0, base), (s1, head)):
         v = E.View(s, trust, profile)
         rep = v.report()
+        rep["_blobs"] = v.snap.blobs
         rep["_recs"], rep["_basis"] = v.recs, v.basis
         D.reading(rep, ws.repo, at)   # each end against its own commit's tree, as tools/graph.py reads it (Codex c1a49bde)
         reps.append(rep)
@@ -328,6 +331,10 @@ def _package_of(snap, view, rep, roots):
     blobs |= {view.recs[i]["body"]["target"]: base64.b64encode(snap.blobs[view.recs[i]["body"]["target"]]).decode()
               for i in keep if i in view.recs and view.recs[i]["schema"] == R.MIGRATION
               and view.recs[i]["body"]["target"] in snap.blobs}
+    blobs |= {h: base64.b64encode(snap.blobs[h]).decode()
+              for i in keep if i in view.recs and view.recs[i]["kind"] == "attest"
+              and isinstance(view.recs[i]["body"].get("files"), str)
+              and (h := view.recs[i]["body"]["files"]) in snap.blobs}
     return {"warrant": PACKAGE, "roots": sorted(roots), "lines": lines, "blobs": dict(sorted(blobs.items()))}
 
 
@@ -379,9 +386,10 @@ def handoff(cfg, req):
         snap = Snapshot(own_lines(own) + lines, {**own.blobs, **blobs})
     _, view, _, _ = _assess(ws, snap)
     rep = view.report()
+    rep["_blobs"] = view.snap.blobs
     rep["_recs"], rep["_basis"] = view.recs, view.basis
     D.not_checked(rep)               # a package is read with no tree beside it: never ELIGIBLE on pins nobody compared
-    del rep["_recs"], rep["_basis"]
+    del rep["_recs"], rep["_basis"], rep["_blobs"]
     return _budget({**_header(rep), "package": pkg_snap.digest, "roots": V.describe(rep, req["package"]["roots"]),
                     "rejected": {i: w for i, w in rep["rejected"].items() if i in pkg_snap.lines}},
                    ws.limits["context_bytes"])

@@ -35,12 +35,12 @@ DIGESTS = {
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "2864fb67dfb255ce59df7805b99d0e8f7ea85bf5833a366606d1bcf72eb90fa3",
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
-    "warrant/pins.py": "3bf63dd46c03961531cc22a5cf131422a21d3d45feaea4ed2cb50b0e1ba90155",
+    "warrant/pins.py": "d78433cfaad7c8a3f6646d65160fad59c5e60ab7f698437c1c87586b043a151c",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
     "warrant/graph.py": "77ec66da843431e57467fd8f10b140c985a0d55f991310dee2cf9d172d403197",
-    "warrant/store.py": "f569d538c09f7b6049e2c8a0ea9fcc8add176d4e7adb166511aba42604f62588",
+    "warrant/store.py": "66087df6b60f7e0a440ccbafed8d8d4d125b2de9a5b4c0a35e7395e675d210cf",
     "warrant/engine.py": "955df6cfaee275464f2e62cccb6af9daa8950743e2d5b02c88c14a249647f047",
-    "warrant/verify.py": "10dfbb46124e48b674bf1513b296d61a5edfbc0fc10ef94777e906b973574692",
+    "warrant/verify.py": "ce1703b7a57ca5c4d88619219d181f035770b12b27099c83623660a6efca95a6",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -868,6 +868,7 @@ tree:
 `warrant drift` (warrant.drift) reads a repository's claims through this, and `warrant verify` (warrant.verify) the
 acceptances behind a package's roots. It reads Git's trees and history and runs nothing of the repository's; the
 paths and commits come from records, so only a full commit id reaches Git and a path is literal."""
+import json
 import subprocess
 
 from . import shapes as S
@@ -892,6 +893,19 @@ def blobs(root, commit):
 def paths_of(head):
     """{blob: path} of a tree's {path: blob}: where a blob is now, the first of its paths in order."""
     return {b: p for p, b in sorted(head.items(), reverse=True)}
+
+
+def resolve_files(files, blobs=None):
+    """Resolve an acceptance's `files` member: a dict inline as before, or a 64-hex content-addressed blob id in
+    `blobs` holding canonical JSON for that map; returns `files` unchanged otherwise (so `unreadable` refuses a
+    missing or corrupt blob)."""
+    if isinstance(files, str) and S.hex64(files) and blobs and files in blobs:
+        try:
+            doc = json.loads(blobs[files].decode("utf-8"))
+            return doc if isinstance(doc, dict) else files
+        except (UnicodeDecodeError, ValueError):
+            return files
+    return files
 
 
 def unreadable(files):
@@ -1769,6 +1783,7 @@ class Store:
 
     def put_blob(self, data):
         h = hashlib.sha256(data).hexdigest()
+        self.blobs.mkdir(parents=True, exist_ok=True)
         p = confined(self.blobs / h, self.blobs)
         if not os.path.exists(p):
             fd, tmp = tempfile.mkstemp(prefix=".blob.", dir=self.blobs)     # named apart from the content
@@ -2960,9 +2975,10 @@ def _pins(view, v, accepted, checkout):
     extra = [{"attest": a, "actor": CHECKER} for a in sorted(view.attests.get(v, []))
              if a not in counted and view.recs[a]["actor"] == CHECKER and view.basis.get(a) == "SIGNED"
              and view.recs[a]["body"].get("verdict") == "accept"]
+    blobs = getattr(view.snap, "blobs", None)
     for a in accepted + extra:
         b = view.recs[a["attest"]]["body"]
-        files = b.get("files")
+        files = P.resolve_files(b.get("files"), blobs)
         checker = a["actor"] == CHECKER
         if files is None and not checker:
             continue

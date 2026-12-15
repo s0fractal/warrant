@@ -197,6 +197,7 @@ def show(a):
     # reliance as `assess` and `status` read it (G14, docs/V3.md §10): a repository's store beside its checkout through
     # the freshness gate, a store alone with a pinned lineage PINS_NOT_CHECKED, never ELIGIBLE (Codex 3a57ee31)
     from . import drift as D
+    rep["_blobs"] = view.snap.blobs
     rep["_recs"], rep["_basis"] = view.recs, view.basis
     D.reading(rep, Path(store).resolve().parent if Path(store).name == ".warrant" else None)
     ids = [i for i in list(snap.lines) + list(snap.blobs) if i.startswith(a.id)]
@@ -374,18 +375,20 @@ def _assess(a):
         from . import drift as D
         view = E.View(Store(store).snapshot(), trust, profile, None)
         rep = view.report()
+        rep["_blobs"] = view.snap.blobs
         rep["_recs"], rep["_basis"] = view.recs, view.basis
         D.reading(rep, Path(store).resolve().parent)   # the gate when that folder is a checkout's top, else not_checked
-        del rep["_recs"], rep["_basis"]
+        del rep["_recs"], rep["_basis"], rep["_blobs"]
     else:                         # no checkout read beside it: a pinned lineage reads PINS_NOT_CHECKED (§10)
         from . import drift as D
         view = E.View(Store(store).snapshot(), trust, profile, a.as_of)
         rep = view.report()
+        rep["_blobs"] = view.snap.blobs
         rep["_recs"], rep["_basis"] = view.recs, view.basis
         D.not_checked(rep)
         del rep["_recs"], rep["_basis"]
     if not a.lineage:
-        return rep
+        return {k: v for k, v in rep.items() if k != "_blobs"}
     return {"lineage": rep["lineages"].get(a.lineage),
             "versions": {v: rep["versions"][v] for v in rep["lineages"].get(a.lineage, {}).get("versions", [])}}
 
@@ -402,6 +405,7 @@ def status(a):
         snap, srcs = SRC.with_sources(root, snap, SRC.config_doc(root), trust=trust, profile=profile)
     view = E.View(snap, trust, profile, a.as_of)
     rep, forks = view.report(), CH.forks(view)
+    rep["_blobs"] = view.snap.blobs
     if a.as_of is None and Path(store).name == ".warrant":
         from . import drift as D
         rep["_recs"], rep["_basis"] = view.recs, view.basis

@@ -60,7 +60,7 @@ def assess(snaps, trust, profile):
     """The report of the union of `snaps` under (trust, profile), with its records."""
     v = EN.View(compose(snaps), trust, profile)
     rep = v.report()
-    rep["_recs"], rep["_basis"] = v.recs, v.basis
+    rep["_recs"], rep["_basis"], rep["_blobs"] = v.recs, v.basis, v.snap.blobs
     return rep
 
 
