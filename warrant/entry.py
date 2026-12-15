@@ -75,20 +75,29 @@ def agents(root):
     return out
 
 
+def mcp_doc(root):
+    """What .mcp.json holds ({} without the file); ValueError when the server `warrant` could not be added to it. `init`
+    asks before it writes anything, so a file it cannot read leaves the repository as it was."""
+    m = Path(root) / ".mcp.json"
+    try:
+        doc = json.loads(m.read_text(encoding="utf-8")) if m.exists() else {}
+    except (OSError, ValueError) as e:
+        raise ValueError(f".mcp.json cannot be read as JSON ({e}): nothing written; repair it, or init --no-mcp") from None
+    if not (isinstance(doc, dict) and isinstance(doc.get("mcpServers", {}), dict)):
+        raise ValueError(".mcp.json is not an object with an object mcpServers: nothing written; repair it, or init --no-mcp")
+    return doc
+
+
 def mcp(root):
     """[paths written]: the read-only agent configuration and the MCP server `warrant` beside other servers."""
-    root, out = Path(root), []
+    root, out, doc = Path(root), [], mcp_doc(root)
     cfg = root / AGENT_CONFIG
     if not cfg.exists():
-        doc = {"agent_api": "warrant-agent/3", "workspaces": {"repo": {"repo": ".", "operations": OPERATIONS}}}
-        out.append(_write(cfg, json.dumps(doc, indent=1, sort_keys=True) + "\n"))
-    m = root / ".mcp.json"
-    doc = json.loads(m.read_text(encoding="utf-8")) if m.exists() else {}
-    if not (isinstance(doc, dict) and isinstance(doc.get("mcpServers", {}), dict)):
-        raise ValueError(".mcp.json is not an object with an object mcpServers: left as it is")
+        agent = {"agent_api": "warrant-agent/3", "workspaces": {"repo": {"repo": ".", "operations": OPERATIONS}}}
+        out.append(_write(cfg, json.dumps(agent, indent=1, sort_keys=True) + "\n"))
     if "warrant" not in doc.get("mcpServers", {}):
         doc.setdefault("mcpServers", {})["warrant"] = {"command": "warrant-agent-mcp", "args": ["--config", AGENT_CONFIG]}
-        out.append(_write(m, json.dumps(doc, indent=2) + "\n"))
+        out.append(_write(root / ".mcp.json", json.dumps(doc, indent=2) + "\n"))
     return out
 
 

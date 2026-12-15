@@ -3,6 +3,8 @@
 
     python3 experiments/reviewers/prs.py list                       # the 40 items, no model asked
     python3 experiments/reviewers/prs.py ask MODEL OUT.jsonl        # both arms; starts again where OUT ends
+    python3 experiments/reviewers/prs.py ask MODEL OUT.jsonl whole  # that arm alone (round 2's repeat)
+    python3 experiments/reviewers/prs.py again A.jsonl B.jsonl      # how many verdicts of the same question differ
     python3 experiments/reviewers/prs.py score FILE.jsonl"""
 import ast
 import difflib
@@ -149,12 +151,12 @@ def said(answer):
     return got[-1] if got else (None, "")
 
 
-def ask(model, out):
+def ask(model, out, arms=("whole", "parts")):
     out = Path(out)
     done = {(r["pr"], r["arm"], r["way"], r["fn"]) for r in map(json.loads, out.read_text().splitlines())} if out.exists() else set()
 
     def put(it, arm, way, fn, text):
-        if (it["pr"], arm, way, fn) in done:
+        if arm not in arms or (it["pr"], arm, way, fn) in done:
             return
         t = time.time()
         answer = ROUND1.ask(model, text, ctx=16384)
@@ -186,9 +188,19 @@ def score(path):
     print("no verdict:", sum(r["verdict"] is None for r in R), "of", len(R))
 
 
+def again(a, b):
+    """The questions two runs both asked, and those whose verdict differs, by arm and way."""
+    A, B = ({(r["arm"], r["way"], r["pr"], r["fn"]): r["verdict"] for r in map(json.loads, Path(p).read_text().splitlines())} for p in (a, b))
+    for kind in sorted({k[:2] for k in A.keys() & B.keys()}):
+        both = [k for k in A.keys() & B.keys() if k[:2] == kind]
+        print(*kind, f"differ {sum(A[k] != B[k] for k in both)}/{len(both)}", sorted(k[2] for k in both if A[k] != B[k]))
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["ask"]:
-        ask(sys.argv[2], sys.argv[3])
+        ask(sys.argv[2], sys.argv[3], tuple(sys.argv[4:]) or ("whole", "parts"))
+    elif sys.argv[1:2] == ["again"]:
+        again(sys.argv[2], sys.argv[3])
     elif sys.argv[1:2] == ["score"]:
         score(sys.argv[2])
     else:

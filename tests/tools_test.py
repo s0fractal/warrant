@@ -3779,6 +3779,20 @@ def entry_cases():
           and m5.get("wrote") == [".warrant/v3.json", "AGENTS.md", "CLAUDE.md"] and not (r5 / ".mcp.json").exists()
           and sorted(p.name for p in plain.iterdir()) == ["store"],
           (m1, m2, servers, kept, q))
+    said, left = [], []
+    for bad in ("{oops", "[1]", '{"mcpServers": []}'):
+        r = fresh()
+        (r / ".mcp.json").write_text(bad)
+        before, err = {p.name for p in r.iterdir()}, io.StringIO()
+        with contextlib.chdir(r), contextlib.redirect_stdout(err), contextlib.redirect_stderr(err):
+            rc = CLI.main(["init"])
+        said.append((rc, ".mcp.json" in err.getvalue(), "nothing written" in err.getvalue()))
+        left.append({p.name for p in r.iterdir()} == before and (r / ".mcp.json").read_text() == bad)
+    rc, m6 = _init(r, "--no-mcp")
+    check("IN4 an .mcp.json the server cannot be added to (no JSON, no object, servers that are no object) refuses init by "
+          "name before it writes anything; with --no-mcp init leaves that file alone and goes on",
+          said == [(2, True, True)] * 3 and left == [True] * 3 and rc == 0
+          and m6.get("wrote") == [".warrant/v3.json", "AGENTS.md", "CLAUDE.md"] and (r / ".mcp.json").read_text() == bad, (said, left, m6))
 
 
 FAKE_TEST = """import sys
