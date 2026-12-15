@@ -472,6 +472,8 @@ MUTANTS = [
     ("T334", "warrant/sources.py", '    if commit is None:\n        return None, [], {}, 0\n', '    if commit is None:\n        return "", [], {}, 0\n', TOOLS, ["SR3"]),
     ("T335", "warrant/sources.py", ' and ".." not in x["ref"]', '', TOOLS, ["SR4"]),
     ("T336", "warrant/repo.py", '            snap, _ = SRC.with_sources(self.root, self.store.snapshot(), SRC.config_doc(self.root),\n                                       trust=trust, profile=profile)', '            snap = self.store.snapshot()', TOOLS, ["SR1"]),
+    ("T426", "warrant/sources.py", '    if len(held) == 2 and _ancestor(root, *held):\n        return held[1]\n', '', TOOLS, ["SR9"]),
+    ("T427", "warrant/sources.py", 'if len(held) == 2 and _ancestor(root, *held):', 'if len(held) == 2:', TOOLS, ["SR9"]),
     ("T337", "warrant/sources.py", '["refs/remotes/origin/" + ref[len("refs/heads/"):]] if ref.startswith("refs/heads/") else []', '[]', TOOLS, ["SR5"]),
     ("T338", "warrant/repo.py", '        dest = self.store if into is None else Store(Path(into))', '        dest = self.store', TOOLS, ["SR6"]),
     ("T339", "warrant/store.py", ', key=_line_id), {}) if beside else snap, trust, actor)', ', key=_line_id), {}) if False else snap, trust, actor)', TOOLS, ["SR6"]),

@@ -6,6 +6,46 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+Read first:
+- **A claims checker's acceptance may name its files by blob** (#685): `files` is a `{path: blob}` map, or the id of a
+  blob that holds one. A reader of 3.0.0a10 or older cannot read the second form and answers STALE: on a fresh clone of
+  this repository at cac7e3cc, 3.0.0a10 reads 147 of 147 pinned acceptances stale, this version none. It errs to the
+  safe side for the claims checker; another actor's acceptance in that form it does not see as pinned at all (from its
+  code; no store here holds one). Upgrade before reading claims from a store written by this version.
+- **Removed: `delegate`, `pact`, `witness`, `dream`, `pulse`, `board`** (#675), from `warrant` and `warrant_agent`, with
+  `warrant delegate` and the MCP tools `warrant_delegate` and `warrant_pact`. No live store held a record of theirs.
+- **Every reader reads pins as `warrant status` does** (#622, #627, #633, #636, #638, #641, #646, #651, #654; Codex's
+  challenges): with no checkout compared, `show`, `serve`, `whatif`, `roadmap view`, the agent's answers, `verify` and
+  the standalone verifier say PINS_NOT_CHECKED where some of them said ELIGIBLE. A script that took that ELIGIBLE for an
+  answer gets another word now.
+
+New:
+- **`warrant anchor`, `warrant-agent anchor`, `rely --anchor ADDRESS`** (#603, #606, #607, #657; V3.md §16): a store
+  keeps, in records of its own, which record ids another store held. `rely` answers DO NOT RELY when an anchor names a
+  record the store no longer serves.
+- **`public-anchor@1`** (#680, #683): a store's records root stamped by OpenTimestamps, its proof checked offline.
+- **`warrant envelope ID`** (#684, #688): one card of a record's reliance, provenance, grounding, drift and timers;
+  with `--min-provenance` or `--min-families` it exits 1 unless the record meets them.
+- **`store@1`** (#679): which other stores this one reads, as signed records.
+- **`rely` names its basis** (#675, #676): `own`, `checker`, `retold` or `none`; `rely --selection` audits who accepts
+  in a store (#677).
+- **The merge gate reads `actor_families` and `fuse_hours`** in `.warrant/merge.json` (#677): actors of one model family
+  count as one voice, and an owner's veto nobody reproduced expires. An older gate refuses a policy that has them
+  (BASE_CONFIG) and then assesses no pull request: raise the pin first.
+- **`warrant review join`** joins a forked review chain by a record (#666).
+
+Fixed:
+- **A local source branch no longer hides origin's.** A store declared in `.warrant/sources.json` was read from the
+  local branch whenever there was one, and `git fetch` moves only origin's. A clone whose `stores/claims-checker` was
+  last moved on 2026-11-27 read all 147 claims stale and named no cause. A local branch that is an ancestor of origin's
+  is now passed over for it; one with commits of its own is still read itself. SR9; T426, T427.
+- Every Git read ignores local replace refs (#644); a view's and a graph answer's lens binds the cutoff (#648) and is
+  printed by every view (#651); `drift --impact` reads no history (#626).
+- DiadkoShmek's: two `serve` processes keep both reader marks (#610), a graph walk stops at its limit exactly (#611),
+  grounded cycles are found in one pass (#612), `find` respects JSON types (#613).
+
+Also:
+
 - **`warrant roadmap reconcile` reads merges from Git.** It knew a pull request was merged only from a filed `merged`
   observation. This repository's gate files none, so its sweep had seen no merge after 2026-11-14 and said nothing.
   A pull request whose last head is in HEAD's history now counts as merged when the first-parent commit that brought
