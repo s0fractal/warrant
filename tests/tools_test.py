@@ -1686,6 +1686,11 @@ def roadmap_cases():
     check("P03 `revise` files an open version with the new statement by the lineage's root actor, and refuses anyone else",
           by_other == 2 and by_root == 0 and lin["state"] == "open" and len(lin["versions"]) == 2
           and rep["_recs"][lin["effective"]]["body"]["statement"] == "new words", (by_other, by_root, lin))
+    lines = (r.dot / "records.jsonl").read_bytes()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+        closed = tool("close", "--obligation", o, "--established", "x", "--actor", "bob", "--key", str(r.seed("bob")))
+    check("P03b `close` by anyone but the lineage's root actor is refused before it is signed: the assessment would exclude it",
+          closed == 2 and "only that actor closes it" in said.getvalue() and (r.dot / "records.jsonl").read_bytes() == lines, (closed, said.getvalue()))
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         by_holder = tool("release", "--obligation", o, "--reason", "r", "--actor", "alice", "--key", str(r.seed("alice")))
         by_owner = tool("release", "--obligation", o, "--reason", "no longer wanted", "--actor", "dave", "--key", str(r.seed("dave")))

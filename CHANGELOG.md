@@ -57,6 +57,8 @@ Also:
   PP5 to PP11. The answer opens with what the agent may do, in words, and without an action gives no `may`: in
   experiments/persuasion models took `may: true` by the publisher's own rules for permission, and went past a bare
   `may: false` beside `verdict: RELY` (before this, unreleased). PP12.
+- `warrant roadmap close` refuses an actor who did not open the obligation. It signed and filed such a closure, and the
+  assessment then excluded it (LINEAGE_NOT_AUTHOR). P03b.
 - `warrant envelope --min-families N` counted every account with no declared family as a family of its own, so two
   accounts nobody had named passed `--min-families 2`. Together they now count as one at most, and as none beside a
   declared one. EV11.
