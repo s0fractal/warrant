@@ -73,6 +73,42 @@ const pinsWhy = {
   [STALE]: " no acceptance of the claims checker names the bytes this address serves (or a file it names moved, or is a symlink: see below)",
 };
 
+// The life-cycle card (reader.mjs envelope: the fields of `warrant envelope ID`) of the version the lineage rests on, its
+// effective one, else its leaf; nothing when reader.mjs is of an earlier release, cached apart from this script.
+const tierWhy = {
+  replayed: "re-executed by a checker or a replayer these rules name",
+  retold: "accepted on somebody's word; nobody these rules name re-executed it",
+  observed_here: "its author's own word: its state asks for no acceptance",
+  unaccepted: "nothing accepted stands behind it",
+};
+const nextWhy = {
+  resolve_fork: "two versions succeed one: file the version that goes on",
+  answer_challenge: "a challenge stands against it: answer it",
+  reaccept_stale: "the files it was accepted on changed: accept it again on the new bytes",
+  accept_pending: "it waits for an acceptance",
+  none: "nothing waits",
+};
+
+function drawCard(f, versions) {
+  const at = (versions.find((v) => v.effective) ?? versions.find((v) => v.leaf))?.id;
+  const c = at && typeof reader.envelope === "function" ? reader.envelope(current.r, at) : null;
+  if (!c) return null;
+  const g = c.grounding, h = c.horizon, t = c.timers, rootOf = new Map(Object.entries(current.r.rep.lineages).flatMap(([L, x]) => x.versions.map((v) => [v, L])));
+  const why = ([v, word]) => el("li", {}, v !== at && rootOf.has(v) ? link(v.slice(0, 12), { l: rootOf.get(v) }) : short(v), ` ${word}`);
+  return [el("h3", {}, "Life cycle of version ", short(at)),
+    el("dl", { class: "facts" },
+      fact("provenance", `${c.reliance.provenance_tier}: ${tierWhy[c.reliance.provenance_tier] ?? ""}`),
+      fact("grounded", g.grounded ? "yes: it and everything it rests on stand" : `no: ${g.failing_count} version(s) do not stand, of it and what it rests on`,
+           g.failing.length ? el("ul", { class: "small" }, g.failing.map(why), g.failing_count > g.failing.length ? el("li", { text: `and ${g.failing_count - g.failing.length} more` }) : null) : null),
+      fact("accepted by", g.attested_by.length ? `${g.attested_by.join(", ")} · model families known to be distinct: ${g.distinct_families}` : "nobody"),
+      fact("bounds on its attests", h.expired_count || h.active_count ? `${h.expired_count} passed, ${h.active_count} in force` + (h.earliest_until === null ? "" : ` · the first ends ${when(h.earliest_until)}`) : "none named"),
+      fact("files", c.drift.status === "UNPINNED" ? (reader.pinned(current.r, f.id) ? "named by its acceptances, not compared here" : "its acceptances name none") : c.drift.status + (c.drift.changed_files.length ? `: ${c.drift.changed_files.join(", ")}` : "")),
+      t.window_hours === null && t.fuse_hours === null ? [] : fact("merge timers", `window ${t.window_hours ?? "?"} h · fuse ${t.fuse_hours ?? "?"} h · whether a brake is open is in the Git history, not read here`),
+      fact("next", c.next_actions.map((a) => nextWhy[a] ?? a).join(" · ")),
+      c.not_checked.length > 1 ? fact("not read", c.not_checked.slice(1).join(" · ")) : [],          // the first is the brake, said above
+    )];
+}
+
 function drawPins(c) {
   if (!c) return null;
   return [el("h3", { text: `Pins: ${c.verdict}, compared with the tree at this address` }),
@@ -219,6 +255,7 @@ function drawLineage() {
       fact("rules", f.rules === "reader" ? "yours" : "the publisher's own"),
       fact("lineage", short(f.id), ` · ${f.schema}`),
     ),
+    drawCard(f, d.versions),
     drawPins(f.pins),
     drawOutside(f.outside, f.overlay),
     el("h3", { text: `Versions, newest first (${d.versions.length})` }),
@@ -618,6 +655,7 @@ async function run() {
     say(`Assessing ${store.lines.length} lines …`);
     const source = new Uint8Array(await (await fetch(new URL("./warrant.mjs", import.meta.url))).arrayBuffer());
     const r = await read(store, receiver(store.doc, mine), backend, source);
+    if (typeof reader.mergePolicy === "function") r.merge = await reader.mergePolicy(base, fetcher);
     if (p.pins) {
       say(`Comparing pins with the tree at ${base} …`);
       await comparePins(r, base, { fetcher: tree });

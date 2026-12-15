@@ -188,11 +188,22 @@ HELP = {
 }
 
 
+def _sourced(store, snap, trust, profile):
+    """(`snap` with the sources beside it, per source what was read, the repository's folder or None) of the store at
+    `store`: a repository's own store is read with the sources its v3.json and store@1 records name, in every command
+    that says what a record's reliance is (a claim its checker accepted in a source read PENDING in `envelope` and
+    `show` beside ELIGIBLE in `status`)."""
+    if Path(store).name != ".warrant":
+        return snap, [], None
+    root = Path(store).resolve().parent
+    return (*SRC.with_sources(root, snap, SRC.config_doc(root), trust=trust, profile=profile), root)
+
+
 def show(a):
     """`show ID`: one record as this receiver reads it, in plain words (--json: the same as data)."""
     store = store_dir(a)
     trust, profile = receiver(a, store)[:2]
-    snap = Store(store).snapshot()
+    snap, _, root_dir = _sourced(store, Store(store).snapshot(), trust, profile)
     view = E.View(snap, trust, profile)
     rep = view.report()
     # reliance as `assess` and `status` read it (G14, docs/V3.md §10): a repository's store beside its checkout through
@@ -200,13 +211,12 @@ def show(a):
     from . import drift as D
     rep["_blobs"] = view.snap.blobs
     rep["_recs"], rep["_basis"] = view.recs, view.basis
-    D.reading(rep, Path(store).resolve().parent if Path(store).name == ".warrant" else None)
+    D.reading(rep, root_dir)
     ids = [i for i in list(snap.lines) + list(snap.blobs) if i.startswith(a.id)]
     if len(set(ids)) != 1:
         raise Refused(f"{a.id[:64]!r} names {len(set(ids))} records or blobs in this store")
     i = ids[0]
     r = view.recs.get(i)
-    root_dir = Path(store).resolve().parent if Path(store).name == ".warrant" else None
     out = {"id": i, "kind": r["kind"] if r else "blob", "schema": r.get("schema") if r else None,
            "actor": r.get("actor") if r else None, "body": r.get("body") if r else None}
     if i in rep["versions"]:
@@ -256,12 +266,11 @@ def envelope_cmd(a):
         raise Refused("--policy says what --min-provenance and --min-families would: name one or the other")
     store = store_dir(a)
     trust, profile = receiver(a, store)[:2]
-    snap = Store(store).snapshot()
+    snap, _, root_dir = _sourced(store, Store(store).snapshot(), trust, profile)
     view = E.View(snap, trust, profile)
     rep = view.report()
     from . import drift as D
-    rep["_recs"], rep["_basis"] = view.recs, view.basis
-    root_dir = Path(store).resolve().parent if Path(store).name == ".warrant" else None
+    rep["_recs"], rep["_basis"], rep["_blobs"] = view.recs, view.basis, view.snap.blobs
     D.reading(rep, root_dir)
     ids = [i for i in list(snap.lines) + list(snap.blobs) if i.startswith(a.id)]
     if len(set(ids)) != 1:
@@ -447,11 +456,8 @@ def status(a):
     state, reliance, what is wrong, and (with --actor) what waits for that actor (warrant.graph.frontier)."""
     store = store_dir(a)
     trust, profile, name = receiver(a, store)
-    snap = Store(store).snapshot()
+    snap, srcs, _ = _sourced(store, Store(store).snapshot(), trust, profile)
     root = Path(store).resolve().parent
-    srcs = []
-    if Path(store).name == ".warrant":            # a repository's store: the sources its v3.json and store@1 name
-        snap, srcs = SRC.with_sources(root, snap, SRC.config_doc(root), trust=trust, profile=profile)
     view = E.View(snap, trust, profile, a.as_of)
     rep, forks = view.report(), CH.forks(view)
     rep["_blobs"] = view.snap.blobs

@@ -303,6 +303,11 @@ ours serves or computes any of it; `?base=URL` makes a page a link, `&l=ID` one 
   built-in lens), no `grounded` member, no default past without a mark (it says there is none instead of using the
   last day), no overlay and no pin rows in the view, and an other store absent from the mark counts as wholly new.
   Not established: that the stores served are all that was said; storage that the browser drops loses the mark.
+- **The life-cycle card (`--envelope ID[,ID…]`; a lineage's page, after its floor).** The fields of `warrant envelope ID
+  --json` for a record, computed here: provenance tier, grounds that fail, who accepted and of how many families known
+  to be distinct, bounds on the attests, pins (with `--pins`), the merge timers of `.warrant/merge.json` and the next
+  step. J28 compares it with the command's, record by record. Where it differs: `timers.brake_open` is `null`, since
+  only Git history says it, and `not_checked` says that and names each declared source this reader could not read.
 - **A watch list (`watch=ID,ID`, `--watch ID[,ID…]`).** The lineages a reader relies on, named by their roots: in the
   address, or kept in this browser per store address under `reader-watch/1` (a lineage's page has «Watch this
   lineage» / «Stop watching»; the desk reads the same key; the address wins). A value that is not 64 lowercase hex

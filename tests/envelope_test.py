@@ -422,7 +422,43 @@ def action_policy_cases():
           "another shape, or a second rule is given", got == [(0, "ALLOWED"), (1, "INSUFFICIENT_OPERATORS"), (0, "ALLOWED")] + [(2, None)] * 4, got)
 
 
-SECTIONS = [provenance_cases, grounding_horizon_cases, drift_timers_cli_agent_cases, provenance_gate_cases, action_policy_cases]
+def sourced_card_cases():
+    """One claim, its checker's acceptance in a source beside the store and its files named by a blob's id (as this
+    repository keeps its own since #685): every reader of the card says what the freshness gate says."""
+    import tools_test as TT
+    with contextlib.redirect_stdout(io.StringIO()):
+        r, claim = TT.drift_repo()
+    git(r.root, "branch", "stores/checker")                  # the acceptance and its blob, as the checker's own store has them
+    (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+        {"name": "checker", "ref": "refs/heads/stores/checker", "actors": [CL.CHECKER]}]}))
+    lines = (r.dot / "records.jsonl").read_text().splitlines(True)
+    (r.dot / "records.jsonl").write_text("".join(x for x in lines if json.loads(x)["record"]["actor"] != CL.CHECKER))
+    shutil.rmtree(r.dot / "blobs", ignore_errors=True)
+    r.commit("the checker's records live in its source")
+
+    def told(*argv):
+        out = io.StringIO()
+        with contextlib.chdir(r.root), contextlib.redirect_stdout(out):
+            CLI.main([*argv, "--json"])
+        return json.loads(out.getvalue())
+
+    def cards():
+        cfg = Config({"agent_api": "warrant-agent/3", "workspaces": {"w": {"repo": str(r.root)}}})
+        mcp = AG.call(cfg, "graph", {"workspace": "w", "op": "envelope", "target": claim})["ok"]["data"]
+        return {n: (c["reliance"]["status"], c["drift"]["status"], c["drift"]["changed_files"]) for n, c in (
+            ("envelope", told("envelope", claim)), ("show", told("show", claim)["envelope"]), ("mcp", mcp))}
+    fresh, counts = cards(), told("status")["reliance"]
+    (r.root / "lib" / "code.py").write_text("X = 2\n")
+    r.commit("the accepted file changes")
+    stale, counts2 = cards(), told("status")["reliance"]
+    check("EV13 a claim accepted in a source, its files named by a blob: `warrant envelope`, `show` and the agent's card read "
+          "the source and the blob as `status` does: ELIGIBLE and UNCHANGED",
+          all(x == ("ELIGIBLE", "UNCHANGED", []) for x in fresh.values()), (fresh, counts))
+    check("EV14 the same claim once its file changed is STALE in every card, the file named",
+          all(x == ("STALE", "CHANGED", ["lib/code.py"]) for x in stale.values()) and counts2.get("STALE") == 1 and not counts.get("PENDING"), (stale, counts, counts2))
+
+
+SECTIONS = [provenance_cases, grounding_horizon_cases, drift_timers_cli_agent_cases, provenance_gate_cases, action_policy_cases, sourced_card_cases]
 
 if __name__ == "__main__":
     sys.exit(run_sections(SECTIONS))
