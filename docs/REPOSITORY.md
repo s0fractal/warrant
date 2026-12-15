@@ -84,6 +84,13 @@ commit's. An acceptance holds for its commit: `claims.py view` says for each acc
 the checker accepted it at the current tree (outside `.warrant/`) or only at an earlier one, and
 `replay` accepts again a claim whose acceptances are all at other trees.
 
+CI's checker files in a store of its own, the branch `stores/claims-checker` (`--into`), which every reader of this
+repository fetches. After each run that store serves the newest three acceptances of a claim's version and any that
+another record cites; the older ones move, as they were signed, to `.warrant/archive/YYYY-MM/` beside it, each month a
+store of its own. They name bytes no checkout holds any more: on 2026-12-15 they were 42 MB of the 46 a reader
+fetched, and no answer rested on them. `warrant verify` of the served store says that the chain names records it does
+not hold; with the shelves beside it the chain is whole.
+
 ## Checker keys
 
 The two checkers, `claims-checker` (role `claim/verifier`) and `review-replayer` (role `replayer`),

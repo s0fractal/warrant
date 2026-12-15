@@ -41,21 +41,25 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path, PurePosixPath
 
 from . import chains as CH
+from . import engine as E
 from . import imports as IM
 from . import jcs as C
 from . import records as R
 from . import pins as P
 from .pins import blobs
-from .store import Snapshot, Store
+from .store import Snapshot, Store, _line_id
 from .repo import Failed, Repo, checker_code, checker_problem, code_tree, dump, emit, env_root, git, identity, inside, load_key, main, tree_id
 
 CONFIG = "claims/1"
 CLAIM = "claim@1"
 CHECKER = "claims-checker"            # the claims checker's actor: one key, bound once; its code is in each attest
 CLOSURE = "imports/1"                # an acceptance's `files` are the import closure of each file that ran (files_of)
+KEEP = 3                             # how many acceptances of one version the checker's own store serves (shelve)
+SHELF = "archive"                    # beside its records.jsonl: one store per month of what it serves no more
 CASE_LINE = re.compile(r"""check\(\s*f?["']([A-Za-z0-9-]+)[ "']""")
 KEYWORD = re.compile(r"[A-Z]+(?: [A-Z]+)*\Z")
 
@@ -424,6 +428,42 @@ def held(b, ran, killed):
         killed.get(m, {}).get("outcome") == "KILLED" for m in b["mutants"])
 
 
+def shelved(dest):
+    """Every line on the shelves of store `dest` (shelve)."""
+    return [x for d in sorted((dest.root / SHELF).glob("*")) if d.is_dir() for x in Store(d).lines()]
+
+
+def shelve(dest, here=None, keep=KEEP):
+    """Move the claims checker's acceptances past the newest `keep` of each version out of its own store `dest` to
+    `archive/YYYY-MM/records.jsonl` beside it (the month of their `at`), each line as it was signed; how many. A claim
+    whose files change is accepted again at each merge, so its older acceptances name bytes no checkout holds: on
+    2026-12-15 they were 12 000 of the 16 145 records every reader of this repository fetched, 42 MB of 46, and no
+    lineage's reliance or pin rested on them. Nothing is withdrawn: a shelf is a store anyone can read. A record another one
+    cites (in `dest` or in snapshot `here`), what was signed last and any record that is not an acceptance stay. The shelf
+    is written before the store, so a run cut off between the two leaves a line in both, never in neither."""
+    with dest.locked():
+        lines, by, cited = dest.lines(), {}, set()
+        read = Snapshot(lines, {}).lines                            # a line no reader takes for a record is left where it is
+        for envs in [*read.values(), *(here.lines.values() if here else [])]:
+            cited.update(envs[0]["record"]["refs"])                 # an attest's or a challenge's target is among its refs (§5)
+        for i, raw in map(_line_id, lines):
+            r = read[i][0]["record"] if i in read else None
+            if r and (r["kind"], r["actor"], r["body"].get("verdict")) == ("attest", CHECKER, "accept"):
+                by.setdefault(r["body"]["target"], []).append((r["at"], i, raw))
+        last = max((x[0] for xs in by.values() for x in xs), default=None)
+        # nothing of the last run's second: were one of its records shelved, the one before it would read as the head too
+        old = [x for xs in by.values() for x in sorted(xs)[:-keep] if x[1] not in cited and x[0] != last]
+        months = {}
+        for at, _, raw in old:
+            months.setdefault(time.strftime("%Y-%m", time.gmtime(at)), []).append(raw)
+        for month, raws in sorted(months.items()):
+            Store(dest.root / SHELF / month).init().add_lines(raws)
+        if old:
+            gone = {raw for _, _, raw in old}
+            dest.write_lines([x for x in lines if x not in gone])
+    return len(old)
+
+
 def replay(repo, key, into=None):
     """The claims checker at a clean commit: each live `backed` claim whose leaf waits, or none of whose acceptances
     by the checker names the bytes this commit holds for it (files_of: its tests, its mutated files and their import
@@ -463,11 +503,18 @@ def replay(repo, key, into=None):
         print(f"{'ACCEPT' if ok else 'HELD  '} {b['id']} {L[:12]}")
     print(f"claims checker: {len(todo)} of {len(now)} backed claims run, {len(now) - len(todo)} fresh at this commit")
     if into is not None:             # a branch of its chain it left in another store (the switch to its own store): taken in
-        joins = CH.join_records(repo.view(), CHECKER)
+        # its whole chain, shelves included: a record whose successor is shelved is no loose tip
+        beside = repo.view().snap
+        whole = Snapshot([*beside.raw, *dest.lines(), *shelved(dest)], {}, sort=True)
+        joins = CH.join_records(E.View(whole, *repo.config()[:2]), CHECKER)
         if joins:
             print(f"claims checker: {len(joins)} loose tip(s) of its chain taken in")
         recs = joins + recs
-    return repo.file(CHECKER, key, recs, into=into)
+    filed = repo.file(CHECKER, key, recs, into=into)
+    if into is not None:
+        n = shelve(dest, beside)
+        print(f"claims checker: {n} older acceptance(s) moved to its {SHELF}/")
+    return filed
 
 
 def verify(repo, base, done=frozenset(), verified=None):

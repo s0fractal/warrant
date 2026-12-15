@@ -73,6 +73,9 @@ Also:
 - **`warrant envelope` and `warrant show` read the store's sources**, as `warrant status` does: a claim whose checker's
   acceptance lives in a source read PENDING in both. With no blobs at hand, the card of `warrant_graph op=envelope` read
   an acceptance that names its files by a blob's id as CHANGED, beside ELIGIBLE. EV13, EV14.
+- **The claims checker's store stops growing with every merge**: after a run, `claims replay --into` moves the acceptances
+  past the newest three of each version to `archive/YYYY-MM/` beside it. This repository's was 42 MB and 12 457 records,
+  fetched by every reader; the same step leaves 0.5 MB, and no lineage's reliance or pins change. C32 to C35.
 - `rely` prints a record's text on one line: a statement holding line breaks could write lines of the answer.
 - **One pull request cannot stop the merge gate.** A head whose `.warrant/v3.json` nested past the recursion limit, or
   held a float or a lone surrogate, raised an error no one caught, and the gate's whole run ended with it: no other pull

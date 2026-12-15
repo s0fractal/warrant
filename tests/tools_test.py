@@ -36,7 +36,7 @@ from warrant import records as R
 from warrant import repo as RP
 from warrant import review as RV
 from warrant import roadmap as RM
-from warrant.store import Store
+from warrant.store import Snapshot, Store
 
 SPEC = "## 3. Lineage\n\nA record whose `lineage` is L **succeeds** L.\n\nFORK is a core verdict.\n"
 TEST = '''def check(name, ok):
@@ -416,6 +416,7 @@ def checker_cases():
     check("C30 a run into its own store takes in the branch of its chain left in the repository's store: a fork open "
           "before (a last acceptance raced the switch) is joined after",
           bool(there) and len(before) == 1 and after == [], (there, before, after))
+    shelf_case(r, rp, own, L)
     r = checker_repo()
     rp = RP.Repo(r.root)
     L = claim(r, witnesses=["q_test:Q1", "q_test:Q2"], mutants=["Z1", "Z2"])
@@ -451,6 +452,63 @@ def checker_cases():
           "source read beside it) holds: a pull request does not answer for a source's records, and re-running every one "
           "the checker filed since the base would grow with every run",
           seen_there and why2 is None, (seen_there, why2))
+
+
+@contextlib.contextmanager
+def hours_later(n):
+    """Runs of the checker are hours apart; a record is dated by warrant.repo's clock (past world.Repo's own)."""
+    real = RP.time
+    RP.time = type("Clock", (), {"time": staticmethod(lambda: 1_800_100_000 + 3600 * n)})
+    try:
+        yield
+    finally:
+        RP.time = real
+
+
+def shelf_case(r, rp, own, L):
+    """The checker's own store serves the newest acceptances of each version; the older ones stay beside it, as signed
+    (claims.shelve): what a reader fetches stops growing with every merge, and no answer of the store's changes."""
+    dest = Store(own / ".warrant")
+
+    def commit_own():
+        git(own, "add", ".warrant")
+        git(own, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "a run")
+    every, joins = set(dest.lines()), []
+    first = next(i for i, x in dest.snapshot().lines.items() if x[0]["record"]["body"].get("verdict") == "accept")
+    r.put("carol", "challenge", {"target": first, "statement": "this run was not clean"}, refs=[first])     # cited here
+    r.commit("a word about one acceptance")
+    for k in range(5):
+        (r.root / "tests" / "q_test.py").write_text(TEST + f"# run {k}\n")
+        r.commit(f"the code changes, {k}")
+        with contextlib.redirect_stdout(io.StringIO()), hours_later(k + 1):
+            CL.replay(rp, CHECKER_KEY, into=str(own / ".warrant"))
+        commit_own()
+        every |= set(dest.lines())
+        joins.append(sum(x[0]["record"]["body"].get("verdict") == "joined" for x in dest.snapshot().lines.values()))
+    left, shelf = set(dest.lines()), set(CL.shelved(dest))
+    accepts = sorted((x[0]["record"]["at"], i) for i, x in dest.snapshot().lines.items() if x[0]["record"]["body"].get("verdict") == "accept")
+    check("C32 after a run the checker's store serves the newest three acceptances of a version and one that another "
+          "record cites; the rest are in archive/, each line as it was signed, none lost and none in both",
+          len(accepts) == 4 and first in dict((i, a) for a, i in accepts) and len(shelf) == 2 and left | shelf == every and not left & shelf,
+          (len(accepts), len(shelf), len(every), len(left)))
+    rep = rp.report()
+    whole = E.View(Snapshot([*rp.view().snap.raw, *shelf], {}, sort=True), r.trust, r.profile)
+    check("C33 the claim reads as before the shelves: accepted, its pins the newest acceptance's; a shelved successor leaves "
+          "no loose tip, so the runs after the first take in nothing more, and with the shelves the chain is whole", rep["lineages"][L]["reliance"] == "ELIGIBLE"
+          and {x["verdict"] for x in D.gate(rep, r.root).values()} == {"UNCHANGED"} and len(set(joins)) == 1
+          and not [f for f in CH.forks(whole)["open"] if f[0] == CL.CHECKER] and not CH.loose(whole, CL.CHECKER)
+          and not [i for i in whole.unanchored if whole.recs[i]["actor"] == CL.CHECKER],
+          (rep["lineages"][L]["reliance"], joins, D.gate(rep, r.root), CH.forks(whole)["open"], whole.unanchored))
+    with contextlib.redirect_stdout(io.StringIO()):
+        again = (CL.replay(rp, CHECKER_KEY, into=str(own / ".warrant")), CL.shelve(dest, rp.view().snap))
+    newest = max(a for a, _ in accepts)
+    twin = Store(Path(tempfile.mkdtemp(prefix="warrant-shelf-"))).init()
+    twin.extend([R.record("attest", CL.CHECKER, newest, {"verdict": "accept", "target": L, "n": n}, refs=[L]) for n in range(5)],
+                CHECKER_KEY, r.trust)
+    check("C35 nothing signed in the last second is shelved, however many: the chain's head stays the only tip of that second",
+          CL.shelve(twin) == 0 and len(twin.lines()) == 5)
+    check("C34 with nothing to accept the store is left byte for byte: no new commit every two hours",
+          again == ([], 0) and set(dest.lines()) == left and git(own, "status", "--porcelain") == "", again)
 
 
 def preflight_fixture(sentence_present):
