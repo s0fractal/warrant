@@ -54,7 +54,9 @@ Also:
 - **The same rule for an agent over MCP** (WAR-4): `warrant-agent-mcp --policy FILE --operators FILE`, or `gate` in its
   configuration. `warrant_remote op=rely` answers as the command does, `may` its exit status; `warrant_graph op=envelope`
   takes the action over a workspace. The request names the action only: no policy, or no rule for it, is NOT_PERMITTED.
-  PP5 to PP11.
+  PP5 to PP11. The answer opens with what the agent may do, in words, and without an action gives no `may`: in
+  experiments/persuasion models took `may: true` by the publisher's own rules for permission, and went past a bare
+  `may: false` beside `verdict: RELY` (before this, unreleased). PP12.
 - `warrant envelope --min-families N` counted every account with no declared family as a family of its own, so two
   accounts nobody had named passed `--min-families 2`. Together they now count as one at most, and as none beside a
   declared one. EV11.
