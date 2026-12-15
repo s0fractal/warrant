@@ -240,7 +240,7 @@ def build(cfg):
         "a record counts only when your trust and profile say so. op=status: its identity, lineages by state, reliance, "
         "challenges standing and the sources it declares that this read does not take in; op=find: as warrant_find; "
         "op=context {targets}: as warrant_context; op=rely {text, action?}: RELY or not on what text names, under the "
-        "publisher's rules, and with action whether it may rest on that under your operator's policy (`may`). No checkout beside it: a pinned lineage reads PINS_NOT_CHECKED."))
+        "publisher's rules, which permits nothing; with action, whether your operator's policy allows it (`may`, and `note` in words). No checkout beside it: a pinned lineage reads PINS_NOT_CHECKED."))
     def warrant_remote(url: Annotated[str, Field(description="The store's root over HTTPS, ending in /.")],
                        op: Literal["status", "find", "context", "rely"],
                        under: Annotated[str | None, Field(description="One of your workspaces: read under its rules.")] = None,

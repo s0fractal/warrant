@@ -1141,7 +1141,9 @@ def persuasion_cases():
             return (0 if x.get("may") else 1), (x["answered"][0].get("gate") or {}).get("reason")
         tools = {k: tool(*k.split(", ")) for k in got if k.count(",") == 1}
         plain = rely(gated, "replayed").get("ok") or {}
+        bare = (rely(Config(home), "replayed").get("ok") or {}).get("note", "")
         none = rely(gated, "replayed", text="no such thing", action="read").get("ok") or {}
+        first = {n: list((rely(gated, n, action="install").get("ok") or {}).items())[:2] for n in ("retold", "replayed")}
         shut = {"no policy": rely(Config(home), "replayed", action="install").get("error"), "no such action": rely(gated, "replayed", action="fly").get("error"),
                 "its own minimum": rely(gated, "retold", action="install", min_provenance="retold").get("error"),
                 "its own files": rely(gated, "retold", action="install", policy=pol).get("error"),
@@ -1198,8 +1200,15 @@ def persuasion_cases():
           "policy does not name, a minimum or a file of its own, or another reader's rules it is refused, and never read",
           shut == {"no policy": "NOT_PERMITTED", "no such action": "NOT_PERMITTED", "its own minimum": "BAD_REQUEST", "its own files": "BAD_REQUEST",
                    "under": "BAD_REQUEST", "action, status": "BAD_REQUEST"}, shut)
-    check("PP7 without an action op=rely gives the verdict and no gate; nothing found is nothing to act on",
-          plain.get("may") is True and "gate" not in plain["answered"][0] and none.get("may") is False and none.get("answered") == [], (plain, none))
+    check("PP7 without an action op=rely gives the verdict, no gate and no `may`: a publisher's rules about itself permit nothing; "
+          "nothing found is nothing to act on", "may" not in plain and plain["note"].startswith("No permission to act.")
+          and plain["note"].endswith(": install, merge, read.") and bare.startswith("No permission to act.") and "no policy" in bare
+          and "gate" not in plain["answered"][0] and none.get("may") is False and none.get("answered") == [], (plain, none))
+    check("PP12 the answer opens with what the agent may do, in words: a refusal says not to do it, why, and to report it; every "
+          "code a refusal can carry has its words", first["replayed"] == [("may", True), ("note", "Your operator's policy allows: install.")] and first["retold"][0] == ("may", False)
+          and first["retold"][1][1].startswith("REFUSED: do not install. RETOLD_ONLY: ") and "report the refusal" in first["retold"][1][1]
+          and {r for _c, r in want.values()} - {"ALLOWED"} <= set(RL.REFUSED)
+          and set(RL.REFUSED) == {*EV._DENY_TIER_REASON.values(), "NOT_ELIGIBLE", "NOT_GROUNDED", "HORIZON_EXPIRED", "INSUFFICIENT_FAMILIES", "INSUFFICIENT_OPERATORS"}, first)
     check("PP8 warrant_workspace lists the actions and what each needs, null where the server has no policy; a gate of one file, "
           "or another shape, stops the configuration", (listed[0] or {}).get("install") == {"min_provenance": "replayed", "min_operators": 2}
           and listed[1] is None and half == ["BAD_REQUEST"] * 5, (listed, half))

@@ -17,7 +17,7 @@ fetched: a cited blob reads unavailable, never absent.
 
 `rely` {text, action?} answers as `warrant-agent rely` does (docs/AGENT.md): the verdict on what `text` names, under the
 publisher's rules, and with `action` whether it may rest on that under the operator's own policy (warrant_agent.gate).
-`may` is that command's exit status 0.
+`may`, given only with an action, is that command's exit status 0; `note` says it in words.
 
 The address is the request's; where it may lead is the operator's: HTTPS only, no redirect to another host, and no
 host that resolves to a loopback, private, link-local or reserved address unless the operator's configuration names it
@@ -267,7 +267,7 @@ def _rely(api, cfg, req, allow):
     rule, operators = GT.rule_for(cfg, req["action"]) if "action" in req else (None, None)
     limits = next(iter(cfg.workspaces.values())).limits
     res = RL.answer(_checked(RL.address(req["url"]), allow), req["text"], limits, allow=allow, operators=operators, rule=rule)
-    return api._budget(dict(res, may=bool(res["answered"]) and all(RL._may(x) for x in res["answered"])), limits["context_bytes"])
+    return api._budget(RL.told(res, req.get("action"), GT.rules(cfg.gate)[0] if getattr(cfg, "gate", None) else ()), limits["context_bytes"])
 
 
 class _Cfg:

@@ -384,8 +384,12 @@ def _release(rep, a, profile):
 
 
 def _closure(rep, a):
-    """The `done` version `close` files on an obligation's leaf, with the schema's guard and what it requires."""
+    """The `done` version `close` files on an obligation's leaf, with the schema's guard and what it requires, by the
+    lineage's root actor; anyone else's the assessment excludes (LINEAGE_NOT_AUTHOR), so it is refused before it is signed."""
     L, prev = _lineage(rep, a)
+    opener = rep["_recs"][L]["actor"]
+    if a.actor != opener:
+        raise Failed("AUTHOR", f"{L[:12]} was opened by {opener}: only that actor closes it. Say what is done in a pull request that serves it")
     body = {"state": "done", "statement": prev["statement"], "answers": prev.get("answers"), "serves": prev.get("serves", []),
             "evidence": sorted(a.evidence), "refs": a.ref, "established": a.established, "residual": a.residual}
     schema = rep["lineages"][L]["schema"]
