@@ -183,7 +183,7 @@ class Place:
                 commit = line[len("commit "):]
             elif line.startswith("-{") and commit:
                 try:
-                    rid = R.rid(json.loads(line[1:])["record"])
+                    rid = R.rid(C.parse(line[1:])["record"])
                 except (ValueError, KeyError, TypeError):
                     continue
                 out.setdefault(rid, f"git:{self.name}:{commit}:{path}")

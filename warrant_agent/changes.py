@@ -17,6 +17,7 @@ from pathlib import Path
 
 from warrant import drift as D
 from warrant import home as H
+from warrant import jcs as C
 from warrant import repo as RP
 from warrant import records as R
 from warrant import engine as EN
@@ -33,7 +34,7 @@ def subset(snap, keep):
 
 def _rid(raw):
     try:
-        return R.rid(json.loads(raw)["record"])
+        return R.rid(C.parse(raw)["record"])
     except (ValueError, KeyError, TypeError):
         return None
 
@@ -64,7 +65,7 @@ class Marks:
 
     def load(self):
         try:
-            return json.loads(self.path.read_text())
+            return C.parse(self.path.read_text())
         except (OSError, ValueError):
             return {}
 

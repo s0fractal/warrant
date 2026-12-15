@@ -13,9 +13,9 @@ tree:
 `warrant drift` (warrant.drift) reads a repository's claims through this, and `warrant verify` (warrant.verify) the
 acceptances behind a package's roots. It reads Git's trees and history and runs nothing of the repository's; the
 paths and commits come from records, so only a full commit id reaches Git and a path is literal."""
-import json
 import subprocess
 
+from . import jcs as C
 from . import shapes as S
 
 FRESH = ("UNCHANGED", "MOVED")
@@ -46,7 +46,7 @@ def resolve_files(files, blobs=None):
     missing or corrupt blob)."""
     if isinstance(files, str) and S.hex64(files) and blobs and files in blobs:
         try:
-            doc = json.loads(blobs[files].decode("utf-8"))
+            doc = C.parse(blobs[files].decode("utf-8"))
             return doc if isinstance(doc, dict) else files
         except (UnicodeDecodeError, ValueError):
             return files

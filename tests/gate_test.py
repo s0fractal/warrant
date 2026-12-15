@@ -12,6 +12,7 @@ import importlib.machinery
 import importlib.util
 import json
 import time
+from unittest import mock
 import types
 import os
 import py_compile
@@ -1800,6 +1801,40 @@ def rules_cases():
         (p.r.dot / "v3.json").write_text(json.dumps(doc, indent=4, sort_keys=False)[::1] + "\n\n")
     blank = PR(before_base=genesis, before_x=spaces).assess()
     unrecorded = PR(before_x=lambda p: change(p, version=False)).assess()
+    def unreadable_file(text):
+        """The reasons of a head whose v3.json holds `text`, or the error that stopped the gate's run."""
+        def put(p):
+            (p.r.dot / "v3.json").write_text(text)
+        try:
+            return rcodes(PR(before_base=genesis, before_x=put).assess())
+        except (RecursionError, ValueError) as e:
+            return type(e).__name__
+    foreign = {n: unreadable_file(t) for n, t in (("nested", "[" * 200000 + "]" * 200000), ("float", '{"a": 1.5}'),
+                                                  ("surrogate", '{"a": "\\ud800"}'), ("half nested", "[" * 500 + "]" * 500))}
+    check("RC30 a head whose .warrant/v3.json nests past any limit, or parses and has no canonical bytes (a float, a lone "
+          "surrogate), refuses its pull request (RULES_PROJECTION) and never stops the gate's run over the others",
+          set(map(str, foreign.values())) == {str({"RULES_PROJECTION"})}, foreign)
+    good = PR(before_base=genesis)
+    head = git(good.r.root, "rev-parse", "HEAD")
+
+    class Two:
+        tip = staticmethod(lambda _base: good.base)
+        pulls = staticmethod(lambda _base: [dict(good.assess().pr, number=n) for n in (6, 7)])
+        checks = staticmethod(green)
+    real, log = GT.assess, io.StringIO()
+
+    def broken(root, base, pr, *a, **k):
+        if pr["number"] == 6:
+            raise RuntimeError("an error nobody foresaw")
+        return real(root, base, pr, *a, **k)
+    with mock.patch.object(GT, "fetch", lambda *_a, **_k: head), mock.patch.object(GT, "assess", broken), contextlib.redirect_stderr(log):
+        try:
+            two = {a.pr["number"]: (a.eligible, codes(a)) for a in GT.survey(good.r.root, GT.Base(good.r.root, good.base), Two)}
+        except RuntimeError as e:
+            two = repr(e)
+    check("RC31 an error while assessing one pull request refuses that one (GATE_ERROR), is named in the job's log, and the "
+          "others are assessed as ever: nobody's pull request stops another's merge",
+          two == {6: (False, {"GATE_ERROR"}), 7: (True, set())} and "::error::" in log.getvalue(), (two, log.getvalue()))
     check("RC1 a change of .warrant/v3.json that carries the rules@1 version succeeding the base's, its body the new file, "
           "filed by a holder of pr/acceptor or pr/owner under the base's rules, raises no rules reason", rcodes(ok) == set(), codes(ok))
     check("RC2 the file changed with no version of the rules: refused (RULES_PROJECTION)", "RULES_PROJECTION" in rcodes(bare), codes(bare))

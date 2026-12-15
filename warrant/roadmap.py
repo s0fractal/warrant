@@ -16,7 +16,6 @@ tool shows them, lists what waits for an acceptor, and files obligations and the
 attests by a role the actor holds (nothing it requires is open), not the actor's own, neither attested nor
 challenged by it (warrant.gate due_for, the same rule the merge gate admits a verdict pull request by)."""
 import argparse
-import json
 import re
 import subprocess
 import sys
@@ -24,6 +23,7 @@ import time
 
 from . import bootstrap as B
 from . import drift as D
+from . import jcs as C
 from . import records as R
 from .gate import due_for, first_parent, git, schemas_due
 from .repo import Failed, Repo, dump, emit, env_root, load_key, main
@@ -129,7 +129,7 @@ def filed_in(root, rep, merges):
     for L, (_, commit) in merges.items():
         if asked.intersection(rep["_recs"][L]["body"].get("serves") or []):
             if commit not in memo:
-                memo[commit] = {R.rid(json.loads(x)["record"]) for x in lines(commit) - lines(commit + "^1") if x.strip()}
+                memo[commit] = {R.rid(C.parse(x)["record"]) for x in lines(commit) - lines(commit + "^1") if x.strip()}
             out[L] = memo[commit]
     return out
 

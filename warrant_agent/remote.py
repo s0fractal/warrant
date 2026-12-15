@@ -20,7 +20,6 @@ host that resolves to a loopback, private, link-local or reserved address unless
 (`remote.allow_hosts`), so an agent cannot point this server at the network it runs in. Nothing is written."""
 import hashlib
 import ipaddress
-import json
 import re
 import socket
 import urllib.error
@@ -28,6 +27,7 @@ import urllib.parse
 import urllib.request
 
 from warrant import graph as G
+from warrant import jcs as C
 from warrant import shapes as S
 from warrant.records import MIGRATION
 from warrant import sources as SRC
@@ -45,7 +45,7 @@ def _maps(lines):
     out = set()
     for ln in lines:
         try:
-            r = json.loads(ln)["record"]
+            r = C.parse(ln)["record"]
         except (ValueError, KeyError, TypeError):
             continue
         b = r.get("body") if isinstance(r, dict) else None   # a line that is no record is the engine's to reject
@@ -57,7 +57,7 @@ def _maps(lines):
 
 def _actor(line):
     try:
-        r = json.loads(line)["record"]
+        r = C.parse(line)["record"]
     except (ValueError, KeyError, TypeError):
         return None
     return r.get("actor") if isinstance(r, dict) else None
@@ -73,7 +73,7 @@ def source_commit(url, ref):
     if not m:
         return None
     try:
-        sha = json.loads(_get(f"https://api.github.com/repos/{m[1]}/{m[2]}/commits/{ref}", 1 << 20)).get("sha")
+        sha = C.parse(_get(f"https://api.github.com/repos/{m[1]}/{m[2]}/commits/{ref}", 1 << 20)).get("sha")
     except (AgentError, ValueError, AttributeError):
         return None
     return sha if S.hex_of(sha, 40) else None
@@ -154,7 +154,7 @@ class Remote:
 
     def _receiver_doc(self):
         try:
-            doc = json.loads(self._spend(_get(self.url + FILES[0], min(1 << 20, self.budget)), "its receiver"))
+            doc = C.parse(self._spend(_get(self.url + FILES[0], min(1 << 20, self.budget)), "its receiver"))
         except ValueError:
             doc = None
         if not (isinstance(doc, dict) and isinstance(doc.get("trust"), dict) and isinstance(doc.get("profile"), dict)):
@@ -170,7 +170,7 @@ class Remote:
         """The sources its .warrant/sources.json declares; none when it has none; a declaration that cannot be read is
         named under sources_not_read."""
         try:
-            return SRC.declared(json.loads(self._spend(_get(self.url + ".warrant/sources.json", min(1 << 16, self.budget)),
+            return SRC.declared(C.parse(self._spend(_get(self.url + ".warrant/sources.json", min(1 << 16, self.budget)),
                                                        "its sources declaration")))
         except AgentError as e:
             if e.code != "NOT_FOUND":

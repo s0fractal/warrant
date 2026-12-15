@@ -30,12 +30,12 @@ import types
 
 # Built by tools/build_verify.py from the files below, each byte for byte; edit those and build again.
 DIGESTS = {
-    "warrant/jcs.py": "bc74fe51f8c6904ab574763de0f6e83d913dbb823217dde0daa25a6144bbaf62",
+    "warrant/jcs.py": "8f0391a1e270302a75d3399fef257f3e808e176e904c1338277a5bde7a3f44fb",
     "warrant/shapes.py": "290685204b8457314661d2055ab973115a4c1356f6e03ed8b5cae2ad6f0a4761",
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "2864fb67dfb255ce59df7805b99d0e8f7ea85bf5833a366606d1bcf72eb90fa3",
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
-    "warrant/pins.py": "d78433cfaad7c8a3f6646d65160fad59c5e60ab7f698437c1c87586b043a151c",
+    "warrant/pins.py": "84e49ab00a5959abccaefd100b6ea63421141915830ebb52915d7fdfe7f538b6",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
     "warrant/graph.py": "6c812c5c6448ec99ef91d1c85286535280be8c340d6d97fb9a6a97999b011438",
     "warrant/store.py": "66087df6b60f7e0a440ccbafed8d8d4d125b2de9a5b4c0a35e7395e675d210cf",
@@ -189,6 +189,16 @@ def loads(raw):
     if canon(value) != raw:
         raise NotCanonical("bytes are not canonical")
     return value
+
+
+def parse(raw):
+    """The JSON value in someone else's bytes or text: `json.loads`, and ValueError for whatever it cannot read.
+    json.loads also raises RecursionError, on a few hundred kilobytes of `[`: a reader that caught ValueError alone was
+    stopped by them, the merge gate's run among them. Not canonical (`loads` is)."""
+    try:
+        return json.loads(raw)
+    except RecursionError:
+        raise ValueError("JSON nested too deep") from None
 
 
 def _depth(raw):
@@ -868,9 +878,9 @@ tree:
 `warrant drift` (warrant.drift) reads a repository's claims through this, and `warrant verify` (warrant.verify) the
 acceptances behind a package's roots. It reads Git's trees and history and runs nothing of the repository's; the
 paths and commits come from records, so only a full commit id reaches Git and a path is literal."""
-import json
 import subprocess
 
+from . import jcs as C
 from . import shapes as S
 
 FRESH = ("UNCHANGED", "MOVED")
@@ -901,7 +911,7 @@ def resolve_files(files, blobs=None):
     missing or corrupt blob)."""
     if isinstance(files, str) and S.hex64(files) and blobs and files in blobs:
         try:
-            doc = json.loads(blobs[files].decode("utf-8"))
+            doc = C.parse(blobs[files].decode("utf-8"))
             return doc if isinstance(doc, dict) else files
         except (UnicodeDecodeError, ValueError):
             return files

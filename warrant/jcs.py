@@ -144,6 +144,16 @@ def loads(raw):
     return value
 
 
+def parse(raw):
+    """The JSON value in someone else's bytes or text: `json.loads`, and ValueError for whatever it cannot read.
+    json.loads also raises RecursionError, on a few hundred kilobytes of `[`: a reader that caught ValueError alone was
+    stopped by them, the merge gate's run among them. Not canonical (`loads` is)."""
+    try:
+        return json.loads(raw)
+    except RecursionError:
+        raise ValueError("JSON nested too deep") from None
+
+
 def _depth(raw):
     depth = best = 0
     in_str = esc = False

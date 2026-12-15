@@ -53,6 +53,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 import unicodedata
 from pathlib import PurePosixPath
@@ -523,7 +524,7 @@ class Base:
         docs = {}
         for p in self.FILES:
             try:
-                docs[p] = json.loads(files[p])
+                docs[p] = C.parse(files[p])
             except (KeyError, ValueError) as e:
                 raise Refused(f"{p} at the base {commit[:12]}: {type(e).__name__} {e}", "BASE_CONFIG") from None
         self.gate = gate_config(docs[".warrant/merge.json"])
@@ -821,7 +822,7 @@ def _genesis(root, b, head, rep, now, why):
     """[(code, detail)] of a head that brings the first rules@1 version to a base that records none: it must record the
     base's file, and the head's file must be the base's, canonically: the genesis records the rules and changes none."""
     try:
-        same = C.canon(json.loads(files_at(root, head, [RULES_FILE])[RULES_FILE])) == C.canon(b.v3)
+        same = C.canon(C.parse(files_at(root, head, [RULES_FILE])[RULES_FILE])) == C.canon(b.v3)
     except (KeyError, ValueError):
         same = False
     body = {k: v for k, v in rep["_recs"][now]["body"].items() if k != "state"} if now else None
@@ -850,12 +851,12 @@ def rules_reasons(root, b, head, rep, revert=()):
     if why or now is None:
         return [why or ("RULES_UNRECORDED", f"no {RULES} version is in force at the head under the base's rules")]
     try:
-        file = json.loads(files_at(root, head, [RULES_FILE])[RULES_FILE])
-    except (KeyError, ValueError):
-        return [("RULES_PROJECTION", f"{RULES_FILE} at the head cannot be read as JSON")]
+        file = C.canon(C.parse(files_at(root, head, [RULES_FILE])[RULES_FILE]))
+    except (KeyError, ValueError):                  # no JSON, or JSON with no canonical bytes (a float, a lone surrogate)
+        return [("RULES_PROJECTION", f"{RULES_FILE} at the head cannot be read as canonical JSON")]
     body = {k: v for k, v in rep["_recs"][now]["body"].items() if k != "state"}
     out = []
-    if C.canon(body) != C.canon(file):
+    if C.canon(body) != file:
         out.append(("RULES_PROJECTION", f"{RULES_FILE} at the head is not the {RULES} version in force, {now[:12]}: the "
                     "file changed without a version of the rules, or a version names other rules than the file"))
     undone = before in void and now == _yielded(rep, before, void)     # a revert puts the version it succeeded back
@@ -1763,7 +1764,7 @@ class GitHub:
         r = self._run(cmd, input=json.dumps(body).encode() if body is not None else None, capture_output=True, check=False)
         if r.returncode:
             raise Refused(f"gh api {method} {path}: {(r.stderr or b'').decode(errors='replace').strip()[:300]}", "GITHUB")
-        return json.loads(r.stdout or b"null")
+        return C.parse(r.stdout or b"null")
 
     def pulls(self, base):
         return [facts(p) for page in self.api(f"pulls?state=open&base={_branch(base)}&per_page=100", pages=True) for p in page]
@@ -1839,6 +1840,21 @@ def fetch(root, n, remote="origin"):
     return git(root, "rev-parse", "--verify", ref).decode().strip()
 
 
+def _assess_one(root, b, pr, checks, hold, present_):
+    """`assess`, an error of which refuses its pull request (GATE_ERROR) and not the run: anyone may open a pull request,
+    and one whose bytes stop the gate would stop every other's merge. An error is the gate's own defect: the job's log
+    names it as one."""
+    try:
+        return assess(root, b, pr, checks, hold=hold, present=present_)
+    except Exception as e:
+        a = Assessment(pr, b.commit)
+        a.shared.append(("GATE_ERROR", f"#{pr['number']}: the gate could not assess it: {type(e).__name__}"))
+        a.reasons += a.shared
+        print(f"::error::merge gate: #{pr['number']}: {type(e).__name__} while assessing it, a defect of the gate: it is refused",
+              file=sys.stderr)                         # stdout may be the JSON a caller reads (cmd_due)
+        return a
+
+
 def survey(root, b, gh, prs=None, hold=False, remote="origin", present_=False):
     """[Assessment] of the open pull requests into the base branch, each fetched as Git data and assessed against
     the base `b`. Refused BASE_MOVED when the base branch on GitHub is no longer at that commit."""
@@ -1858,7 +1874,7 @@ def survey(root, b, gh, prs=None, hold=False, remote="origin", present_=False):
             a.shared.append(("HEAD_MOVED", f"#{pr['number']} reads {pr['head'][:12]} on GitHub and {got[:40]} fetched"))
             a.reasons += a.shared
         else:
-            a = assess(root, b, pr, gh.checks(pr["head"]), hold=hold, present=present_)
+            a = _assess_one(root, b, pr, gh.checks(pr["head"]), hold, present_)
         out.append(a)
     return out
 
@@ -1874,7 +1890,7 @@ def source_tips(b, gh):
     nothing on a source (it reads none); a declaration it cannot read names none. Read here rather than imported:
     warrant/sources.py is no path of the gate's (R-GATE-CLOSURE)."""
     try:
-        doc = json.loads(files_at(b.root, b.commit, (SOURCES_FILE,)).get(SOURCES_FILE, b"null"))
+        doc = C.parse(files_at(b.root, b.commit, (SOURCES_FILE,)).get(SOURCES_FILE, b"null"))
     except (ValueError, Refused, subprocess.CalledProcessError):
         return {}
     xs = doc.get("sources") if isinstance(doc, dict) else None
