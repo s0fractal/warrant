@@ -41,7 +41,6 @@ from .ots import (
     build_ots_file as build_ots_file,
     encode_varbytes as encode_varbytes,
     encode_varint as encode_varint,
-    upgrade_ots as upgrade_ots,
     verify_ots_proof as verify_ots_proof,
 )
 
@@ -108,6 +107,21 @@ DOES_NOT = ("Offline `.ots` verification confirms the Merkle path from the ancho
 
 def _lineages(rep):
     return {L: lin for L, lin in sorted(rep["lineages"].items()) if lin["schema"] == NAME}
+
+
+def upgrade_ots(digest_hex: str, ots_bytes: bytes, timestamp: bytes) -> bytes:
+    """`ots_bytes` with what its last calendar answers for its pending commitment (`GET /timestamp/<commitment>`, once
+    the calendar's own transaction is in a block) grafted beside that pending attestation; nothing of it is dropped.
+    Refused unless the answer leads the commitment to a Bitcoin attestation the proof had not."""
+    had = verify_ots_proof(digest_hex, ots_bytes)
+    uri = had["pending"][-1]["calendar"].encode("utf-8") if had["pending"] else b""
+    last = bytes([OP_ATTEST]) + TAG_PENDING + encode_varbytes(encode_varbytes(uri))
+    if not had["pending"] or not bytes(ots_bytes).endswith(last):
+        raise ProofError("the proof does not end in a pending attestation: nothing to upgrade")
+    out = bytes(ots_bytes[:-len(last)]) + bytes([OP_FORK]) + last + bytes(timestamp)
+    if len(verify_ots_proof(digest_hex, out)["bitcoin"]) <= len(had["bitcoin"]):
+        raise ProofError("the calendar's answer holds no Bitcoin attestation")
+    return out
 
 
 def head_commit(root):
