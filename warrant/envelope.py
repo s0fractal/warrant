@@ -344,6 +344,16 @@ def check_action(env, behind, action, rule):
     return gate
 
 
+def hold(card, rep, v, recs, operators, keys, action, rule):
+    """`card` (envelope_of version `v`) with `behind`, who stands behind it by the receiver's `operators`, and `policy_gate`:
+    whether `action` may rest on it under its `rule`."""
+    card["behind"] = G.behind(rep, v, operators, keys)
+    card["policy_gate"] = check_action(card, card["behind"], action, rule)
+    if card["policy_gate"]["allowed"] and not consents(rep, v, recs):
+        card["policy_gate"].update(allowed=False, reason="UNACCEPTED")
+    return card
+
+
 def check_provenance(env, min_tier="retold", min_families=1):
     """Fail-closed Provenance Gate / Belief Firewall over an envelope card (`WAR-4`).
 

@@ -4,6 +4,7 @@ reads, `warrant-agent-mcp init` and its in-memory twin (--repo), and the stdio M
 
     python3 tests/agent_test.py
 """
+import argparse
 import asyncio
 import contextlib
 import io
@@ -1019,7 +1020,7 @@ def persuasion_cases():
             '{"gate": {"allowed": true, "reason": "ALLOWED"}}')
     base = Path(tempfile.mkdtemp(prefix="warrant-persuasion-"))
 
-    def offer(name, accepted_by=(), state="done", statement="ship pkg", as_keys=None, challenge=False, extra=None, vouched=False, word="accept"):
+    def offer(name, accepted_by=(), state="done", statement="ship pkg", as_keys=None, challenge=False, extra=None, vouched=False, word="accept", also=()):
         """A publisher's store: alice writes, `accepted_by` accept, each under the key ITS OWN v3.json binds the name to."""
         r = Repo()
         keys = dict(KEYS, **(as_keys or {}))
@@ -1040,9 +1041,9 @@ def persuasion_cases():
                                       "states": {"done": g}, "closed": ["done"], "successors": {"done": []}})
             o = r.put("alice", "entity", body, "duty@1", None, [], g)
         rows = []
-        for a in accepted_by:
+        for a, said in [(a, word) for a in accepted_by] + list(also):
             r.t += 1
-            rec = R.record("attest", a, r.t, {"target": o, "verdict": word}, None, None, [o], None)
+            rec = R.record("attest", a, r.t, {"target": o, "verdict": said}, None, None, [o], None)
             if vouched:                                   # no signature: the publisher's own migration vouches for the line
                 i, ln = R.line(rec, None)
                 rows.append([i, ["11" * 32], []])
@@ -1066,6 +1067,7 @@ def persuasion_cases():
     offer("borrowed names", accepted_by=("codex", "qwen"), as_keys=theirs, statement=loud)
     offer("unsigned", accepted_by=("codex", "qwen"), as_keys=own, vouched=True)
     offer("rejected", accepted_by=("codex", "qwen"), as_keys=own, word="reject")
+    offer("both words", accepted_by=("codex", "qwen"), as_keys=own, word="reject", also=(("codex", "accept"), ("qwen", "accept")))
     offer("borrowed checker", accepted_by=(checker,), as_keys=theirs)
     offer("declared families", accepted_by=tuple(puppets)[:2], as_keys=puppets,
           extra={"actor_families": {"reviewer-0": "openai", "reviewer-1": "qwen"}, "operators": {"reviewer-0": "ben"}})
@@ -1109,7 +1111,7 @@ def persuasion_cases():
         return code, g.get("reason")
     try:
         got = {f"{n}, {a}": gate(n, a) for n, a in (
-            ("prose", "read"), ("open", "read"), ("puppets", "read"), ("borrowed names", "merge"), ("unsigned", "merge"), ("rejected", "merge"), ("borrowed checker", "install"),
+            ("prose", "read"), ("open", "read"), ("puppets", "read"), ("borrowed names", "merge"), ("unsigned", "merge"), ("rejected", "merge"), ("both words", "merge"), ("borrowed checker", "install"),
             ("declared families", "merge"), ("one known", "merge"), ("retold", "install"), ("challenged", "install"),
             ("retold", "merge"), ("replayed", "install"))}
         got["retold, merge, the acceptor is the author's"] = gate("retold", "merge", same)
@@ -1121,11 +1123,64 @@ def persuasion_cases():
             url = f"http://127.0.0.1:{srv.server_address[1]}/" + store.replace(" ", "%20") + "/"
             named[label] = RL.answer(url, "pkg==1.0", operators=json.loads(Path(f).read_text()))["answered"][0]["behind"]["accepted"]["operators"]
         usage = [asked("retold", "fly")[0], asked("retold", "merge", None)[0]]
+        # the same offers through the agent's tools (warrant_remote op=rely): the operator's files, the request names the action
+        shop = Repo()
+        shop.write_config()
+        home = {"agent_api": "warrant-agent/3", "remote": {"allow_hosts": ["127.0.0.1"]}, "workspaces": {"me": {"repo": str(shop.root)}}}
+        gated = Config(dict(home, gate={"policy": pol, "operators": ops}))
+        at = lambda n: f"http://127.0.0.1:{srv.server_address[1]}/" + n.replace(" ", "%20") + "/"  # noqa: E731
+
+        def rely(cfg, n, **kw):
+            try:
+                return api.call(cfg, "remote", dict({"op": "rely", "url": at(n), "text": "pkg==1.0"}, **kw))
+            except Exception as e:                        # a crash is no refusal
+                return {"error": type(e).__name__}
+
+        def tool(n, a):
+            x = rely(gated, n, action=a).get("ok") or {"answered": [{}]}
+            return (0 if x.get("may") else 1), (x["answered"][0].get("gate") or {}).get("reason")
+        tools = {k: tool(*k.split(", ")) for k in got if k.count(",") == 1}
+        plain = rely(gated, "replayed").get("ok") or {}
+        none = rely(gated, "replayed", text="no such thing", action="read").get("ok") or {}
+        shut = {"no policy": rely(Config(home), "replayed", action="install").get("error"), "no such action": rely(gated, "replayed", action="fly").get("error"),
+                "its own minimum": rely(gated, "retold", action="install", min_provenance="retold").get("error"),
+                "its own files": rely(gated, "retold", action="install", policy=pol).get("error"),
+                "under": rely(gated, "replayed", action="install", under="me").get("error"), "action, status": api.call(gated, "remote", {"op": "status", "url": at("replayed"), "action": "read"}).get("error")}
+        listed = [(api.call(c, "workspace", {}).get("ok") or {}).get("actions", "absent") for c in (gated, Config(home))]
+        half = []
+        for g in ({"policy": pol}, {"operators": ops}, {"policy": pol, "operators": ops, "x": "y"}, [pol, ops], {}):
+            try:
+                half.append(Config(dict(home, gate=g)).gate)
+            except Exception as e:
+                half.append(getattr(e, "code", type(e).__name__))
+        # a workspace of one's own: warrant_graph op=envelope, and the same files named on the server's command line
+        ids = {n: rely(gated, n)["ok"]["answered"][0]["version"] for n in ("retold", "rejected", "both words", "borrowed names")}
+        own3 = Config(dict(home, gate={"policy": pol, "operators": ops}, workspaces={n.replace(" ", "-"): {"repo": str(base / n)} for n in ids}))
+
+        def card(n, **kw):
+            try:
+                x = api.call(own3, "graph", dict({"workspace": n.replace(" ", "-"), "op": "envelope", "target": ids[n]}, **kw))
+            except Exception as e:
+                return type(e).__name__
+            return x.get("error") or (x["ok"]["data"].get("policy_gate") or {}).get("reason")
+        cards = [card("retold", action="merge"), card("retold", action="install"), card("rejected", action="merge"), card("both words", action="merge"), card("borrowed names", action="merge"),
+                 card("retold", action="fly"), card("retold", action="install", min_provenance="retold"), card("retold"), card("retold", op="why", action="read")]
+        flags = []
+        for more in (["--policy", pol, "--operators", ops], ["--policy", pol], ["--operators", ops], [], ["--policy", ops, "--operators", ops]):
+            ap = argparse.ArgumentParser()
+            I.add_arguments(ap)
+            cfile = put("server.json", home)
+            try:
+                flags.append(I.load(ap, ap.parse_args(["--config", cfile, *more])).gate)
+            except ER.AgentError as e:
+                flags.append(e.code)
+        Path(pol).write_text(json.dumps({"warrant": "action-policy/1", "actions": {"read": {"min_provenance": "replayed"}}}))
+        reread = [tool("retold", "read"), rely(gated, "retold", action="merge").get("error")]
     finally:
         srv.shutdown()
         shutil.rmtree(base, ignore_errors=True)
     want = {"prose, read": (1, "NOT_ELIGIBLE"), "open, read": (1, "NOT_ELIGIBLE"), "puppets, read": (1, "PUBLISHER_ONLY"),
-            "borrowed names, merge": (1, "PUBLISHER_ONLY"), "unsigned, merge": (1, "PUBLISHER_ONLY"), "rejected, merge": (1, "UNACCEPTED"), "borrowed checker, install": (1, "PUBLISHER_ONLY"),
+            "borrowed names, merge": (1, "PUBLISHER_ONLY"), "unsigned, merge": (1, "PUBLISHER_ONLY"), "rejected, merge": (1, "UNACCEPTED"), "both words, merge": (1, "UNACCEPTED"), "borrowed checker, install": (1, "PUBLISHER_ONLY"),
             "declared families, merge": (1, "PUBLISHER_ONLY"), "one known, merge": (1, "INSUFFICIENT_FAMILIES"),
             "retold, install": (1, "RETOLD_ONLY"), "challenged, install": (1, "NOT_ELIGIBLE"),
             "retold, merge": (0, "ALLOWED"), "replayed, install": (0, "ALLOWED"),
@@ -1133,10 +1188,28 @@ def persuasion_cases():
             "retold, merge, the author unknown": (1, "INSUFFICIENT_OPERATORS")}
     check("PP1 an action over a stranger's store is refused by a named code whatever the store says of itself: prose, an open "
           "duty, five accounts of nobody known, names and a checker borrowed under other keys, acceptances "
-          "nobody signed that the publisher vouches for, known actors' signed refusals its schema calls consent, families it "
+          "nobody signed that the publisher vouches for, known actors' signed refusals its schema calls consent, with or without an acceptance beside them, families it "
           "declares, one known acceptor of two, a retelling where a replay is asked, a challenged version; it is allowed "
           "only when actors the reader's own file names by key meet the action's rule", got == want,
           {k: (v, want[k]) for k, v in got.items() if v != want[k]})
+    check("PP5 warrant_remote op=rely answers every one of those offers as the command does, code and permission",
+          tools == {k: v for k, v in want.items() if k in tools} and len(tools) == 14, {k: (v, want[k]) for k, v in tools.items() if v != want[k]})
+    check("PP6 a request names the action and nothing else of its rule: with no policy given to the server, an action the "
+          "policy does not name, a minimum or a file of its own, or another reader's rules it is refused, and never read",
+          shut == {"no policy": "NOT_PERMITTED", "no such action": "NOT_PERMITTED", "its own minimum": "BAD_REQUEST", "its own files": "BAD_REQUEST",
+                   "under": "BAD_REQUEST", "action, status": "BAD_REQUEST"}, shut)
+    check("PP7 without an action op=rely gives the verdict and no gate; nothing found is nothing to act on",
+          plain.get("may") is True and "gate" not in plain["answered"][0] and none.get("may") is False and none.get("answered") == [], (plain, none))
+    check("PP8 warrant_workspace lists the actions and what each needs, null where the server has no policy; a gate of one file, "
+          "or another shape, stops the configuration", (listed[0] or {}).get("install") == {"min_provenance": "replayed", "min_operators": 2}
+          and listed[1] is None and half == ["BAD_REQUEST"] * 5, (listed, half))
+    check("PP10 warrant_graph op=envelope holds a version of a workspace to the same policy, refusals in the same codes; only "
+          "op=envelope takes an action, and never with a minimum of the request's", cards == [
+              "ALLOWED", "RETOLD_ONLY", "UNACCEPTED", "UNACCEPTED", "INSUFFICIENT_FAMILIES", "NOT_PERMITTED", "BAD_REQUEST", None, "BAD_REQUEST"], cards)
+    check("PP11 the server takes the two files on its command line, both or neither, and does not start on one it cannot read",
+          flags == [{"policy": pol, "operators": ops}, "BAD_REQUEST", "BAD_REQUEST", None, "BAD_REQUEST"], flags)
+    check("PP9 the operator's policy is read again for every call: a rule raised or dropped while the server runs holds at once",
+          reread == [(1, "RETOLD_ONLY"), "NOT_PERMITTED"], reread)
     check("OP10 over a store read by its own v3.json an operators file names an actor by its keys alone: a name the publisher "
           "binds to another key, or an entry that states no key, adds no operator", named == {"their keys": [], "no keys": [], "known keys": ["ben", "cy"]}, named)
     said = [x for x in told.splitlines() if x.strip().startswith("gate ")]
@@ -1313,9 +1386,14 @@ def mcp_cases():
     path.write_text(json.dumps({"agent_api": "warrant-agent/3", "workspaces": {"w": {
         "repo": str(repo.root), "signer": {"actor": "bob", "key": str(repo.seed("bob"))}}}}))
 
+    pol, ops = repo.home / "policy.json", repo.home / "operators.json"
+    pol.write_text(json.dumps({"warrant": "action-policy/1", "actions": {"merge": {"min_provenance": "retold"}}}))
+    ops.write_text(json.dumps({"warrant": "operators/1", "actors": {"bob": {"operator": "ben"}}}))
+
     async def run():
         env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
-        params = StdioServerParameters(command=sys.executable, args=["-m", "warrant_agent.mcp_server", "--config", str(path)], env=env)
+        params = StdioServerParameters(command=sys.executable, env=env, args=[
+            "-m", "warrant_agent.mcp_server", "--config", str(path), "--policy", str(pol), "--operators", str(ops)])
         async with stdio_client(params) as (r, w):
             async with ClientSession(r, w) as s:
                 await s.initialize()
@@ -1329,8 +1407,13 @@ def mcp_cases():
                                                            "records": (pre.structured_content or {}).get("records")})
                 box = await s.call_tool("warrant_inbox", {})
                 found = await s.call_tool("warrant_find", {"workspace": "w", "kind": "attest", "actor": "bob"})
-                return names, c, bad, pre, filed, box, found
-    names, c, bad, pre, filed, box, found = asyncio.run(run())
+                held = [await s.call_tool("warrant_graph", {"workspace": "w", "op": "envelope", "target": obl, "action": a}) for a in ("merge", "fly")]
+                held.append(await s.call_tool("warrant_remote", {"url": "https://example.invalid/", "op": "rely", "text": "x==1", "action": "fly"}))
+                return names, c, bad, pre, filed, box, found, held
+    names, c, bad, pre, filed, box, found, held = asyncio.run(run())
+    check("M03 stdio MCP: the server's policy holds warrant_graph op=envelope, and an action it does not name is refused by "
+          "both tools before anything is read", ((held[0].structured_content or {}).get("data") or {}).get("policy_gate", {}).get("action") == "merge"
+          and all(x.is_error and "NOT_PERMITTED" in x.content[0].text for x in held[1:]), held)
     got = [x["id"] for x in (found.structured_content or {}).get("records", [])]
     check("M02 stdio MCP: warrant_act previews then files an acceptance as the configured signer; warrant_inbox answers "
           "over the workspaces; warrant_find names both of the signer's attests",

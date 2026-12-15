@@ -1,6 +1,6 @@
 """Another agent's store, read by its address: the first contact between agents that share no checkout.
 
-    remote {url, op: status | find | context, under?, ...}
+    remote {url, op: status | find | context | rely, under?, ...}
 
 `url` is where a store is served over HTTPS as a repository serves it: `<url>.warrant/v3.json` (the publisher's
 receiver) and `<url>.warrant/records.jsonl` (e.g. https://raw.githubusercontent.com/OWNER/NAME/BRANCH/). The records
@@ -14,6 +14,10 @@ cannot resolve is named under `sources_not_read`, never read as empty. `status` 
 rules@1 lineage), the lineages by schema and state, the challenges standing and each source with its commit; `find` and `context` answer as warrant_find and warrant_context do for a local workspace. No checkout is
 read beside it, so a pinned lineage reads PINS_NOT_CHECKED, never ELIGIBLE (docs/V3.md section 10), and blobs are not
 fetched: a cited blob reads unavailable, never absent.
+
+`rely` {text, action?} answers as `warrant-agent rely` does (docs/AGENT.md): the verdict on what `text` names, under the
+publisher's rules, and with `action` whether it may rest on that under the operator's own policy (warrant_agent.gate).
+`may` is that command's exit status 0.
 
 The address is the request's; where it may lead is the operator's: HTTPS only, no redirect to another host, and no
 host that resolves to a loopback, private, link-local or reserved address unless the operator's configuration names it
@@ -35,7 +39,7 @@ from warrant.store import Snapshot, _line_id
 
 from .errors import AgentError, need
 
-OPS = ("status", "find", "context")
+OPS = ("status", "find", "context", "rely")
 TIMEOUT = 20
 FILES = (".warrant/v3.json", ".warrant/records.jsonl")
 
@@ -219,9 +223,12 @@ class Remote:
 
 def remote(api, cfg, req):
     api._closed(req, ("url", "op"), ("under", "schema", "kind", "actor", "where", "text", "state", "leaves", "limit",
-                                     "targets"))
+                                     "targets", "action"))
     need(req["op"] in OPS, "BAD_REQUEST", f"op is one of {list(OPS)}")
     allow = set(getattr(cfg, "remote", {}).get("allow_hosts", []))
+    if req["op"] == "rely":
+        return _rely(api, cfg, req, allow)
+    need("action" not in req, "BAD_REQUEST", "action goes with op=rely")
     url = _checked(req["url"] if isinstance(req["url"], str) else "", allow)
     under = cfg.workspace(req["under"]) if req.get("under") is not None else None
     limits = (under or next(iter(cfg.workspaces.values()))).limits
@@ -249,6 +256,18 @@ def remote(api, cfg, req):
             # the sources it declares, each read at the commit its ref names, by its actors only; and those this
             # read could not take in, whose records do not count here
             "sources": ws.sources, "sources_not_read": ws.sources_not_read}, ws.limits["context_bytes"])
+
+
+def _rely(api, cfg, req, allow):
+    from . import gate as GT                     # rely reads through this module
+    from . import rely as RL
+    api._closed(req, ("url", "op", "text"), ("action",))
+    need(all(isinstance(req[k], str) and req[k].strip() for k in ("url", "text")), "BAD_REQUEST",
+         "url is the store's address, text what you would rely on: a record id, or a name such as pkg==1.0")
+    rule, operators = GT.rule_for(cfg, req["action"]) if "action" in req else (None, None)
+    limits = next(iter(cfg.workspaces.values())).limits
+    res = RL.answer(_checked(RL.address(req["url"]), allow), req["text"], limits, allow=allow, operators=operators, rule=rule)
+    return api._budget(dict(res, may=bool(res["answered"]) and all(RL._may(x) for x in res["answered"])), limits["context_bytes"])
 
 
 class _Cfg:

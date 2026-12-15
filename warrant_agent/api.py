@@ -53,6 +53,7 @@ from warrant import verify as V
 from warrant.store import Inadmissible, Refused, Snapshot
 
 from . import AGENT_API, adapter_id
+from . import gate as GT
 from . import glossary as GL
 from . import remote as RM_
 from . import whatif as WI
@@ -145,7 +146,8 @@ def workspace(cfg, req):
                     "operations": sorted(set(ws.operations) | {"workspace", "explain"}),
                     "roles": sorted(r for r, a in profile["roles"].items() if ws.signer and ws.signer[0] in a),
                     "schemas": rep["schemas"], "lineages": dict(sorted(counts.items())), **_header(rep)})
-    return {"workspaces": out}
+    gate = getattr(cfg, "gate", None)
+    return {"workspaces": out, "actions": GT.rules(gate)[0] if gate else None}
 
 
 def context(cfg, req):
@@ -207,14 +209,17 @@ def read(cfg, req):
 
 
 def graph(cfg, req):
-    _closed(req, ("workspace", "op"), ("target", "actor", "range", "format", "min_provenance", "min_families"))
+    _closed(req, ("workspace", "op"), ("target", "actor", "range", "format", "min_provenance", "min_families", "action"))
     ws = cfg.workspace(req["workspace"])
     ws.permit("graph")
     op = req["op"]
     need(isinstance(op, str) and op in GRAPH_OPS, "BAD_REQUEST", f"op is one of {list(GRAPH_OPS)}")
     if op in ("impact", "delta"):
         return _graph_range(ws, op, req.get("range"))
-    snap, view, _, profile = _assess(ws)
+    need("action" not in req or op == "envelope" and not {"min_provenance", "min_families"} & set(req), "BAD_REQUEST",
+         "action goes with op=envelope, and the operator's policy says its minimums")
+    rule, operators = GT.rule_for(cfg, req["action"]) if "action" in req else (None, None)
+    snap, view, trust, profile = _assess(ws)
     rep = _report(ws, view)
     if op in ("around", "path", "why", "grounded"):
         i = _resolve(snap, req.get("target"))
@@ -232,6 +237,9 @@ def graph(cfg, req):
                  "BAD_REQUEST", "min_families is an integer >= 1")
         data = EV.envelope_of(rep, i, view.recs, profile, ws.repo, view.basis)
         query = {"op": op, "target": i}
+        if rule is not None:
+            EV.hold(data, rep, i, view.recs, operators, trust["keys"], *rule)
+            query["action"] = rule[0]
         if min_prov is not None or min_fam is not None:
             data["policy_gate"] = EV.check_provenance(data, min_prov or EV._RETOLD, min_fam or 1)
             if min_prov is not None:

@@ -65,6 +65,7 @@ import re
 import sys
 
 from . import api
+from . import gate as GT
 from . import remote as RM
 from .config import DEFAULT_LIMITS
 from warrant import anchor as AN
@@ -608,18 +609,6 @@ def _local_hint(text):
         )
 
 
-def _own(path, flag, problem):
-    """The reader's own file named by `flag`, of the shape `problem` finds none in, or AgentError."""
-    try:
-        doc = V.read_json(Path(path).read_bytes())   # NOSONAR S8707: the reader's own file, named on its command line
-        why = problem(doc)
-    except (OSError, V.Refusal) as e:
-        why = type(e).__name__
-    if why:
-        raise AgentError("BAD_REQUEST", f"{flag} {path}: {why}")
-    return doc
-
-
 def _rule(a):
     """(action, its rule) the command line names, or None."""
     if a.policy is None and a.action is None:
@@ -627,7 +616,7 @@ def _rule(a):
     if a.policy is None or a.action is None or a.operators is None:
         raise AgentError("BAD_REQUEST", "--policy FILE, --action NAME and --operators FILE go together: the policy counts "
                          "operators and families by your own operators file")
-    actions = _own(a.policy, "--policy", EV.policy_problem)["actions"]
+    actions = GT.own(a.policy, "--policy", EV.policy_problem)["actions"]
     if a.action not in actions:
         raise AgentError("BAD_REQUEST", f"--policy {a.policy} names no action {a.action!r}: {', '.join(sorted(actions))}")
     return a.action, actions[a.action]
@@ -657,7 +646,7 @@ def main(argv=None):
     ap.add_argument("--action", metavar="NAME", help="the action of --policy you are about to take: refused (exit 1) unless its rule is met")
     a = ap.parse_args(argv)
     try:
-        operators = None if a.operators is None else _own(a.operators, "--operators", G.operators_problem)
+        operators = None if a.operators is None else GT.own(a.operators, "--operators", G.operators_problem)
         rule = _rule(a)
         if a.selection:
             if a.what is not None or a.releases is not None or rule is not None:
