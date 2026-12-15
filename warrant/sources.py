@@ -16,11 +16,11 @@ Why: an actor that files many machine verdicts (the claims checker's acceptances
 in its own store, with no pull request per verdict and no growth of the repository's store; the repository reads them
 where they are (owner, 2026-11-17: models as stores of their own judgments, read through one multi-store graph). The
 declaration is its own file, not the rules (v3.json): a source changes no trust and no role."""
-import json
 import re
 import subprocess
 from pathlib import Path
 
+from . import jcs as C
 from . import shapes as S
 from . import subscriptions as SUB
 from .store import Snapshot, read_inside
@@ -87,7 +87,7 @@ def _ancestor(root, old, new):
 
 def _actor(line):
     try:
-        return json.loads(line)["record"]["actor"]
+        return C.parse(line)["record"]["actor"]
     except (ValueError, KeyError, TypeError):
         return None
 
@@ -162,6 +162,6 @@ def config_doc(root):
     if not (dot / "sources.json").exists():
         return {}
     try:
-        return json.loads(read_inside(dot / "sources.json", dot))      # never through a link out of the store
+        return C.parse(read_inside(dot / "sources.json", dot))      # never through a link out of the store
     except ValueError as e:
         raise ValueError(f".warrant/sources.json is not JSON: {e}") from None

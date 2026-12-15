@@ -46,6 +46,22 @@ Fixed:
 
 Also:
 
+- **One pull request cannot stop the merge gate.** A head whose `.warrant/v3.json` nested past the recursion limit, or
+  held a float or a lone surrogate, raised an error no one caught, and the gate's whole run ended with it: no other pull
+  request was read, and anyone can open one. Such a file is now refused as any unreadable one is (`RULES_PROJECTION`),
+  and an error nobody foresaw refuses its own pull request (`GATE_ERROR`) and is named in the job's log. RC30, RC31.
+- The other readers of JSON someone else wrote (a store's lines served over HTTPS, a source's, an acceptance's `files`,
+  a pull request's records) stopped on the same nesting; they read it through `jcs.parse` now, and a check keeps
+  `json.loads` out of those modules. FJ1, FJ2.
+- **Operators and model families behind an answer** (roadmap WAR-2). `warrant verify` (and the single file
+  `warrant_verify.py`) and `warrant-agent rely` take `--operators FILE`, the receiver's own `operators/1`: whose account
+  each actor is and its model family. Each root then has `behind`: who accepted it and who reproduced a challenge on it,
+  by distinct operators and families. Two accounts of one operator are one; an actor the file does not name is listed
+  apart and adds none; acceptances by the author's own operator alone are named so. Without the flag no answer changes,
+  and with it neither `rely` nor the exit status does (docs/VERIFY.md). OP1 to OP7.
+- `warrant verify` exits 2, not 3, on a trust or a profile with a lone surrogate in a name: it is the receiver's file
+  that cannot be read, not an error of the verifier. OP8.
+
 - **Canaries in the witness ledger** (roadmap WAR-3). An author may plant a version with a known flaw: it commits to the
   flaw by the hash of an opening (`warrant.graph.opening`: the version's body, the flaw, a salt) in a record filed before
   the version, and reveals the opening with a challenge once the verdicts are in. `warrant.graph.ledger` then charges each

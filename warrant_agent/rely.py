@@ -41,7 +41,11 @@ Each answered lineage also reports `reliance_basis`, the strongest of these that
     checker  a code-hashed checker (`checker sha256:<64 hex>`) accepted it: a replay ran where that checker ran,
              not here; this reader replayed nothing
     retold   accepted only by other, non-checker actor(s)
-    none     not standing (WAITING, DO NOT RELY, SUPERSEDED, NOT A VERSION), broken anchor, or no counted acceptor"""
+    none     not standing (WAITING, DO NOT RELY, SUPERSEDED, NOT A VERSION), broken anchor, or no counted acceptor
+
+With `--operators FILE` (your own operators/1: whose account each actor is and its model family, docs/VERIFY.md) each
+answered lineage also has `behind`: the distinct operators and families that accepted the version, two accounts of one
+operator counted once, and the actors your file does not name. It changes no verdict."""
 import argparse
 import json
 from pathlib import Path
@@ -54,6 +58,7 @@ from .config import DEFAULT_LIMITS
 from warrant import anchor as AN
 from warrant import graph as G
 from warrant import shapes as S
+from warrant import verify as V
 
 from .errors import AgentError
 
@@ -415,6 +420,9 @@ def _ask(o, what, as_actor=None):
     targets = _targets(rep, ids, roots, is_id(what.strip().lower()))
     caps = api.context(RM._Cfg(ws), {"workspace": "remote", "targets": sorted(set(targets))[:64]})["targets"] if targets else {}
     answered = [_row(t, caps.get(t) or {}, o["closed"], as_actor=as_actor) for t in targets]
+    if o.get("operators") is not None:
+        answered = [dict(x, behind=G.behind(rep, x["version"], o["operators"]) if x["version"] in rep["versions"] else None)
+                    for x in answered]
     why = _broken(rows)
     if why:
         answered = [dict(x, verdict="DO NOT RELY", reliance_basis="none", why=why) for x in answered]
@@ -425,9 +433,9 @@ def _ask(o, what, as_actor=None):
                       "sources_not_read": ws.sources_not_read, "rules": "the publisher's own (.warrant/v3.json)"}}
 
 
-def answer(url, what, limits=None, anchors=(), allow=frozenset(), as_actor=None):
+def answer(url, what, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None):
     """`_ask` of one question over the store at `url`."""
-    return _ask(_open(url, limits, anchors, allow), what, as_actor=as_actor)
+    return _ask(dict(_open(url, limits, anchors, allow), operators=operators), what, as_actor=as_actor)
 
 
 RELEASE = re.compile(r"(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?\Z")
@@ -446,11 +454,11 @@ def release_key(version):
     return (tuple(nums), {"a": 0, "b": 1, "rc": 2, None: 3}[m[2]], int(m[3] or 0))
 
 
-def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=None):
+def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None):
     """{address, package, store, latest, releases: [...]}: `_ask` of every ref `PACKAGE==VERSION` the store's entities
     name exactly, newest first; `latest` is the newest of them. Read once (the published page, site/releases.txt, is
     this over the store at one commit)."""
-    o = _open(url, limits, anchors, allow)
+    o = dict(_open(url, limits, anchors, allow), operators=operators)
     head = package + "=="
     refs = {n for r in o["view"].recs.values() if r.get("kind") == "entity" and isinstance(r.get("body"), dict)
             for n in _names(r["body"]) if n.startswith(head) and release_key(n[len(head):]) is not None}
@@ -512,6 +520,8 @@ def _lines(x):
                    + (f"; accepted by {', '.join(x['accepted_by'])}" if x["accepted_by"] else "")
                    + (f"; basis: {x['reliance_basis']}" if x.get("reliance_basis") else "")
                    + ("" if x["grounded"] in (None, True) else "; NOT grounded: something it rests on does not stand"))
+    if x.get("behind"):
+        out += [f"  {line}" for said in G.behind_text(x["behind"]) for line in said]
     if x["challenges"]:
         out.append(f"  challenges on this version: {', '.join(c[:12] for c in x['challenges'])}")
     return out
@@ -559,6 +569,18 @@ def _local_hint(text):
         )
 
 
+def _operators(path):
+    """The reader's own operators/1 file, or AgentError."""
+    try:
+        doc = V.read_json(Path(path).read_bytes())   # NOSONAR S8707: the reader's own file, named on its command line
+        why = G.operators_problem(doc)
+    except (OSError, V.Refusal) as e:
+        why = type(e).__name__
+    if why:
+        raise AgentError("BAD_REQUEST", f"--operators {path}: {why}")
+    return doc
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="warrant-agent rely", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -573,8 +595,10 @@ def main(argv=None):
                     help="a store you chose that anchors this one (repeat); the publisher's v3.json `anchors` are read too")
     ap.add_argument("--as", dest="as_actor", metavar="ACTOR",
                     help="your actor name under the publisher's .warrant/v3.json trust bindings (marks standing records that name authored or accepted as basis=own)")
+    ap.add_argument("--operators", metavar="FILE", help="your operators/1 file: name the operators and model families behind each answer")
     a = ap.parse_args(argv)
     try:
+        operators = None if a.operators is None else _operators(a.operators)
         if a.selection:
             if a.what is not None or a.releases is not None:
                 ap.error("--selection takes only ADDRESS")
@@ -599,12 +623,12 @@ def main(argv=None):
         _local_hint(a.address)
         url = RM._checked(address(a.address), set())
         if a.releases:
-            res = releases(url, a.releases, anchors=a.anchor, as_actor=a.as_actor)
+            res = releases(url, a.releases, anchors=a.anchor, as_actor=a.as_actor, operators=operators)
             sys.stdout.write(json.dumps(res, sort_keys=True, indent=1, ensure_ascii=False) + "\n" if a.json
                              else releases_text(res, a.address))
             top = res["releases"][0]["answered"] if res["releases"] else []
             return 0 if top and all(x["verdict"].startswith("RELY") for x in top) else (1 if top else 2)
-        res = answer(url, a.what, anchors=a.anchor, as_actor=a.as_actor)
+        res = answer(url, a.what, anchors=a.anchor, as_actor=a.as_actor, operators=operators)
     except AgentError as e:
         sys.stdout.write(json.dumps(e.to_json(), sort_keys=True) + "\n")
         return 2

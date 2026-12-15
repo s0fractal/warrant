@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from unittest import mock
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -837,8 +838,26 @@ def rely_cases():
                "nothing": word("no such thing"), "address": RL.address("github.com/o/n"),
                "branch": RL.address("https://github.com/o/n/tree/dev"), "done": RL.answer(url, "pkg==1.0")["answered"][0],
                "releases": RL.releases(url, "pkg")}
+        vf = r.root / "operators.json"
+        vf.write_text(json.dumps({"warrant": "operators/1", "actors": {"alice": {"operator": "ann"}, "bob": {"operator": "ann", "family": "qwen"}}}))
+        told = []
+        with mock.patch.object(RL.RM, "_checked", lambda u, *_a, **_k: u):
+            for more in (["--json"], []):
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    told.append((RL.main([url, "pkg==1.0", "--operators", str(vf), *more]), buf.getvalue()))
+            vf.write_text("{}")
+            with contextlib.redirect_stdout(io.StringIO()):
+                refused = RL.main([url, "pkg==1.0", "--operators", str(vf)])
     finally:
         srv.shutdown()
+    row = json.loads(told[0][1])["answered"][0]
+    held = (row.get("behind") or {}).get("accepted") or {}
+    check("OP7 `rely --operators FILE` names the operators and families behind the answer by the reader's own file, says when "
+          "they are the author's own, changes no verdict, and refuses a file of another shape",
+          told[0][0] == 0 and row["verdict"] == "RELY" and held.get("operators") == ["ann"]
+          and held.get("families") == ["qwen"] and "behind" not in got["done"]
+          and "its author's own (ann)" in told[1][1] and refused == 2, (told, refused))
     ch = got["challenged by id"][0] if got["challenged by id"] else {}
     check("A53 `warrant-agent rely` answers from an address: a duty done and accepted RELY (who accepted it named), an "
           "open one NOT DONE, a goal by its key NOT DONE, a challenged closure named by id DO NOT RELY with its challenge, a "

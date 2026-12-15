@@ -13,6 +13,7 @@ call the same ones. Every state shown is the report's, never recomputed.
   ledger(rep, recs, blobs) the witness ledger: per actor, acceptances later refuted, challenges that replayed, canaries
                            accepted and caught
   canaries(rep, recs, blobs)   versions planted with a flaw committed to before they were filed, once revealed
+  behind(rep, v, named)    who stands behind a version: the operators and model families the receiver's operators/1 names
   identity(rep, snap)      the store's identity: the root of its one self-signed rules@1 lineage, or why it has none
   grounded(rep, id, recs)  whether a version stands on ground: it, and every entity version it rests on by `refs`
                            and `requires`, transitively, is the effective version of an ELIGIBLE lineage
@@ -270,6 +271,58 @@ def impact(rep0, rep1):
         out.append({"lineage": L, "schema": lin["schema"], "state": lin["state"], "reliance": lin["reliance"],
                     "gone": L not in rep1["lineages"], "rests_on_it": rests, "complete": w["complete"]})
     return {"delta": d, "lineages": out}
+
+
+OPERATORS = "operators/1"
+
+
+def operators_problem(doc):
+    """None when `doc` is an operators/1: the receiver's own word on whose account each actor is and what model family it
+    runs, {"warrant": "operators/1", "actors": {ACTOR: {"operator": NAME, "family"?: NAME}}}; else why not. It is the
+    receiver's as its profile is: a store that says its accounts are many people proves nothing by saying it."""
+    ok = isinstance(doc, dict) and set(doc) == {"warrant", "actors"} and doc["warrant"] == OPERATORS and isinstance(doc["actors"], dict) \
+        and all(S.is_actor(a) and isinstance(x, dict) and {"operator"} <= set(x) <= {"operator", "family"}
+                and all(S.is_actor(n) for n in x.values()) for a, x in doc["actors"].items())
+    try:
+        C.canon(doc if ok else None)                 # a lone surrogate in a name has no canonical bytes, so no digest
+    except C.NotCanonical:
+        ok = False
+    return None if ok else "operators is {warrant: operators/1, actors: {actor: {operator: name, family?: name}}}"
+
+
+def behind(rep, v, named):
+    """Who stands behind version `v`, counted by whose accounts they are: {"author": a tally of its author, "accepted":
+    of the actors its guard counted, "reproduced": {challenge on it: of the replayers that reproduced it there}}. A
+    tally is {"actors", "operators", "families", "unnamed"}: the actors, the distinct operators and families `named`
+    gives them, and the actors it does not name. Two accounts of one operator are one operator; an unnamed actor is
+    added to neither list, since nothing says it is apart from the others. It grants nothing and changes no reliance."""
+    who = named["actors"]
+
+    def tally(actors):
+        known = [who[a] for a in actors if a in who]
+        return {"actors": sorted(set(actors)), "operators": sorted({x["operator"] for x in known}),
+                "families": sorted({x["family"] for x in known if "family" in x}),
+                "unnamed": sorted({a for a in actors if a not in who})}
+    author = next((n[3] for n in rep["graph"]["nodes"] if n[0] == v), None)
+    return {"author": tally([author] if author is not None else []),
+            "accepted": tally((rep["versions"].get(v) or {}).get("accepted_by") or []),
+            "reproduced": {c: tally([a for on, w, a in x["replays"] if on == v and w == "reproduces"])
+                           for c, x in sorted(rep["challenges"].items()) if x["target"] == v}}
+
+
+def behind_text(b):
+    """A tally of acceptances in words, and what it does not show: ([known], [not known])."""
+    t, own = b["accepted"], b["author"]["operators"]
+    if not t["actors"]:
+        return [], ["accepted by nobody"]
+    n = len(t["operators"])
+    yes = [f"accepted by {len(t['actors'])} actor(s) of {n} operator(s) ({', '.join(t['operators'])})"
+           + (f" and {len(t['families'])} model family(ies) ({', '.join(t['families'])})" if t["families"] else "")] if n else []
+    no = [f"{', '.join(t['unnamed'])} accepted it and your operators file names no operator for "
+          f"{'it' if len(t['unnamed']) == 1 else 'them'}: not counted as a separate operator"] if t["unnamed"] else []
+    if n and set(t["operators"]) <= set(own):
+        no.append(f"every operator known to have accepted it is its author's own ({own[0]})")
+    return yes, no
 
 
 CANARY = "canary/1"

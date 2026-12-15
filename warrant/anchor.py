@@ -34,6 +34,7 @@ from pathlib import Path
 
 from . import engine as E
 from . import graph as G
+from . import jcs as C
 from . import merkle as M
 from . import records as R
 from . import shapes as S
@@ -57,7 +58,7 @@ def read(of, commit=None):
     commit = commit or git(of, "rev-parse", "HEAD").strip()
     snap = at_commit(of, commit)
     try:
-        doc = json.loads(git(of, "show", f"{commit}:.warrant/v3.json"))
+        doc = C.parse(git(of, "show", f"{commit}:.warrant/v3.json"))
     except Exception:
         raise Failed("ANCHOR_CONFIG", f".warrant/v3.json cannot be read at {commit[:12]}") from None
     return (commit, snap, *identity_of(snap, doc), doc["trust"])
@@ -247,7 +248,7 @@ def export_bundle(repo, of_identity=None):
     lines_out = [
         raw.decode("utf-8").rstrip("\n")
         for raw in snap.raw
-        if R.rid(json.loads(raw)["record"]) in wanted_ids
+        if R.rid(C.parse(raw)["record"]) in wanted_ids
     ]
     return {
         "warrant": ANCHOR_BUNDLE,

@@ -2579,6 +2579,36 @@ def ledger_cases():
           partial[1] and full[1], (partial[0], full[0]))
 
 
+def foreign_json_cases():
+    """Readers of someone else's JSON (found on 2026-12-15 while re-reading #692 and #694): json.loads raises
+    RecursionError on deep nesting, which a reader that catches ValueError does not catch."""
+    import hashlib
+    from warrant import jcs as C
+    from warrant import pins as P
+    from warrant import resolve as RS
+    from warrant import sources as SR
+    from warrant_agent import changes as CH
+    from warrant_agent import remote as RMT
+    deep = b"[" * 200000 + b"]" * 200000
+    h = hashlib.sha256(deep).hexdigest()
+
+    def said(f):
+        try:
+            return f()
+        except Exception as e:
+            return type(e).__name__
+    got = {"parse": said(lambda: C.parse(deep)), "an acceptance's files": said(lambda: P.resolve_files(h, {h: deep})),
+           "a served store's lines": said(lambda: RMT._maps([deep])), "their actor": said(lambda: RMT._actor(deep)),
+           "a source's line": said(lambda: SR._actor(deep)), "a changed line": said(lambda: CH._rid(deep))}
+    check("FJ1 JSON nested past any limit in what another wrote (an acceptance's files, a store's lines served over HTTPS, "
+          "a source's) is read as what cannot be read, as malformed JSON is, and stops no reader",
+          got == {"parse": "ValueError", "an acceptance's files": h, "a served store's lines": [], "their actor": None,
+                  "a source's line": None, "a changed line": None}, got)
+    mods = [P, RS, SR, CH, RMT] + [__import__(f"warrant.{n}", fromlist=[n]) for n in ("anchor", "gate", "graph", "roadmap")]
+    raw = [m.__name__ for m in mods if "json.loads(" in Path(m.__file__).read_text()]
+    check("FJ2 the modules that read others' JSON read it through jcs.parse or jcs.loads alone: no json.loads in them", raw == [], raw)
+
+
 def canary_cases():
     """Canaries in the witness ledger (roadmap WAR-3, 4b77843dd4a6): a flaw committed to by hash before the version that
     carries it is filed, revealed after the verdicts."""
@@ -4361,6 +4391,7 @@ if __name__ == "__main__":
         differential_cases,
         ledger_cases,
         canary_cases,
+        foreign_json_cases,
         grounded_cases,
         identity_cases,
         observer_cases,

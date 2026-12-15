@@ -172,7 +172,7 @@ def _assess_package(raw, receiver, asked, trust, profile, as_of, limit):
         return None, None, None, _refused(Refusal("LIMITS", str(e)), receiver, asked)
 
 
-def _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witness, extends, anchors):
+def _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witness, extends, anchors, operators=None):
     if witness is not None:
         ans["absence"] = absence(witness, snap, rep, asked["roots"], trust, profile, extends)
         ans["rely"] = ans["rely"] and ans["absence"]["holds"]
@@ -184,17 +184,26 @@ def _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witnes
         anc = _check_anchors(anchors, snap, view, rep, trust, profile, limit)
         ans["anchors"] = anc
         ans["rely"] = ans["rely"] and anc["holds"]
-    if witness is not None or pa is not None or anchors:
+    if operators is not None:
+        ans["receiver"]["operators"] = C.doc_id(operators)
+        for i, r in ans["roots"].items():
+            r["behind"] = G.behind(rep, i, operators) if i in rep["versions"] else None
+    if witness is not None or pa is not None or anchors or operators is not None:
         ans["established"], ans["not_established"] = _sentences(ans)
 
 
-def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX_BYTES, witness=None, extends=None, anchors=()):
+def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX_BYTES, witness=None, extends=None, anchors=(),
+           operators=None):
     """The answer (a JSON object, module docstring) for the bytes of a package file. `require`: the roots the receiver
-    asks about (none: the package's own); `checkout`: what read_checkout gave, or None."""
-    for why in (E.trust_problem(trust), E.profile_problem(profile)):
+    asks about (none: the package's own); `checkout`: what read_checkout gave, or None; `operators`: the receiver's
+    operators/1 (graph.operators_problem), by which each root's `behind` is counted."""
+    for why in (E.trust_problem(trust), E.profile_problem(profile), None if operators is None else G.operators_problem(operators)):
         if why:
             raise Usage(why)
-    receiver = {"trust": C.doc_id(trust), "profile": C.doc_id(profile), "as_of": as_of}
+    try:
+        receiver = {"trust": C.doc_id(trust), "profile": C.doc_id(profile), "as_of": as_of}
+    except C.NotCanonical as e:                          # a lone surrogate in a name: the receiver's file, not our error
+        raise Usage(f"the trust or the profile has no canonical bytes: {e}") from None
     asked = {"by": "receiver" if require else "package", "roots": sorted(set(require))}
     pkg, snap, view, refused = _assess_package(raw, receiver, asked, trust, profile, as_of, limit)
     if refused is not None:
@@ -203,7 +212,7 @@ def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX
         asked["roots"] = sorted(set(pkg["roots"]))
     rep = view.report()
     ans = _answer(snap, view, rep, dict(receiver, as_of=view.as_of), asked, checkout)
-    _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witness, extends, anchors)
+    _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witness, extends, anchors, operators)
     return ans
 
 
@@ -740,6 +749,9 @@ def _root_sentences(i, r, tree, asked_tree, yes, no):
             no.append(f"pins: {s}: the acceptance {who} names {files}; "
                       + ("git is not available here" if asked_tree else "no checkout was given")
                       + ", so whether they are still those bytes is not checked")
+    if r.get("behind"):
+        for said, out in zip(G.behind_text(r["behind"]), (yes, no)):
+            out += [f"behind: {s}: {x}" for x in said]
     if asked_tree and lin and pins["verdict"] == "NONE":
         no.append(f"pins: {s}: no acceptance behind it names files: nothing ties it to your tree")
     if r["rely"]:
@@ -821,6 +833,8 @@ def _run(argv, prog):
     ap.add_argument("--extends", help="with --witness: a snapshot id accepted before; the one used must descend from it")
     ap.add_argument("--anchor", action="append", default=[],
                     help="an anchor/1 or package/3 file holding anchor@1 lineages of this store (repeatable)")
+    ap.add_argument("--operators", help="your operators/1 file: whose account each actor is and its model family; each root is "
+                                     "then answered with the operators and families behind it")
     a = ap.parse_args(argv)
     if a.extends is not None and (a.witness is None or not S.hex64(a.extends)):
         raise Usage("--extends names a snapshot id (64 lowercase hex digits), with --witness")
@@ -837,7 +851,7 @@ def _run(argv, prog):
     wit = None if a.witness is None else _own(a.witness, "--witness")
     anc = [_own(p, "--anchor") for p in a.anchor]
     ans = verify(raw, trust, profile, a.as_of, a.require, None if a.checkout is None else read_checkout(a.checkout), a.max_bytes,
-                 wit, a.extends, anc)
+                 wit, a.extends, anc, None if a.operators is None else _own(a.operators, "--operators"))
     line = C.canon(ans) + b"\n"
     out = getattr(sys.stdout, "buffer", None)            # the bytes, whatever encoding the terminal has
     if out is None:
