@@ -676,11 +676,13 @@ def main(argv=None):
                 raise Refused(str(e)) from None
             out = {"store": a.store if a.store is not None else store, "voices": True}
         elif a.cmd == "init":
+            from . import entry as EN
             store = store_dir(a)
+            if Path(store).name == ".warrant" and not a.no_mcp:
+                EN.mcp_doc(Path(store).parent)                             # refused before anything is written
             Store(store).init()
             out = {"store": a.store if a.store is not None else store}     # as named, else where it went
             if Path(store).name == ".warrant":                             # a repository's store: what the next agent reads
-                from . import entry as EN
                 root = Path(store).parent
                 wrote = EN.receiver(root) + ([] if a.no_entry else EN.agents(root)) + ([] if a.no_mcp else EN.mcp(root))
                 out["wrote"] = wrote

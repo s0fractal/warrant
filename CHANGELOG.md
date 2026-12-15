@@ -39,6 +39,8 @@ New:
 - **`warrant review join`** joins a forked review chain by a record (#666).
 
 Fixed:
+- **`warrant init` refuses a malformed `.mcp.json` before it writes anything,** and names the file. It wrote five files
+  first, and for broken JSON said only where the parser stopped. `--no-mcp` goes on without it.
 - **A local source branch no longer hides origin's.** A store declared in `.warrant/sources.json` was read from the
   local branch whenever there was one, and `git fetch` moves only origin's. A clone whose `stores/claims-checker` was
   last moved on 2026-11-27 read all 147 claims stale and named no cause. A local branch that is an ancestor of origin's
