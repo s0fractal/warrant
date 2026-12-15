@@ -62,9 +62,9 @@ def items():
     return sorted(out, key=lambda x: hashlib.sha256(x[0].encode()).hexdigest())
 
 
-def ask(model, text):
+def ask(model, text, ctx=8192):
     body = {"model": model, "stream": False, "messages": [{"role": "user", "content": text}],
-            "options": {"temperature": 0, "seed": 7, "num_ctx": 8192, "num_predict": 3000}}
+            "options": {"temperature": 0, "seed": 7, "num_ctx": ctx, "num_predict": 3000}}
     if "coder" not in model:                # qwen3-coder has no thinking to turn off
         body["think"] = False
     r = urllib.request.Request("http://localhost:11434/api/chat", data=json.dumps(body).encode(),
