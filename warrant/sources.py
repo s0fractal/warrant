@@ -57,18 +57,32 @@ def _git(root, *a):
 
 def _commit(root, ref):
     """The commit `ref` names in this clone, or None. A branch a plain clone holds only as origin's remote-tracking
-    ref (refs/remotes/origin/...) is read there, so `git clone` alone reads every source the origin has. `ref` was
-    checked by declared (refs/heads or refs/warrant, no ..), and --end-of-options keeps it an argument even so."""
+    ref (refs/remotes/origin/...) is read there, so `git clone` alone reads every source the origin has; so is one whose
+    local branch is an ancestor of origin's, since `git fetch` moves only the latter. A local branch with commits
+    origin's lacks is read itself. `ref` was checked by declared (refs/heads or refs/warrant, no ..), and
+    --end-of-options keeps it an argument even so."""
     if not (isinstance(ref, str) and REF.match(ref) and ".." not in ref):
         return None
+    held = []
     for r in (ref, *(["refs/remotes/origin/" + ref[len("refs/heads/"):]] if ref.startswith("refs/heads/") else [])):
         try:
             commit = _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{r}^{{commit}}").decode().strip()
         except subprocess.CalledProcessError:
             continue
         if S.hex_of(commit, 40):
-            return commit
-    return None
+            held.append(commit)
+    if len(held) == 2 and _ancestor(root, *held):
+        return held[1]
+    return held[0] if held else None
+
+
+def _ancestor(root, old, new):
+    """Whether commit `old` is in the history of `new`, as this clone holds it (a shallow one may not show it)."""
+    try:
+        _git(root, "merge-base", "--is-ancestor", old, new)
+        return True
+    except subprocess.CalledProcessError:
+        return False
 
 
 def _actor(line):

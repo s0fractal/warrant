@@ -3839,6 +3839,17 @@ def sources_cases():
     cl = SRC.with_sources(c, RP.Repo(c).store.snapshot(), decl)[1][0]
     check("SR5 a branch a plain clone holds only as refs/remotes/origin/... is read there: git clone alone reads the "
           "source", cl.get("commit") is not None and cl.get("records") == 1, cl)
+    # a local branch left behind by `git fetch` hides nothing origin's holds; one with commits of its own is read itself
+    local, tip = "refs/heads/stores/bob", git(c, "rev-parse", "refs/remotes/origin/stores/bob").strip()
+    empty = git(c, "commit-tree", "-m", "older", git(c, "hash-object", "-w", "-t", "tree", os.devnull)).strip()
+    newer = git(c, "commit-tree", "-m", "newer", "-p", empty, f"{tip}^{{tree}}").strip()
+    read_at = []
+    for here, there in ((empty, newer), (newer, empty), (empty, tip)):  # behind, ahead, unrelated
+        git(c, "update-ref", local, here)
+        git(c, "update-ref", "refs/remotes/origin/stores/bob", there)
+        read_at.append(SRC.with_sources(c, RP.Repo(c).store.snapshot(), decl)[1][0].get("commit"))
+    check("SR9 a local source branch that is an ancestor of origin's does not hide it: origin's is read; a branch ahead "
+          "of origin's, or unrelated to it, is read itself", read_at == [newer, newer, empty], (read_at, empty, newer))
 
     # the actor files into its own store, its chain going on from the repository's: one chain, no fork
     (r.dot / "sources.json").write_text(json.dumps(decl))
