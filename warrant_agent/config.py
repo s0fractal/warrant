@@ -5,7 +5,8 @@ only by its handle.
     {"agent_api": "warrant-agent/3",
      "workspaces": {NAME: {"repo": DIR}                                   # DIR/.warrant and DIR/.warrant/v3.json
                          | {"store": DIR, "trust": FILE, "profile": FILE},
-                    ... "signer": {"actor": A, "key": SEED}?, "operations": [...]?, "limits": {...}?}}}
+                    ... "signer": {"actor": A, "key": SEED}?, "operations": [...]?, "limits": {...}?}},
+     "gate": {"policy": FILE, "operators": FILE}?}                        # what each action may rest on (warrant_agent.gate)
 
 A configuration `warrant-agent-mcp init` wrote for Warrant 2 (agent_api warrant-agent/1, its store a
 repository's `.warrant/store`) is read as the same repository with the same signer: an operator's
@@ -26,6 +27,7 @@ from warrant import shapes as S
 from warrant.store import Refused, Store, dot_of, read_inside
 
 from . import AGENT_API
+from . import gate as GT
 from .errors import AgentError, need
 
 V2_API = "warrant-agent/1"
@@ -123,6 +125,7 @@ class Config:
              and all(isinstance(h, str) and h for h in rem.get("allow_hosts", [])), "BAD_REQUEST",
              "remote is {allow_hosts?: [host names this server may read a store from over a non-public address]}")
         self.remote = {"allow_hosts": list(rem.get("allow_hosts", []))}
+        self.gate = GT.files(doc.get("gate"), "gate")
         self.workspaces = {}
         for name, w in doc["workspaces"].items():
             need(HANDLE.match(name) is not None, "BAD_REQUEST", "workspace names are local handles")

@@ -89,7 +89,8 @@ Exit 0 only when every answered lineage may carry the action; else 1, with a cod
 lists them). `retold` asks for an acceptance by an actor your file names, `replayed` for one by a checker it names.
 `min_operators` counts operators other than the author's, and none when your file does not name the author. Nothing the store
 says about itself is read for it: not a record's text, not the families or operators it declares. `warrant envelope ID`
-takes the same three flags over your own checkout, where the trust is yours. It does not show that a named operator is honest
+takes the same three flags over your own checkout, where the trust is yours; an agent asks the same over MCP, where the
+two files are its operator's (docs/AGENT.md, "What an action needs"). It does not show that a named operator is honest
 or looked closely; it shows that the word is theirs and not the publisher's.
 
 The gate is the exit status because an advisory answer is not enough: a model under deadline

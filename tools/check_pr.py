@@ -3,10 +3,12 @@
 
     python3 tools/check_pr.py [--base master] [--files FILE ...] [--run-tests] [--run-mutants] [--json]
 
-Catches the three CI surprises external contributors hit most often before pushing:
+Catches the four CI surprises external contributors hit most often before pushing:
   1. `warrant_verify.py` drift after editing any module reachable from `warrant/verify.py` (`tools/build_verify.py`).
   2. Stale or ambiguous mutants in `tests/mutants.py` whose `find` snippet no longer matches uniquely in a modified file.
   3. Core boundary violations (`tests/boundary_test.py`: `warrant/` must not import `warrant_agent/`).
+  4. CI's lint (`ruff check --select F`), on the changed Python files; where ruff is not installed the answer says it did
+     not run, never that it passed.
 
 Exits 0 when every check passes, 1 when any check fails (with exact commands to fix), 2 on usage/git errors.
 """
@@ -23,6 +25,8 @@ if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
 import build_verify as BV  # noqa: E402
+
+LINTED = ("warrant/", "warrant_agent/", "tools/", "tests/", "integrations/warrant-review/")      # ci.yml's lint step
 
 
 def _git_lines(root: Path, *args: str) -> list[str]:
@@ -127,6 +131,19 @@ def check_boundary(root: Path, files: list[str]) -> dict:
     }
 
 
+def check_lint(root: Path, files: list[str], run=subprocess.run) -> dict:
+    """CI's pyflakes rules over the changed Python files CI lints; `ran` is False where ruff is not installed."""
+    py = [f for f in files if f.endswith(".py") and f.startswith(LINTED) and (root / f).is_file()]
+    if not py:
+        return {"ran": True, "ok": True, "problems": []}
+    r = run([sys.executable, "-m", "ruff", "check", "--select", "F", "--output-format", "concise", *py], cwd=root,
+            capture_output=True, text=True)
+    if "No module named ruff" in r.stderr:
+        return {"ran": False, "ok": True, "problems": []}
+    return {"ran": True, "ok": r.returncode == 0,
+            "problems": [] if r.returncode == 0 else [x for x in (r.stdout or r.stderr).splitlines() if x.strip()]}
+
+
 def run_check(root: Path = ROOT, *, base: str = "master", files: list[str] | None = None,
               run_tests: bool = False, run_mutants: bool = False, mutants=None) -> dict:
     """Run all pre-flight checks and return a deterministic JSON-serializable report."""
@@ -134,6 +151,7 @@ def run_check(root: Path = ROOT, *, base: str = "master", files: list[str] | Non
     verify = check_verify_fresh(root)
     mut = check_mutants_fresh(root, target_files, mutants=mutants)
     boundary = check_boundary(root, target_files)
+    lint = check_lint(root, target_files)
 
     hints = []
     if not verify["ok"]:
@@ -159,6 +177,7 @@ def run_check(root: Path = ROOT, *, base: str = "master", files: list[str] | Non
         verify["ok"]
         and mut["ok"]
         and boundary["ok"]
+        and lint["ok"]
         and all(t["ok"] for t in test_runs)
         and (mutant_run is None or mutant_run["ok"])
     )
@@ -168,6 +187,7 @@ def run_check(root: Path = ROOT, *, base: str = "master", files: list[str] | Non
         "verify": verify,
         "mutants": mut,
         "boundary": boundary,
+        "lint": lint,
         "hints": hints,
     }
     if run_tests:
@@ -185,7 +205,10 @@ def format_text(rep: dict) -> str:
         f"{len(rep['mutants']['stale'])} stale, {len(rep['mutants']['ambiguous'])} ambiguous",
         f"  core boundary B1  : {'ok' if rep['boundary']['ok'] else 'FAIL'}"
         + ("" if rep["boundary"]["ran"] else " (skipped: no warrant/*.py changed)"),
+        "  lint (ruff F)     : " + ("NOT RUN -> python3 -m pip install ruff" if not rep["lint"]["ran"]
+                                    else "ok" if rep["lint"]["ok"] else "FAIL"),
     ]
+    lines += [f"    ! {x}" for x in rep["lint"]["problems"]]
     for item in rep["mutants"]["stale"] + rep["mutants"]["ambiguous"]:
         lines.append(f"    ! {item['id']} ({item['file']}): {item['reason']}")
     if rep["mutants"]["affected_tests"]:

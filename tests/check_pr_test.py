@@ -112,6 +112,20 @@ def check_pr_cases():
           rc_opt == 2 and "must not start with" in err_opt.getvalue(),
           {"rc": rc_opt, "err": err_opt.getvalue()})
 
+    # CP09: CI's lint over the changed files; without ruff it reads NOT RUN, never ok
+    import types
+    said = lambda code, out="", err="": lambda cmd, **kw: types.SimpleNamespace(returncode=code, stdout=out, stderr=err, cmd=cmd)  # noqa: E731
+    f = ["warrant/resolve.py", "docs/V3.md", "impl-js/x.py"]
+    bad = CP.check_lint(CP.ROOT, f, said(1, "warrant/resolve.py:1:1: F401 unused\nFound 1 error.\n"))
+    none = CP.check_lint(CP.ROOT, f, said(1, err="python: No module named ruff\n"))
+    seen = []
+    CP.check_lint(CP.ROOT, f, lambda cmd, **kw: seen.extend(cmd) or said(0)(cmd))
+    rep = CP.run_check(CP.ROOT, files=["warrant/resolve.py"])
+    shown = [CP.format_text(dict(rep, lint=x)) for x in (bad, none)]
+    check("CP09 the changed files CI lints are linted by its rules: a finding fails and is shown; where ruff is missing the "
+          "answer reads NOT RUN", bad["ok"] is False and "F401" in shown[0] and none["ran"] is False and "NOT RUN" in shown[1]
+          and [x for x in seen if x.endswith((".py", ".md"))] == ["warrant/resolve.py"] and "F" in seen, (bad, none, seen))
+
 
 if __name__ == "__main__":
     sys.exit(run_sections([check_pr_cases]))

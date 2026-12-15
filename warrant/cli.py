@@ -266,10 +266,7 @@ def envelope_cmd(a):
     card = EV.envelope_of(rep, ids[0], view.recs, profile, root_dir, view.basis)
     min_prov = getattr(a, "min_provenance", None)
     if rule is not None:
-        card["behind"] = G.behind(rep, ids[0], operators, trust["keys"])
-        card["policy_gate"] = EV.check_action(card, card["behind"], a.action, rule)
-        if card["policy_gate"]["allowed"] and not EV.consents(rep, ids[0], view.recs):
-            card["policy_gate"].update(allowed=False, reason="UNACCEPTED")
+        EV.hold(card, rep, ids[0], view.recs, operators, trust["keys"], a.action, rule)
     if min_prov is not None or min_fam > 1:
         card["policy_gate"] = EV.check_provenance(card, min_prov or EV._RETOLD, min_fam)
     return card

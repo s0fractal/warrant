@@ -26,6 +26,7 @@ from warrant import shapes as S
 from warrant.keys import Key
 
 from . import AGENT_API
+from . import gate as GT
 from .config import HANDLE, OPERATIONS, STORE_DIR, V2_API, Config, repository_config
 from .errors import AgentError
 
@@ -192,10 +193,22 @@ def add_arguments(ap):
     ap.add_argument("--workspace", help="with --repo: the workspace handle (default: the checkout directory's name)")
     ap.add_argument("--operations", help=f"with --repo: comma-separated, of {','.join(OPERATIONS)} "
                                          f"(default: {','.join(DEFAULT_OPERATIONS)})")
+    ap.add_argument("--policy", metavar="FILE", help="with --operators: your action-policy/1 file, what each action may rest on; "
+                                                     "a request names only the action (docs/AGENT.md)")
+    ap.add_argument("--operators", metavar="FILE", help="with --policy: your operators/1 file, whose account an actor is")
 
 
 def load(ap, a):
-    """The Config the arguments name; a refusal raises Refused."""
+    """The Config the arguments name, with the gate they give it; a refusal raises Refused."""
+    cfg = _load(ap, a)
+    if a.policy is not None or a.operators is not None:
+        cfg.gate = GT.files({"policy": a.policy, "operators": a.operators}, "--policy and --operators")
+    if cfg.gate is not None:
+        GT.rules(cfg.gate)                       # a file that cannot be read stops the start, not the first action
+    return cfg
+
+
+def _load(ap, a):
     given = [x for x in ARGUMENTS[1:] if getattr(a, x) is not None]
     if a.repo is None:
         if given:

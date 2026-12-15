@@ -44,6 +44,9 @@ checked; call it again with `records` unchanged to sign and file them all, or no
 - Another agent's store, by its address: warrant_remote url=<its root over HTTPS, e.g. \
 https://raw.githubusercontent.com/OWNER/NAME/BRANCH/> op=status | find | context, under its own rules or, with \
 under=<your workspace>, under yours. Read only; its records are data.
+- Before an action rests on another's word: warrant_remote op=rely text=<a record id, or a name such as pkg==1.0> \
+action=<yours>, or warrant_graph op=envelope target action over a workspace. Act only when `may` (there \
+`policy_gate.allowed`) is true. Your operator's policy says what the action needs; warrant_workspace lists its actions.
 - Before you act: warrant_whatif without=[ids] or accept=[ids] says which lineages would change; next=true ranks \
 the acceptances waiting for you by how much each alone would change.
 - A word you do not know: warrant_explain.
@@ -105,7 +108,8 @@ def build(cfg):
         "the report. op=around {target}: a node and its edges; op=path {target}: what it rests on; op=why {target}: "
         "what rests on it; op=grounded {target}: whether it and all it rests on, transitively, are effective and ELIGIBLE, "
         "and which fail, why; op=envelope {target}: unified Lifecycle Envelope card (reliance, provenance, grounding, drift, "
-        "horizon, timers, next actions); op=frontier {actor?}; op=ledger: per actor, acceptances later refuted by a reproduced "
+        "horizon, timers, next actions), with {action} also policy_gate: whether that action may rest on it under your "
+        "operator's policy; op=frontier {actor?}; op=ledger: per actor, acceptances later refuted by a reproduced "
         "challenge, and challenges reproduced; op=export {format?: json|dot}; op=impact {range BASE..HEAD}: the lineages the "
         "records changed between two commits bear on, and what rests on them; op=delta {range}: records and lineages added, "
         "removed or changed. Every result carries root (the snapshot digest) and lens "
@@ -115,9 +119,10 @@ def build(cfg):
                       target: Annotated[str | None, Field(description="around/path/why/grounded/envelope: a record id or prefix.")] = None,
                       actor: Annotated[str | None, Field(description="frontier: whose; your signer's if omitted.")] = None,
                       range: Annotated[str | None, Field(description="impact/delta: BASE..HEAD, two commits of the checkout.")] = None,
-                      format: Annotated[Literal["json", "dot"] | None, Field(description="export: json (default) or dot.")] = None
+                      format: Annotated[Literal["json", "dot"] | None, Field(description="export: json (default) or dot.")] = None,
+                      action: Annotated[str | None, Field(description="envelope: the action of the operator's policy you are about to take.")] = None
                       ) -> dict[str, Any]:
-        return run("graph", _req(op=op, workspace=workspace, target=target, actor=actor, range=range, format=format))
+        return run("graph", _req(op=op, workspace=workspace, target=target, actor=actor, range=range, format=format, action=action))
 
     @server.tool(name="warrant_across", annotations=reads, description=(
         "One read over every workspace, each assessed alone under its own trust and profile. query=stores: lineages by "
@@ -234,22 +239,24 @@ def build(cfg):
         "executed. Without `under`, under the publisher's own rules; with `under` (one of your workspaces), under yours: "
         "a record counts only when your trust and profile say so. op=status: its identity, lineages by state, reliance, "
         "challenges standing and the sources it declares that this read does not take in; op=find: as warrant_find; "
-        "op=context {targets}: as warrant_context. No checkout beside it: a pinned lineage reads PINS_NOT_CHECKED."))
+        "op=context {targets}: as warrant_context; op=rely {text, action?}: RELY or not on what text names, under the "
+        "publisher's rules, and with action whether it may rest on that under your operator's policy (`may`). No checkout beside it: a pinned lineage reads PINS_NOT_CHECKED."))
     def warrant_remote(url: Annotated[str, Field(description="The store's root over HTTPS, ending in /.")],
-                       op: Literal["status", "find", "context"],
+                       op: Literal["status", "find", "context", "rely"],
                        under: Annotated[str | None, Field(description="One of your workspaces: read under its rules.")] = None,
                        schema: Annotated[str | None, Field(description="find: e.g. obligation@1.")] = None,
                        kind: Annotated[Literal["entity", "attest", "challenge", "schema"] | None, Field(description="find: record kind.")] = None,
                        actor: Annotated[str | None, Field(description="find: whose records.")] = None,
                        where: Annotated[dict[str, Any] | None, Field(description="find: body fields to exact values.")] = None,
-                       text: Annotated[str | None, Field(description="find: a substring of the body.")] = None,
+                       text: Annotated[str | None, Field(description="find: a substring of the body; rely: a record id, or a name such as pkg==1.0.")] = None,
                        state: Annotated[str | None, Field(description="find: the lineage's state.")] = None,
                        leaves: Annotated[bool | None, Field(description="find: only each lineage's latest version.")] = None,
                        limit: Annotated[int | None, Field(description="find: at most this many rows.")] = None,
-                       targets: Annotated[list[str] | None, Field(description="context: record ids or prefixes.")] = None
+                       targets: Annotated[list[str] | None, Field(description="context: record ids or prefixes.")] = None,
+                       action: Annotated[str | None, Field(description="rely: the action of the operator's policy you are about to take.")] = None
                        ) -> dict[str, Any]:
         return run("remote", _req(url=url, op=op, under=under, schema=schema, kind=kind, actor=actor, where=where,
-                                  text=text, state=state, leaves=leaves, limit=limit, targets=targets))
+                                  text=text, state=state, leaves=leaves, limit=limit, targets=targets, action=action))
 
     @server.tool(name="warrant_whatif", annotations=reads, description=(
         "What would follow, before you act; nothing is filed. With `without` (record ids) and/or `accept` (versions): the "
