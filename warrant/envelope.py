@@ -21,6 +21,12 @@ _RETOLD = "retold"
 _OBSERVED = "observed_here"
 _UNPINNED = "UNPINNED"
 _REPLAY_ROLES = frozenset({"replayer", "claim/verifier"})
+TIER_RANK = {
+    _UNACCEPTED: 0,
+    _RETOLD: 1,
+    _REPLAYED: 2,
+    _OBSERVED: 3,
+}
 
 
 def _merge_config(root):
@@ -277,6 +283,55 @@ def envelope_of(rep, target_id, recs=None, profile=None, root=None, basis=None):
     }
 
 
+def check_provenance(env, min_tier="retold", min_families=1):
+    """Fail-closed Provenance Gate / Belief Firewall over an envelope card (`WAR-4`).
+
+    Requires `reliance.status == "ELIGIBLE"`, transitive grounding, zero expired horizons,
+    provenance tier >= `min_tier`, and at least `min_families` distinct signer families."""
+    if min_tier not in TIER_RANK:
+        raise ValueError(f"unknown provenance tier: {min_tier!r}")
+    if not isinstance(min_families, int) or isinstance(min_families, bool) or min_families < 1:
+        raise ValueError(f"min_families must be an integer >= 1, got {min_families!r}")
+
+    rel = env.get("reliance") or {}
+    status = rel.get("status")
+    tier = rel.get("provenance_tier") or _UNACCEPTED
+    grd = env.get("grounding") or {}
+    grounded = bool(grd.get("grounded"))
+    families = grd.get("families") or []
+    hrz = env.get("horizon") or {}
+    expired_count = int(hrz.get("expired_count") or 0)
+
+    allowed = False
+    if status != "ELIGIBLE":
+        reason = "NOT_ELIGIBLE"
+    elif not grounded:
+        reason = "NOT_GROUNDED"
+    elif expired_count > 0:
+        reason = "HORIZON_EXPIRED"
+    elif TIER_RANK.get(tier, 0) < TIER_RANK[min_tier]:
+        if tier == _UNACCEPTED:
+            reason = "UNACCEPTED"
+        elif tier == _RETOLD:
+            reason = "RETOLD_ONLY"
+        else:
+            reason = "PROVENANCE_TOO_LOW"
+    elif len(families) < min_families:
+        reason = "INSUFFICIENT_FAMILIES"
+    else:
+        allowed = True
+        reason = "ALLOWED"
+
+    return {
+        "allowed": allowed,
+        "reason": reason,
+        "required_tier": min_tier,
+        "observed_tier": tier,
+        "required_families": min_families,
+        "observed_families": len(families),
+    }
+
+
 def render_envelope(env):
     """Render a Lifecycle Envelope card in concise human-readable text."""
     lines = [f"{env['id'][:12]}  {env['kind']}"]
@@ -304,5 +359,13 @@ def render_envelope(env):
     lines.append(
         f"  timers: window_h={tmr['window_hours']}  fuse_h={tmr['fuse_hours']}  brake_open={tmr['brake_open']}"
     )
+    gate = env.get("policy_gate")
+    if gate:
+        verdict = "ALLOW" if gate["allowed"] else "DENY"
+        lines.append(
+            f"  gate: {verdict} ({gate['reason']})  "
+            f"tier={gate['observed_tier']}>={gate['required_tier']}  "
+            f"families={gate['observed_families']}/{gate['required_families']}"
+        )
     lines.append(f"  next_actions: {', '.join(env['next_actions'])}")
     return "\n".join(lines) + "\n"

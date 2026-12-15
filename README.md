@@ -30,6 +30,13 @@ what is actually settled: a repository's specification and its tests, a review
 loop, a roadmap. It lives in your repository as `.warrant/`, plain files under
 Git.
 
+## Wire Contract & Machine Entry Points
+
+- **Wire format & signature:** Each record's `id` is `sha256_hex(jcs(record))` ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785)) over exact keys `{"warrant": "3", "kind", "actor", "at", "prev", "schema", "lineage", "refs", "guard", "body"}`; stored lines are `jcs({"record": R, "sig": S}) + b"\n"` where `S` (`{"key": sha256_hex(pubkey_bytes), "ed25519": <hex128>}`) signs `b"warrant-sig-v3:" + bytes.fromhex(id)` (or `null` for migrated records).
+- **Fail-closed Provenance Gate (`warrant envelope`):** `warrant envelope <id> --min-provenance replayed --min-families 2` refuses ungrounded, expired, retold-only, or mono-family reliance (exit status `1`).
+- **Standalone stdlib verifier & conformance vectors:** `warrant_verify.py` (stdlib only), `third_party/primitives/vectors/`, `tests/vectors/ed25519-edge.json`, and `node impl-js/check_vectors.mjs` over `impl-js/vectors/`.
+- **Agent orientation:** [`llms.txt`](https://github.com/s0fractal/warrant/blob/master/llms.txt) (< 4 KB machine entry point) and `python3 tools/check_pr.py`.
+
 ```console
 $ warrant init                                  # a store in this repository
 $ warrant put ... --id --kind entity --schema obligation@1 '{"state": "done", ...}'
