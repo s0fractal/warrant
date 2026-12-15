@@ -68,6 +68,11 @@ Also:
 - `warrant envelope --min-families N` counted every account with no declared family as a family of its own, so two
   accounts nobody had named passed `--min-families 2`. Together they now count as one at most, and as none beside a
   declared one. EV11.
+- **The browser's reader shows a record's life-cycle card** (`node site/reader.mjs --envelope ID`, and on a lineage's page):
+  the fields of `warrant envelope ID --json`, compared with it record by record. J28.
+- **`warrant envelope` and `warrant show` read the store's sources**, as `warrant status` does: a claim whose checker's
+  acceptance lives in a source read PENDING in both. With no blobs at hand, the card of `warrant_graph op=envelope` read
+  an acceptance that names its files by a blob's id as CHANGED, beside ELIGIBLE. EV13, EV14.
 - `rely` prints a record's text on one line: a statement holding line breaks could write lines of the answer.
 - **One pull request cannot stop the merge gate.** A head whose `.warrant/v3.json` nested past the recursion limit, or
   held a float or a lone surrogate, raised an error no one caught, and the gate's whole run ended with it: no other pull

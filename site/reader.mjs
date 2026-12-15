@@ -1694,6 +1694,165 @@ function declinedBy(r, byRoot, author, actor) {
   return out;
 }
 
+// ---------------------------------------------------------------- the life-cycle card of one record
+//
+// warrant/envelope.py envelope_of, for this reader: the card `warrant envelope ID` and the agent's graph op give, member
+// for member, over the same report. What needs Git objects this reader has not: whether a merge's brake is open reads
+// null, never false, and `not_checked` says so. Pins read as everywhere here (shown()): compared only when asked.
+
+const REPLAYERS = [CHECKER, "review-replayer"];         // envelope.py _is_replay_attest
+const REPLAY_ROLES = ["replayer", "claim/verifier"];
+const isInt = (x) => Number.isInteger(x);
+
+// The store's merge policy (.warrant/merge.json), {} where none is served or it is no object, as the CLI reads it.
+export async function mergePolicy(base, fetcher = globalThis.fetch) {
+  try {
+    const raw = await get((base.endsWith("/") ? base : base + "/") + ".warrant/merge.json", fetcher);
+    const doc = raw === null ? null : loadsLenient(new TextDecoder().decode(raw));
+    return isPlain(doc) ? doc : {};
+  } catch { return {}; }
+}
+
+// warrant/graph.py grounded's closure: {order, edges} of the versions `i` rests on, breadth first. A ref that is the
+// version's own `answers` is a direction, not a ground; a lineage is read through its effective version.
+function groundsOf(r, i) {
+  const { nodes, out, rootOf } = graphIndex(r), order = [i], seen = new Set(order), edges = new Map();
+  for (const v of order) {                              // grows while it is walked
+    const answers = r.recs.get(v)?.body?.answers, gs = new Set();
+    for (const [rel, b] of nodes.has(v) ? out.get(v) ?? [] : []) {
+      if ((rel !== "ref" && rel !== "requires") || (rel === "ref" && b === answers)) continue;
+      if (!nodes.has(b)) { if (rel === "requires") gs.add(b); continue; }
+      if (r.recs.get(b)?.kind === "entity") gs.add(r.rep.lineages[rootOf.get(b)]?.effective || b);
+    }
+    edges.set(v, [...gs].sort(cmp));
+    for (const g of edges.get(v)) if (!seen.has(g)) { seen.add(g); order.push(g); }
+  }
+  return { order, edges };
+}
+
+// warrant/graph.py _cyclic_nodes: the versions of `edges` on a cycle, by Kosaraju's two walks, without recursion.
+function onCycle(edges) {
+  const rev = new Map([...edges.keys()].map((v) => [v, []])), seen = new Set(), finished = [], out = new Set();
+  for (const [v, gs] of edges) for (const g of gs) rev.get(g).push(v);
+  for (const start of edges.keys()) {
+    const stack = seen.has(start) ? [] : [[start, 0]];
+    seen.add(start);
+    while (stack.length) {
+      const top = stack.at(-1), g = edges.get(top[0])[top[1]++];
+      if (g === undefined) { finished.push(top[0]); stack.pop(); }
+      else if (!seen.has(g)) { seen.add(g); stack.push([g, 0]); }
+    }
+  }
+  seen.clear();
+  for (const start of finished.reverse()) {
+    if (seen.has(start)) continue;
+    const part = [start];
+    seen.add(start);
+    for (const v of part) for (const u of rev.get(v)) if (!seen.has(u)) { seen.add(u); part.push(u); }
+    if (part.length > 1 || edges.get(start).includes(start)) part.forEach((v) => out.add(v));
+  }
+  return out;
+}
+
+// warrant/graph.py grounded: [[version, why]] of the closure of `i` that fails; none when it is grounded.
+function failingGrounds(r, i) {
+  const { nodes, rootOf } = graphIndex(r), { order, edges } = groundsOf(r, i), cyclic = onCycle(edges);
+  const why = (v) => {
+    if (!nodes.has(v)) return "UNAVAILABLE";
+    if (r.recs.get(v)?.kind !== "entity" || !rootOf.has(v)) return "NOT_A_VERSION";
+    if (r.rep.lineages[rootOf.get(v)].effective !== v) return "NOT_EFFECTIVE";
+    const word = shown(r, rootOf.get(v));
+    if (word !== "ELIGIBLE") return `RELIANCE ${word}`;
+    return cyclic.has(v) ? "CYCLE" : null;
+  };
+  return order.map((v) => [v, why(v)]).filter((x) => x[1] !== null);
+}
+
+// envelope.py provenance_tier: replayed, retold, observed_here or unaccepted.
+function provenanceTier(r, lin, id) {
+  const eff = lin?.effective;
+  if (!eff || (r.rep.versions[id] && eff !== id)) return "unaccepted";
+  const { roles } = r.rules.profile, guard = r.recs.get(eff)?.guard ?? null, by = new Set(r.rep.versions[eff]?.accepted_by ?? []);
+  const accepts = (graphIndex(r).into.get(eff) ?? []).filter(([rel]) => rel === "attest").map(([, a]) => r.recs.get(a))
+    .filter((x) => x?.body?.target === eff && x.body.verdict === "accept" && by.has(x.actor));
+  const holds = (role, a) => (roles[role] ?? []).includes(a), asked = guard?.roles ?? [];
+  const replays = (a) => REPLAYERS.includes(a) || a.startsWith("checker sha256:") || holds("replayer", a)
+    || (holds("claim/verifier", a) && (!asked.length || asked.some((x) => REPLAY_ROLES.includes(x))));
+  if (accepts.some((x) => replays(x.actor))) return "replayed";
+  if (accepts.length) return "retold";
+  return guard === null || (guard.quorum ?? 0) === 0 ? "observed_here" : "unaccepted";
+}
+
+function groundingCard(r, id, eff) {
+  const failing = r.rep.versions[id] ? failingGrounds(r, id) : null, { into } = graphIndex(r);
+  const open = new Set([id, eff].filter(Boolean).flatMap((x) => into.get(x) ?? [])
+    .filter(([rel, c]) => rel === "challenge" && r.rep.challenges[c]?.stands).map((e) => e[1]));
+  const by = [...new Set(eff ? r.rep.versions[eff]?.accepted_by ?? [] : [])].sort(cmp);
+  const of = [r.merge?.actor_families, r.rules.profile.actor_families].find((x) => isPlain(x) && Object.keys(x).length) ?? {};
+  const known = new Set(by.filter((a) => Object.hasOwn(of, a)).map((a) => of[a]));
+  return { grounded: failing !== null && failing.length === 0, failing_count: failing?.length ?? 0, failing: (failing ?? []).slice(0, 8),
+           open_challenges: [...open].sort(cmp), attested_by: by,
+           families: [...new Set(by.map((a) => (Object.hasOwn(of, a) ? of[a] : a)))].sort(cmp), distinct_families: known.size || Number(by.length > 0) };
+}
+
+// envelope.py _horizon_summary: what bounds the attests on the version: an `until` that passed, a counted challenge the
+// attest's `seen` does not list.
+function horizonCard(r, id, eff, now) {
+  const { into } = graphIndex(r), out = { earliest_until: null, expired_count: 0, active_count: 0 };
+  const atts = new Set([id, eff].filter(Boolean).flatMap((x) => into.get(x) ?? []).filter(([rel]) => rel === "attest").map((e) => e[1]));
+  for (const a of atts) {
+    const body = r.recs.get(a)?.body ?? {}, listed = isPlain(body.seen) ? body.seen.challenges : null;
+    const saw = Array.isArray(listed) && listed.every((c) => typeof c === "string") && typeof body.seen.root === "string";
+    const unseen = saw && Object.entries(r.rep.challenges).some(([c, x]) => x.target === body.target && x.counted && !listed.includes(c));
+    const until = isInt(body.until) ? body.until : null;
+    if (until !== null) out.earliest_until = Math.min(out.earliest_until ?? until, until);
+    if ((until !== null && until <= now) || unseen) out.expired_count++;
+    else if (saw || until !== null) out.active_count++;
+  }
+  return out;
+}
+
+// envelope.py _drift_summary, as far as this reader compared (comparePins): the freshest acceptance's files.
+function driftCard(r, root) {
+  const none = (status) => ({ status, changed_files: [], moved_files: [] });
+  if (!root) return none("UNPINNED");
+  const c = r.compared?.lineages.get(root);
+  if (!c || c.verdict === "NOT_COMPARED") return none(shown(r, root) === PINS_NOT_CHECKED ? PINS_NOT_CHECKED : "UNPINNED");
+  if (c.verdict === "UNCHANGED") return none("UNCHANGED");
+  const read = c.acceptances.find((a) => a.files.some((f) => f.verdict !== "UNKNOWN"));
+  return { ...none(read ? "CHANGED" : "UNKNOWN"),
+           changed_files: [...new Set((read?.files ?? []).filter((f) => ["CHANGED", "ABSENT"].includes(f.verdict)).map((f) => f.path))].sort(cmp) };
+}
+
+function nextActions(lin, reliance, grounding, drift) {
+  const out = [];
+  if (reliance === "FORK" || lin?.forks.length) out.push("resolve_fork");
+  if (reliance === "CHALLENGED" || grounding.open_challenges.length) out.push("answer_challenge");
+  if (reliance === STALE || drift.status === "CHANGED") out.push("reaccept_stale");
+  if (reliance === "PENDING") out.push("accept_pending");
+  return out.length ? out : ["none"];
+}
+
+// The card of record `id`, or null when this store has no such record. `now`: seconds, the wall clock unless given;
+// r.merge: mergePolicy() of the store's address ({} unless read).
+export function envelope(r, id, now = Math.floor(Date.now() / 1000)) {
+  const { rootOf } = graphIndex(r), kind = r.recs.get(id)?.kind;
+  if (kind === undefined) return null;
+  const root = rootOf.get(id) ?? null, lin = root && r.rep.lineages[root], eff = lin?.effective || null;
+  const status = root ? shown(r, root) : "NONE", solo = isPlain(r.merge?.solo) ? r.merge.solo : {};
+  const grounding = groundingCard(r, id, eff), drift = driftCard(r, root);
+  return {
+    id, kind,
+    lineage: root && { root, schema: lin.schema, state: lin.state, effective: lin.effective, leaf: lin.leaf },
+    reliance: { status, provenance_tier: provenanceTier(r, lin, id), waiting: r.rep.versions[id]?.waiting ?? [] },
+    grounding, horizon: horizonCard(r, id, eff, now), drift,
+    timers: { fuse_hours: solo.fuse_hours ?? null, window_hours: solo.window_hours ?? null, brake_open: null },
+    next_actions: nextActions(lin, status, grounding, drift),
+    not_checked: ["timers.brake_open: whether a merge's brake is open is read from Git history, which this reader has not",
+                  ...(r.store?.sources ?? []).filter((s) => s.base === null).map((s) => `source ${s.name} (${s.ref}): not served where this reader can find it; what its actors accepted there is not counted`)],
+  };
+}
+
 // What a page draws of frontier(): each item with its lineage (a pending version's too) and its one-line name, and
 // how many wait in all.
 export function waitsFor(r, actor) {
@@ -1713,11 +1872,12 @@ export function waitsFor(r, actor) {
 export const markKey = (base, rules) => `warrant-${MARK} ${norm(base)} ${rules}`;
 
 const USAGE = "usage: reader.mjs --base URL [--full] [--pins] [--with URL]... [--config RULES.json] [--lineage ID] [--mark FILE] [--write-mark FILE] [--actor NAME]\n"
-  + "                  [--watch ID[,ID...]]... [--frame ID[,ID...]] [--toward-exit] [--resolve ID[,ID...]]...\n"
+  + "                  [--watch ID[,ID...]]... [--frame ID[,ID...]] [--toward-exit] [--resolve ID[,ID...]]... [--envelope ID[,ID...]]...\n"
   + "  --watch: the answer for the lineages watched (`watch`); with it the exit status is a gate: 0 silent (established),\n"
   + "  3 touched, 4 not established (2: a refused read or no --base). --write-mark with --watch records their floors.\n"
   + "  --toward-exit: with --watch, 5 for silent with a lineage toward what is watched (watch.toward); the others as above.\n"
-  + "  --resolve: where the bytes of each id are (`resolve`); a value that is no record id is refused by name.\n";
+  + "  --resolve: where the bytes of each id are (`resolve`); a value that is no record id is refused by name.\n"
+  + "  --envelope: the life-cycle card of each record (`envelope`), as `warrant envelope ID --json` gives it; null for a record not here.\n";
 
 // The CLI's options: the value after `name`, every value after a repeated `name`, whether a flag is given.
 function options(argv) {
@@ -1769,6 +1929,7 @@ async function main(argv) {
       : { summary: summary(r), rows: rows(r), ...(changed ? { changes: { ...changed, line: changesLine(changed) } } : {}) };
     if (o.opt("--actor") !== undefined) out.frontier = frontier(r, o.opt("--actor"));     // only when asked: else as it was
     if (o.has("--frame")) { const f = parseWatch(o.all("--frame")); out.frame = { ...frame(r, f.ids.filter((L) => r.rep.lineages[L])), refused: f.refused }; }
+    if (o.has("--envelope")) { r.merge = await mergePolicy(base); out.envelope = Object.fromEntries(parseWatch(o.all("--envelope")).ids.map((id) => [id, envelope(r, id)])); }
     if (o.has("--resolve")) out.resolve = resolveAll(r, o.all("--resolve"));
     const w = watch ? watched(r, s, watch) : null;
     if (w) out.watch = w;

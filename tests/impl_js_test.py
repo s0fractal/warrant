@@ -46,7 +46,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from world import ROOT, Repo, check, finish, run_sections
+from world import ROLES, ROOT, Repo, check, finish, run_sections
 
 from warrant import bootstrap as B          # noqa: E402
 from warrant import differential as DF      # noqa: E402
@@ -1018,7 +1018,7 @@ def main():
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
     if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
-        return run_sections([vectors_check_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases])
+        return run_sections([vectors_check_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases, browser_envelope_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -1031,6 +1031,7 @@ def main():
     browser_changes_cases()
     browser_desk_cases()
     browser_frontier_cases()
+    browser_envelope_cases()
     browser_door_cases()
     browser_watch_cases()
     browser_toward_cases()
@@ -2532,6 +2533,148 @@ def _frontier_py(root, actor):
     doc = json.loads((Path(root) / ".warrant" / "v3.json").read_text())
     view = E.View(ST.Store(Path(root) / ".warrant").snapshot(), doc["trust"], doc["profile"], None)
     return G.frontier(view.report(), doc["profile"], actor, view.recs)
+
+
+def browser_envelope_cases():
+    """The life-cycle card in the browser reader (site/reader.mjs envelope, obligation 203f386b): differential against
+    `warrant envelope ID --json` in a checkout, record by record, on a fixture that reaches each branch of the card."""
+    from warrant import cli as CLI
+    from world import git as wgit
+    f = Repo(roles=dict(ROLES, **{"roadmap/acceptor": ["bob", "dave"], "claim/verifier": ["carol", "dave"]}), git_init=True)
+    (f.dot / "merge.json").write_text(json.dumps({"gate": "x", "actor_families": {"bob": "openai", "carol": "google", "dave": "openai"},
+                                                  "solo": {"window_hours": 24, "fuse_hours": 72}}))
+    (f.root / "lib.py").write_text("A = 1\n")
+    (f.root / "gone.py").write_text("B = 1\n")
+    f.commit("the files")
+    blob = lambda p: wgit(f.root, "rev-parse", f"HEAD:{p}")  # noqa: E731
+    pins = {"commit": wgit(f.root, "rev-parse", "HEAD"), "closure": "imports/1"}
+
+    def work(name, *by, requires=(), refs=(), **said):
+        o = f.entity("alice", "obligation@1", {"state": "done", "statement": name, "serves": []}, requires=requires, refs=refs)
+        for a in by:
+            f.attest(a, o, **said)
+        return o
+    ids = {"stands": work("stands", "bob"), "waits": work("waits")}
+    ids["rests on it"] = work("rests", "bob", requires=[ids["stands"]])
+    ids["rests on what waits"] = work("rests on what waits", "bob", refs=[ids["waits"]])
+    ids["two steps away"] = work("two steps away", "bob", refs=[ids["rests on what waits"]])
+    ids["an open word"] = f.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "open"})
+    ids["challenged"] = work("challenged", "bob")
+    chal = f.put("bob", "challenge", {"target": ids["challenged"], "statement": "a counterexample"}, refs=[ids["challenged"]])
+    f.attest("carol", chal, verdict="reproduces", on=ids["challenged"])
+    ids["expired"] = work("expired", "bob", until=5)
+    ids["in force"] = work("in force", "bob", until=4_000_000_000)
+    ids["saw all"] = work("saw all", "bob", seen={"root": "0" * 64, "challenges": []})
+    ids["saw less"] = work("saw less", "bob", seen={"root": "0" * 64, "challenges": []})
+    f.put("bob", "challenge", {"target": ids["saw less"], "statement": "later"}, refs=[ids["saw less"]])
+    claim = {"id": "C1", "source": "docs/V3.md", "section": "1", "text": "a claim", "witnesses": [], "mutants": []}
+    ids["replayed"] = f.entity("alice", "claim@1", dict(claim, state="backed"))
+    f.attest("carol", ids["replayed"])
+    ids["by a verifier"] = f.entity("alice", "claim@1", dict(claim, id="C2", state="backed"))   # no replayer: the guard asks for one who re-runs
+    f.attest("dave", ids["by a verifier"])
+    ids["by a verifier, no claim"] = work("by a verifier, no claim", "dave")                      # the same hand on an obligation: a word
+    ids["two of one family"] = work("two of one family", "bob", "dave")
+    ids["pinned"] = work("pinned", "bob", files={"lib.py": blob("lib.py")}, **pins)
+    ids["pin changed"] = work("pin changed", "bob", files={"lib.py": blob("lib.py"), "gone.py": blob("gone.py")}, **pins)
+    root = f.entity("alice", "obligation@1", {"state": "open", "statement": "a ring", "serves": []})
+    ring = f.entity("alice", "obligation@1", {"state": "open", "statement": "half", "serves": []}, refs=[root])
+    ids["a cycle"] = f.entity("alice", "obligation@1", {"state": "open", "statement": "the ring closed", "serves": []}, lineage=root, refs=[ring])
+    ids["beside the cycle"] = work("beside the cycle", "bob", refs=[ring])
+    ids["replaced"] = root
+    k = f.entity("alice", "obligation@1", {"state": "open", "statement": "forked", "serves": []})
+    for way in ("one", "two"):
+        ids["fork " + way] = f.entity("alice", "obligation@1", {"state": "open", "statement": way, "serves": []}, lineage=k)
+    goal = f.entity("alice", "goal@1", {"state": "open", "key": "G2", "text": "asked"})
+    ids["answers"] = f.entity("alice", "obligation@1", {"state": "open", "statement": "answers", "serves": [], "answers": goal}, refs=[goal])
+    f.entity("alice", "goal@1", {"state": "open", "key": "G2", "text": "asked, naming its answer"}, lineage=goal, refs=[ids["answers"]])
+    (f.root / "gone.py").write_text("B = 2\n")
+    f.commit("one file changes, the records beside them")
+    everything = sorted(_report(f.root)["_recs"])
+
+    def card(i, root=f.root):
+        out = io.StringIO()
+        with contextlib.chdir(root), contextlib.redirect_stdout(out):
+            CLI.main(["envelope", i, "--json"])
+        return json.loads(out.getvalue())
+    srv, base, _ = _serve_counting(f.root)
+    try:
+        compared = _reader(base, "--pins", "--envelope", ",".join([*everything, "0" * 64]))[1].get("envelope") or {}
+        alone = _reader(base, "--envelope", ",".join(everything))[1].get("envelope") or {}
+        _, plain = _reader(base)
+    finally:
+        srv.shutdown()
+    absent = compared.pop("0" * 64, "no answer")
+    py = {i: card(i) for i in everything}
+    (f.dot / "merge.json").rename(f.root / "kept.json")
+    bare = Path(tempfile.mkdtemp(prefix="warrant-bare-"))
+    shutil.copytree(f.dot, bare / ".warrant")
+    (f.root / "kept.json").rename(f.dot / "merge.json")
+    py_alone = {i: card(i, bare) for i in everything}
+    shutil.rmtree(bare, ignore_errors=True)
+
+    def same(js, want, skip=()):
+        """The records whose cards differ, apart from what the reader says it has not read."""
+        out = {}
+        for i, w in want.items():
+            j = dict(js.get(i) or {})
+            j.pop("not_checked", None)
+            w = dict(w, timers=dict(w["timers"], brake_open=None))
+            diff = {m: (w[m], j.get(m)) for m in w if m not in skip and w[m] != j.get(m)}
+            if diff or set(j) != set(w):
+                out[i[:10]] = diff or sorted(set(j) ^ set(w))
+        return out
+    seen = {n: py[i] for n, i in ids.items()}
+    tier = {n: c["reliance"]["provenance_tier"] for n, c in seen.items()}
+    words = {n: {w for _, w in c["grounding"]["failing"]} for n, c in seen.items()}
+    check("J28 the fixture reaches each branch of the card: every tier, grounds that fail by waiting, by a cycle and through "
+          "two steps, bounds passed, in force and unseen, pins unchanged and changed, a fork, two families",
+          set(tier.values()) == {"replayed", "retold", "observed_here", "unaccepted"} and [tier[n] for n in ("replayed", "by a verifier", "by a verifier, no claim")] == ["replayed", "replayed", "retold"]
+          and [seen["two of one family"]["grounding"][m] for m in ("attested_by", "distinct_families")] == [["bob", "dave"], 1]
+          and seen["rests on it"]["grounding"]["grounded"] and "NOT_EFFECTIVE" in words["two steps away"] and "CYCLE" in words["a cycle"]
+          and ids["beside the cycle"] not in [v for v, _ in seen["beside the cycle"]["grounding"]["failing"]] and "CYCLE" in words["beside the cycle"]
+          and "CYCLE" not in words["answers"] and [seen[n]["horizon"]["expired_count"] for n in ("expired", "in force", "saw all", "saw less")] == [1, 0, 0, 1]
+          and [seen[n]["drift"]["status"] for n in ("stands", "pinned", "pin changed")] == ["UNPINNED", "UNCHANGED", "CHANGED"]
+          and seen["pin changed"]["drift"]["changed_files"] == ["gone.py"] and seen["fork one"]["next_actions"] == ["resolve_fork"]
+          and seen["challenged"]["next_actions"] == ["answer_challenge"] and seen["waits"]["next_actions"] == ["accept_pending"]
+          and seen["stands"]["grounding"]["families"] == ["openai"] and seen["stands"]["timers"]["window_hours"] == 24,
+          (tier, words, {n: (c["horizon"], c["drift"], c["next_actions"]) for n, c in seen.items()}))
+    diff = same(compared, py)
+    check("J28 differential: the reader's card (--pins --envelope) is the card of `warrant envelope ID --json` in the "
+          "checkout, member for member, for every record of the fixture, attests, challenges and schemas included",
+          compared and not diff, diff)
+    diff = same(alone, py_alone, skip=("timers", "grounding"))
+    late = {i: c["grounding"]["grounded"] for i, c in alone.items()}
+    check("J28 with no pins compared the card is the command's over the store alone: a pinned version reads "
+          "PINS_NOT_CHECKED and is not grounded", alone and not diff and alone[ids["pinned"]]["reliance"]["status"] == "PINS_NOT_CHECKED"
+          and late == {i: c["grounding"]["grounded"] for i, c in py_alone.items()} and not late[ids["pinned"]], diff)
+    import tools_test as TT
+    from warrant import claims as CL
+    with contextlib.redirect_stdout(io.StringIO()):
+        t, L = TT.drift_repo()
+    c = _report(t.root)["_recs"]
+    body = next(x["body"] for x in c.values() if x["kind"] == "attest" and x["actor"] == CL.CHECKER)
+    bare_claim = TT.claim(t, id="V3-3-2")
+    TT.put_as(t, CL.CHECKER, {**{m: v for m, v in body.items() if m != "closure"}, "target": bare_claim}, [bare_claim])
+    (t.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+        {"name": "elsewhere", "ref": "refs/heads/stores/elsewhere", "actors": ["bob"]}]}))
+    t.commit("an acceptance that names no import closure, and a source no clone here holds")
+    claims = sorted(_report(t.root)["versions"])
+    srv, base, _ = _serve_counting(t.root)
+    try:
+        read = _reader(base, "--pins", "--envelope", ",".join(claims))[1].get("envelope") or {}
+    finally:
+        srv.shutdown()
+    want = {i: card(i, t.root) for i in claims}
+    diff = same(read, want)
+    check("J28 an acceptance of the claims checker that names no import closure decides nothing: UNKNOWN in both cards",
+          read and not diff and want[bare_claim]["drift"]["status"] == "UNKNOWN", (diff, want[bare_claim]["drift"]))
+    check("J28 a source the store declares and this reader could not read is named in the card's not_checked, and only then",
+          all(len(c["not_checked"]) == 2 and "source elsewhere" in c["not_checked"][1] for c in read.values())
+          and all(len(c["not_checked"]) == 1 for c in compared.values()), [c["not_checked"] for c in read.values()])
+    check("J28 what the reader has not read it does not say: brake_open is null with its reason, a record not in the store "
+          "has no card, and without --envelope the answer is as it was",
+          all(c["timers"]["brake_open"] is None and "brake_open" in c["not_checked"][0] for c in compared.values())
+          and absent is None and "envelope" not in plain, (absent, sorted(plain)))
 
 
 def browser_frontier_cases():

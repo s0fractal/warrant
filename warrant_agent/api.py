@@ -244,7 +244,7 @@ def graph(cfg, req):
         if min_fam is not None:
             need(isinstance(min_fam, int) and not isinstance(min_fam, bool) and min_fam >= 1,
                  "BAD_REQUEST", "min_families is an integer >= 1")
-        data = EV.envelope_of(rep, i, view.recs, profile, ws.repo, view.basis)
+        data = EV.envelope_of(rep, i, view.recs, profile, ws.repo, view.basis, snap.blobs)
         query = {"op": op, "target": i}
         if rule is not None:
             EV.hold(data, rep, i, view.recs, operators, trust["keys"], *rule, profile, own_history(cfg, rule))

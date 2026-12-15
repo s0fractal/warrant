@@ -258,8 +258,9 @@ def _record_kind(rec, node):
     return node["kind"] if node else "blob"
 
 
-def envelope_of(rep, target_id, recs=None, profile=None, root=None, basis=None):
-    """Build the unified Lifecycle Envelope card for `target_id` over report `rep`."""
+def envelope_of(rep, target_id, recs=None, profile=None, root=None, basis=None, blobs=None):
+    """Build the unified Lifecycle Envelope card for `target_id` over report `rep`. `blobs` ({id: bytes}, else the report's
+    `_blobs`): where an acceptance that names its files by a blob's id has them."""
     recs = recs if recs is not None else rep.get("_recs") or {}
     nodes = G.index(rep)[0]
     kind = _record_kind(recs.get(target_id), nodes.get(target_id))
@@ -284,7 +285,7 @@ def envelope_of(rep, target_id, recs=None, profile=None, root=None, basis=None):
     }
     grounding_card = _grounding_summary(rep, target_id, eff, recs, profile, merge_cfg)
     horizon_card = _horizon_summary(rep, target_id, eff, recs)
-    drift_card = _drift_summary(rep, lin_root, lin, recs, root, basis)
+    drift_card = _drift_summary(rep if blobs is None else dict(rep, _blobs=blobs), lin_root, lin, recs, root, basis)
     timers_card = _timers_summary(root, merge_cfg)
 
     return {
