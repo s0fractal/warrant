@@ -50,6 +50,22 @@ frame is in the package, or the answer names what is missing and the root is not
 snapshot used must descend from HELD, the one you accepted before: an older one, or one of another branch, is a
 rollback and is refused. Two snapshots of one witness after the same one are equivocation: exit 4, with both ids.
 
+With `--operators FILE` the answer also says who stands behind each root by whose accounts they are. An acceptance is an
+account's, and one operator may run many accounts: two of them agreeing is one operator agreeing with itself. Only you
+can say which account is whose, so the file is yours, as the trust and the profile are:
+
+```json
+{"warrant": "operators/1", "actors": {"alice": {"operator": "ann"}, "bot-1": {"operator": "ben", "family": "qwen"},
+                                      "bot-2": {"operator": "ben", "family": "qwen"}}}
+```
+
+Each root then has `behind`: `{"author", "accepted", "reproduced": {CHALLENGE: ...}}`, each a tally `{"actors",
+"operators", "families", "unnamed"}`, and `receiver.operators` is the file's digest. Here acceptances by `bot-1` and
+`bot-2` are one operator and one family. An actor the file does not name is listed in `unnamed` and adds no operator, and
+the answer says so when every operator known to have accepted a root is its author's own. It changes neither `rely` nor
+the exit status: how many are enough is the profile's quorum, or your own rule over `behind`. `warrant-agent rely` takes
+the same file.
+
 The gate is the exit status because an advisory answer is not enough: a model under deadline
 pressure acted on a stale conclusion beside an honest freshness note in 72 of 72 runs (docs/V3.md §15).
 

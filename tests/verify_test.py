@@ -647,6 +647,58 @@ def shape_cases():
           "root is relied on exactly when nothing says why not", bad[:3])
 
 
+def operator_cases():
+    """Operators and model families behind a version, by the receiver's own operators/1 (roadmap WAR-2, 62d7d9a01909): the
+    runs are repeated by warrant_verify.py (U37, U38), so both report the same counts."""
+    from warrant import graph as G
+    src = Repo(roles=dict(ROLES, **{"roadmap/acceptor": ["bob", "carol", "dave"], "replayer": ["carol", "dave"]}))
+    o = src.entity("alice", "obligation@1", {"state": "open", "statement": "task", "serves": []})
+    d = src.entity("alice", "obligation@1", {"state": "done", "statement": "task", "serves": []}, lineage=o)
+    src.attest("bob", d)
+    src.attest("carol", d)
+    pkg = export(src, d).get("package")
+
+    def behind(actors):
+        doc = {"warrant": G.OPERATORS, "actors": actors}
+        code, ans = ask(pkg, src, "--operators", put("operators.json", doc))
+        said = [x for k in ("established", "not_established") for x in ans.get(k, []) if x.startswith("behind: ")]
+        return code, root(ans, d).get("behind"), said, ans
+    who = {"alice": {"operator": "ann"}, "bob": {"operator": "ben", "family": "qwen"}, "carol": {"operator": "ben", "family": "qwen"}}
+    code, b, said, ans = behind(who)
+    check("OP1", code == 0 and b and b["accepted"] == {"actors": ["bob", "carol"], "operators": ["ben"], "families": ["qwen"], "unnamed": []}
+          and b["author"]["operators"] == ["ann"] and said == [f"behind: {d[:12]}: accepted by 2 actor(s) of 1 operator(s) (ben) and 1 model family(ies) (qwen)"],
+          "two keys of one operator behind one acceptance each are one operator and one family", (code, b, said))
+    plain_code, plain = ask(pkg, src)
+    for k in ("established", "not_established"):
+        ans[k] = [x for x in ans.get(k, []) if not x.startswith("behind: ")]
+    digest = ans["receiver"].pop("operators", None)
+    root(ans, d).pop("behind", None)
+    check("OP2", plain_code == code and plain == ans and isinstance(digest, str),
+          "--operators adds the digest of the file, each root's `behind` and its sentences, and changes nothing else of the answer", (plain, ans))
+    _, b, said, _ = behind({"bob": who["bob"]})
+    check("OP3", b and b["accepted"]["operators"] == ["ben"] and b["accepted"]["unnamed"] == ["carol"]
+          and any("carol accepted it" in x and "not counted" in x for x in said),
+          "an actor the file does not name is named as such and adds no operator: nothing says it is apart from the others", (b, said))
+    _, b, said, _ = behind(dict(who, alice={"operator": "ben"}))
+    check("OP4", any("its author's own (ben)" in x for x in said), "acceptances by its author's own operator alone are named so", (b, said))
+    c = src.put("eve", "challenge", {"target": d, "statement": "wrong"}, refs=[d])
+    src.put("carol", "attest", {"target": c, "verdict": "reproduces", "on": d}, refs=[c, d])
+    src.put("dave", "attest", {"target": c, "verdict": "does_not_reproduce", "on": d}, refs=[c, d])
+    code, ans = ask(export(src, d).get("package"), src, "--operators", put("operators.json", {"warrant": G.OPERATORS, "actors": dict(who, dave={"operator": "dan"})}))
+    b = root(ans, d).get("behind") or {}
+    check("OP5", code == 1 and {i: t["operators"] for i, t in b.get("reproduced", {}).items()} == {c: ["ben"]},
+          "the operators behind each reproduced challenge are counted the same way", (code, b))
+    bad = [{"warrant": G.OPERATORS, "actors": {"bob": {"family": "qwen"}}}, {"warrant": G.OPERATORS, "actors": {"bob": {"operator": 1}}},
+           {"warrant": G.OPERATORS, "actors": {"bob": {"operator": "ben", "model": "x"}}}, {"warrant": "operators/2", "actors": {}}, [], {"actors": {}},
+           {"warrant": G.OPERATORS, "actors": {"bob": {"operator": "\ud800"}}}, {"warrant": G.OPERATORS, "actors": {"": {"operator": "b"}}}]
+    codes = [ask(pkg, src, "--operators", put("operators.json", x))[0] for x in bad]
+    check("OP6", codes == [2] * len(bad), "an operators file of another shape is the receiver's own mistake: exit 2, never an answer", codes)
+    keys, acts = dict(src.trust["keys"], **{"\ud800": src.trust["keys"]["bob"]}), dict(src.profile["roles"], replayer=["\ud800"])
+    codes = [run([put("p.json", pkg), "--trust", put("t.json", t), "--profile", put("f.json", f)])[0]
+             for t, f in ((dict(src.trust, keys=keys), src.profile), (src.trust, dict(src.profile, roles=acts)))]
+    check("OP8", codes == [2, 2], "a lone surrogate in a name of the trust or the profile is the receiver's file too: exit 2, not 3", codes)
+
+
 def single_cases():
     built = BUILD.build()
     src, order = BUILD.closure()
@@ -1642,6 +1694,7 @@ def main():
         pin_cases()
         refusal_cases(src, pkg, d)
         shape_cases()
+        operator_cases()
         single_cases()
         signature_cases()
         merkle_cases()

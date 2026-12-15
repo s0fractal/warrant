@@ -37,10 +37,10 @@ DIGESTS = {
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "d78433cfaad7c8a3f6646d65160fad59c5e60ab7f698437c1c87586b043a151c",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
-    "warrant/graph.py": "0e22b682824cf7f0f8eb16d8ba532eaec09611948edbc12ffd4a857b9addb9cf",
+    "warrant/graph.py": "6c812c5c6448ec99ef91d1c85286535280be8c340d6d97fb9a6a97999b011438",
     "warrant/store.py": "66087df6b60f7e0a440ccbafed8d8d4d125b2de9a5b4c0a35e7395e675d210cf",
     "warrant/engine.py": "955df6cfaee275464f2e62cccb6af9daa8950743e2d5b02c88c14a249647f047",
-    "warrant/verify.py": "ce1703b7a57ca5c4d88619219d181f035770b12b27099c83623660a6efca95a6",
+    "warrant/verify.py": "f3928d7ed32d42505fb248f631b273fff284fb2ec4ced45ffd0ca2babf55f173",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -1137,6 +1137,7 @@ call the same ones. Every state shown is the report's, never recomputed.
   ledger(rep, recs, blobs) the witness ledger: per actor, acceptances later refuted, challenges that replayed, canaries
                            accepted and caught
   canaries(rep, recs, blobs)   versions planted with a flaw committed to before they were filed, once revealed
+  behind(rep, v, named)    who stands behind a version: the operators and model families the receiver's operators/1 names
   identity(rep, snap)      the store's identity: the root of its one self-signed rules@1 lineage, or why it has none
   grounded(rep, id, recs)  whether a version stands on ground: it, and every entity version it rests on by `refs`
                            and `requires`, transitively, is the effective version of an ELIGIBLE lineage
@@ -1394,6 +1395,58 @@ def impact(rep0, rep1):
         out.append({"lineage": L, "schema": lin["schema"], "state": lin["state"], "reliance": lin["reliance"],
                     "gone": L not in rep1["lineages"], "rests_on_it": rests, "complete": w["complete"]})
     return {"delta": d, "lineages": out}
+
+
+OPERATORS = "operators/1"
+
+
+def operators_problem(doc):
+    """None when `doc` is an operators/1: the receiver's own word on whose account each actor is and what model family it
+    runs, {"warrant": "operators/1", "actors": {ACTOR: {"operator": NAME, "family"?: NAME}}}; else why not. It is the
+    receiver's as its profile is: a store that says its accounts are many people proves nothing by saying it."""
+    ok = isinstance(doc, dict) and set(doc) == {"warrant", "actors"} and doc["warrant"] == OPERATORS and isinstance(doc["actors"], dict) \
+        and all(S.is_actor(a) and isinstance(x, dict) and {"operator"} <= set(x) <= {"operator", "family"}
+                and all(S.is_actor(n) for n in x.values()) for a, x in doc["actors"].items())
+    try:
+        C.canon(doc if ok else None)                 # a lone surrogate in a name has no canonical bytes, so no digest
+    except C.NotCanonical:
+        ok = False
+    return None if ok else "operators is {warrant: operators/1, actors: {actor: {operator: name, family?: name}}}"
+
+
+def behind(rep, v, named):
+    """Who stands behind version `v`, counted by whose accounts they are: {"author": a tally of its author, "accepted":
+    of the actors its guard counted, "reproduced": {challenge on it: of the replayers that reproduced it there}}. A
+    tally is {"actors", "operators", "families", "unnamed"}: the actors, the distinct operators and families `named`
+    gives them, and the actors it does not name. Two accounts of one operator are one operator; an unnamed actor is
+    added to neither list, since nothing says it is apart from the others. It grants nothing and changes no reliance."""
+    who = named["actors"]
+
+    def tally(actors):
+        known = [who[a] for a in actors if a in who]
+        return {"actors": sorted(set(actors)), "operators": sorted({x["operator"] for x in known}),
+                "families": sorted({x["family"] for x in known if "family" in x}),
+                "unnamed": sorted({a for a in actors if a not in who})}
+    author = next((n[3] for n in rep["graph"]["nodes"] if n[0] == v), None)
+    return {"author": tally([author] if author is not None else []),
+            "accepted": tally((rep["versions"].get(v) or {}).get("accepted_by") or []),
+            "reproduced": {c: tally([a for on, w, a in x["replays"] if on == v and w == "reproduces"])
+                           for c, x in sorted(rep["challenges"].items()) if x["target"] == v}}
+
+
+def behind_text(b):
+    """A tally of acceptances in words, and what it does not show: ([known], [not known])."""
+    t, own = b["accepted"], b["author"]["operators"]
+    if not t["actors"]:
+        return [], ["accepted by nobody"]
+    n = len(t["operators"])
+    yes = [f"accepted by {len(t['actors'])} actor(s) of {n} operator(s) ({', '.join(t['operators'])})"
+           + (f" and {len(t['families'])} model family(ies) ({', '.join(t['families'])})" if t["families"] else "")] if n else []
+    no = [f"{', '.join(t['unnamed'])} accepted it and your operators file names no operator for "
+          f"{'it' if len(t['unnamed']) == 1 else 'them'}: not counted as a separate operator"] if t["unnamed"] else []
+    if n and set(t["operators"]) <= set(own):
+        no.append(f"every operator known to have accepted it is its author's own ({own[0]})")
+    return yes, no
 
 
 CANARY = "canary/1"
@@ -2686,7 +2739,7 @@ def _assess_package(raw, receiver, asked, trust, profile, as_of, limit):
         return None, None, None, _refused(Refusal("LIMITS", str(e)), receiver, asked)
 
 
-def _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witness, extends, anchors):
+def _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witness, extends, anchors, operators=None):
     if witness is not None:
         ans["absence"] = absence(witness, snap, rep, asked["roots"], trust, profile, extends)
         ans["rely"] = ans["rely"] and ans["absence"]["holds"]
@@ -2698,17 +2751,26 @@ def _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witnes
         anc = _check_anchors(anchors, snap, view, rep, trust, profile, limit)
         ans["anchors"] = anc
         ans["rely"] = ans["rely"] and anc["holds"]
-    if witness is not None or pa is not None or anchors:
+    if operators is not None:
+        ans["receiver"]["operators"] = C.doc_id(operators)
+        for i, r in ans["roots"].items():
+            r["behind"] = G.behind(rep, i, operators) if i in rep["versions"] else None
+    if witness is not None or pa is not None or anchors or operators is not None:
         ans["established"], ans["not_established"] = _sentences(ans)
 
 
-def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX_BYTES, witness=None, extends=None, anchors=()):
+def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX_BYTES, witness=None, extends=None, anchors=(),
+           operators=None):
     """The answer (a JSON object, module docstring) for the bytes of a package file. `require`: the roots the receiver
-    asks about (none: the package's own); `checkout`: what read_checkout gave, or None."""
-    for why in (E.trust_problem(trust), E.profile_problem(profile)):
+    asks about (none: the package's own); `checkout`: what read_checkout gave, or None; `operators`: the receiver's
+    operators/1 (graph.operators_problem), by which each root's `behind` is counted."""
+    for why in (E.trust_problem(trust), E.profile_problem(profile), None if operators is None else G.operators_problem(operators)):
         if why:
             raise Usage(why)
-    receiver = {"trust": C.doc_id(trust), "profile": C.doc_id(profile), "as_of": as_of}
+    try:
+        receiver = {"trust": C.doc_id(trust), "profile": C.doc_id(profile), "as_of": as_of}
+    except C.NotCanonical as e:                          # a lone surrogate in a name: the receiver's file, not our error
+        raise Usage(f"the trust or the profile has no canonical bytes: {e}") from None
     asked = {"by": "receiver" if require else "package", "roots": sorted(set(require))}
     pkg, snap, view, refused = _assess_package(raw, receiver, asked, trust, profile, as_of, limit)
     if refused is not None:
@@ -2717,7 +2779,7 @@ def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX
         asked["roots"] = sorted(set(pkg["roots"]))
     rep = view.report()
     ans = _answer(snap, view, rep, dict(receiver, as_of=view.as_of), asked, checkout)
-    _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witness, extends, anchors)
+    _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witness, extends, anchors, operators)
     return ans
 
 
@@ -3254,6 +3316,9 @@ def _root_sentences(i, r, tree, asked_tree, yes, no):
             no.append(f"pins: {s}: the acceptance {who} names {files}; "
                       + ("git is not available here" if asked_tree else "no checkout was given")
                       + ", so whether they are still those bytes is not checked")
+    if r.get("behind"):
+        for said, out in zip(G.behind_text(r["behind"]), (yes, no)):
+            out += [f"behind: {s}: {x}" for x in said]
     if asked_tree and lin and pins["verdict"] == "NONE":
         no.append(f"pins: {s}: no acceptance behind it names files: nothing ties it to your tree")
     if r["rely"]:
@@ -3335,6 +3400,8 @@ def _run(argv, prog):
     ap.add_argument("--extends", help="with --witness: a snapshot id accepted before; the one used must descend from it")
     ap.add_argument("--anchor", action="append", default=[],
                     help="an anchor/1 or package/3 file holding anchor@1 lineages of this store (repeatable)")
+    ap.add_argument("--operators", help="your operators/1 file: whose account each actor is and its model family; each root is "
+                                     "then answered with the operators and families behind it")
     a = ap.parse_args(argv)
     if a.extends is not None and (a.witness is None or not S.hex64(a.extends)):
         raise Usage("--extends names a snapshot id (64 lowercase hex digits), with --witness")
@@ -3351,7 +3418,7 @@ def _run(argv, prog):
     wit = None if a.witness is None else _own(a.witness, "--witness")
     anc = [_own(p, "--anchor") for p in a.anchor]
     ans = verify(raw, trust, profile, a.as_of, a.require, None if a.checkout is None else read_checkout(a.checkout), a.max_bytes,
-                 wit, a.extends, anc)
+                 wit, a.extends, anc, None if a.operators is None else _own(a.operators, "--operators"))
     line = C.canon(ans) + b"\n"
     out = getattr(sys.stdout, "buffer", None)            # the bytes, whatever encoding the terminal has
     if out is None:
