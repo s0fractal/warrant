@@ -30,6 +30,7 @@ from . import envelope as EV
 from . import sources as SRC
 from . import graph as G
 from . import home as H
+from . import jcs as C
 from . import records as R
 from .store import Refused, Store, confined, read_inside
 
@@ -223,11 +224,33 @@ def show(a):
     return out
 
 
+def _action_rule(a):
+    """(the rule of --action in the receiver's --policy, its --operators), or (None, None) when no action is named."""
+    given = [a.policy, a.action, a.operators]
+    if given == [None, None, None]:
+        return None, None
+    if None in given:
+        raise Refused("--policy FILE, --action NAME and --operators FILE go together: the policy counts operators and "
+                      "families by your own operators file")
+    docs = []
+    for flag, path, problem in (("--policy", a.policy, EV.policy_problem), ("--operators", a.operators, G.operators_problem)):
+        docs.append(C.parse(Path(here(path)).read_bytes()))
+        why = problem(docs[-1])
+        if why:
+            raise Refused(f"{flag}: {why}")
+    if a.action not in docs[0]["actions"]:
+        raise Refused(f"--policy names no action {a.action!r}: {', '.join(sorted(docs[0]['actions']))}")
+    return docs[0]["actions"][a.action], docs[1]
+
+
 def envelope_cmd(a):
     """`envelope ID`: unified Lifecycle Envelope card (--json: raw card)."""
     min_fam = getattr(a, "min_families", 1)
     if min_fam < 1:
         raise Refused("--min-families must be >= 1")
+    rule, operators = _action_rule(a)
+    if rule is not None and (a.min_provenance is not None or min_fam > 1):
+        raise Refused("--policy says what --min-provenance and --min-families would: name one or the other")
     store = store_dir(a)
     trust, profile = receiver(a, store)[:2]
     snap = Store(store).snapshot()
@@ -242,6 +265,11 @@ def envelope_cmd(a):
         raise Refused(f"{a.id[:64]!r} names {len(set(ids))} records or blobs in this store")
     card = EV.envelope_of(rep, ids[0], view.recs, profile, root_dir, view.basis)
     min_prov = getattr(a, "min_provenance", None)
+    if rule is not None:
+        card["behind"] = G.behind(rep, ids[0], operators, trust["keys"])
+        card["policy_gate"] = EV.check_action(card, card["behind"], a.action, rule)
+        if card["policy_gate"]["allowed"] and not EV.consents(rep, ids[0], view.recs):
+            card["policy_gate"].update(allowed=False, reason="UNACCEPTED")
     if min_prov is not None or min_fam > 1:
         card["policy_gate"] = EV.check_provenance(card, min_prov or EV._RETOLD, min_fam)
     return card
@@ -361,6 +389,9 @@ def _parser():
         default=1,
         help="minimum distinct signer families required by the provenance gate (default: 1)",
     )
+    c.add_argument("--policy", help="your action-policy/1 file: what each action may rest on (with --action and --operators)")
+    c.add_argument("--action", help="the action you are about to take: exit 1 unless its rule in --policy is met")
+    c.add_argument("--operators", help="your operators/1 file: whose account each actor is and its model family")
     cmds["status"].add_argument("--actor", help="also what waits for this actor")
     cmds["status"].add_argument("--json", action="store_true")
     return p

@@ -187,7 +187,7 @@ def _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witnes
     if operators is not None:
         ans["receiver"]["operators"] = C.doc_id(operators)
         for i, r in ans["roots"].items():
-            r["behind"] = G.behind(rep, i, operators) if i in rep["versions"] else None
+            r["behind"] = G.behind(rep, i, operators, trust["keys"]) if i in rep["versions"] else None
     if witness is not None or pa is not None or anchors or operators is not None:
         ans["established"], ans["not_established"] = _sentences(ans)
 

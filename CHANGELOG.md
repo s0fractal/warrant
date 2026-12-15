@@ -46,6 +46,15 @@ Fixed:
 
 Also:
 
+- **An action held to the reader's own rule** (roadmap WAR-4): `warrant-agent rely ... --policy FILE --action NAME
+  --operators FILE`, and the same flags on `warrant envelope`, exit 1 with a code unless the action's rule is met
+  (docs/VERIFY.md). `rely` reads a store by its publisher's v3.json, so it counts an actor only when your operators file
+  states its `keys` and the record is signed by one: before this, `rely --operators` counted a name the publisher had
+  bound to a key of its own (unreleased). PP1 runs twelve stores that ask to be acted on; two may be.
+- `warrant envelope --min-families N` counted every account with no declared family as a family of its own, so two
+  accounts nobody had named passed `--min-families 2`. Together they now count as one at most, and as none beside a
+  declared one. EV11.
+- `rely` prints a record's text on one line: a statement holding line breaks could write lines of the answer.
 - **One pull request cannot stop the merge gate.** A head whose `.warrant/v3.json` nested past the recursion limit, or
   held a float or a lone surrogate, raised an error no one caught, and the gate's whole run ended with it: no other pull
   request was read, and anyone can open one. Such a file is now refused as any unreadable one is (`RULES_PROJECTION`),
