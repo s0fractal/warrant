@@ -207,7 +207,7 @@ def read(cfg, req):
 
 
 def graph(cfg, req):
-    _closed(req, ("workspace", "op"), ("target", "actor", "range", "format"))
+    _closed(req, ("workspace", "op"), ("target", "actor", "range", "format", "min_provenance", "min_families"))
     ws = cfg.workspace(req["workspace"])
     ws.permit("graph")
     op = req["op"]
@@ -222,8 +222,22 @@ def graph(cfg, req):
         query = {"op": op, "target": i}
     elif op == "envelope":
         i = _resolve(snap, req.get("target"))
+        min_prov = req.get("min_provenance")
+        min_fam = req.get("min_families")
+        if min_prov is not None:
+            need(isinstance(min_prov, str) and min_prov in EV.GATE_TIERS,
+                 "BAD_REQUEST", "min_provenance is retold or replayed")
+        if min_fam is not None:
+            need(isinstance(min_fam, int) and not isinstance(min_fam, bool) and min_fam >= 1,
+                 "BAD_REQUEST", "min_families is an integer >= 1")
         data = EV.envelope_of(rep, i, view.recs, profile, ws.repo, view.basis)
         query = {"op": op, "target": i}
+        if min_prov is not None or min_fam is not None:
+            data["policy_gate"] = EV.check_provenance(data, min_prov or EV._RETOLD, min_fam or 1)
+            if min_prov is not None:
+                query["min_provenance"] = min_prov
+            if min_fam is not None:
+                query["min_families"] = min_fam
     elif op == "ledger":
         data, query = G.ledger(rep, view.recs), {"op": op}
     elif op == "frontier":

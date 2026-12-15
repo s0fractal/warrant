@@ -225,6 +225,9 @@ def show(a):
 
 def envelope_cmd(a):
     """`envelope ID`: unified Lifecycle Envelope card (--json: raw card)."""
+    min_fam = getattr(a, "min_families", 1)
+    if min_fam < 1:
+        raise Refused("--min-families must be >= 1")
     store = store_dir(a)
     trust, profile = receiver(a, store)[:2]
     snap = Store(store).snapshot()
@@ -237,7 +240,11 @@ def envelope_cmd(a):
     ids = [i for i in list(snap.lines) + list(snap.blobs) if i.startswith(a.id)]
     if len(set(ids)) != 1:
         raise Refused(f"{a.id[:64]!r} names {len(set(ids))} records or blobs in this store")
-    return EV.envelope_of(rep, ids[0], view.recs, profile, root_dir, view.basis)
+    card = EV.envelope_of(rep, ids[0], view.recs, profile, root_dir, view.basis)
+    min_prov = getattr(a, "min_provenance", None)
+    if min_prov is not None or min_fam > 1:
+        card["policy_gate"] = EV.check_provenance(card, min_prov or EV._RETOLD, min_fam)
+    return card
 
 
 def show_text(x):
@@ -343,6 +350,17 @@ def _parser():
     c.add_argument("--trust")
     c.add_argument("--profile")
     c.add_argument("--json", action="store_true")
+    c.add_argument(
+        "--min-provenance",
+        choices=EV.GATE_TIERS,
+        help="fail closed unless reliance is ELIGIBLE, grounded, unexpired, and meets this tier",
+    )
+    c.add_argument(
+        "--min-families",
+        type=int,
+        default=1,
+        help="minimum distinct signer families required by the provenance gate (default: 1)",
+    )
     cmds["status"].add_argument("--actor", help="also what waits for this actor")
     cmds["status"].add_argument("--json", action="store_true")
     return p
@@ -654,7 +672,8 @@ def main(argv=None):
         elif a.cmd == "envelope":
             x = envelope_cmd(a)
             sys.stdout.write(json.dumps(x, indent=1, sort_keys=True) + "\n" if a.json else EV.render_envelope(x))
-            return 0
+            gate = x.get("policy_gate")
+            return 1 if gate and not gate["allowed"] else 0
         elif a.cmd == "fmt":
             s = Store(store_dir(a))
             s.add_lines([])
