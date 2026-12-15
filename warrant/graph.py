@@ -278,35 +278,50 @@ OPERATORS = "operators/1"
 
 def operators_problem(doc):
     """None when `doc` is an operators/1: the receiver's own word on whose account each actor is and what model family it
-    runs, {"warrant": "operators/1", "actors": {ACTOR: {"operator": NAME, "family"?: NAME}}}; else why not. It is the
-    receiver's as its profile is: a store that says its accounts are many people proves nothing by saying it."""
+    runs, {"warrant": "operators/1", "actors": {ACTOR: {"operator": NAME, "family"?: NAME, "keys"?: [public key, ...]}}};
+    else why not. It is the receiver's as its profile is: a store that says its accounts are many people proves nothing by
+    saying it. `keys` are the ones the receiver knows the actor by: under a trust someone else wrote a name is only a name."""
     ok = isinstance(doc, dict) and set(doc) == {"warrant", "actors"} and doc["warrant"] == OPERATORS and isinstance(doc["actors"], dict) \
-        and all(S.is_actor(a) and isinstance(x, dict) and {"operator"} <= set(x) <= {"operator", "family"}
-                and all(S.is_actor(n) for n in x.values()) for a, x in doc["actors"].items())
+        and all(S.is_actor(a) and isinstance(x, dict) and {"operator"} <= set(x) <= {"operator", "family", "keys"}
+                and all(S.is_actor(n) for m, n in x.items() if m != "keys")
+                and ("keys" not in x or (isinstance(x["keys"], list) and x["keys"] and all(S.hex64(k) for k in x["keys"]))) for a, x in doc["actors"].items())
     try:
         C.canon(doc if ok else None)                 # a lone surrogate in a name has no canonical bytes, so no digest
     except C.NotCanonical:
         ok = False
-    return None if ok else "operators is {warrant: operators/1, actors: {actor: {operator: name, family?: name}}}"
+    return None if ok else "operators is {warrant: operators/1, actors: {actor: {operator: name, family?: name, keys?: [key]}}}"
 
 
-def behind(rep, v, named):
+def behind(rep, v, named, keys=None, by_key=False):
     """Who stands behind version `v`, counted by whose accounts they are: {"author": a tally of its author, "accepted":
     of the actors its guard counted, "reproduced": {challenge on it: of the replayers that reproduced it there}}. A
     tally is {"actors", "operators", "families", "unnamed"}: the actors, the distinct operators and families `named`
     gives them, and the actors it does not name. Two accounts of one operator are one operator; an unnamed actor is
-    added to neither list, since nothing says it is apart from the others. It grants nothing and changes no reliance."""
-    who = named["actors"]
+    added to neither list, since nothing says it is apart from the others. It grants nothing and changes no reliance.
 
-    def tally(actors):
+    `keys` is what the trust in use binds each name to: an entry with `keys` names its actor only when every key bound to
+    the name is one of them. `by_key` (a trust the receiver did not write) asks that of every entry, so one without `keys`
+    names nobody: a publisher may bind any name it likes to a key of its own. And an entry with `keys` names nobody for a
+    record no key signed: what a migration vouches for (docs/V3.md §9) is the migrator's word that the actor said it."""
+    held = keys or {}
+    nodes, _, into = index(rep)
+    named = {a: x for a, x in named["actors"].items()
+             if (not by_key if "keys" not in x else bool(held.get(a)) and set(held[a]) <= set(x["keys"]))}
+
+    def unsigned(a, on):
+        return any(nodes[i]["actor"] == a and nodes[i]["basis"] != "SIGNED" for i in on if i in nodes)
+
+    def tally(actors, on):
+        """`on`: the ids of the records these actors are counted for."""
+        who = {a: x for a, x in named.items() if a in actors and not ("keys" in x and unsigned(a, on))}
         known = [who[a] for a in actors if a in who]
         return {"actors": sorted(set(actors)), "operators": sorted({x["operator"] for x in known}),
                 "families": sorted({x["family"] for x in known if "family" in x}),
                 "unnamed": sorted({a for a in actors if a not in who})}
-    author = next((n[3] for n in rep["graph"]["nodes"] if n[0] == v), None)
-    return {"author": tally([author] if author is not None else []),
-            "accepted": tally((rep["versions"].get(v) or {}).get("accepted_by") or []),
-            "reproduced": {c: tally([a for on, w, a in x["replays"] if on == v and w == "reproduces"])
+    author, said = (nodes.get(v) or {}).get("actor"), lambda i: [a for rel, a in into.get(i, ()) if rel == "attest"]  # noqa: E731
+    return {"author": tally([author] if author is not None else [], [v]),
+            "accepted": tally((rep["versions"].get(v) or {}).get("accepted_by") or [], said(v)),
+            "reproduced": {c: tally([a for on, w, a in x["replays"] if on == v and w == "reproduces"], said(c))
                            for c, x in sorted(rep["challenges"].items()) if x["target"] == v}}
 
 
@@ -319,7 +334,7 @@ def behind_text(b):
     yes = [f"accepted by {len(t['actors'])} actor(s) of {n} operator(s) ({', '.join(t['operators'])})"
            + (f" and {len(t['families'])} model family(ies) ({', '.join(t['families'])})" if t["families"] else "")] if n else []
     no = [f"{', '.join(t['unnamed'])} accepted it and your operators file names no operator for "
-          f"{'it' if len(t['unnamed']) == 1 else 'them'}: not counted as a separate operator"] if t["unnamed"] else []
+          f"{'it' if len(t['unnamed']) == 1 else 'them'} under the keys bound here: not counted as a separate operator"] if t["unnamed"] else []
     if n and set(t["operators"]) <= set(own):
         no.append(f"every operator known to have accepted it is its author's own ({own[0]})")
     return yes, no

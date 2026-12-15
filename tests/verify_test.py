@@ -688,7 +688,14 @@ def operator_cases():
     b = root(ans, d).get("behind") or {}
     check("OP5", code == 1 and {i: t["operators"] for i, t in b.get("reproduced", {}).items()} == {c: ["ben"]},
           "the operators behind each reproduced challenge are counted the same way", (code, b))
-    bad = [{"warrant": G.OPERATORS, "actors": {"bob": {"family": "qwen"}}}, {"warrant": G.OPERATORS, "actors": {"bob": {"operator": 1}}},
+    b_key, c_key = ([k.public] for k in (KEYS["bob"], KEYS["carol"]))
+    _, b, _, _ = behind({"bob": {"operator": "ben", "keys": b_key}, "carol": {"operator": "cy", "keys": b_key}})
+    _, b2, _, _ = behind({"bob": {"operator": "ben", "keys": b_key}, "carol": {"operator": "cy", "keys": b_key + c_key}})
+    check("OP11", b and b["accepted"]["operators"] == ["ben"] and b["accepted"]["unnamed"] == ["carol"] and b2["accepted"]["operators"] == ["ben", "cy"],
+          "an entry that states keys names its actor only when the trust binds the name to those keys", (b, b2))
+    bad = [{"warrant": G.OPERATORS, "actors": {"bob": {"operator": "ben", "keys": []}}}, {"warrant": G.OPERATORS, "actors": {"bob": {"operator": "ben", "keys": "ab" * 32}}},
+           {"warrant": G.OPERATORS, "actors": {"bob": {"operator": "ben", "keys": ["AB" * 32]}}},
+           {"warrant": G.OPERATORS, "actors": {"bob": {"family": "qwen"}}}, {"warrant": G.OPERATORS, "actors": {"bob": {"operator": 1}}},
            {"warrant": G.OPERATORS, "actors": {"bob": {"operator": "ben", "model": "x"}}}, {"warrant": "operators/2", "actors": {}}, [], {"actors": {}},
            {"warrant": G.OPERATORS, "actors": {"bob": {"operator": "\ud800"}}}, {"warrant": G.OPERATORS, "actors": {"": {"operator": "b"}}}]
     codes = [ask(pkg, src, "--operators", put("operators.json", x))[0] for x in bad]

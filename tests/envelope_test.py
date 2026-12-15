@@ -12,7 +12,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from world import KEYS, Repo, check, git, run_sections
+from world import KEYS, ROLES, Repo, check, git, run_sections
 
 from warrant import claims as CL
 from warrant import cli as CLI
@@ -382,7 +382,47 @@ def provenance_gate_cases():
         shutil.rmtree(seed_file.parent, ignore_errors=True)
 
 
-SECTIONS = [provenance_cases, grounding_horizon_cases, drift_timers_cli_agent_cases, provenance_gate_cases]
+def action_policy_cases():
+    """The receiver's own rule per action (roadmap WAR-4, e374e91ef6f0) over its own store."""
+    r = Repo(roles=dict(ROLES, **{"roadmap/acceptor": ["bob", "eve"]}))
+    o = r.entity("alice", "obligation@1", {"state": "done", "statement": "two accounts", "serves": [], "evidence": [], "refs": []})
+    r.attest("bob", o)
+    r.attest("eve", o)
+
+    def two(families):
+        (r.dot / "merge.json").write_text(json.dumps({"actor_families": families}))
+        code, out = _cli(r.root, "envelope", o[:12], "--min-families", "2", "--json")
+        return code, (json.loads(out or "{}").get("policy_gate") or {}).get("observed_families")
+    got = [two({}), two({"bob": "openai"}), two({"bob": "openai", "eve": "openai"}), two({"bob": "openai", "eve": "qwen"})]
+    (r.dot / "merge.json").unlink()
+    check("EV11 two accounts of no declared family are one family at most, and none beside a declared one: an account nobody "
+          "named is no second opinion", got == [(1, 1), (1, 1), (1, 1), (0, 2)], got)
+
+    def put(name, doc):
+        (r.root / name).write_text(json.dumps(doc))
+        return name
+    pol = put("policy.json", {"warrant": "action-policy/1", "actions": {
+        "read": {"min_provenance": "retold"}, "merge": {"min_provenance": "retold", "min_operators": 2}}})
+    who = {"alice": {"operator": "ann"}, "bob": {"operator": "ben"}, "eve": {"operator": "cy"}}
+    ops = put("ops.json", {"warrant": "operators/1", "actors": who})
+    own = put("own.json", {"warrant": "operators/1", "actors": dict(who, eve={"operator": "ann"})})
+
+    def act(*args):
+        code, out = _cli(r.root, "envelope", o[:12], *args, "--json")
+        try:
+            return code, (json.loads(out).get("policy_gate") or {}).get("reason")
+        except ValueError:
+            return code, None
+    got = [act("--policy", pol, "--action", "merge", "--operators", ops), act("--policy", pol, "--action", "merge", "--operators", own),
+           act("--policy", pol, "--action", "read", "--operators", own), act("--policy", pol, "--action", "fly", "--operators", ops),
+           act("--policy", pol, "--action", "merge"), act("--policy", ops, "--action", "merge", "--operators", ops),
+           act("--policy", pol, "--action", "merge", "--operators", ops, "--min-families", "2")]
+    check("EV12 `warrant envelope ID --policy FILE --action NAME --operators FILE` holds an action to its own rule: exit 1 when "
+          "fewer operators than asked stand apart from the author's, 2 when the action is unnamed, a file is missing or of "
+          "another shape, or a second rule is given", got == [(0, "ALLOWED"), (1, "INSUFFICIENT_OPERATORS"), (0, "ALLOWED")] + [(2, None)] * 4, got)
+
+
+SECTIONS = [provenance_cases, grounding_horizon_cases, drift_timers_cli_agent_cases, provenance_gate_cases, action_policy_cases]
 
 if __name__ == "__main__":
     sys.exit(run_sections(SECTIONS))

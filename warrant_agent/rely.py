@@ -45,7 +45,19 @@ Each answered lineage also reports `reliance_basis`, the strongest of these that
 
 With `--operators FILE` (your own operators/1: whose account each actor is and its model family, docs/VERIFY.md) each
 answered lineage also has `behind`: the distinct operators and families that accepted the version, two accounts of one
-operator counted once, and the actors your file does not name. It changes no verdict."""
+operator counted once, and the actors your file does not name. It changes no verdict. A store read here binds names to
+keys by its own v3.json, so an entry of your file names an actor here only by its `keys`.
+
+With `--policy FILE --action NAME` (your own action-policy/1, docs/VERIFY.md; it needs --operators) each answered
+lineage has `gate`, whether NAME may rest on it, and one that may not is refused by a code and exit 1:
+    NOT_ELIGIBLE            the verdict is not RELY
+    NOT_GROUNDED            something it rests on does not stand
+    HORIZON_EXPIRED         an acceptance of it has expired
+    UNACCEPTED              nobody accepted it, or an actor its guard counts said something other than `accept`
+    PUBLISHER_ONLY          no acceptor is one your file names by key: the publisher's word about itself
+    RETOLD_ONLY             the action asks for a replay and no checker your file names by key accepted it
+    INSUFFICIENT_FAMILIES, INSUFFICIENT_OPERATORS   fewer than asked; an operator that is the author's does not count
+What a record says of itself (its text, the families or operators its store declares) is never read for it."""
 import argparse
 import json
 from pathlib import Path
@@ -56,6 +68,7 @@ from . import api
 from . import remote as RM
 from .config import DEFAULT_LIMITS
 from warrant import anchor as AN
+from warrant import envelope as EV
 from warrant import graph as G
 from warrant import shapes as S
 from warrant import verify as V
@@ -412,6 +425,20 @@ def _open(url, limits=None, anchors=(), allow=frozenset()):
             "rows": anchored(ws, rep, snap, named, limits, allow)}
 
 
+def _gate(rep, recs, x, action, rule):
+    """Whether `action` may rest on the answered lineage `x` under `rule` (envelope.check_action)."""
+    none = {"actors": [], "operators": [], "families": [], "unnamed": []}
+    b = x.get("behind") or {"author": none, "accepted": none}
+    if not EV.consents(rep, x["version"], recs):
+        b = dict(b, accepted=none)
+    known = [a for a in b["accepted"]["actors"] if a not in b["accepted"]["unnamed"]]
+    tier = ("replayed" if any(_is_checker_actor(a) for a in known) else "retold" if known
+            else "asserted" if b["accepted"]["actors"] else "unaccepted")
+    return EV.check_action({"reliance": {"status": "ELIGIBLE" if x["verdict"] == "RELY" else x["verdict"], "provenance_tier": tier},
+                            "grounding": {"grounded": x["grounded"]},
+                            "horizon": EV._horizon_summary(rep, x["version"], x["version"], recs)}, b, action, rule)
+
+
 def _ask(o, what, as_actor=None):
     """{address, store, what, matched, answered: [...], anchored: [...]}: the verdict on each lineage `what` names."""
     ws, view, rep, rows = o["ws"], o["view"], o["rep"], o["rows"]
@@ -421,11 +448,13 @@ def _ask(o, what, as_actor=None):
     caps = api.context(RM._Cfg(ws), {"workspace": "remote", "targets": sorted(set(targets))[:64]})["targets"] if targets else {}
     answered = [_row(t, caps.get(t) or {}, o["closed"], as_actor=as_actor) for t in targets]
     if o.get("operators") is not None:
-        answered = [dict(x, behind=G.behind(rep, x["version"], o["operators"]) if x["version"] in rep["versions"] else None)
-                    for x in answered]
+        answered = [dict(x, behind=G.behind(rep, x["version"], o["operators"], ws.doc["trust"]["keys"], by_key=True)
+                         if x["version"] in rep["versions"] else None) for x in answered]
     why = _broken(rows)
     if why:
         answered = [dict(x, verdict="DO NOT RELY", reliance_basis="none", why=why) for x in answered]
+    if o.get("rule") is not None:
+        answered = [dict(x, gate=_gate(rep, view.recs, x, *o["rule"])) for x in answered]
     return {"address": o["url"], "what": what, "matched": len(ids), "lineages": len(roots), "answered": answered,
             "anchored": rows,
             "store": {"snapshot": rep["snapshot"], "records": len(o["snap"].lines), "repository": ws.doc.get("repository"),
@@ -433,9 +462,9 @@ def _ask(o, what, as_actor=None):
                       "sources_not_read": ws.sources_not_read, "rules": "the publisher's own (.warrant/v3.json)"}}
 
 
-def answer(url, what, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None):
-    """`_ask` of one question over the store at `url`."""
-    return _ask(dict(_open(url, limits, anchors, allow), operators=operators), what, as_actor=as_actor)
+def answer(url, what, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None, rule=None):
+    """`_ask` of one question over the store at `url`; `rule`: (action, its rule in the receiver's action-policy/1)."""
+    return _ask(dict(_open(url, limits, anchors, allow), operators=operators, rule=rule), what, as_actor=as_actor)
 
 
 RELEASE = re.compile(r"(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?\Z")
@@ -454,11 +483,11 @@ def release_key(version):
     return (tuple(nums), {"a": 0, "b": 1, "rc": 2, None: 3}[m[2]], int(m[3] or 0))
 
 
-def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None):
+def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None, rule=None):
     """{address, package, store, latest, releases: [...]}: `_ask` of every ref `PACKAGE==VERSION` the store's entities
     name exactly, newest first; `latest` is the newest of them. Read once (the published page, site/releases.txt, is
     this over the store at one commit)."""
-    o = dict(_open(url, limits, anchors, allow), operators=operators)
+    o = dict(_open(url, limits, anchors, allow), operators=operators, rule=rule)
     head = package + "=="
     refs = {n for r in o["view"].recs.values() if r.get("kind") == "entity" and isinstance(r.get("body"), dict)
             for n in _names(r["body"]) if n.startswith(head) and release_key(n[len(head):]) is not None}
@@ -513,8 +542,18 @@ def _header(a):
             "under the publisher's own rules: a name means what its .warrant/v3.json binds it to"]
 
 
+def _said(s):
+    """A record's text on one line of ours: what breaks a line or turns its direction is shown as a space."""
+    return "".join(c if c.isprintable() else " " for c in s)
+
+
 def _lines(x):
-    out = ["", f"{x['verdict']}: {x['statement'] or x['version'][:12]}", f"  {x['why']}"]
+    out = ["", f"{x['verdict']}: {_said(x['statement']) or x['version'][:12]}", f"  {_said(x['why'])}"]
+    if x.get("gate"):
+        g = x["gate"]
+        out.append(f"  gate {_said(g['action'])}: {'ALLOWED' if g['allowed'] else 'REFUSED (' + g['reason'] + ')'}; provenance "
+                   f"{g['observed_tier']} (asked: {g['required_tier']}), operators besides the author's "
+                   f"{g['observed_operators']}/{g['required_operators']}, families {g['observed_families']}/{g['required_families']}")
     if x["lineage"]:
         out.append(f"  {x['schema']} {x['state']}; version {x['version'][:12]} of lineage {x['lineage'][:12]}"
                    + (f"; accepted by {', '.join(x['accepted_by'])}" if x["accepted_by"] else "")
@@ -569,16 +608,34 @@ def _local_hint(text):
         )
 
 
-def _operators(path):
-    """The reader's own operators/1 file, or AgentError."""
+def _own(path, flag, problem):
+    """The reader's own file named by `flag`, of the shape `problem` finds none in, or AgentError."""
     try:
         doc = V.read_json(Path(path).read_bytes())   # NOSONAR S8707: the reader's own file, named on its command line
-        why = G.operators_problem(doc)
+        why = problem(doc)
     except (OSError, V.Refusal) as e:
         why = type(e).__name__
     if why:
-        raise AgentError("BAD_REQUEST", f"--operators {path}: {why}")
+        raise AgentError("BAD_REQUEST", f"{flag} {path}: {why}")
     return doc
+
+
+def _rule(a):
+    """(action, its rule) the command line names, or None."""
+    if a.policy is None and a.action is None:
+        return None
+    if a.policy is None or a.action is None or a.operators is None:
+        raise AgentError("BAD_REQUEST", "--policy FILE, --action NAME and --operators FILE go together: the policy counts "
+                         "operators and families by your own operators file")
+    actions = _own(a.policy, "--policy", EV.policy_problem)["actions"]
+    if a.action not in actions:
+        raise AgentError("BAD_REQUEST", f"--policy {a.policy} names no action {a.action!r}: {', '.join(sorted(actions))}")
+    return a.action, actions[a.action]
+
+
+def _may(x):
+    """Whether one answered lineage lets the exit status be 0: its verdict, and its gate when an action was named."""
+    return x["verdict"].startswith("RELY") and (x.get("gate") or {"allowed": True})["allowed"]
 
 
 def main(argv=None):
@@ -596,11 +653,14 @@ def main(argv=None):
     ap.add_argument("--as", dest="as_actor", metavar="ACTOR",
                     help="your actor name under the publisher's .warrant/v3.json trust bindings (marks standing records that name authored or accepted as basis=own)")
     ap.add_argument("--operators", metavar="FILE", help="your operators/1 file: name the operators and model families behind each answer")
+    ap.add_argument("--policy", metavar="FILE", help="your action-policy/1 file: what each action may rest on (with --action, --operators)")
+    ap.add_argument("--action", metavar="NAME", help="the action of --policy you are about to take: refused (exit 1) unless its rule is met")
     a = ap.parse_args(argv)
     try:
-        operators = None if a.operators is None else _operators(a.operators)
+        operators = None if a.operators is None else _own(a.operators, "--operators", G.operators_problem)
+        rule = _rule(a)
         if a.selection:
-            if a.what is not None or a.releases is not None:
+            if a.what is not None or a.releases is not None or rule is not None:
                 ap.error("--selection takes only ADDRESS")
             if Path(a.address).is_dir():
                 from warrant.repo import Repo
@@ -623,19 +683,19 @@ def main(argv=None):
         _local_hint(a.address)
         url = RM._checked(address(a.address), set())
         if a.releases:
-            res = releases(url, a.releases, anchors=a.anchor, as_actor=a.as_actor, operators=operators)
+            res = releases(url, a.releases, anchors=a.anchor, as_actor=a.as_actor, operators=operators, rule=rule)
             sys.stdout.write(json.dumps(res, sort_keys=True, indent=1, ensure_ascii=False) + "\n" if a.json
                              else releases_text(res, a.address))
             top = res["releases"][0]["answered"] if res["releases"] else []
-            return 0 if top and all(x["verdict"].startswith("RELY") for x in top) else (1 if top else 2)
-        res = answer(url, a.what, anchors=a.anchor, as_actor=a.as_actor, operators=operators)
+            return 0 if top and all(_may(x) for x in top) else (1 if top else 2)
+        res = answer(url, a.what, anchors=a.anchor, as_actor=a.as_actor, operators=operators, rule=rule)
     except AgentError as e:
         sys.stdout.write(json.dumps(e.to_json(), sort_keys=True) + "\n")
         return 2
     sys.stdout.write(json.dumps(res, sort_keys=True, indent=1, ensure_ascii=False) + "\n" if a.json else text(res))
     if not res["answered"]:
         return 2
-    return 0 if all(x["verdict"].startswith("RELY") for x in res["answered"]) else 1      # NOT DONE, WAITING, ...: 1
+    return 0 if all(_may(x) for x in res["answered"]) else 1      # NOT DONE, WAITING, ...: 1
 
 
 if __name__ == "__main__":

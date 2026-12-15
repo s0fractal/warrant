@@ -12,6 +12,7 @@ from . import claims as C
 from . import drift as D
 from . import engine as E
 from . import graph as G
+from . import shapes as S
 
 _ATTEST = "attest"
 _ACCEPT = "accept"
@@ -19,10 +20,12 @@ _UNACCEPTED = "unaccepted"
 _REPLAYED = "replayed"
 _RETOLD = "retold"
 _OBSERVED = "observed_here"
+_ASSERTED = "asserted"                # accepted, by no actor the reader knows by key: the publisher's own word
 _UNPINNED = "UNPINNED"
 _REPLAY_ROLES = frozenset({"replayer", "claim/verifier"})
 TIER_RANK = {
     _UNACCEPTED: 0,
+    _ASSERTED: 1,
     _OBSERVED: 1,
     _RETOLD: 2,
     _REPLAYED: 3,
@@ -32,7 +35,10 @@ _DENY_TIER_REASON = {
     _UNACCEPTED: "UNACCEPTED",
     _OBSERVED: "UNVOUCHED",
     _RETOLD: "RETOLD_ONLY",
+    _ASSERTED: "PUBLISHER_ONLY",
 }
+POLICY = "action-policy/1"
+_RULE = {"min_provenance", "min_operators", "min_families"}
 
 
 def _merge_config(root):
@@ -104,11 +110,14 @@ def provenance_tier(rep, lin, recs=None, target_id=None, profile=None):
 
 
 def _families_for(actors, profile, merge_cfg):
-    """Distinct actor families for `actors`, falling back to actor names."""
+    """(the names shown, how many families they are known to be) of `actors`. An actor no family is declared for is shown
+    by its own name; all of them together count as one family at most, and as none beside a declared one: nothing says two
+    such accounts are not one model, or one person's."""
     af = merge_cfg.get("actor_families") if isinstance(merge_cfg.get("actor_families"), dict) else {}
     if not af and isinstance(profile, dict) and isinstance(profile.get("actor_families"), dict):
         af = profile["actor_families"]
-    return sorted({af.get(a, a) for a in actors})
+    known = {af[a] for a in actors if a in af}
+    return sorted({af.get(a, a) for a in actors}), len(known) or int(bool(actors))
 
 
 def _grounding_summary(rep, target_id, eff, recs, profile, merge_cfg):
@@ -121,13 +130,15 @@ def _grounding_summary(rep, target_id, eff, recs, profile, merge_cfg):
         if rel == "challenge" and (rep["challenges"].get(c) or {}).get("stands")
     })
     attested_by = sorted(set((rep["versions"].get(eff) or {}).get("accepted_by") or ())) if eff else []
+    families, distinct = _families_for(attested_by, profile, merge_cfg)
     return {
         "grounded": bool(g["grounded"]) if g else False,
         "failing_count": len(g["failing"]) if g else 0,
         "failing": g["failing"][:8] if g else [],
         "open_challenges": open_challenges,
         "attested_by": attested_by,
-        "families": _families_for(attested_by, profile, merge_cfg),
+        "families": families,
+        "distinct_families": distinct,
     }
 
 
@@ -289,6 +300,50 @@ def envelope_of(rep, target_id, recs=None, profile=None, root=None, basis=None):
     }
 
 
+def policy_problem(doc):
+    """None when `doc` is an action-policy/1: the receiver's own rule of what an action may rest on, {"warrant":
+    "action-policy/1", "actions": {NAME: {"min_provenance": retold|replayed, "min_operators"?: N, "min_families"?: N}}};
+    else why not. An unknown member is refused: a misspelt one would silently be a weaker rule."""
+    count = lambda n: type(n) is int and n >= 1  # noqa: E731
+    ok = isinstance(doc, dict) and set(doc) == {"warrant", "actions"} and doc["warrant"] == POLICY \
+        and isinstance(doc["actions"], dict) and bool(doc["actions"]) and all(
+            S.is_actor(n) and isinstance(r, dict) and "min_provenance" in r and set(r) <= _RULE
+            and r["min_provenance"] in GATE_TIERS and all(count(v) for k, v in r.items() if k != "min_provenance")
+            for n, r in doc["actions"].items())
+    return None if ok else (f"a policy is {{warrant: {POLICY}, actions: {{name: {{min_provenance: {' or '.join(GATE_TIERS)}, "
+                            "min_operators?: 1 or more, min_families?: 1 or more}}}")
+
+
+def consents(rep, v, recs):
+    """Whether every actor the guard of version `v` counted said `accept` of it, and nothing else. A guard matches what its
+    author wrote: one that matches `reject` would turn a reviewer's signed refusal into a consent."""
+    said = {}
+    for r in recs.values():
+        if r["kind"] == _ATTEST and r["body"].get("target") == v:
+            said.setdefault(r["actor"], set()).add(r["body"].get("verdict"))
+    return all(said.get(a) == {_ACCEPT} for a in (rep["versions"].get(v) or {}).get("accepted_by") or ())
+
+
+def apart(behind):
+    """The operators that accepted a version and are known not to be its author's: none when the author is not named,
+    since then nothing says an acceptor is somebody else."""
+    own = set(behind["author"]["operators"])
+    return sorted(set(behind["accepted"]["operators"]) - own) if own else []
+
+
+def check_action(env, behind, action, rule):
+    """`check_provenance` by the `rule` of one `action`, its operators and families counted from `behind` (graph.behind)
+    alone: what the store declares of its own accounts is not read."""
+    grd = dict(env.get("grounding") or {}, families=behind["accepted"]["families"],
+               distinct_families=len(behind["accepted"]["families"]))
+    gate = check_provenance(dict(env, grounding=grd), rule["min_provenance"], rule.get("min_families", 0))
+    ops, need = apart(behind), rule.get("min_operators", 0)
+    gate.update(action=action, required_operators=need, observed_operators=len(ops))
+    if gate["allowed"] and len(ops) < need:
+        gate.update(allowed=False, reason="INSUFFICIENT_OPERATORS")
+    return gate
+
+
 def check_provenance(env, min_tier="retold", min_families=1):
     """Fail-closed Provenance Gate / Belief Firewall over an envelope card (`WAR-4`).
 
@@ -296,15 +351,15 @@ def check_provenance(env, min_tier="retold", min_families=1):
     provenance tier >= `min_tier`, and at least `min_families` distinct signer families."""
     if min_tier not in GATE_TIERS:
         raise ValueError(f"min_tier must be one of {GATE_TIERS}, got {min_tier!r}")
-    if not isinstance(min_families, int) or isinstance(min_families, bool) or min_families < 1:
-        raise ValueError(f"min_families must be an integer >= 1, got {min_families!r}")
+    if not isinstance(min_families, int) or isinstance(min_families, bool) or min_families < 0:
+        raise ValueError(f"min_families must be an integer >= 0, got {min_families!r}")
 
     rel = env.get("reliance") or {}
     status = rel.get("status")
     tier = rel.get("provenance_tier") or _UNACCEPTED
     grd = env.get("grounding") or {}
     grounded = bool(grd.get("grounded"))
-    families = grd.get("families") or []
+    families = grd.get("distinct_families", len(grd.get("families") or []))
     hrz = env.get("horizon") or {}
     expired_count = int(hrz.get("expired_count") or 0)
 
@@ -317,7 +372,7 @@ def check_provenance(env, min_tier="retold", min_families=1):
         reason = "HORIZON_EXPIRED"
     elif TIER_RANK.get(tier, 0) < TIER_RANK[min_tier]:
         reason = _DENY_TIER_REASON.get(tier, "PROVENANCE_TOO_LOW")
-    elif len(families) < min_families:
+    elif families < min_families:
         reason = "INSUFFICIENT_FAMILIES"
     else:
         allowed = True
@@ -329,7 +384,7 @@ def check_provenance(env, min_tier="retold", min_families=1):
         "required_tier": min_tier,
         "observed_tier": tier,
         "required_families": min_families,
-        "observed_families": len(families),
+        "observed_families": families,
     }
 
 

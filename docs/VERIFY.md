@@ -63,8 +63,34 @@ Each root then has `behind`: `{"author", "accepted", "reproduced": {CHALLENGE: .
 "operators", "families", "unnamed"}`, and `receiver.operators` is the file's digest. Here acceptances by `bot-1` and
 `bot-2` are one operator and one family. An actor the file does not name is listed in `unnamed` and adds no operator, and
 the answer says so when every operator known to have accepted a root is its author's own. It changes neither `rely` nor
-the exit status: how many are enough is the profile's quorum, or your own rule over `behind`. `warrant-agent rely` takes
-the same file.
+the exit status: how many are enough is the profile's quorum, or your own rule over `behind`.
+
+An entry may also state `"keys": [PUBLIC KEY, ...]`, the keys you know the actor by. It then names the actor only where
+the trust in use binds the name to those keys and the record is signed by one, not vouched for by a migration. Here the
+trust is your own, so it is optional; `warrant-agent rely` takes the same file and reads a store by the PUBLISHER's
+v3.json, where `codex` is whatever key the publisher wrote beside it, so there an entry without `keys` names nobody.
+
+### May this action rest on it?
+
+`behind` informs; a policy decides. Yours says what each action needs:
+
+```json
+{"warrant": "action-policy/1", "actions": {
+  "read":    {"min_provenance": "retold"},
+  "merge":   {"min_provenance": "retold", "min_operators": 2, "min_families": 2},
+  "install": {"min_provenance": "replayed", "min_operators": 2}}}
+```
+
+```bash
+warrant-agent rely github.com/OWNER/NAME "pkg==1.0" --policy policy.json --action install --operators operators.json
+```
+
+Exit 0 only when every answered lineage may carry the action; else 1, with a code per lineage (`warrant-agent rely --help`
+lists them). `retold` asks for an acceptance by an actor your file names, `replayed` for one by a checker it names.
+`min_operators` counts operators other than the author's, and none when your file does not name the author. Nothing the store
+says about itself is read for it: not a record's text, not the families or operators it declares. `warrant envelope ID`
+takes the same three flags over your own checkout, where the trust is yours. It does not show that a named operator is honest
+or looked closely; it shows that the word is theirs and not the publisher's.
 
 The gate is the exit status because an advisory answer is not enough: a model under deadline
 pressure acted on a stale conclusion beside an honest freshness note in 72 of 72 runs (docs/V3.md §15).
