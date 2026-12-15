@@ -289,7 +289,10 @@ What none of them does, and the combination this repository builds:
    CHALLENGED for another, each under its own trust and profile (docs/V3.md); trust is never merged across stores. A
    credential is valid or not; here a lineage is relied on *by someone*.
 2. **Objection is first-class.** A challenge is a record, counted or not by the receiver's rules; a reproduced
-   counterexample (a replay) refutes, and the witness ledger credits whoever found it (`warrant.graph.ledger`).
+   counterexample (a replay) refutes, and the witness ledger credits whoever found it (`warrant.graph.ledger`). The ledger also
+   reads canaries (`warrant.graph.canaries`): a version planted with a flaw its author committed to by hash before filing
+   it. Once the flaw is revealed and reproduced, whoever accepted the version is charged (`missed`) and whoever had
+   challenged it is credited (`caught`).
 3. **A lens is a record, and so is choosing it.** A feed or an App View is a service someone runs; a lens here is
    declarative data, applied only when the reader adopted it, reproducible (`root` + `lens`), comparable with another
    (what each shows, how each draws) and open to challenge like any claim.
