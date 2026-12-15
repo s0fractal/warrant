@@ -89,8 +89,8 @@ def reconcile(rep, now, days=RECONCILE_DAYS):
     their `serves` and their `merged` observations). Nothing here is decided: an item is closed by the record its
     decision files, and the next sweep no longer lists it.
 
-        CLOSE      an open obligation a merged pull request serves: close it citing that pull request, or say in a
-                   revision what is still owed;
+        CLOSE      an open obligation a pull request merged since its last version serves: close it citing that pull
+                   request, or say in a revision what is still owed (the next sweep then waits for a later merge);
         UNPLANNED  a pull request merged within `days` that serves no obligation or goal: oblige and close the work it
                    did, or leave it as work outside the plan (it ages out of the list);
         IDLE       an open obligation untouched for `days` that no pull request serves: keep it (revise, to say it
@@ -129,7 +129,7 @@ def reconcile(rep, now, days=RECONCILE_DAYS):
         goal = keys.get(b.get("answers"))
         prs = sorted({p for v in lin["versions"] for p in served.get(v, [])})
         if b.get("state") == "open":
-            done_by = [p for p in prs if p in merged]
+            done_by = [p for p in prs if merged.get(p, 0) >= at]     # a revision after the merge has answered it
             if done_by:
                 item("CLOSE", L, goal, b["statement"], at, pulls=[recs[p]["body"].get("pr") for p in done_by])
             elif not prs and at < horizon:
