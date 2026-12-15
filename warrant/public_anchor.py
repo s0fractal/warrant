@@ -9,10 +9,12 @@ records have that root, and names each of those records the store no longer hold
 history older than the block can be rewritten only in sight: the stamped root is then in no commit, or its records are
 gone. What was added after the stamp, and what was rewritten before it, it does not show.
 
-    python -m warrant.public_anchor check [--ots FILE]     # exit 0: every proof holds and its records are still here
+    python -m warrant.public_anchor check [--ots FILE] [--header HEX ...]     # exit 0: every proof holds and its
+                                                           # records are still here; `block` says whether a header was read
     python -m warrant.public_anchor record --ots FILE --actor A --key K
     warrant-agent's half, the network: python -m warrant_agent.public_anchor stamp|upgrade"""
 import argparse
+import hashlib
 import os
 import subprocess
 import sys
@@ -227,13 +229,52 @@ def look_up(verified):
             for b in (verified or {}).get("bitcoin", ())]
 
 
+# The easiest target a header may claim: a difficulty of 2^46, which Bitcoin's has been above since early 2024. A header
+# that meets it was as dear to make as a block; one that only says it is a block costs nothing.
+MAX_TARGET = 1 << 178
+
+
+def block_header(text):
+    """{hash, merkle_root (as the proof has it), time} of an 80-byte Bitcoin block header in hex: its double SHA-256 is under
+    the target it claims, and that target is no easier than MAX_TARGET; ProofError otherwise. Which chain it is in, and at
+    what height, it does not say."""
+    text = text.strip()
+    if len(text) != 160 or text.strip("0123456789abcdef"):
+        raise ProofError("a block header is 160 lowercase hex characters")
+    raw = bytes.fromhex(text)
+    digest = hashlib.sha256(hashlib.sha256(raw).digest()).digest()
+    bits = int.from_bytes(raw[72:76], "little")
+    size, mantissa = bits >> 24, bits & 0xFFFFFF
+    target = mantissa << 8 * (size - 3) if 3 <= size <= 32 else 0
+    if target > MAX_TARGET:
+        raise ProofError("the header claims less work than a Bitcoin block of 2024 took")
+    if int.from_bytes(digest, "little") > target:
+        raise ProofError("the header's hash does not meet the target it claims")
+    return {"hash": digest[::-1].hex(), "merkle_root": raw[36:68].hex(), "time": int.from_bytes(raw[68:72], "little")}
+
+
+def in_block(verified, headers):
+    """(what the proof's block is to this reader, why not or None): {state: PENDING}, no block yet; NOT_COMPARED, the proof
+    names one and no header was given: it may be damaged or made up; CONFIRMED with the block's hash and time, a header
+    given holds the root the proof reaches. Headers given and none of them does: MISMATCH."""
+    named = {b["merkle_root"]: b["height"] for b in (verified or {}).get("bitcoin", ())}
+    if not named:
+        return {"state": "PENDING"}, None
+    if not headers:
+        return {"state": "NOT_COMPARED"}, None
+    for h in headers:
+        if h["merkle_root"] in named:
+            return {"state": "CONFIRMED", "height": named[h["merkle_root"]], "hash": h["hash"], "time": h["time"]}, None
+    return {"state": "MISMATCH"}, "no header given holds the root this proof reaches: the proof is damaged or made up, or the header is another block's"
+
+
 def digest_of(ots_bytes):
     """The digest a `.ots` file says it is of: after the magic, the version and the first operation, one byte each."""
     head = len(_ots.OTS_MAGIC) + 2
     return bytes(ots_bytes[head:head + 32]).hex()
 
 
-def check_proof(repo, ots_bytes):
+def check_proof(repo, ots_bytes, headers=()):
     """What a `.ots` proof held as a file, in no record, establishes about this store: `check`'s answer for it alone."""
     digest = digest_of(ots_bytes)
     try:
@@ -241,7 +282,9 @@ def check_proof(repo, ots_bytes):
     except ProofError as e:
         raise Failed("PUBLIC_ANCHOR_INVALID", str(e)) from None
     got = against_history(repo.root, {digest: None}, set(repo.store.snapshot().lines))[digest]
-    return {"repository": repo.config()[2], "records": digest, **got, "holds": got["problem"] is None,
+    block, why = in_block(verified, headers)
+    got["problem"] = why or got["problem"]
+    return {"repository": repo.config()[2], "records": digest, **got, "block": block, "holds": got["problem"] is None,
             "verified": verified, "look_up": look_up(verified), "does_not_establish": DOES_NOT}
 
 
@@ -276,7 +319,7 @@ def record_anchor(repo, actor, key, ots_bytes, *, commit=None, log="opentimestam
     return repo.file(actor, key, [R.record("entity", actor, 0, body, NAME, lineage=after, refs=[ident, proof_id])])[0]
 
 
-def check(repo):
+def check(repo, headers=()):
     """Verify every `public-anchor@1` lineage's leaf in `repo` offline: its proof blob against the root it names, and that
     root against the history (`against_history`): the stamped records are some commit's, and the store holds them all."""
     snap = repo.store.snapshot()
@@ -303,6 +346,8 @@ def check(repo):
             except ProofError as e:
                 problem = str(e)
         history = told[body["records"]]
+        block, why = in_block(verified, headers)
+        problem = problem or why
         problem = problem or history["problem"]
         rows.append({
             "lineage": L,
@@ -312,6 +357,7 @@ def check(repo):
             "commit": history["commit"],
             "moved": history["moved"],
             "missing": history["missing"],
+            "block": block,
             "look_up": look_up(verified),
             "log": body.get("log"),
             "calendar": body.get("calendar"),
@@ -344,6 +390,8 @@ def run(argv=None):
     p_chk = sub.add_parser("check")
     p_chk.add_argument("--json", action="store_true")
     p_chk.add_argument("--ots", help="a `.ots` file held in no record: find the commit whose records it stamps")
+    p_chk.add_argument("--header", action="append", default=[], metavar="HEX",
+                       help="a Bitcoin block header (80 bytes in hex) to hold the proofs to; repeatable")
     a = ap.parse_args(argv)
     repo = Repo(root)
     if a.cmd == "schema":
@@ -353,7 +401,11 @@ def run(argv=None):
         ots_bytes = read_inside(a.ots, os.getcwd())
         dump({"public_anchor": record_anchor(repo, a.actor, load_key(a.key, root), ots_bytes, commit=a.commit)})
         return 0
-    out = check_proof(repo, read_inside(a.ots, os.getcwd())) if a.ots else check(repo)
+    try:
+        headers = [block_header(h) for h in a.header]
+    except ProofError as e:
+        raise Failed("BLOCK_HEADER_INVALID", str(e)) from None
+    out = check_proof(repo, read_inside(a.ots, os.getcwd()), headers) if a.ots else check(repo, headers)
     dump(out)
     return 0 if out["holds"] else 1
 

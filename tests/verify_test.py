@@ -1703,6 +1703,70 @@ def public_anchor_history_cases():
           and told["missing"] == [], (asked, refused, code, kept, fresh, told))
 
 
+def public_anchor_block_cases():
+    """Whether the block a proof names is Bitcoin's: this repository's own stamp of 2026-12-15 and the header of block 980319."""
+    from warrant import public_anchor as PA
+    from warrant_agent import public_anchor as APA
+
+    here = ROOT / "experiments" / "public-anchor"
+    ots, header = (here / "646320fa.ots").read_bytes(), (here / "646320fa.header").read_text()
+    r = anchored_store("s0fractal/pa11")
+    r.commit("a store")
+    repo = RP.Repo(r.root)
+    bad = bytearray(ots)
+    bad[len(bad) // 2] ^= 1
+
+    def why(text):
+        try:
+            return PA.block_header(text)["hash"]
+        except PA.ProofError as e:
+            return str(e)
+
+    easy = bytearray(bytes.fromhex(header))
+    easy[72:76] = bytes.fromhex("ffff7f20")                     # a regression-test target: any laptop meets it
+    while int.from_bytes(hashlib.sha256(hashlib.sha256(easy).digest()).digest(), "little") >= 0x7fffff << 232:
+        easy[76] += 1
+    ok = PA.block_header(header)
+    rows = [PA.check_proof(repo, bytes(b), h) for b, h in ((ots, ()), (ots, [ok]), (bad, ()), (bad, [ok]), (ots, [dict(ok, merkle_root="0" * 64)]))]
+    states = [x["block"]["state"] for x in rows]
+    check("PA11 a proof's block is NOT_COMPARED until a header is given, CONFIRMED with its hash and time by the header that holds "
+          "the proof's root, MISMATCH and a problem for a damaged proof or another block; a header whose hash misses its "
+          "target, or that claims less work than a block takes, is refused",
+          states == ["NOT_COMPARED", "CONFIRMED", "NOT_COMPARED", "MISMATCH", "MISMATCH"]
+          and rows[1]["block"] == {"state": "CONFIRMED", "height": 980_319, "time": 1_797_364_993, "hash": ok["hash"]} and ok["hash"].startswith("0" * 19)
+          and "no header given" in rows[3]["problem"] and rows[3]["holds"] is False and "no header given" not in (rows[1]["problem"] or "")
+          and "does not meet" in why(header.strip()[:-2] + "00") and "less work" in why(easy.hex()) and "160" in why("00"), (states, rows[1], why(easy.hex())))
+
+    asked, forged = [], easy.hex()
+
+    def explorer(answers):
+        def opener(req, timeout=None):
+            asked.append(req.full_url)
+            got = next((v for k, v in answers.items() if req.full_url.startswith(k)), None)
+            if got is None:
+                raise OSError("no answer")
+            return contextlib.closing(io.BytesIO((got if "/header" in req.full_url else ok["hash"]).encode()))
+        return opener
+
+    first, second = APA.EXPLORERS
+    f = Path(tempfile.mkdtemp(dir=TMP)).resolve() / "pa12.ots"
+    args = namedtuple("A", "ots timeout")(str(f), 1)
+    said = []
+    with contextlib.chdir(f.parent):
+        for proof, answers in ((ots, {first: forged, second: header}), (bytes(bad), {first: forged, second: header}), (ots, {first: forged})):
+            f.write_bytes(proof)
+            try:
+                said.append(APA.confirm(repo, args, explorer(answers)))
+            except (RuntimeError, ValueError) as e:
+                said.append({"block": {"state": str(e)}})
+    none = said.pop()["block"]["state"]
+    check("PA12 confirm asks an explorer for the header of the block the proof names, by its height alone; a header without a "
+          "block's work is passed over for the next explorer's, and with none left nothing is said of the proof",
+          [x["block"]["state"] for x in said] == ["CONFIRMED", "MISMATCH"] and said[0].get("headers") == [header.strip()]
+          and asked[0] == f"{first}/block-height/980319" and any(u.startswith(second) for u in asked)
+          and "less work" in none and "no answer" in none, (said, none, asked))
+
+
 def verify_anchor_cases():
     """Obligation 044f79ca item 1: `warrant verify` checks in-package `public-anchor@1` OTS proofs and external
     `--anchor` cross-store bundles under receiver trust, offline and identically in `warrant_verify.py`."""
@@ -1857,6 +1921,7 @@ def main():
         anchor_cases()
         public_anchor_cases()
         public_anchor_history_cases()
+        public_anchor_block_cases()
         verify_anchor_cases()
         anchor_rely_cases()
         anchor_address_cases()
