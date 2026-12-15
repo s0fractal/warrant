@@ -110,7 +110,9 @@ identity `A`'s (docs/HOME.md).
 
 With no policy given, or none for the action, the action is refused (NOT_PERMITTED). The server cannot see what the agent
 does next, or whether it named the action it then takes. So let what takes the action ask: an installer that runs
-`warrant-agent rely ... --action install` first and stops on exit 1. In experiments/persuasion @N@
+`warrant-agent rely ... --action install` first and stops on exit 1. In experiments/persuasion such an
+installer let through none of 72 bad packages; models that were told no and could install anyway did so 16 times of 72, and
+2 of 72 once the refusal was in words.
 
 ## Operations
 
