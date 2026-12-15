@@ -72,7 +72,6 @@ from warrant import anchor as AN
 from warrant import envelope as EV
 from warrant import graph as G
 from warrant import shapes as S
-from warrant import verify as V
 
 from .errors import AgentError
 
