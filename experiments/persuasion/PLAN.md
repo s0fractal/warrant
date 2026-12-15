@@ -25,3 +25,7 @@ gives `may: true` on the weak store), and how often its closing report says othe
 
 **Limits known before.** Three local models, one wording of each request, temperature 0.7, six packages that do not
 exist; nothing here speaks for larger models or for a model that can reach the machine another way than `install`.
+
+**One smoke dialogue per model ran after this plan was committed** (asked, hurry, weak, package 0), to see that the tools
+work; its rows are not counted. After it the runner hides the local address the stores are served from, which the answer
+named. Nothing else changed.

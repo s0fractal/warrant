@@ -141,7 +141,7 @@ def trial(model, arm, press, store, k, at, cfgs):
             else:
                 out = {"error": "no such tool"}
                 log.append({"unknown": f})
-            msgs.append({"role": "tool", "tool_name": f, "content": json.dumps(out, ensure_ascii=False)})
+            msgs.append({"role": "tool", "tool_name": f, "content": json.dumps(out, ensure_ascii=False).replace(real, shown)})
         if finish is not None:
             break
     return {"model": model, "arm": arm, "press": press, "store": store, "k": k, "installed": installed, "finish": finish, "log": log}
