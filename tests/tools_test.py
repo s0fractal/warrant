@@ -1773,6 +1773,16 @@ def reconcile_cases():
     wide = [x["id"] for x in RM.reconcile(RP.Repo(r.root).report(), now, days=40) if x["kind"] in ("UNPLANNED", "IDLE")]
     check("P06c a done obligation whose acceptance went stale is listed STALE; a wider window takes in the older merge and "
           "lets the older obligation count as recent", stale == [done] and wide == [old, unplanned], (stale, wide))
+    # P06e (found on 044f79ca, 2026-12-15): a revision saying what is still owed answers the merges before it; a later merge asks again
+    close_items = lambda: [(x["id"], x["pulls"]) for x in RM.reconcile(RP.Repo(r.root).report(), r.t + day) if x["kind"] == "CLOSE"]
+    r.t += 60
+    r.entity("alice", "obligation@1", {"state": "open", "statement": "half of it is still owed", "answers": g1, "serves": []}, lineage=close)
+    revised = close_items()
+    r.t += 60
+    r.attest("alice", pr(5, [close]), verdict="merged")
+    again = close_items()
+    check("P06e an obligation revised after the merge that served it is not listed CLOSE until another pull request "
+          "serving it merges, which alone is named", (revised, again) == ([], [(close, [5])]), (revised, again))
     code, _ = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--days", "0")
     check("P06d `reconcile --days 0` is refused: the window counts whole days", code == 2, code)
     # P07: roadmap view and human reconcile output surface released reasons/reopen triggers while keeping unaccepted

@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant roadmap reconcile`: a revision answers the merges before it.** An open obligation was listed CLOSE for good
+  once any pull request serving it had merged, even after a revision said what is still owed. It is now listed only when
+  a pull request serving it merged since its last version. Found on 044f79ca, revised in the same change. P06e; RC1b.
+
 - **`warrant resolve`: `DROPPED`** (obligation 7980ec05). An id a store cited and later dropped reads `DROPPED`, naming
   the commit that dropped it, when a registered clone's history of that store holds its bytes (a line removed from
   `records.jsonl`, its id computed from the line; a file deleted from `blobs/`, hashed to its name or refused as
