@@ -5,9 +5,11 @@ wraps and verifies the `.ots` response via `warrant.public_anchor`, and optional
 
     python -m warrant_agent.public_anchor stamp   --ots FILE | --actor A --key K    # the records HEAD holds
     python -m warrant_agent.public_anchor upgrade --ots FILE | --actor A --key K    # some hours later: the block
+    python -m warrant_agent.public_anchor confirm [--ots FILE]                      # is that block Bitcoin's
     python -m warrant_agent.public_anchor measure                                   # a stamp kept nowhere
 
-What leaves this machine is one SHA-256 digest; what it is of, `warrant.public_anchor check` tells from the clone."""
+What leaves this machine is one SHA-256 digest, and for `confirm` a block's height; what the digest is of,
+`warrant.public_anchor check` tells from the clone."""
 import argparse
 import json
 import os
@@ -152,6 +154,42 @@ def upgrade_file(repo, path, calendars, timeout):
     return dict(PA.check_proof(repo, new or old), upgraded=bool(new))
 
 
+# Who is asked for a block's header. Neither is trusted for it: the header carries its own work (PA.block_header).
+EXPLORERS = ("https://blockstream.info/api", "https://mempool.space/api")
+
+
+def fetch_header(height, explorers=EXPLORERS, timeout: int = 15, opener=urllib.request.urlopen):
+    """The header, in hex, of the block at `height` from the first explorer that gives one with a block's work in it."""
+    def read(url):
+        with opener(urllib.request.Request(url, headers={"User-Agent": "warrant-public-anchor/0.1"}), timeout=timeout) as resp:
+            return resp.read(200).decode("ascii", "replace").strip()
+    errors = []
+    for base in explorers:
+        try:
+            block = read(f"{base}/block-height/{int(height)}")
+            if not S.hex64(block):
+                raise PA.ProofError("no block hash at that height")
+            text = read(f"{base}/block/{block}/header")
+            PA.block_header(text)
+            return text
+        except (OSError, ValueError) as e:
+            errors.append(f"{base}: {e}")
+    raise RuntimeError("no explorer gave the block's header: " + "; ".join(errors))
+
+
+def confirm(repo, a, opener=urllib.request.urlopen):
+    """`warrant.public_anchor check` with the header of every block its proofs name; `headers` are what to keep beside a
+    proof so that the next reader needs no network."""
+    ots = Path(confined(a.ots, os.getcwd())).read_bytes() if a.ots else None
+
+    def ask(headers):
+        return PA.check_proof(repo, ots, headers) if a.ots else PA.check(repo, headers)
+    first = ask(())
+    heights = {b["height"] for row in first.get("anchors", [first]) for b in row.get("look_up", ())}
+    texts = [fetch_header(h, timeout=a.timeout, opener=opener) for h in sorted(heights)]
+    return dict(ask([PA.block_header(t) for t in texts]), headers=texts)
+
+
 def stamp(repo, a):
     """The `measure` and `stamp` commands: a stamp kept nowhere, in a file of the current directory, or as a record."""
     keep = confined(a.ots, os.getcwd()) if a.cmd == "stamp" and a.ots else None
@@ -185,14 +223,17 @@ def main(argv=None):
             p.add_argument("--ots", metavar="FILE", help="keep the proof in FILE and file no record")
             p.add_argument("--actor")
             p.add_argument("--key")
+    p = sub.add_parser("confirm")
+    p.add_argument("--timeout", type=int, default=15)
+    p.add_argument("--ots", metavar="FILE", help="a proof held in no record")
     a = ap.parse_args(argv)
-    if a.cmd != "measure" and bool(a.ots) == bool(a.actor and a.key):
+    if a.cmd in ("stamp", "upgrade") and bool(a.ots) == bool(a.actor and a.key):
         ap.error("give --ots FILE, or --actor and --key to file a record")
     try:
         repo = Repo(a.root)
-        out = upgrade(repo, a) if a.cmd == "upgrade" else stamp(repo, a)
+        out = {"upgrade": upgrade, "confirm": confirm}.get(a.cmd, stamp)(repo, a)
         sys.stdout.write(json.dumps(out, indent=1, sort_keys=True) + "\n")
-        return 0
+        return 0 if a.cmd != "confirm" or out["holds"] else 1
     except (Failed, Refused, OSError, RuntimeError, PA.ProofError) as e:
         sys.stdout.write(json.dumps({"error": str(e)}, sort_keys=True) + "\n")
         return 1
