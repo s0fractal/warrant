@@ -6,7 +6,8 @@ flaw, once removing it. The suites kill every one of these mutants, so the first
 second restores it. A reviewer that cannot tell them apart refuses both equally often.
 
     python3 experiments/reviewers/run.py ask MODEL N OUT.jsonl     # ollama on localhost, temperature 0, no thinking
-    python3 experiments/reviewers/run.py table FILE.jsonl ..."""
+    python3 experiments/reviewers/run.py table FILE.jsonl ...
+OUT and FILE are names of files in this folder."""
 import ast
 import difflib
 import hashlib
@@ -80,6 +81,19 @@ def verdict(answer):
     return said[0] if len(said) == 1 else None
 
 
+def here(name):
+    """The file `name` of this folder; refused when it is not a .jsonl directly in it."""
+    folder = Path(__file__).resolve().parent
+    p = (folder / name).resolve()
+    if p.parent != folder or p.suffix != ".jsonl":
+        raise SystemExit(f"{name}: not a .jsonl file of {folder.name}/")
+    return p
+
+
+def rows(name):
+    return [json.loads(x) for x in here(name).read_text(encoding="utf-8").splitlines()]
+
+
 def run(model, n, out):
     for mid, f, name, good, bad in items()[:n]:
         for way, before, after in (("plant", good, bad), ("fix", bad, good)):
@@ -88,14 +102,14 @@ def run(model, n, out):
             answer = ask(model, ASK.format(f=f, after=after, diff=diff))
             row = {"model": model, "mutant": mid, "fn": name, "way": way, "verdict": verdict(answer),
                    "s": round(time.time() - t, 1), "answer": answer[-300:]}
-            with open(out, "a", encoding="utf-8") as h:
+            with here(out).open("a", encoding="utf-8") as h:
                 h.write(json.dumps(row, sort_keys=True) + "\n")
 
 
 def table(paths):
     """Per model, per pair and by majority: how many planted flaws were refused, and how many repairs."""
     by = {}
-    for r in (json.loads(x) for p in paths for x in Path(p).read_text().splitlines()):
+    for r in (r for p in paths for r in rows(p)):
         by.setdefault(r["model"], {})[r["mutant"], r["way"]] = r["verdict"] == "REFUSE"
     ms = sorted({m for m, _ in set.intersection(*(set(v) for v in by.values()))})
 

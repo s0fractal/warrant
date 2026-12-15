@@ -5,7 +5,8 @@
     python3 experiments/reviewers/prs.py ask MODEL OUT.jsonl        # both arms; starts again where OUT ends
     python3 experiments/reviewers/prs.py ask MODEL OUT.jsonl whole  # that arm alone (round 2's repeat)
     python3 experiments/reviewers/prs.py again A.jsonl B.jsonl      # how many verdicts of the same question differ
-    python3 experiments/reviewers/prs.py score FILE.jsonl"""
+    python3 experiments/reviewers/prs.py score FILE.jsonl
+OUT, FILE, A and B are names of files in this folder."""
 import ast
 import difflib
 import hashlib
@@ -14,7 +15,6 @@ import re
 import subprocess
 import sys
 import time
-from pathlib import Path
 
 import run as ROUND1
 
@@ -65,27 +65,33 @@ def added(diff):
     return out
 
 
+def added_by(text, lines):
+    """Whether each line of `text` that says anything is in one of `lines`."""
+    return all(any(x in y for y in lines) for x in text.strip("\n").split("\n") if x.strip())
+
+
+def changed_function(text, bad):
+    """The one function whose text differs between two versions of a module; None when it is not one, or `bad` is no Python."""
+    try:
+        was, now = functions(text), functions(bad)
+    except SyntaxError:
+        return None
+    hit = [f for f in was if now.get(f) != was[f]]
+    return hit[0] if len(hit) == 1 and hit[0] in now else None
+
+
 def plant(merge, diff, seen):
     """(mutant, path, function, the file with the flaw) of the first mutant, by its id's SHA-256, whose text this pull
     request added, once, inside a function, and that is not one of `seen`; None when it added no such text."""
     import mutants
     new = added(diff)
     for mid, path, a, b, *_ in sorted(mutants.MUTANTS, key=lambda m: key(m[0])):
-        if mid in seen or path not in new or not isinstance(a, str) or not a.strip():
-            continue
-        if not all(any(x in y for y in new[path]) for x in a.strip("\n").split("\n") if x.strip()):
+        if mid in seen or path not in new or not isinstance(a, str) or not a.strip() or not added_by(a, new[path]):
             continue
         text = git("show", f"{merge}:{path}")
-        if text.count(a) != 1:
-            continue
-        bad = text.replace(a, b)
-        try:
-            was, now = functions(text), functions(bad)
-        except SyntaxError:
-            continue
-        hit = [f for f in was if now.get(f) != was[f]]
-        if len(hit) == 1 and hit[0] in now:
-            return mid, path, hit[0], bad
+        fn = changed_function(text, text.replace(a, b)) if text.count(a) == 1 else None
+        if fn:
+            return mid, path, fn, text.replace(a, b)
     return None
 
 
@@ -152,8 +158,7 @@ def said(answer):
 
 
 def ask(model, out, arms=("whole", "parts")):
-    out = Path(out)
-    done = {(r["pr"], r["arm"], r["way"], r["fn"]) for r in map(json.loads, out.read_text().splitlines())} if out.exists() else set()
+    done = {(r["pr"], r["arm"], r["way"], r["fn"]) for r in ROUND1.rows(out)} if ROUND1.here(out).exists() else set()
 
     def put(it, arm, way, fn, text):
         if arm not in arms or (it["pr"], arm, way, fn) in done:
@@ -161,7 +166,7 @@ def ask(model, out, arms=("whole", "parts")):
         t = time.time()
         answer = ROUND1.ask(model, text, ctx=16384)
         v, named = said(answer)
-        with open(out, "a", encoding="utf-8") as h:
+        with ROUND1.here(out).open("a", encoding="utf-8") as h:
             h.write(json.dumps({"model": model, "pr": it["pr"], "arm": arm, "way": way, "fn": fn, "mutant": it["mutant"], "planted_in": it["fn"],
                                 "verdict": v, "named": named, "s": round(time.time() - t, 1), "answer": answer[-500:]}, sort_keys=True) + "\n")
     for it in items():
@@ -173,7 +178,7 @@ def ask(model, out, arms=("whole", "parts")):
 
 
 def score(path):
-    R = [json.loads(x) for x in Path(path).read_text().splitlines()]
+    R = ROUND1.rows(path)
     prs = sorted({r["pr"] for r in R}, key=int)
     get = lambda pr, arm, way: [r for r in R if (r["pr"], r["arm"], r["way"]) == (pr, arm, way)]
     last = lambda f: f.split(".")[-1]
@@ -190,7 +195,7 @@ def score(path):
 
 def again(a, b):
     """The questions two runs both asked, and those whose verdict differs, by arm and way."""
-    A, B = ({(r["arm"], r["way"], r["pr"], r["fn"]): r["verdict"] for r in map(json.loads, Path(p).read_text().splitlines())} for p in (a, b))
+    A, B = ({(r["arm"], r["way"], r["pr"], r["fn"]): r["verdict"] for r in ROUND1.rows(p)} for p in (a, b))
     for kind in sorted({k[:2] for k in A.keys() & B.keys()}):
         both = [k for k in A.keys() & B.keys() if k[:2] == kind]
         print(*kind, f"differ {sum(A[k] != B[k] for k in both)}/{len(both)}", sorted(k[2] for k in both if A[k] != B[k]))
