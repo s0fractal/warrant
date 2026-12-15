@@ -225,8 +225,8 @@ def graph(cfg, req):
         min_prov = req.get("min_provenance")
         min_fam = req.get("min_families")
         if min_prov is not None:
-            need(isinstance(min_prov, str) and min_prov in EV.TIER_RANK and min_prov != EV._UNACCEPTED,
-                 "BAD_REQUEST", "min_provenance is retold, replayed, or observed_here")
+            need(isinstance(min_prov, str) and min_prov in EV.GATE_TIERS,
+                 "BAD_REQUEST", "min_provenance is retold or replayed")
         if min_fam is not None:
             need(isinstance(min_fam, int) and not isinstance(min_fam, bool) and min_fam >= 1,
                  "BAD_REQUEST", "min_families is an integer >= 1")

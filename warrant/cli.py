@@ -352,7 +352,7 @@ def _parser():
     c.add_argument("--json", action="store_true")
     c.add_argument(
         "--min-provenance",
-        choices=("retold", "replayed", "observed_here"),
+        choices=EV.GATE_TIERS,
         help="fail closed unless reliance is ELIGIBLE, grounded, unexpired, and meets this tier",
     )
     c.add_argument(

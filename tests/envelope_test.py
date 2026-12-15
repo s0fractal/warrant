@@ -291,40 +291,51 @@ def provenance_gate_cases():
     g_exp = EV.check_provenance(_card(expired=1))
     g_retold = EV.check_provenance(_card(tier="retold"), min_tier="replayed")
     g_unacc = EV.check_provenance(_card(tier="unaccepted"), min_tier="retold")
-    g_low = EV.check_provenance(_card(tier="replayed"), min_tier="observed_here")
+    g_unv_rep = EV.check_provenance(_card(tier="observed_here", families=("fam-a",)), min_tier="replayed", min_families=1)
+    g_unv_ret = EV.check_provenance(_card(tier="observed_here", families=("fam-a",)), min_tier="retold", min_families=1)
     g_fam = EV.check_provenance(_card(families=("only-one",)), min_tier="retold", min_families=2)
     rendered_card = _card()
     rendered_card["policy_gate"] = g_fam
     rendered = EV.render_envelope(rendered_card)
     bad_exc = False
+    obs_exc = False
     try:
         EV.check_provenance(_card(), min_tier="bogus")
     except ValueError:
         bad_exc = True
+    try:
+        EV.check_provenance(_card(), min_tier="observed_here")
+    except ValueError:
+        obs_exc = True
     check("EV9 check_provenance fails closed across status, grounding, horizon, tier, and family quorum",
           g_ok == {"allowed": True, "reason": "ALLOWED", "required_tier": "replayed",
                    "observed_tier": "replayed", "required_families": 2, "observed_families": 2}
+          and EV.TIER_RANK["observed_here"] < EV.TIER_RANK["retold"] < EV.TIER_RANK["replayed"]
           and g_status["allowed"] is False and g_status["reason"] == "NOT_ELIGIBLE"
           and g_ground["allowed"] is False and g_ground["reason"] == "NOT_GROUNDED"
           and g_exp["allowed"] is False and g_exp["reason"] == "HORIZON_EXPIRED"
           and g_retold["allowed"] is False and g_retold["reason"] == "RETOLD_ONLY"
           and g_unacc["allowed"] is False and g_unacc["reason"] == "UNACCEPTED"
-          and g_low["allowed"] is False and g_low["reason"] == "PROVENANCE_TOO_LOW"
+          and g_unv_rep["allowed"] is False and g_unv_rep["reason"] == "UNVOUCHED"
+          and g_unv_ret["allowed"] is False and g_unv_ret["reason"] == "UNVOUCHED"
           and g_fam["allowed"] is False and g_fam["reason"] == "INSUFFICIENT_FAMILIES"
           and "gate: DENY (INSUFFICIENT_FAMILIES)" in rendered
-          and bad_exc,
-          (g_ok, g_status, g_ground, g_exp, g_retold, g_unacc, g_low, g_fam, rendered))
+          and bad_exc and obs_exc,
+          (g_ok, g_status, g_ground, g_exp, g_retold, g_unacc, g_unv_rep, g_unv_ret, g_fam, rendered))
 
     # EV10: CLI --min-provenance / --min-families and warrant_agent graph(op="envelope")
     r = Repo()
     o_id = r.entity("alice", "obligation@1", {"state": "done", "statement": "gate check", "serves": [], "evidence": [], "refs": []})
     r.attest("bob", o_id)
+    u_id = r.entity("alice", "obligation@1", {"state": "open", "statement": "unvouched", "serves": [], "evidence": [], "refs": []})
 
     c_allow, out_allow = _cli(r.root, "envelope", o_id[:12], "--min-provenance", "retold", "--json")
     c_deny_tier, out_deny_tier = _cli(r.root, "envelope", o_id[:12], "--min-provenance", "replayed")
     c_deny_fam, out_deny_fam = _cli(r.root, "envelope", o_id[:12], "--min-families", "2", "--json")
+    c_unv, out_unv = _cli(r.root, "envelope", u_id[:12], "--min-provenance", "replayed", "--json")
     j_allow = json.loads(out_allow or "{}")
     j_fam = json.loads(out_deny_fam or "{}")
+    j_unv = json.loads(out_unv or "{}")
 
     seed_file = Path(tempfile.mkdtemp(prefix="warrant-gate-seed-")) / "bob.seed"
     try:
@@ -351,6 +362,9 @@ def provenance_gate_cases():
         res_bad = AG.call(cfg, "graph", {
             "workspace": "w", "op": "envelope", "target": o_id[:12], "min_provenance": "bogus",
         })
+        res_obs = AG.call(cfg, "graph", {
+            "workspace": "w", "op": "envelope", "target": o_id[:12], "min_provenance": "observed_here",
+        })
         gate_deny = (res_deny.get("ok", {}).get("data") or {}).get("policy_gate") or {}
         gate_ok = (res_ok.get("ok", {}).get("data") or {}).get("policy_gate") or {}
         check("EV10 CLI --min-provenance/--min-families and agent graph gate enforce fail-closed provenance",
@@ -358,10 +372,12 @@ def provenance_gate_cases():
               and (j_allow.get("policy_gate") or {}).get("reason") == "ALLOWED"
               and c_deny_tier == 1 and "gate: DENY (RETOLD_ONLY)" in out_deny_tier
               and c_deny_fam == 1 and (j_fam.get("policy_gate") or {}).get("reason") == "INSUFFICIENT_FAMILIES"
+              and c_unv == 1 and (j_unv.get("policy_gate") or {}).get("reason") == "UNVOUCHED"
               and gate_deny.get("allowed") is False and gate_deny.get("reason") == "RETOLD_ONLY"
               and gate_ok.get("allowed") is True and gate_ok.get("reason") == "ALLOWED"
-              and res_bad.get("error") == "BAD_REQUEST",
-              (c_allow, c_deny_tier, out_deny_tier, c_deny_fam, j_fam, res_deny, res_ok, res_bad))
+              and res_bad.get("error") == "BAD_REQUEST"
+              and res_obs.get("error") == "BAD_REQUEST",
+              (c_allow, c_deny_tier, out_deny_tier, c_deny_fam, j_fam, c_unv, j_unv, res_deny, res_ok, res_bad, res_obs))
     finally:
         shutil.rmtree(seed_file.parent, ignore_errors=True)
 

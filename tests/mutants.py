@@ -1419,6 +1419,10 @@ MUTANTS = [
      '            data["policy_gate"] = EV.check_provenance(data, min_prov or EV._RETOLD, min_fam or 1)',
      '            pass',
      "tests/envelope_test.py", ["EV10"]),
+    ("EM16", "warrant/envelope.py",
+     '    _OBSERVED: 1,',
+     '    _OBSERVED: 3,',
+     "tests/envelope_test.py", ["EV9", "EV10"]),
 ]
 
 
