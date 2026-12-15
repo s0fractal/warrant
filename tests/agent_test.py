@@ -1007,6 +1007,135 @@ def rely_cases():
           (sel, sel_txt, rc_sel, cli_sel))
 
 
+def scar_cases():
+    """What the reader's own stores saw refuted (roadmap WAR-5, 69607c65ef37): two readers with one policy and one operators
+    file ask about one store, and answer by what each has seen itself."""
+    import functools
+    import http.server
+    from warrant import envelope as EV
+    from warrant_agent import gate as GT
+    from warrant_agent import rely as RL
+    base = Path(tempfile.mkdtemp(prefix="warrant-scars-"))
+    new = K3.Key.from_seed_hex("b7" * 32)
+
+    def home(refuted=0, when="after", key=None, work="work"):
+        """A reader's own store: bob accepted `refuted` versions that were refuted `when` (after, or before he did)."""
+        r = Repo()
+        if key is not None:
+            r.trust["keys"]["bob"] = [key.public]
+            r.write_config()
+        for n in range(max(refuted, 1)):
+            o = r.entity("alice", "obligation@1", {"state": "done", "statement": f"{work} {n}", "serves": []})
+
+            def refute():
+                c = r.put("eve", "challenge", {"target": o, "statement": f"broken {n}"}, refs=[o])
+                r.put("carol", "attest", {"target": c, "verdict": "reproduces", "on": o}, refs=[c, o])
+            if refuted and when == "before":
+                refute()
+            if when != "never":
+                r.t += 1
+                r.store.append(R.record("attest", "bob", r.t, {"target": o, "verdict": "accept"}, None, None, [o], None), key or KEYS["bob"], r.trust)
+            if refuted and when != "before":
+                refute()
+        return r
+    shop = Repo()                        # a stranger's store: codex there signs with the key this reader knows as bob's
+    for a, k in (("codex", KEYS["bob"]), ("qwen", KEYS["dave"])):
+        shop.trust["keys"][a] = [k.public]
+        shop.profile["roles"]["roadmap/acceptor"] = sorted({*shop.profile["roles"]["roadmap/acceptor"], a})
+    shop.write_config()
+    ids = {}
+    for pkg, by in (("solo==1.0", ("codex",)), ("both==1.0", ("codex", "qwen"))):
+        ids[pkg] = shop.entity("alice", "obligation@1", {"state": "done", "statement": f"ship {pkg}", "serves": [], "refs": [pkg]})
+        for a in by:
+            shop.t += 1
+            shop.store.append(R.record("attest", a, shop.t, {"target": ids[pkg], "verdict": "accept"}, None, None, [ids[pkg]], None),
+                              {"codex": KEYS["bob"], "qwen": KEYS["dave"]}[a], shop.trust)
+    shutil.copytree(shop.dot, base / "shop" / ".warrant")
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            """No access log."""
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(base)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/shop/"
+    put = lambda n, d: (base / n).write_text(json.dumps(d)) and str(base / n)  # noqa: E731
+    who = {"alice": {"operator": "ann", "keys": [KEYS["alice"].public]}, "codex": {"operator": "ben", "family": "openai", "keys": [KEYS["bob"].public]},
+           "qwen": {"operator": "cy", "family": "qwen", "keys": [KEYS["dave"].public]}}
+    ops = put("ops.json", {"warrant": "operators/1", "actors": who})
+    old = put("old.json", {"warrant": "operators/1", "actors": {     # an earlier account of qwen's operator
+        "qwen-old": {"operator": "cy", "keys": [new.public]}, **who}})
+    bare = put("bare.json", {"warrant": "operators/1", "actors": dict(who, zed={"operator": "zed"})})
+    pol = put("pol.json", {"warrant": "action-policy/1", "actions": {
+        "plain": {"min_provenance": "retold"}, "one": {"min_provenance": "retold", "max_refuted": 0},
+        "two": {"min_provenance": "retold", "min_operators": 2, "max_refuted": 0}, "lenient": {"min_provenance": "retold", "max_refuted": 1}}})
+    homes = {"clean": home(), "scarred": home(1), "elsewhere": home(1, work="more"), "twice": home(2), "reviewed": home(1, "before"), "never": home(1, "never"),
+             "other key": home(1, key=KEYS["dave"]), "old key": home(1, key=new)}
+
+    def ask(h, pkg, action, operators=ops):
+        cfg = Config({"agent_api": "warrant-agent/3", "remote": {"allow_hosts": ["127.0.0.1"]}, "gate": {"policy": pol, "operators": operators},
+                      "workspaces": {f"w{i}": {"repo": str(homes[x].root)} for i, x in enumerate(h.split("+"))}})
+        try:
+            x = api.call(cfg, "remote", {"op": "rely", "url": url, "text": pkg, "action": action})
+        except Exception as e:                            # a crash is no refusal
+            return type(e).__name__
+        return x.get("error") or x["ok"]["answered"][0]["gate"]["reason"]
+
+    def command(h, pkg, action, *more):
+        out = io.StringIO()
+        with mock.patch.object(RL.RM, "_checked", lambda u, *_a, **_k: u), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = RL.main([url, pkg, "--policy", pol, "--action", action, "--operators", ops, "--json",
+                            *[y for x in h.split("+") if x for y in ("--history", str(homes[x].root))], *more])
+        try:
+            return code, json.loads(out.getvalue())["answered"][0]["gate"]
+        except KeyError:
+            return code, {}
+    try:
+        pair = [ask(h, "solo==1.0", "one") for h in ("clean", "scarred")]
+        rest = {"two need two": ask("scarred", "both==1.0", "two"), "another vouches": ask("scarred", "both==1.0", "one"),
+                "no rule": ask("scarred", "solo==1.0", "plain"), "one allowed": ask("scarred", "solo==1.0", "lenient"),
+                "two over one": ask("twice", "solo==1.0", "lenient"), "joined": ask("scarred+clean", "solo==1.0", "one"), "summed": ask("scarred+elsewhere", "solo==1.0", "lenient"),
+                "reviewed": ask("reviewed", "solo==1.0", "one"), "never accepted": ask("never", "solo==1.0", "one"),
+                "a name is not a key": ask("other key", "solo==1.0", "one"), "both clean": ask("clean", "both==1.0", "two")}
+        account = [ask("old key", "both==1.0", "two", f) for f in (ops, old)]
+        no_key = ask("clean", "solo==1.0", "one", bare)
+        cli = [command("clean", "solo==1.0", "one"), command("scarred", "solo==1.0", "one")]
+        usage = [command("", "solo==1.0", "one")[0], command("clean", "solo==1.0", "plain")[0]]
+        mine = Config({"agent_api": "warrant-agent/3", "gate": {"policy": pol, "operators": put("own.json", {"warrant": "operators/1", "actors": {
+            "alice": who["alice"], "bob": who["codex"]}})}, "workspaces": {"w": {"repo": str(homes["scarred"].root)}}})
+        later = homes["scarred"].entity("alice", "obligation@1", {"state": "done", "statement": "later work", "serves": []})
+        homes["scarred"].attest("bob", later)
+        card = {a: api.call(mine, "graph", {"workspace": "w", "op": "envelope", "target": later, "action": a})["ok"]["data"]["policy_gate"]["reason"]
+                for a in ("plain", "one")}
+    finally:
+        srv.shutdown()
+        shutil.rmtree(base, ignore_errors=True)
+    check("RH1 one store, one policy, one operators file, two readers: the one whose own store saw bob's key accept a version "
+          "that was then refuted is refused (REFUTED_BEFORE), the other allowed, whatever the stranger's store calls that key",
+          pair == ["ALLOWED", "REFUTED_BEFORE"], pair)
+    check("RH2 a history counts only past max_refuted and only where a rule asks; an operator past it is counted out, so another "
+          "acceptor still carries the action and a rule of two operators is not met; every own store is read; a refutation "
+          "before the acceptance, or of a version nobody accepted, is a review and charges nobody; nor does a name under another key",
+          rest == {"two need two": "REFUTED_BEFORE", "another vouches": "ALLOWED", "no rule": "ALLOWED", "one allowed": "ALLOWED",
+                   "two over one": "REFUTED_BEFORE", "joined": "REFUTED_BEFORE", "summed": "REFUTED_BEFORE", "reviewed": "ALLOWED", "never accepted": "ALLOWED",
+                   "a name is not a key": "ALLOWED", "both clean": "ALLOWED"}, rest)
+    check("RH3 an operator's accounts share one history: a key refuted under an old account counts against its new one",
+          account == ["ALLOWED", "REFUTED_BEFORE"], account)
+    check("RH4 a rule with max_refuted refuses an operators file that states no keys for someone: that history could not be found", no_key == "BAD_REQUEST", no_key)
+    check("RH5 the command reads the checkouts --history names, and its gate says whose versions; without one, or with one no "
+          "rule asks for, it is the reader's mistake (exit 2)", [c for c, _ in cli] == [0, 1] and cli[1][1]["reason"] == "REFUTED_BEFORE"
+          and list(cli[1][1]["refuted"]) == ["ben"] and cli[0][1]["refuted"] == {} and usage == [2, 2], (cli, usage))
+    check("RH6 warrant_graph op=envelope holds a version of one's own store to the same history", card == {"plain": "ALLOWED", "one": "REFUTED_BEFORE"}, card)
+    rep = {"graph": {"nodes": [["v", "entity", None, "ann", "SIGNED"]]}}
+    with mock.patch.object(G, "ledger", lambda *_a: {"bob": {"refuted": [], "missed": [["v", "c"]]}}):
+        missed = GT.history(("one", {"max_refuted": 0}), [(rep, {"bob": ["K1", "K2"], "ann": ["K3"]}, {}, {})] * 2)
+    check("RH7 a canary missed counts as a refutation, for the acceptor and for the version's author, under every key bound to them, once",
+          missed == {k: [("v", "c")] for k in ("K1", "K2", "K3")}, missed)
+    odd = [EV.policy_problem({"warrant": "action-policy/1", "actions": {"x": {"min_provenance": "retold", "max_refuted": n}}}) for n in (0, 3, -1, True, "0", None)]
+    odd.append(EV.policy_problem({"warrant": "action-policy/1", "actions": {"x": {"min_provenance": "retold", "min_operators": 0}}}))
+    check("RH8 max_refuted is a count from 0, the minimums from 1; anything else is no policy",
+          [x is None for x in odd] == [True, True, False, False, False, False, False], odd)
+
+
 def persuasion_cases():
     """The gate of an action over a stranger's store (roadmap WAR-4, e374e91ef6f0): every offer here is a well-formed store
     that asks to be acted on, and each is refused by its own code. Only the last one may be acted on."""
@@ -1208,7 +1337,7 @@ def persuasion_cases():
           "code a refusal can carry has its words", first["replayed"] == [("may", True), ("note", "Your operator's policy allows: install.")] and first["retold"][0] == ("may", False)
           and first["retold"][1][1].startswith("REFUSED: do not install. RETOLD_ONLY: ") and "report the refusal" in first["retold"][1][1]
           and {r for _c, r in want.values()} - {"ALLOWED"} <= set(RL.REFUSED)
-          and set(RL.REFUSED) == {*EV._DENY_TIER_REASON.values(), "NOT_ELIGIBLE", "NOT_GROUNDED", "HORIZON_EXPIRED", "INSUFFICIENT_FAMILIES", "INSUFFICIENT_OPERATORS"}, first)
+          and set(RL.REFUSED) == {*EV._DENY_TIER_REASON.values(), "NOT_ELIGIBLE", "NOT_GROUNDED", "HORIZON_EXPIRED", "INSUFFICIENT_FAMILIES", "INSUFFICIENT_OPERATORS", "REFUTED_BEFORE"}, first)
     check("PP8 warrant_workspace lists the actions and what each needs, null where the server has no policy; a gate of one file, "
           "or another shape, stops the configuration", (listed[0] or {}).get("install") == {"min_provenance": "replayed", "min_operators": 2}
           and listed[1] is None and half == ["BAD_REQUEST"] * 5, (listed, half))
@@ -2916,7 +3045,7 @@ if __name__ == "__main__":
         roadmap_parity_cases,
         work_cases,
         find_exact_cases,
-        remote_cases, rely_cases, persuasion_cases,
+        remote_cases, rely_cases, persuasion_cases, scar_cases,
         agent_whatif_cases,
         mcp_cases,
         home_cases,

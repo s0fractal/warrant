@@ -57,6 +57,9 @@ Also:
   PP5 to PP11. The answer opens with what the agent may do, in words, and without an action gives no `may`: in
   experiments/persuasion models took `may: true` by the publisher's own rules for permission, and went past a bare
   `may: false` beside `verdict: RELY` (before this, unreleased). PP12.
+- **A reader's own history in its gate** (WAR-5): an action's rule may state `max_refuted`, and an operator counts for it only
+  while the reader's own stores saw at most that many versions it stood behind refuted after they were accepted, found
+  by its keys. `warrant-agent rely --history DIR`, `warrant envelope`, and over MCP the server's workspaces. RH1 to RH8.
 - `warrant roadmap close` refuses an actor who did not open the obligation. It signed and filed such a closure, and the
   assessment then excluded it (LINEAGE_NOT_AUTHOR). P03b.
 - `warrant envelope --min-families N` counted every account with no declared family as a family of its own, so two

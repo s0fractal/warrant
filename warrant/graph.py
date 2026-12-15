@@ -446,6 +446,19 @@ def ledger(rep, recs=None, blobs=None):
     return dict(sorted(rows.items()))
 
 
+def refuted_keys(rep, keys, recs, blobs):
+    """{public key: [[version, challenge], ...]}: the versions this receiver relied on and saw refuted, under the keys `keys`
+    (its trust, {actor: [key]}) binds to whoever stood behind them: each acceptor the ledger charges (`refuted`, and a
+    canary it `missed`), and the version's author. A refutation of a version nobody had accepted is a review at work and
+    charges nobody: counted too, it would mark most the author whose work is read most."""
+    actor, out = {n[0]: n[3] for n in rep["graph"]["nodes"]}, {}
+    for a, row in ledger(rep, recs, blobs).items():
+        for v, c in row["refuted"] + row["missed"]:
+            for k in {k for who in (a, actor.get(v)) for k in keys.get(who) or ()}:
+                out.setdefault(k, set()).add((v, c))
+    return {k: [list(x) for x in sorted(vs)] for k, vs in sorted(out.items())}
+
+
 _NOWHERE = object()      # a member an attest does not have equals nothing, null included
 
 

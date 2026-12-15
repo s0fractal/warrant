@@ -107,6 +107,8 @@ identity `A`'s (docs/HOME.md).
 - `warrant_graph {workspace, op: "envelope", target, action}` adds `policy_gate` over a store of yours. A workspace is read
   under its own `.warrant/v3.json`; hold a stranger's store with `op: "rely"`, where a name counts by the keys you know.
 - `warrant_workspace` lists the actions and what each needs.
+- A rule with `max_refuted` is also held to what this server's own workspaces saw refuted, each read under its own rules
+  (docs/VERIFY.md, "What you have seen refuted yourself").
 
 With no policy given, or none for the action, the action is refused (NOT_PERMITTED). The server cannot see what the agent
 does next, or whether it named the action it then takes. So let what takes the action ask: an installer that runs

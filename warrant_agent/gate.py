@@ -49,4 +49,18 @@ def rule_for(cfg, action):
          "its operator starts it with --policy FILE --operators FILE (docs/AGENT.md)")
     actions, operators = rules(gate)
     need(action in actions, "NOT_PERMITTED", f"the operator's policy names no action {action!r}: {', '.join(sorted(actions))}")
+    why = EV.history_problem(actions[action], operators)
+    need(why is None, "BAD_REQUEST", f"operators {gate['operators']}: {why}")
     return (action, actions[action]), operators
+
+
+def history(rule, stores):
+    """What the reader's own `stores` (an iterable of (report, trust keys, records, blobs), each read under its own rules) saw refuted of
+    whom, joined by key (graph.refuted_keys); None when the action's rule asks for no history, and then none is read."""
+    if rule is None or "max_refuted" not in rule[1]:
+        return None
+    out = {}
+    for store in stores:
+        for k, rows in G.refuted_keys(*store).items():
+            out[k] = sorted({tuple(x) for x in [*out.get(k, ()), *rows]})
+    return out
