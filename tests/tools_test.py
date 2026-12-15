@@ -1729,6 +1729,48 @@ def roadmap_cases():
     reconcile_cases()
 
 
+def git_merge_cases():
+    """P06f: a merge no one filed an observation of (the gate's) is read from Git (2026-12-15: this repository's sweep
+    had seen none since 2026-11-14)."""
+    r, hour = Repo(), 3600
+    git(r.root, "init", "-q", "-b", "master")
+    tree, t0 = git(r.root, "write-tree"), r.t
+
+    def commit(hours, *parents):
+        who = {f"GIT_{w}_{k}": v for w in ("AUTHOR", "COMMITTER")
+               for k, v in (("NAME", "t"), ("EMAIL", "t@t"), ("DATE", f"{t0 + hours * hour} +0000"))}
+        return subprocess.run(["git", "-C", str(r.root), "commit-tree", tree, "-m", f"at {hours}", *(x for p in parents for x in ("-p", p))],
+                              capture_output=True, text=True, check=True, env=dict(os.environ, **who)).stdout.strip()
+    base = commit(0)
+    work = commit(1, base)
+    unmerged = commit(2, work)
+    merge = commit(10, base, work)
+    git(r.root, "update-ref", "refs/heads/master", commit(30, merge))
+    oblige = lambda s: r.entity("alice", "obligation@1", {"state": "open", "statement": s, "serves": []})  # noqa: E731
+
+    def pull(n, serves, *commits):
+        top = r.entity("alice", "pr-head@1", {"state": "open", "pr": n, "title": f"pr {n}", "serves": [serves]})
+        at = top
+        for c in commits:
+            r.t += 1
+            at = r.entity("alice", "pr-head@1", {"state": "head", "commit": c, "tree": tree}, lineage=at)
+        return at
+    before, after, partly, seen = (oblige(s) for s in ("served", "revised after the merge", "its last head is not merged", "observed"))
+    pull(1, before, work)
+    pull(2, after, base, work)
+    pull(3, partly, work, unmerged)
+    r.attest("alice", pull(4, seen), verdict="merged")
+    r.t = t0 + 5 * hour                             # after the commit was made, before it was merged
+    r.entity("alice", "obligation@1", {"state": "open", "statement": "served, revised in between", "serves": []}, lineage=before)
+    r.t = t0 + 20 * hour                            # after the merge, before master's next commit
+    r.entity("alice", "obligation@1", {"state": "open", "statement": "what is still owed", "serves": []}, lineage=after)
+    code, out = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--now", str(t0 + 40 * hour), "--json")
+    got = {x["id"]: x["pulls"] for x in json.loads(out)["reconcile"] if x["kind"] == "CLOSE"} if code == 0 else out
+    check("P06f `reconcile` reads merges from HEAD's history: a pull request whose last head is in it was merged when the "
+          "first-parent commit that brought it was made, with no `merged` observation; one whose last head is not was "
+          "not; an observation still counts where Git shows no merge", got == {before: [1], seen: [4]}, got)
+
+
 def reconcile_cases():
     """`warrant roadmap reconcile` (owner, 2026-12-01: the plan lives in the ledger and is reconciled with the work on a
     regular sweep, with the right to drop part of it or take up what was put off): each kind on its own record."""
@@ -1785,6 +1827,7 @@ def reconcile_cases():
           "serving it merges, which alone is named", (revised, again) == ([], [(close, [5])]), (revised, again))
     code, _ = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--days", "0")
     check("P06d `reconcile --days 0` is refused: the window counts whole days", code == 2, code)
+    git_merge_cases()
     # P07: roadmap view and human reconcile output surface released reasons/reopen triggers while keeping unaccepted
     # leaf statements and done residuals from spoofing effective lineage state.
     r.put("alice", "schema", RM.OBLIGATION2_SCHEMA)

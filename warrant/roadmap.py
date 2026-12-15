@@ -17,13 +17,14 @@ attests by a role the actor holds (nothing it requires is open), not the actor's
 challenged by it (warrant.gate due_for, the same rule the merge gate admits a verdict pull request by)."""
 import argparse
 import re
+import subprocess
 import sys
 import time
 
 from . import bootstrap as B
 from . import drift as D
 from . import records as R
-from .gate import due_for, schemas_due
+from .gate import due_for, first_parent, git, schemas_due
 from .repo import Failed, Repo, dump, emit, env_root, load_key, main
 
 GOAL, OBLIGATION, OBLIGATION2, PR_HEAD = "goal@1", "obligation@1", "obligation@2", "pr-head@1"
@@ -83,11 +84,39 @@ RECONCILE_DAYS = 14
 DAY = 86_400
 
 
-def reconcile(rep, now, days=RECONCILE_DAYS):
+def merged_in(root, rep):
+    """{pr-head@1 lineage: when it was merged}, read from the history of the checkout at `root`: the commit its last
+    version names is in HEAD's history, and the time is that of the first-parent commit that brought it. A gate that
+    merges files no `merged` observation, so a sweep that read only those saw no merge of this repository's after
+    2026-11-14. {} outside a checkout. Not seen: a squash or a rebase (the commit named is not in the history) and what
+    a shallow clone left out; a merge reverted since still counts."""
+    try:
+        main = first_parent(root, "HEAD")
+        rows = [x.split() for x in git(root, "rev-list", "--parents", "HEAD").decode().splitlines()]
+    except subprocess.CalledProcessError:
+        return {}
+    parents, when = {x[0]: x[1:] for x in rows}, {}
+    for commit, _, at, _ in reversed(main):         # oldest first: each takes what no earlier one brought
+        todo = [commit]
+        while todo:
+            c = todo.pop()
+            if c not in when:
+                when[c] = at
+                todo += parents.get(c, [])
+    out = {}
+    for L, lin in rep["lineages"].items():
+        if lin["schema"] == PR_HEAD:
+            heads = [r["body"]["commit"] for r in (rep["_recs"][v] for v in lin["versions"]) if r["body"].get("commit")]
+            if heads and heads[-1] in when:
+                out[L] = when[heads[-1]]
+    return out
+
+
+def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None):
     """Where the plan and the work have parted: the items a sweep decides, each with the decision it asks for. The
     roadmap is the store's goals and obligations; the work is the pull requests the store records (pr-head@1 lineages,
-    their `serves` and their `merged` observations). Nothing here is decided: an item is closed by the record its
-    decision files, and the next sweep no longer lists it.
+    their `serves`, and when they were merged: `git_merged`, what `merged_in` read, else their `merged` observations).
+    Nothing here is decided: an item is closed by the record its decision files, and the next sweep no longer lists it.
 
         CLOSE      an open obligation a pull request merged since its last version serves: close it citing that pull
                    request, or say in a revision what is still owed (the next sweep then waits for a later merge);
@@ -114,6 +143,7 @@ def reconcile(rep, now, days=RECONCILE_DAYS):
         L = version_of.get(b.get("target")) if b.get("verdict") == "merged" else None
         if L is not None and rep["lineages"][L]["schema"] == PR_HEAD:
             merged[L] = max(merged.get(L, 0), r["at"])
+    merged.update(git_merged or {})
     out = []
 
     def item(kind, rid, goal, text, at, **more):
@@ -249,7 +279,7 @@ def run(argv=None):
     if a.cmd == "reconcile":
         if a.days < 1:
             raise Failed("DAYS", "--days counts whole days, at least 1")
-        got = reconcile(rep, int(time.time()) if a.now is None else a.now, a.days)
+        got = reconcile(rep, int(time.time()) if a.now is None else a.now, a.days, merged_in(repo.root, rep))
         if a.json:
             dump({"reconcile": got})
         for x in [] if a.json else got:
