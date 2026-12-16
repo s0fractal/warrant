@@ -63,7 +63,7 @@ stay misses.
 
 **The 28 refusals of merged code, read by hand.** Two are right, both about a docstring and not about behaviour:
 `serve.feed` did not name the `target` it returns (#319, corrected beside this report), and the gate's usage text says
-`brakes` exits 1 without saying that a pre-release `--version` exits 0 (#376, still to correct). One gave no reason
+`brakes` exits 1 without saying that a pre-release `--version` exits 0 (#376, corrected since). One gave no reason
 (#343). The other 25 are wrong: they miss a guard a few lines up, a helper outside the diff, or a behaviour chosen on
 purpose.
 
