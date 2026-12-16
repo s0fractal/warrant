@@ -20,8 +20,6 @@ Read first:
   answer gets another word now.
 
 New:
-- **`tools/rebuild_release.py VERSION`**, in a clone: builds the tag again and says whether PyPI's files hold the same members,
-  contents and modes. For 3.0.0a10 they do, 69 of the wheel and 78 of the sdist.
 - **`warrant anchor`, `warrant-agent anchor`, `rely --anchor ADDRESS`** (#603, #606, #607, #657; V3.md §16): a store
   keeps, in records of its own, which record ids another store held. `rely` answers DO NOT RELY when an anchor names a
   record the store no longer serves.

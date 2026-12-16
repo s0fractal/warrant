@@ -114,10 +114,6 @@ The verdict is `SAME` with `accepted: [ID]`, the closure of the release duty. Th
 `PYTHONPATH=. /tmp/h/bin/python -m warrant show ID` says whose acceptance it is and whether anything stands
 against it; `release.yml`'s run on the tag printed the same verdict before it published.
 
-And do the files on PyPI hold what the tag holds? `python3 tools/rebuild_release.py 3.0.0a11`, in a clone with its tags,
-builds the tag again with the build tools it pins and compares every member with PyPI's wheel and sdist. The archives' own
-digests differ (the files' times are in them), so it compares contents, not digests.
-
 In a repository that keeps its records in `.warrant/`, `warrant status` says
 where it stands: the snapshot, the schemas, the lineages by schema and state,
 reliance, what is wrong and, with `--actor A`, what waits for A. Every command
