@@ -4,7 +4,7 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 2.0.0a1 was Warrant 2. **[protocol]** marks a change of the record format or of the assessment rules
 (docs/V3.md).
 
-## Unreleased
+## 3.0.0a11 — an agent's action is held to its reader's own rule
 
 Read first:
 - **A claims checker's acceptance may name its files by blob** (#685): `files` is a `{path: blob}` map, or the id of a
