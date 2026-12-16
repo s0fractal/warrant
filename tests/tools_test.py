@@ -4442,6 +4442,81 @@ def envelope_cases():
         fn()
 
 
+def rebuild_cases():
+    # RB: tools/rebuild_release.py compares a published release with a build of its tag, member by member (no network)
+    import contextlib
+    import hashlib
+    import io
+    import tarfile
+    import zipfile
+    sys.path.insert(0, str(ROOT / "tools"))
+    import rebuild_release as RR
+
+    def wheel(when=(2026, 1, 1, 0, 0, 0), mode=0o644, **files):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            for name, text in files.items():
+                i = zipfile.ZipInfo(name + ".py", when)
+                i.external_attr = (0o100000 | mode) << 16
+                z.writestr(i, text)
+        return out.getvalue()
+
+    def sdist(user, mtime):
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w:gz") as t:
+            i = tarfile.TarInfo("w/a.py")
+            i.size, i.uname, i.mtime = 1, user, mtime
+            t.addfile(i, io.BytesIO(b"1"))
+        return out.getvalue()
+
+    def answer(theirs, ours, digest=None, version="1.0"):
+        """(exit status, what was printed) of the command over these two releases."""
+        def get(url):
+            if url.endswith("/json"):
+                return json.dumps({"urls": [{"filename": n, "url": "https://files/" + n, "digests": {
+                    "sha256": digest or hashlib.sha256(b).hexdigest()}} for n, b in theirs.items()]}).encode()
+            return theirs[url.rsplit("/", 1)[1]]
+        o, e = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e):
+            code = RR.main([version], get=get, build=lambda version, root, work: ours)
+        return code, o.getvalue() + e.getvalue()
+    base = {"w.whl": wheel(a="1", b="2"), "w.tar.gz": sdist("runner", 1)}
+    later = {"w.whl": wheel(when=(2026, 2, 2, 0, 0, 0), a="1", b="2"), "w.tar.gz": sdist("me", 2)}
+    code, text = answer(base, later)
+    check("RB1 other times and another builder's name are the same release, and the two digests are shown",
+          code == 0 and text.count("same  ") == 2 and "sha256 published" in text and "sha256 rebuilt" in text, (code, text))
+    got = {k: answer({"w.whl": w}, {"w.whl": base["w.whl"]}) for k, w in {
+        "contents differ: b.py": wheel(a="1", b="3"), "only in the published package: c.py": wheel(a="1", b="2", c=""),
+        "only in the rebuilt one: b.py": wheel(a="1"), "kind or mode differs: a.py": wheel(mode=0o755, a="1", b="2")}.items()}
+    check("RB2 another content, a member more, a member less and another mode are each named, exit 1",
+          all(code == 1 and k in text for k, (code, text) in got.items()), got)
+    code, text = answer(base, {"w.whl": base["w.whl"]})
+    check("RB3 a file PyPI has and the tag does not build is a difference", code == 1 and "published only" in text, (code, text))
+    with __import__("warnings").catch_warnings():
+        __import__("warnings").simplefilter("ignore")
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr("a.py", "bad"), z.writestr("a.py", "1")
+        twice = out.getvalue()
+    none = [answer(base, later, digest="0" * 64), answer({}, {}), answer({"w.whl": twice}, {"w.whl": wheel(a="1")}),
+            answer(base, later, version="../x")]
+    check("RB4 bytes PyPI's digest does not name, an empty release, a member held twice and a name that is no version: "
+          "no answer, exit 2", all(code == 2 and text.startswith("NOT ANSWERED") for code, text in none), none)
+
+    def linked(kind):
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w:gz") as t:
+            i = tarfile.TarInfo("w/pkg/link")
+            i.type, i.linkname = kind, "w/a.py"
+            t.addfile(i)
+        return {"w.tar.gz": out.getvalue()}
+    hard, sym = linked(tarfile.LNKTYPE), linked(tarfile.SYMTYPE)
+    code, text = answer(hard, sym)
+    check("RB5 a hardlink and a symlink with one target text are a difference, and each is the same as itself "
+          "(Codex 1c2c3002 on #706)", code == 1 and "kind or mode differs: w/pkg/link" in text
+          and answer(hard, linked(tarfile.LNKTYPE))[0] == answer(sym, linked(tarfile.SYMTYPE))[0] == 0, (code, text))
+
+
 if __name__ == "__main__":
     sys.exit(run_sections([
         claims_cases,
@@ -4492,4 +4567,5 @@ if __name__ == "__main__":
         subscription_cases,
         files_blob_cases,
         envelope_cases,
+        rebuild_cases,
     ]))
