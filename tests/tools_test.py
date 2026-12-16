@@ -4503,6 +4503,19 @@ def rebuild_cases():
     check("RB4 bytes PyPI's digest does not name, an empty release, a member held twice and a name that is no version: "
           "no answer, exit 2", all(code == 2 and text.startswith("NOT ANSWERED") for code, text in none), none)
 
+    def linked(kind):
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w:gz") as t:
+            i = tarfile.TarInfo("w/pkg/link")
+            i.type, i.linkname = kind, "w/a.py"
+            t.addfile(i)
+        return {"w.tar.gz": out.getvalue()}
+    hard, sym = linked(tarfile.LNKTYPE), linked(tarfile.SYMTYPE)
+    code, text = answer(hard, sym)
+    check("RB5 a hardlink and a symlink with one target text are a difference, and each is the same as itself "
+          "(Codex 1c2c3002 on #706)", code == 1 and "kind or mode differs: w/pkg/link" in text
+          and answer(hard, linked(tarfile.LNKTYPE))[0] == answer(sym, linked(tarfile.SYMTYPE))[0] == 0, (code, text))
+
 
 if __name__ == "__main__":
     sys.exit(run_sections([

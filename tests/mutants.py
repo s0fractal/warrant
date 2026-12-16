@@ -1356,6 +1356,7 @@ MUTANTS = [
     ("RB6", "tools/rebuild_release.py", '        if hashlib.sha256(data).hexdigest() != u["digests"]["sha256"]:', "        if False:",
      TOOLS, ["RB4"]),
     ("RB7", "tools/rebuild_release.py", "    if not theirs or not ours:", "    if False:", TOOLS, ["RB4"]),
+    ("RB8", "tools/rebuild_release.py", 'f"tar type {i.type!r}"', '"link"', TOOLS, ["RB5"]),
     # contributor pre-flight check (tools/check_pr.py)
     ("CP1", "tools/check_pr.py",
      "        if count == 0:",

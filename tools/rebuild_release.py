@@ -35,7 +35,9 @@ class NotAnswered(Exception):
 
 
 def members(name, data):
-    """{member: (kind, executable, SHA-256 of its contents or its link's target)} of a wheel or an sdist."""
+    """{member: (kind, executable, SHA-256 of its contents or its link's target)} of a wheel or an sdist. A tar member that
+    is no file and no directory keeps its own type: a hardlink names its target from the archive's root and a symlink from
+    its own directory, so the same target text is not the same member (Codex 1c2c3002 on #706)."""
     out = {}
 
     def add(member, *what):
@@ -51,7 +53,7 @@ def members(name, data):
     else:
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
             for i in t:
-                kind = "dir" if i.isdir() else "file" if i.isfile() else "link" if i.issym() or i.islnk() else "other"
+                kind = "dir" if i.isdir() else "file" if i.isfile() else f"tar type {i.type!r}"
                 body = t.extractfile(i).read() if kind == "file" else i.linkname.encode()
                 add(i.name, kind, bool(i.mode & 0o111) and kind == "file", hashlib.sha256(body).hexdigest())
     if not out:
