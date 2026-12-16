@@ -2584,6 +2584,9 @@ def browser_envelope_cases():
     k = f.entity("alice", "obligation@1", {"state": "open", "statement": "forked", "serves": []})
     for way in ("one", "two"):
         ids["fork " + way] = f.entity("alice", "obligation@1", {"state": "open", "statement": way, "serves": []}, lineage=k)
+    ids["forked unaccepted"] = work("forked before anybody accepted it")       # no version effective, none the leaf
+    for way in ("one", "two"):
+        f.entity("alice", "obligation@1", {"state": "done", "statement": way, "serves": []}, lineage=ids["forked unaccepted"])
     goal = f.entity("alice", "goal@1", {"state": "open", "key": "G2", "text": "asked"})
     ids["answers"] = f.entity("alice", "obligation@1", {"state": "open", "statement": "answers", "serves": [], "answers": goal}, refs=[goal])
     f.entity("alice", "goal@1", {"state": "open", "key": "G2", "text": "asked, naming its answer"}, lineage=goal, refs=[ids["answers"]])
@@ -2601,6 +2604,19 @@ def browser_envelope_cases():
         compared = _reader(base, "--pins", "--envelope", ",".join([*everything, "0" * 64]))[1].get("envelope") or {}
         alone = _reader(base, "--envelope", ",".join(everything))[1].get("envelope") or {}
         _, plain = _reader(base)
+        page = (ROOT / "site" / "reader-page.mjs").read_text()
+        drawn = json.loads(subprocess.run([NODE, "--input-type=module", "-e", f"""
+import fs from "node:fs";
+import * as reader from {json.dumps(READER.as_uri())};
+import {{ nodeBackend }} from {json.dumps((ROOT / "site" / "warrant.mjs").as_uri())};
+const backend = await nodeBackend(), store = await reader.fetchStore({json.dumps(base)}, backend, {{}});
+const r = await reader.read(store, reader.receiver(store.doc, null), backend, new Uint8Array(fs.readFileSync({json.dumps(str(ROOT / "site" / "warrant.mjs"))})));
+const el = (tag, attrs, ...kids) => [attrs?.text ?? "", ...kids].flat(9).join(" "), short = (x) => x, when = String, link = (x) => x;
+const fact = (name, ...v) => name + ": " + v.flat(9).join(" "), current = {{ r }};
+{page[page.index("const tierWhy"):page.index("function drawPins(")]}
+const card = (L) => {{ const d = reader.lineage(r, L); return drawCard(d.floor, d.versions)?.flat(9).join(" | ") ?? null; }};
+console.log(JSON.stringify(Object.fromEntries(Object.keys(r.rep.lineages).map((L) => [L, card(L)]))));
+"""], capture_output=True, text=True, timeout=120, check=True).stdout)
     finally:
         srv.shutdown()
     absent = compared.pop("0" * 64, "no answer")
@@ -2638,6 +2654,14 @@ def browser_envelope_cases():
           and seen["challenged"]["next_actions"] == ["answer_challenge"] and seen["waits"]["next_actions"] == ["accept_pending"]
           and seen["stands"]["grounding"]["families"] == ["openai"] and seen["stands"]["timers"]["window_hours"] == 24,
           (tier, words, {n: (c["horizon"], c["drift"], c["next_actions"]) for n, c in seen.items()}))
+    rep = _report(f.root)["lineages"]
+    on = {L: x["effective"] or x["leaf"] or L for L, x in rep.items()}
+    odd = rep[ids["forked unaccepted"]]
+    check("J28 the page draws one card per object: every lineage of the fixture has one, of its effective version, else its "
+          "leaf, else its root; a fork nobody accepted has neither of the first two, and its card says to resolve it (Codex adaebe44)",
+          (odd["effective"], odd["leaf"], odd["reliance"]) == (None, None, "FORK")
+          and not [L for L, v in on.items() if f"Life cycle of version  {v}" not in (drawn.get(L) or "")]
+          and "two versions succeed one" in (drawn[ids["forked unaccepted"]] or ""), {L[:10]: (drawn.get(L) or "none")[:90] for L in on})
     diff = same(compared, py)
     check("J28 differential: the reader's card (--pins --envelope) is the card of `warrant envelope ID --json` in the "
           "checkout, member for member, for every record of the fixture, attests, challenges and schemas included",

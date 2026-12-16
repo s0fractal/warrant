@@ -74,7 +74,7 @@ const pinsWhy = {
 };
 
 // The life-cycle card (reader.mjs envelope: the fields of `warrant envelope ID`) of the version the lineage rests on, its
-// effective one, else its leaf; nothing when reader.mjs is of an earlier release, cached apart from this script.
+// effective one, else its leaf, else (a fork nobody accepted: neither) its root; nothing when reader.mjs is of an earlier release, cached apart from this script.
 const tierWhy = {
   replayed: "re-executed by a checker or a replayer these rules name",
   retold: "accepted on somebody's word; nobody these rules name re-executed it",
@@ -90,7 +90,7 @@ const nextWhy = {
 };
 
 function drawCard(f, versions) {
-  const at = (versions.find((v) => v.effective) ?? versions.find((v) => v.leaf))?.id;
+  const at = (versions.find((v) => v.effective) ?? versions.find((v) => v.leaf))?.id ?? f.id;
   const c = at && typeof reader.envelope === "function" ? reader.envelope(current.r, at) : null;
   if (!c) return null;
   const g = c.grounding, h = c.horizon, t = c.timers, rootOf = new Map(Object.entries(current.r.rep.lineages).flatMap(([L, x]) => x.versions.map((v) => [v, L])));
