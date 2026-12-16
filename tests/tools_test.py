@@ -4510,6 +4510,32 @@ def rebuild_cases():
             i.type, i.linkname = kind, "w/a.py"
             t.addfile(i)
         return {"w.tar.gz": out.getvalue()}
+    def moded(mode, kind=tarfile.REGTYPE):
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w:gz") as t:
+            i = tarfile.TarInfo("w/pkg")
+            i.type, i.mode = kind, mode
+            t.addfile(i)
+        return {"w.tar.gz": out.getvalue()}
+    pairs = [(0o644, 0o600), (0o755, 0o4755), (0o755, 0o700)]
+    got = [answer(moded(x, k), moded(y, k)) for k in (tarfile.REGTYPE, tarfile.DIRTYPE) for x, y in pairs]
+    got += [answer({"w.whl": wheel(mode=x, a="1")}, {"w.whl": wheel(mode=y, a="1")}) for x, y in pairs]
+    check("RB6 other permissions with the same executable bit (0600, set-uid, 0700) differ, in an sdist's file and directory "
+          "and in a wheel, and both modes are named (Codex's finding on #712)",
+          len(got) == 9 and all(code == 1 and f"{x:04o}, rebuilt" in text and f" {y:04o})" in text
+                                for (code, text), (x, y) in zip(got, pairs * 3)), got)
+    def umask_now(*_):
+        now = os.umask(0)
+        os.umask(now)
+        return now
+    real, RR._build, mine = RR._build, umask_now, os.umask(0o077)
+    try:
+        during, after = RR.rebuilt("1.0", None, None), umask_now()
+    finally:
+        os.umask(mine)
+        RR._build = real
+    check("RB7 the tag is built under umask 022 whatever the user's is, and the user's is put back", (during, after) == (0o022, 0o077),
+          (during, after))
     hard, sym = linked(tarfile.LNKTYPE), linked(tarfile.SYMTYPE)
     code, text = answer(hard, sym)
     check("RB5 a hardlink and a symlink with one target text are a difference, and each is the same as itself "

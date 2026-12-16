@@ -35,9 +35,10 @@ class NotAnswered(Exception):
 
 
 def members(name, data):
-    """{member: (kind, executable, SHA-256 of its contents or its link's target)} of a wheel or an sdist. A tar member that
+    """{member: (kind, permissions, SHA-256 of its contents or its link's target)} of a wheel or an sdist. A tar member that
     is no file and no directory keeps its own type: a hardlink names its target from the archive's root and a symlink from
-    its own directory, so the same target text is not the same member (Codex 1c2c3002 on #706)."""
+    its own directory, so the same target text is not the same member (Codex 1c2c3002 on #706). The permissions are all
+    twelve bits, a directory's too: 0600 or a set-id bit is another release (Codex on #712). A sdist's owner is its builder's."""
     out = {}
 
     def add(member, *what):
@@ -49,13 +50,13 @@ def members(name, data):
             for i in z.infolist():
                 mode = i.external_attr >> 16
                 kind = "dir" if i.is_dir() else "link" if stat.S_ISLNK(mode) else "file"
-                add(i.filename, kind, bool(mode & 0o111) and kind == "file", hashlib.sha256(z.read(i)).hexdigest())
+                add(i.filename, kind, f"{mode & 0o7777:04o}", hashlib.sha256(z.read(i)).hexdigest())
     else:
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
             for i in t:
                 kind = "dir" if i.isdir() else "file" if i.isfile() else f"tar type {i.type!r}"
                 body = t.extractfile(i).read() if kind == "file" else i.linkname.encode()
-                add(i.name, kind, bool(i.mode & 0o111) and kind == "file", hashlib.sha256(body).hexdigest())
+                add(i.name, kind, f"{i.mode & 0o7777:04o}", hashlib.sha256(body).hexdigest())
     if not out:
         raise NotAnswered(f"{name} is empty")
     return out
@@ -67,7 +68,8 @@ def differences(published, rebuilt):
     out += [f"only in the rebuilt one: {m}" for m in sorted(set(rebuilt) - set(published))]
     for m in sorted(set(published) & set(rebuilt)):
         if published[m] != rebuilt[m]:
-            out.append(f"{'contents differ' if published[m][2] != rebuilt[m][2] else 'kind or mode differs'}: {m}")
+            (kind, mode, body), (kind_, mode_, body_) = published[m], rebuilt[m]
+            out.append(f"contents differ: {m}" if body != body_ else f"kind or mode differs: {m} ({kind} {mode}, rebuilt {kind_} {mode_})")
     return out
 
 
@@ -100,7 +102,16 @@ def run(argv, **more):
 
 
 def rebuilt(version, root, work):
-    """{file name: bytes} built from the tag's tree, with the build tools that tree pins."""
+    """{file name: bytes} built from the tag's tree, with the build tools that tree pins, under the release runner's
+    umask: an sdist holds the modes of the files it was built from, which are this user's umask otherwise."""
+    old = os.umask(0o022)
+    try:
+        return _build(version, root, work)
+    finally:
+        os.umask(old)
+
+
+def _build(version, root, work):
     src, out, env = work / "src", work / "out", work / "env"
     src.mkdir()
     tree = run(["git", "-C", str(root), "archive", "--format=tar", f"refs/tags/v{version}"])

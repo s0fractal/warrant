@@ -1357,6 +1357,9 @@ MUTANTS = [
      TOOLS, ["RB4"]),
     ("RB7", "tools/rebuild_release.py", "    if not theirs or not ours:", "    if False:", TOOLS, ["RB4"]),
     ("RB8", "tools/rebuild_release.py", 'f"tar type {i.type!r}"', '"link"', TOOLS, ["RB5"]),
+    ("RB9", "tools/rebuild_release.py", "{mode & 0o7777:04o}", "{mode & 0o111:04o}", TOOLS, ["RB6"]),
+    ("RB10", "tools/rebuild_release.py", "{i.mode & 0o7777:04o}", "{i.mode & 0o777:04o}", TOOLS, ["RB6"]),
+    ("RB11", "tools/rebuild_release.py", "    old = os.umask(0o022)", "    old = os.umask(0o077)", TOOLS, ["RB7"]),
     # contributor pre-flight check (tools/check_pr.py)
     ("CP1", "tools/check_pr.py",
      "        if count == 0:",
