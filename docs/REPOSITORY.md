@@ -153,7 +153,8 @@ refused (n+1 may challenge a record of n, never rewrite it); a missing tag makes
 made in this order:
 
 1. `python -m warrant.roadmap oblige --goal G12 --statement "Release warrant-graph VERSION: ..."` and a pull request
-   that sets `version` in pyproject.toml (and `.warrant/differential.json` when the reports will differ);
+   that sets `version` in pyproject.toml (and `.warrant/differential.json` when the reports will differ). Install
+   lines name a version PyPI already holds (`>=` n): until the tag, n+1 is not there;
 2. once merged, `python -m warrant.roadmap close --obligation ID --ref warrant-graph==VERSION --evidence ...`,
    which the roadmap acceptor accepts (the waker wakes Codex for it);
 3. the owner tags `vVERSION` on master after that acceptance merged.
