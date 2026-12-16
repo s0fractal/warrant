@@ -1346,6 +1346,16 @@ MUTANTS = [
     ("T374", "warrant/graph.py", '"added": sorted(n1 - n0)', '"added": []', TOOLS, ["DR40"]),
     ("T375", "warrant/graph.py", '"lineages_added": sorted(set(rep1["lineages"]) - set(rep0["lineages"]))', '"lineages_added": []', TOOLS, ["DR40"]),
     ("T376", "warrant/graph.py", '"lineages_removed": sorted(set(rep0["lineages"]) - set(rep1["lineages"]))', '"lineages_removed": []', TOOLS, ["DR40"]),
+    # a published release against a build of its tag (tools/rebuild_release.py)
+    ("RB1", "tools/rebuild_release.py", "        if published[m] != rebuilt[m]:", "        if False:", TOOLS, ["RB2"]),
+    ("RB2", "tools/rebuild_release.py", "for m in sorted(set(published) - set(rebuilt))]", "for m in []]", TOOLS, ["RB2"]),
+    ("RB3", "tools/rebuild_release.py", "for m in sorted(set(rebuilt) - set(published))]", "for m in []]", TOOLS, ["RB2"]),
+    ("RB4", "tools/rebuild_release.py", "for name in sorted(set(theirs) | set(ours)):", "for name in sorted(set(theirs) & set(ours)):",
+     TOOLS, ["RB3"]),
+    ("RB5", "tools/rebuild_release.py", "        if member in out:", "        if False:", TOOLS, ["RB4"]),
+    ("RB6", "tools/rebuild_release.py", '        if hashlib.sha256(data).hexdigest() != u["digests"]["sha256"]:', "        if False:",
+     TOOLS, ["RB4"]),
+    ("RB7", "tools/rebuild_release.py", "    if not theirs or not ours:", "    if False:", TOOLS, ["RB4"]),
     # contributor pre-flight check (tools/check_pr.py)
     ("CP1", "tools/check_pr.py",
      "        if count == 0:",
