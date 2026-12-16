@@ -1,0 +1,23 @@
+{
+ "profile": {
+  "quorum": {
+   "schema/author": 1
+  },
+  "roles": {
+   "schema/author": [
+    "anchor-witness"
+   ]
+  },
+  "warrant": "profile/3"
+ },
+ "repository": "s0fractal/warrant anchors",
+ "trust": {
+  "keys": {
+   "anchor-witness": [
+    "6b520df95bd76e2981f1dfbb4017887b29e809ee807c5b8a56aa1c18ba145bb9"
+   ]
+  },
+  "warrant": "trust/3"
+ },
+ "warrant": "repository/3"
+}
