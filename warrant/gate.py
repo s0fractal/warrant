@@ -2184,7 +2184,8 @@ def _append(path, text):
 def main(argv=None):
     """python3 -m warrant.gate [--root DIR] gate --base M [--merge] [--gate-var V] [--summary FILE] [--receipt FILE] [--pr N ...] [--json]
        python3 -m warrant.gate [--root DIR] due --base M [--json]
-       python3 -m warrant.gate [--root DIR] brakes --at C       # exit 1 while a merge in C's history may still be vetoed
+       python3 -m warrant.gate [--root DIR] brakes --at C [--version V]
+           exit 1 while a merge in C's history may still be vetoed; 0 when V is a pre-release, which does not wait for it
     The workflow runs this module from the base commit's checkout (`tools/gate.py`, a shim of it, in this package's
     own repository), so that what merges is decided by this file and the core alone."""
     import argparse
