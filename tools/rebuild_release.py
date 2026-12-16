@@ -10,7 +10,8 @@ contents, the same modes. The archives' own digests differ, and are printed as s
 time of the checkout, and the sdist names the builder's user. Nothing from PyPI is run or installed but the pinned
 build tools; nothing is written outside a temporary directory.
 
-Exit 0: the same members. 1: they differ, each difference on a line of its own. 2: the question was not answered."""
+Exit 0: the same members. 1: they differ, each difference on a line of its own. 2: the question was not answered; also
+for an archive that holds more than regular files and directories."""
 import argparse
 import hashlib
 import io
@@ -35,28 +36,29 @@ class NotAnswered(Exception):
 
 
 def members(name, data):
-    """{member: (kind, permissions, SHA-256 of its contents or its link's target)} of a wheel or an sdist. A tar member that
-    is no file and no directory keeps its own type: a hardlink names its target from the archive's root and a symlink from
-    its own directory, so the same target text is not the same member (Codex 1c2c3002 on #706). The permissions are all
-    twelve bits, a directory's too: 0600 or a set-id bit is another release (Codex on #712). A sdist's owner is its builder's."""
+    """{member: (kind, permissions, SHA-256 of its contents)} of a wheel or an sdist. A package is regular files and
+    directories; one that holds anything else (a link, a device, a pipe) is not answered, so nothing the two sides say
+    of such a member can pass for the same (Codex: 1c2c3002 on #706, 9b007eba on #712). The permissions are all twelve bits,
+    a directory's too: 0600 or a set-id bit is another release. A sdist's owner is its builder's, and is not compared."""
     out = {}
 
-    def add(member, *what):
+    def add(member, kind, mode, body):
         if member in out:
             raise NotAnswered(f"{name} holds {member} twice")
-        out[member] = what
+        if kind is None:
+            raise NotAnswered(f"{name} holds {member}, which is neither a regular file nor a directory")
+        out[member] = kind, f"{mode & 0o7777:04o}", hashlib.sha256(body).hexdigest()
     if name.endswith(".whl"):
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             for i in z.infolist():
                 mode = i.external_attr >> 16
-                kind = "dir" if i.is_dir() else "link" if stat.S_ISLNK(mode) else "file"
-                add(i.filename, kind, f"{mode & 0o7777:04o}", hashlib.sha256(z.read(i)).hexdigest())
+                kind = {(stat.S_IFREG, False): "file", (stat.S_IFDIR, True): "dir"}.get((stat.S_IFMT(mode), i.is_dir()))
+                add(i.filename, kind, mode, z.read(i))
     else:
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
             for i in t:
-                kind = "dir" if i.isdir() else "file" if i.isfile() else f"tar type {i.type!r}"
-                body = t.extractfile(i).read() if kind == "file" else i.linkname.encode()
-                add(i.name, kind, f"{i.mode & 0o7777:04o}", hashlib.sha256(body).hexdigest())
+                kind = {tarfile.REGTYPE: "file", tarfile.AREGTYPE: "file", tarfile.DIRTYPE: None if i.size else "dir"}.get(i.type)
+                add(i.name, kind, i.mode, t.extractfile(i).read() if kind == "file" else b"")
     if not out:
         raise NotAnswered(f"{name} is empty")
     return out

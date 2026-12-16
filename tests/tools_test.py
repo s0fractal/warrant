@@ -4496,20 +4496,17 @@ def rebuild_cases():
         __import__("warnings").simplefilter("ignore")
         out = io.BytesIO()
         with zipfile.ZipFile(out, "w") as z:
-            z.writestr("a.py", "bad"), z.writestr("a.py", "1")
+            for text in ("bad", "1"):
+                i = zipfile.ZipInfo("a.py")
+                i.external_attr = 0o100644 << 16
+                z.writestr(i, text)
         twice = out.getvalue()
     none = [answer(base, later, digest="0" * 64), answer({}, {}), answer({"w.whl": twice}, {"w.whl": wheel(a="1")}),
             answer(base, later, version="../x")]
     check("RB4 bytes PyPI's digest does not name, an empty release, a member held twice and a name that is no version: "
-          "no answer, exit 2", all(code == 2 and text.startswith("NOT ANSWERED") for code, text in none), none)
+          "no answer, exit 2", all(code == 2 and text.startswith("NOT ANSWERED") for code, text in none)
+          and "holds a.py twice" in none[2][1], none)
 
-    def linked(kind):
-        out = io.BytesIO()
-        with tarfile.open(fileobj=out, mode="w:gz") as t:
-            i = tarfile.TarInfo("w/pkg/link")
-            i.type, i.linkname = kind, "w/a.py"
-            t.addfile(i)
-        return {"w.tar.gz": out.getvalue()}
     def moded(mode, kind=tarfile.REGTYPE):
         out = io.BytesIO()
         with tarfile.open(fileobj=out, mode="w:gz") as t:
@@ -4536,11 +4533,34 @@ def rebuild_cases():
         RR._build = real
     check("RB7 the tag is built under umask 022 whatever the user's is, and the user's is put back", (during, after) == (0o022, 0o077),
           (during, after))
-    hard, sym = linked(tarfile.LNKTYPE), linked(tarfile.SYMTYPE)
-    code, text = answer(hard, sym)
-    check("RB5 a hardlink and a symlink with one target text are a difference, and each is the same as itself "
-          "(Codex 1c2c3002 on #706)", code == 1 and "kind or mode differs: w/pkg/link" in text
-          and answer(hard, linked(tarfile.LNKTYPE))[0] == answer(sym, linked(tarfile.SYMTYPE))[0] == 0, (code, text))
+    import stat
+
+    def special(kind, minor=0):
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w:gz") as t:
+            i = tarfile.TarInfo("w/pkg/a")
+            i.type, i.linkname, i.devminor, i.mode = kind, "w/a.py", minor, 0o644
+            t.addfile(i)
+        return {"w.tar.gz": out.getvalue()}
+
+    def unix(kind, name="w/a.py", body=b""):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            i = zipfile.ZipInfo(name)
+            i.create_system, i.external_attr = 3, (kind | 0o644) << 16
+            z.writestr(i, body)
+        return {"w.whl": out.getvalue()}
+    reg, folder = unix(stat.S_IFREG), unix(stat.S_IFDIR, "w/")
+    odd = {f"tar {k!r}": special(k) for k in (tarfile.LNKTYPE, tarfile.SYMTYPE, tarfile.CHRTYPE, tarfile.BLKTYPE, tarfile.FIFOTYPE)}
+    odd.update({f"zip {k:o}": unix(k) for k in (0, stat.S_IFLNK, stat.S_IFCHR, stat.S_IFIFO, stat.S_IFDIR)})
+    odd["zip file named as a directory"] = unix(stat.S_IFREG, "w/")
+    got = {k: (answer(x, x), answer(x, special(tarfile.REGTYPE) if "w.tar.gz" in x else reg)) for k, x in odd.items()}
+    got["two devices"] = (answer(special(tarfile.CHRTYPE, 3), special(tarfile.CHRTYPE, 5)),) * 2
+    check("RB5 a member that is neither a regular file nor a directory (a link, a device, a pipe, in either archive; a name and a "
+          "type that disagree) is not answered, exit 2, even against itself; regular files and directories are (Codex 1c2c3002, 9b007eba)",
+          all(code == 2 and "neither a regular file nor a directory" in text for pair in got.values() for code, text in pair)
+          and answer(reg, reg)[0] == answer(folder, folder)[0] == 0
+          and answer(folder, unix(stat.S_IFDIR, "w/", b"x"))[0] == 1, got)
 
 
 if __name__ == "__main__":
