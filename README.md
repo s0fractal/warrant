@@ -11,8 +11,8 @@ nothing and `pip install warrant-graph` finds nothing without `--pre`. Ask the r
 was admitted:
 
 ```bash
-pip install --pre "warrant-graph>=3.0.0a11"
-warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a11"
+pip install --pre "warrant-graph>=3.0.0a10"
+warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a10"
 ```
 
 `RELY` means the release was admitted under the rules it was published with, accepted by the actor the answer
@@ -71,13 +71,13 @@ of it (Python API, CLI, stdio MCP).
 ## Install
 
 ```bash
-pip install --pre warrant-graph           # Warrant 3 (3.0.0a11); Python ≥ 3.11; depends on `cryptography`
+pip install --pre warrant-graph           # Warrant 3, the newest alpha; Python ≥ 3.11; depends on `cryptography`
 pip install --pre "warrant-graph[mcp]"    # adds `warrant-agent-mcp` on the official MCP SDK (2.x, from 2.3)
 ```
 
 This installs the commands `warrant`, `warrant-agent` and `warrant-agent-mcp`
 and the packages `warrant` and `warrant_agent` (`pip install .` does the same
-from a checkout). 3.0.0a11 is an alpha: pip installs it only with `--pre`, and the
+from a checkout). Warrant 3 is an alpha: pip installs it only with `--pre`, and the
 record formats and interfaces may still change. `warrant-graph` 2.0.0a1 is
 Warrant 2 and does not read Warrant 3 stores; `warrant-verify` (≤ 0.12.0) is the
 retired 0.x generation, and so are the GitHub Releases of this repository (the newest there,
@@ -87,7 +87,7 @@ name `warrant` is another project.
 ### May I rely on it? One command, from the address
 
 ```bash
-pip install --pre "warrant-graph>=3.0.0a11"                       # 3.0.0a10 reads newer claims as STALE
+pip install --pre "warrant-graph>=3.0.0a10"                       # rely: 3.0.0a10 and later
 warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a10"
 ```
 
