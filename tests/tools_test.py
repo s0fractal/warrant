@@ -1810,14 +1810,14 @@ def roadmap_cases():
     leaf = rep["lineages"][new]["leaf"]
     r.attest("dave", leaf)                                               # the releaser's own acceptance
     own = rp.report()["lineages"][new]
-    due_bob = [x["closure"] for x in RM.due(rp.report(), r.profile, "bob")]
+    due_bob = {x["closure"]: x["state"] for x in RM.due(rp.report(), r.profile, "bob") if "state" in x}
     r.attest("bob", leaf)
     done = rp.report()["lineages"][new]
     check("P05 obligation@2: once the receiver counts it, `oblige` files on it (an earlier lineage stays obligation@1); its "
           "release waits for a roadmap/acceptor other than the releasing owner, whose own acceptance does not count, is due "
-          "for that acceptor and then takes effect; an obligation@1 release takes effect as filed (d485438a)",
+          "for that acceptor, with its state, and then takes effect; an obligation@1 release takes effect as filed (d485438a)",
           rep["lineages"][old]["schema"] == "obligation@1" and rep["lineages"][new]["schema"] == "obligation@2"
-          and rep["lineages"][old]["state"] == "released" and own["state"] == "open" and leaf in due_bob
+          and rep["lineages"][old]["state"] == "released" and own["state"] == "open" and due_bob.get(leaf) == "released"
           and done["state"] == "released" and done["effective"] == leaf,
           (rep["lineages"].get(old, {}).get("state"), own.get("state"), due_bob, done.get("state")))
 

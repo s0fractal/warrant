@@ -126,6 +126,9 @@ read the work itself.
   code at M, its tests and mutants), run what they touch, and hunt counterexamples, as for a review.
   `warrant_context` with target T shows its guard and what it waits for; `warrant_read kind=blob` reads
   an evidence blob.
+- A version in the state `released` or `withdrawn` says the opposite: D is not done, and is put off or dropped for the
+  reasons in its `residual`. That the work is undone is no objection to it. Judge whether the reasons are true at M,
+  whether it names a condition for taking the work up again that a reader can see met, and that it is not met now.
 - Call the MCP server for your worktree as in section 3, then either **accept** T (`prepare`
   `{"kind": "attest", "target": "T", "body": {"verdict": "accept"}}`, then `commit`; read T back: MET) or
   **challenge** T (`prepare` `{"kind": "challenge", "target": "T", "body": {"statement": "<one line: what is

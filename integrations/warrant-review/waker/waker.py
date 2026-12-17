@@ -148,6 +148,7 @@ DEFAULT_REVIEWERS = ({"actor": "codex", "agent": "codex"},)
 REVIEWER = ("actor", "agent", "seed")
 ACTOR_ID = re.compile(r"[a-z0-9][a-z0-9_.:-]{0,63}\Z")
 CLIENT = Path("skills") / "warrant-review" / "scripts" / "warrant-mcp-call"   # the skill's stdio MCP client, in the plugin
+PUT_OFF = ("released", "withdrawn")          # the states of a duty or goal that say it is not done, and why
 VERDICT_BRANCH = "codex/verdicts/"          # where the waker publishes Codex's verdict on an obligation closure
 VERDICTS = ("attest", "challenge")          # the kinds of record an acceptance wake may publish
 MAX_PREPARED = 16 << 20                     # bytes of a prepared verdict's records and blobs, all told
@@ -1261,6 +1262,12 @@ def accept_prompt(w, c, base, path, rev=None):
                 f"cites; do not commit, push or open a pull request: the waker checks them under the base's keys for "
                 f"{ACCEPTOR} and publishes them on {VERDICT_BRANCH}{c['closure'][:12]}-{c['item']}. These facts come from "
                 f"`warrant.roadmap due --actor {ACCEPTOR}` at M; check them yourself before you rely on them.")
+    judge = "Judge whether what D owes is done"
+    if c.get("state") in PUT_OFF:
+        judge = (f"T's state is `{c['state']}`: it says D is not done and is put off or dropped, for the reasons in its `residual`. "
+                 "That the work is undone is no objection. Judge whether those reasons are true at M, whether T names a condition "
+                 "for taking the work up again that a reader can see met (and that it is not met now), and whether it calls "
+                 "anything done that is not")
     return (f"Use the warrant-review skill ($warrant-review), section \"A verdict on a roadmap version\"; {who(rev)}. "
             f"On "
             f"{w.repository} {w.branch} M {base}, the version T {c['closure']} of the {c.get('schema', 'obligation@1')} lineage D "
@@ -1268,7 +1275,7 @@ def accept_prompt(w, c, base, path, rev=None):
             f"T's evidence: {ids(c['evidence'])}; the pull requests and commits it names: {ids(c['refs'])}; "
             f"T's subject: {c.get('subject') or 'none'}; T requires: {ids(c['requires'])}. Your worktree is {path}, "
             f"detached at M (its remote origin is the repository). The plugin's stdio MCP client is "
-            f"{plugin / CLIENT}. Judge whether what D owes is done; then accept T (an attest "
+            f"{plugin / CLIENT}. {judge}; then accept T (an attest "
             f"{{\"verdict\": \"accept\"}} targeting T), or challenge T, through MCP, into this worktree's store. Leave "
             f"there only that record and the blobs it cites; do not commit, push or open a pull request: after you exit, "
             f"the waker checks them under the base's keys for {ACCEPTOR} and publishes them itself on the branch "
