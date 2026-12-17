@@ -750,9 +750,9 @@ class Waker:
         out = r.stdout.decode().splitlines()
         lines = [x for x in out if x.split() and HEX.match(x.split()[0])]
         # a finding test the jail denied is not run and files nothing (#451): the replay is partial, and says so
-        self.denied = unobserved(out)
+        self.denied = unobserved(out, *findings_of(wt, self.repository, n, actor))
         if not lines:
-            return False, "replay: nothing to replay" + _denied_note(self.denied)
+            return False, "replay: nothing to replay" + _denied_note(self.denied, n)
         paths = changes(wt, [x.split()[0] for x in lines], actor)
         git("-C", str(wt), "add", "--", *paths)
         msg = (f"Review replay of #{n} at {head[:12]}: {len(lines)} observation(s) by {actor[:27]}\n\n" + "\n".join(lines)
@@ -765,7 +765,7 @@ class Waker:
             raise NotPushed(f"replay not pushed: {branch} is at {(tip or ['nothing'])[0][:12]}, not {head[:12]}")
         git("-C", str(wt), "push", "--quiet", "origin", f"{new}:refs/heads/{branch}")
         return True, (f"replay: {len(lines)} observation(s) by {actor[:27]} pushed as {new[:12]} on {branch}"
-                      + _denied_note(self.denied))
+                      + _denied_note(self.denied, n))
 
     # -- one wake
 
@@ -1362,21 +1362,41 @@ def wake_after_replay(w, x):
     if what in ("waiting", "retry"):
         return "not woken: the replay is incomplete"
     denied = w.denied_of(x["pr"])
-    gap = (detail if what == GAVE_UP else None) or (_denied_note(denied).lstrip("; ") if denied else None)
+    gap = (detail if what == GAVE_UP else None) or (_denied_note(denied, x["pr"]).lstrip("; ") if denied else None)
     return w.wake(x, gap)[1]
 
 
-def unobserved(out):
+def findings_of(wt, repository, n, actor):
+    """(the findings on pull request `n`, those of them the replayer `actor` observed at its last version in any
+    run), by the 12 digits a replay's output names them with, read from the records the worktree `wt` holds after its
+    replay. By the version and not the commit: a version names the commit of the code, and the branch's head is past it."""
+    recs = {rid_of(x): record_of(x) for x in lines_of((wt / RECORDS).read_bytes())}
+    recs = {i: r for i, r in recs.items() if r}
+    of = {i for i, r in recs.items() if r["kind"] == "entity" and r.get("schema") == "pr-head@1" and not r.get("lineage")
+          and (r["body"].get("repository"), r["body"].get("pr")) == (repository, n)}
+    while more := {i for i, r in recs.items() if r["kind"] == "entity" and r.get("lineage") in of} - of:
+        of |= more
+    last = of - {r.get("lineage") for i, r in recs.items() if i in of}
+    finds = {i for i, r in recs.items() if r["kind"] == "challenge" and r["body"].get("target") in of}
+    seen = {r["body"].get("target") for r in recs.values() if r["kind"] == "attest" and r["actor"] == actor
+            and r["body"].get("on") in last and r["body"].get("verdict") in REPLAY_VERDICTS}
+    return {i[:12] for i in finds}, {i[:12] for i in finds & seen}
+
+
+def unobserved(out, of=None, observed=()):
     """The findings a replay's output names as not run (the jail denied the test, or the head's code is not the
-    checkout's) and observes at no head of the same run: what no observation covers (#451; Codex on #501)."""
-    seen = {x.split()[2] for x in out if x.split() and HEX.match(x.split()[0]) and len(x.split()) > 2}
-    return sorted({x.split()[2] for x in out if x.startswith("not run ") and len(x.split()) > 2} - seen)
+    checkout's) and observes at no head of the same run: what no observation covers (#451; Codex on #501). Of `of`
+    alone, this pull request's findings, when given: a checkout holds no other's code, so the output names every finding
+    ever filed on another, and 86 of them stood in each review as tests the jail denied (#759, #761; 2026-12-17)."""
+    seen = {x.split()[2] for x in out if x.split() and HEX.match(x.split()[0]) and len(x.split()) > 2} | set(observed)
+    named = {x.split()[2] for x in out if x.startswith("not run ") and len(x.split()) > 2} - seen
+    return sorted(named if of is None else named & of)
 
 
-def _denied_note(ids):
+def _denied_note(ids, n=None):
     """The words a partial replay adds to its line and to the reviewer's prompt."""
-    return (f"; {len(ids)} finding test(s) not run, the jail denied what they need: {', '.join(i[:12] for i in ids)}"
-            if ids else "")
+    return (f"; {len(ids)} finding test(s)" + (f" of #{n}" if n else "") + " not run here, so no observation of theirs is at "
+            f"this head: {', '.join(i[:12] for i in ids)}" if ids else "")
 
 
 def retry_lines(w, base, found):

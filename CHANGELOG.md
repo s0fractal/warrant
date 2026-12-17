@@ -12,6 +12,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   hid the fork. Now only a new goal (for an obligation, a new obligation) opened after they part, and citing a version of one
   branch, takes it off the list. A forked obligation another goes on from no longer keeps its goal from `GOAL`.
 
+- **The review waker names only a pull request's own unobserved findings.** Its replay said of each pull request that 86 finding
+  tests were not run because the jail denied them; they were the findings of every other pull request, whose code the checkout does not
+  hold. A finding the replayer observed at this head in an earlier run is not named either.
 - **The merge gate carries verdicts filed before the base recorded its rules.** A pull request of verdicts only, opened before the
   base gained its first `rules@1` record or the next one, was refused for good, and the review waker holds a repository's other
   verdicts while one is open. The gate now opens a new one with the base merged in, as it does for a conflict (E110).
