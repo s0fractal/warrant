@@ -11,8 +11,8 @@ nothing and `pip install warrant-graph` finds nothing without `--pre`. Ask the r
 was admitted:
 
 ```bash
-pip install --pre "warrant-graph>=3.0.0a10"
-warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a10"
+pip install --pre "warrant-graph>=3.0.0a11"
+warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a11"
 ```
 
 `RELY` means the release was admitted under the rules it was published with, accepted by the actor the answer
@@ -87,12 +87,12 @@ name `warrant` is another project.
 ### May I rely on it? One command, from the address
 
 ```bash
-pip install --pre "warrant-graph>=3.0.0a10"                       # rely: 3.0.0a10 and later
-warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a10"
+pip install --pre "warrant-graph>=3.0.0a11"                       # the newest version
+warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a11"
 ```
 
 It reads the store over HTTPS (no clone, nothing written), under the publisher's own rules, and answers each record
-the question names (a ref such as `warrant-graph==3.0.0a10`, a goal's key, a claim's id, or 8+ hex digits of a record's
+the question names (a ref such as `warrant-graph==3.0.0a11`, a goal's key, a claim's id, or 8+ hex digits of a record's
 id) with `RELY`, `RELY ON RECORDS`, `WAITING`, `NOT DONE`, `SUPERSEDED` or `DO NOT RELY`, who accepted it and what
 stands against it. Any repository that keeps `.warrant/` works the same way.
 
@@ -158,7 +158,7 @@ it authorizes nothing: roles are the reader's profile.
 
 ## Status
 
-**3.0.0a11 (alpha).** Warrant 3 replaced Warrant 2 in this repository on
+**3.0.0a12 (alpha).** Warrant 3 replaced Warrant 2 in this repository on
 2026-10-27 (3.0.0a1); 3.0.0a2 added the review loop to the package; 3.0.0a3
 was the first release the published one admitted (roadmap G12), and added the
 operator's Home and a review loop that names no agent; 3.0.0a4 lets a
@@ -177,7 +177,8 @@ other's stores (`warrant_remote`, find, inbox, act, whatif), reads per-model sto
 reader say PINS_NOT_CHECKED for pins it did not compare; 3.0.0a10 adds `warrant-agent rely`, one command from a
 repository's address to a verdict an agent can act on; 3.0.0a11 holds an agent's action to its reader's own rule
 (`--policy`, `--operators`, `--history`), says how many operators and model families stand behind an answer, and keeps
-other stores' ids as anchors.
+other stores' ids as anchors; 3.0.0a12 holds what an address serves to what its publisher signed: the rules file, the
+migration maps and the sources.
 
 - **What is backed.** Normative sentences of docs/V3.md are `claim@1`
   records (not yet every MUST in its prose, docs/V3.md §15), each with the test cases that witness it and the mutants of
