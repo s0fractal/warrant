@@ -1079,7 +1079,7 @@ MUTANTS = [
     ("RC15", "warrant/roadmap.py", '            elif max([at, *(', '            elif not prs and max([at, *(', TOOLS, ["P06i"]),
     ("RC16", "warrant/roadmap.py", '"] or p]["at"] for p in prs)]) < horizon', '"] or p]["at"] for p in ())]) < horizon', TOOLS, ["P06i"]),
     ('RC3', 'warrant/roadmap.py', '        if not known and at >= horizon:\n', '        if not known:\n', TOOLS, ['P06']),
-    ('RC4', 'warrant/roadmap.py', 'if b.get("state") == "open" and goal not in waited_on:', 'if b.get("state") == "open":', TOOLS, ['P06']),
+    ('RC4', 'warrant/roadmap.py', 'if b.get("state") == "open" and L not in waited_on:', 'if b.get("state") == "open":', TOOLS, ['P06']),
     ('RC5', 'warrant/roadmap.py', '        if b.get("state") != "open" and lin.get("reliance") == "STALE":\n', '        if False:\n', TOOLS, ['P06c']),
     ("RC6", "warrant/roadmap.py", "        if a.days < 1:\n", "        if False:\n", TOOLS, ["P06d"]),
     ('RC7', 'warrant/roadmap.py', '        known = [r for r in refs if r in keys or', '        known = [r for r in refs if False and', TOOLS, ['P06']),
