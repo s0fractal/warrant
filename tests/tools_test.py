@@ -4442,6 +4442,127 @@ def envelope_cases():
         fn()
 
 
+def rebuild_cases():
+    # RB: tools/rebuild_release.py compares a published release with a build of its tag, member by member (no network)
+    import contextlib
+    import hashlib
+    import io
+    import tarfile
+    import zipfile
+    sys.path.insert(0, str(ROOT / "tools"))
+    import rebuild_release as RR
+
+    def wheel(when=(2026, 1, 1, 0, 0, 0), mode=0o644, **files):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            for name, text in files.items():
+                i = zipfile.ZipInfo(name + ".py", when)
+                i.external_attr = (0o100000 | mode) << 16
+                z.writestr(i, text)
+        return out.getvalue()
+
+    def sdist(user, mtime):
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w:gz") as t:
+            i = tarfile.TarInfo("w/a.py")
+            i.size, i.uname, i.mtime = 1, user, mtime
+            t.addfile(i, io.BytesIO(b"1"))
+        return out.getvalue()
+
+    def answer(theirs, ours, digest=None, version="1.0"):
+        """(exit status, what was printed) of the command over these two releases."""
+        def get(url):
+            if url.endswith("/json"):
+                return json.dumps({"urls": [{"filename": n, "url": "https://files/" + n, "digests": {
+                    "sha256": digest or hashlib.sha256(b).hexdigest()}} for n, b in theirs.items()]}).encode()
+            return theirs[url.rsplit("/", 1)[1]]
+        o, e = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e):
+            code = RR.main([version], get=get, build=lambda version, root, work: ours)
+        return code, o.getvalue() + e.getvalue()
+    base = {"w.whl": wheel(a="1", b="2"), "w.tar.gz": sdist("runner", 1)}
+    later = {"w.whl": wheel(when=(2026, 2, 2, 0, 0, 0), a="1", b="2"), "w.tar.gz": sdist("me", 2)}
+    code, text = answer(base, later)
+    check("RB1 other times and another builder's name are the same release, and the two digests are shown",
+          code == 0 and text.count("same  ") == 2 and "sha256 published" in text and "sha256 rebuilt" in text, (code, text))
+    got = {k: answer({"w.whl": w}, {"w.whl": base["w.whl"]}) for k, w in {
+        "contents differ: b.py": wheel(a="1", b="3"), "only in the published package: c.py": wheel(a="1", b="2", c=""),
+        "only in the rebuilt one: b.py": wheel(a="1"), "kind or mode differs: a.py": wheel(mode=0o755, a="1", b="2")}.items()}
+    check("RB2 another content, a member more, a member less and another mode are each named, exit 1",
+          all(code == 1 and k in text for k, (code, text) in got.items()), got)
+    code, text = answer(base, {"w.whl": base["w.whl"]})
+    check("RB3 a file PyPI has and the tag does not build is a difference", code == 1 and "published only" in text, (code, text))
+    with __import__("warnings").catch_warnings():
+        __import__("warnings").simplefilter("ignore")
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            for text in ("bad", "1"):
+                i = zipfile.ZipInfo("a.py")
+                i.external_attr = 0o100644 << 16
+                z.writestr(i, text)
+        twice = out.getvalue()
+    none = [answer(base, later, digest="0" * 64), answer({}, {}), answer({"w.whl": twice}, {"w.whl": wheel(a="1")}),
+            answer(base, later, version="../x")]
+    check("RB4 bytes PyPI's digest does not name, an empty release, a member held twice and a name that is no version: "
+          "no answer, exit 2", all(code == 2 and text.startswith("NOT ANSWERED") for code, text in none)
+          and "holds a.py twice" in none[2][1], none)
+
+    def moded(mode, kind=tarfile.REGTYPE):
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w:gz") as t:
+            i = tarfile.TarInfo("w/pkg")
+            i.type, i.mode = kind, mode
+            t.addfile(i)
+        return {"w.tar.gz": out.getvalue()}
+    pairs = [(0o644, 0o600), (0o755, 0o4755), (0o755, 0o700)]
+    got = [answer(moded(x, k), moded(y, k)) for k in (tarfile.REGTYPE, tarfile.DIRTYPE) for x, y in pairs]
+    got += [answer({"w.whl": wheel(mode=x, a="1")}, {"w.whl": wheel(mode=y, a="1")}) for x, y in pairs]
+    check("RB6 other permissions with the same executable bit (0600, set-uid, 0700) differ, in an sdist's file and directory "
+          "and in a wheel, and both modes are named (Codex's finding on #712)",
+          len(got) == 9 and all(code == 1 and f"{x:04o}, rebuilt" in text and f" {y:04o})" in text
+                                for (code, text), (x, y) in zip(got, pairs * 3)), got)
+    def umask_now(*_):
+        now = os.umask(0)
+        os.umask(now)
+        return now
+    real, RR._build, mine = RR._build, umask_now, os.umask(0o077)
+    try:
+        during, after = RR.rebuilt("1.0", None, None), umask_now()
+    finally:
+        os.umask(mine)
+        RR._build = real
+    check("RB7 the tag is built under umask 022 whatever the user's is, and the user's is put back", (during, after) == (0o022, 0o077),
+          (during, after))
+    import stat
+
+    def special(kind, minor=0):
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w:gz") as t:
+            i = tarfile.TarInfo("w/pkg/a")
+            i.type, i.linkname, i.devminor, i.mode = kind, "w/a.py", minor, 0o644
+            t.addfile(i)
+        return {"w.tar.gz": out.getvalue()}
+
+    def unix(kind, name="w/a.py", body=b""):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            i = zipfile.ZipInfo(name)
+            i.create_system, i.external_attr = 3, (kind | 0o644) << 16
+            z.writestr(i, body)
+        return {"w.whl": out.getvalue()}
+    reg, folder = unix(stat.S_IFREG), unix(stat.S_IFDIR, "w/")
+    odd = {f"tar {k!r}": special(k) for k in (tarfile.LNKTYPE, tarfile.SYMTYPE, tarfile.CHRTYPE, tarfile.BLKTYPE, tarfile.FIFOTYPE)}
+    odd.update({f"zip {k:o}": unix(k) for k in (0, stat.S_IFLNK, stat.S_IFCHR, stat.S_IFIFO, stat.S_IFDIR)})
+    odd["zip file named as a directory"] = unix(stat.S_IFREG, "w/")
+    got = {k: (answer(x, x), answer(x, special(tarfile.REGTYPE) if "w.tar.gz" in x else reg)) for k, x in odd.items()}
+    got["two devices"] = (answer(special(tarfile.CHRTYPE, 3), special(tarfile.CHRTYPE, 5)),) * 2
+    check("RB5 a member that is neither a regular file nor a directory (a link, a device, a pipe, in either archive; a name and a "
+          "type that disagree) is not answered, exit 2, even against itself; regular files and directories are (Codex 1c2c3002, 9b007eba)",
+          all(code == 2 and "neither a regular file nor a directory" in text for pair in got.values() for code, text in pair)
+          and answer(reg, reg)[0] == answer(folder, folder)[0] == 0
+          and answer(folder, unix(stat.S_IFDIR, "w/", b"x"))[0] == 1, got)
+
+
 if __name__ == "__main__":
     sys.exit(run_sections([
         claims_cases,
@@ -4492,4 +4613,5 @@ if __name__ == "__main__":
         subscription_cases,
         files_blob_cases,
         envelope_cases,
+        rebuild_cases,
     ]))

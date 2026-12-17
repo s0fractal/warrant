@@ -4,6 +4,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 2.0.0a1 was Warrant 2. **[protocol]** marks a change of the record format or of the assessment rules
 (docs/V3.md).
 
+## Unreleased
+
+New:
+- **`tools/rebuild_release.py VERSION`**, in a clone: builds the tag again and says whether PyPI's files hold the same members,
+  contents and modes. For 3.0.0a11 they do, 70 of the wheel and 79 of the sdist.
+
 ## 3.0.0a11 — an agent's action is held to its reader's own rule
 
 Read first:
