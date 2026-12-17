@@ -218,6 +218,44 @@ def lineage_cases():
     v = p.r.entity("alice", "pr-head@1", {"state": "head", "commit": p.x, "tree": "e" * 40}, lineage=p.head_v)
     p.r.attest("bob", v)
     check("E15 a head version naming another tree than its commit's is refused", codes(p.assess(recommit=True)) == {"HEAD_COMMIT"})
+    carried_case()
+
+
+def carried_case():
+    """A head another agent files (pr-head@1's state `carried`, obligation f40d1945)."""
+    from warrant import review as RV
+
+    def two(s):
+        s.r.profile["roles"]["pr/acceptor"] = ["bob", "carol"]
+        s.r.write_config()
+        s.r.put("alice", "schema", RV.PR_HEAD_SCHEMA, lineage=s.r.report()["schemas"]["pr-head@1"])
+
+    def carry(p, who, state="carried"):
+        (p.r.root / "code.py").write_text(f"x = '{who}'\n")
+        x = p.r.commit(f"{who} goes on")
+        v = p.r.entity(who, "pr-head@1", {"state": state, "commit": x, "tree": git(p.r.root, "rev-parse", f"{x}^{{tree}}")},
+                       lineage=p.head_v, guard=RV.PR_HEAD_SCHEMA["states"]["carried"])
+        return x, v
+    p = PR(accept=False, before_base=two)
+    x, v = carry(p, "bob")
+    fresh = p.assess(recommit=True)
+    p.r.attest("bob", v)
+    own = p.assess(recommit=True)
+    p.r.attest("carol", v)
+    a = p.assess(recommit=True)
+    check("E16 a pr/acceptor carries on a pull request another actor opened: its head is the one due for review, the filer is its "
+          "author, whose own acceptance does not count, and another's acceptance makes it eligible at the carried commit",
+          codes(fresh) == {"NO_ACCEPT"} and fresh.due and fresh.facts["x"] == x and fresh.facts["author"] == "bob"
+          and codes(own) == {"NO_ACCEPT"} and a.eligible and a.accept[:1] == ("carol",) and a.accept[2] == x, (fresh.reasons, own.reasons, a.reasons))
+    q = PR(before_base=two)
+    carry(q, "dave")
+    wrong = q.assess(recommit=True)
+    z = PR(before_base=two)
+    carry(z, "bob", "head")
+    other = z.assess(recommit=True)
+    check("E17 a carried head by an actor without the role, or another's filed as `head`, is no version of the lineage: the code after "
+          "the last reviewed commit refuses the merge",
+          not wrong.eligible and wrong.facts["x"] == q.x and not other.eligible and other.facts["x"] == z.x, (wrong.reasons, other.reasons))
 
 
 def verdict_cases():

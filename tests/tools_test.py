@@ -1543,6 +1543,36 @@ def review_join_cases():
           forked == 1 and CH.loose(rp.view(), "alice") == [] and not CH.forks(rp.view())["open"], (forked, CH.forks(rp.view())))
 
 
+def carried_head_case():
+    r = review_repo()
+    rp = RP.Repo(r.root)
+    top = r.entity("alice", "pr-head@1", {"state": "open", "repository": "s0fractal/warrant", "pr": 3, "title": "t", "serves": []})
+    sys.argv = ["review.py"]
+
+    def head(who):
+        try:
+            RV.run(["--root", str(r.root), "head", "--pr", "3", "--actor", who, "--key", str(r.seed(who))])
+        except RP.Failed as e:
+            return str(e)
+        rep = rp.report()
+        leaf = rep["_recs"][rep["lineages"][top]["leaf"]]
+        return leaf["actor"], leaf["body"]["state"]
+    first, before = head("alice"), head("bob")
+    r.put("alice", "schema", RV.PR_HEAD_SCHEMA, lineage=rp.report()["schemas"]["pr-head@1"])
+    after = [head("bob"), head("dave"), head("alice")]
+    rep = rp.report()
+    shown = RV.view(rep)
+    bad = {c for c, _, _ in rep["problems"]} - {"LINEAGE_BACKDATED"}      # the fixture's clock is ahead of this one
+    check("R01d `head` by another actor than the one who opened the pull request files `carried` when the store's schema has it and the "
+          "actor holds its role, else it is refused unsigned; who opened it goes on with `head`, and no earlier head is lost",
+          first == ("alice", "head") and "lets no other actor" in before and after[0] == ("bob", "carried") and "only a holder of pr/acceptor" in after[1]
+          and after[2] == ("alice", "head") and len(rep["lineages"][top]["path"]) == 4 and "carried by bob" in shown and not bad,
+          (first, before, after, rep["problems"], shown))
+    here = RP.Repo(ROOT).report()
+    filed = [x["body"] for x in here["_recs"].values() if x["kind"] == "schema" and x["body"].get("name") == "pr-head@1" and x["lineage"]]
+    check("R01e the pr-head@1 this repository files as its next version is the one the tools write", filed in ([], [RV.PR_HEAD_SCHEMA]), filed)
+
+
 def review_cases():
     r = review_repo()
     rp = RP.Repo(r.root)
@@ -1558,6 +1588,7 @@ def review_cases():
     check("R01 `head` files a head version naming the commit, its tree and the schema's guard",
           hb["state"] == "head" and hb["commit"] == x1 and hb["tree"] == git(r.root, "rev-parse", f"{x1}^{{tree}}")
           and rep["_recs"][h1]["guard"]["roles"] == ["pr/acceptor"])
+    carried_head_case()
     test = {"file": "bug_test", "case": "F1", "patch": PATCH}
     f = r.put("bob", "challenge", {"target": h1, "statement": "P1 x", "severity": "P1", "what": "w", "where": [],
                                    "commit": x1, "tree": hb["tree"], "test": test}, "finding@1", refs=[h1])

@@ -82,6 +82,9 @@ FAMILY_NAME = re.compile(r"[a-z][a-z0-9-]{0,39}\Z")
 # when the merge changed a path under one of `paths` (every merge without them), never after a merge of verdicts only
 AFTER = "after_merge"
 ACCEPTOR = "pr/acceptor"   # the role whose verdicts the gate counts
+# the states a pull request's head version is filed in: by the actor who opened its lineage, or, `carried`, by a holder
+# of pr/acceptor who takes another's pull request on (f40d1945; warrant/review.py)
+HEADS = ("head", "carried")
 # optional: {login, days, since}: the owner is present when a merge into the base on GitHub is his (author login, the
 # committer GitHub's web-flow) since `since` and within `days`; agents never merge under his login (AGENTS.md rule 1).
 # Present, a tier's change merges with no window before it, and the brake acts after it (brakes, open_revert).
@@ -920,11 +923,11 @@ def _review(a, root, b, pr, head, rep, checks=None, now=None):
         sh.append(("HEAD_FORK", f"#{n}'s heads fork"))
         return
     leaf = rep["_recs"].get(lin["leaf"]) or {"body": {}}        # total: a fork has no leaf
-    if leaf["body"].get("state") != "head":
+    if leaf["body"].get("state") not in HEADS:
         sh.append(("NO_HEAD", f"#{n} has no head version"))
         return
     a.facts.update(duty=L, closure=lin["leaf"], head_n=len(lin["path"]) - 1, x=leaf["body"].get("commit"),
-                   author=rep["_recs"][L]["actor"], changed=changed_paths(root, b.commit, head))
+                   author=leaf["actor"], changed=changed_paths(root, b.commit, head))
     x = _reviewed(sh, root, leaf, head, n)
     if x is None:
         return
@@ -984,7 +987,7 @@ def _veto_challenges(a, rep, leaf, vetoers, fuse_hours, now):
 
 
 def _solo_window(a, b, rep, lin, solo, checks, head, now):
-    """(solo_ready, solo_from) of a change to no listed path: its author holds pr/acceptor, no active challenge by a
+    """(solo_ready, solo_from) of a change to no listed path: its head's filer holds pr/acceptor, no active challenge by a
     holder of the veto role stands against the head version, nothing but the missing acceptance refuses it, and
     `window_hours` have passed since the required checks completed at the head."""
     author = rep["_recs"][lin["leaf"]]["actor"]

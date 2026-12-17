@@ -117,7 +117,7 @@ dims = OB.dims
 
 ENTITY_VERBS = {("obligation", "open"): "відкрив обов'язок", ("obligation", "done"): "закрив обов'язок",
                 ("obligation", "released"): "звільнив обов'язок", ("goal", "open"): "поставив ціль",
-                ("pr-head", "open"): "відкрив", ("pr-head", "head"): "подав нову голову", ("pr-head", "merged"): "злив",
+                ("pr-head", "open"): "відкрив", ("pr-head", "head"): "подав нову голову", ("pr-head", "carried"): "перейняв і подав нову голову", ("pr-head", "merged"): "злив",
                 ("lens", "active"): "подав лінзу", ("lens", "retired"): "відкликав лінзу"}
 ATTEST_VERBS = {"accept": "прийняв", "react": "відреагував на", "reproduces": "відтворив заперечення",
                 "does_not_reproduce": "не відтворив заперечення", "adopt": "прийняв для себе лінзу", "seen": "переглянув"}
@@ -134,7 +134,7 @@ def _entity_sentence(rep, i, r):
     if verb is None:
         verb = (f"подав {s}" if r.get("lineage") is None else f"нова версія {s}") + (f" → {state}" if state else "")
     rest = ""
-    if isinstance(b.get("established"), list) and state != "head":
+    if isinstance(b.get("established"), list) and state not in ("head", "carried"):
         rest = f"встановлено {len(b['established'])}, залишків {len(b.get('residual') or [])}"
     return r["actor"], verb, _about(rep, i), rest
 
