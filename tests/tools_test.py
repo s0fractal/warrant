@@ -2069,6 +2069,17 @@ def reconcile_cases():
     n = f.entity("alice", "obligation@1", {"state": "open", "statement": "goes on", "serves": []}, refs=[b])
     check("P06p a forked obligation keeps its goal from GOAL while it waits for a decision, and no longer once another goes on from it",
           forked == (True, False) and o not in swept("FORK") and g in swept("GOAL"), (forked, swept("FORK"), swept("GOAL"), n))
+    # P06q (Codex, challenge of 75d0fe89, 2026-12-17): two goals may take one key; work under one hid that nothing is under the other
+    f = Repo()
+    one, two = (f.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": t}) for t in ("has work", "has none"))
+    o = f.entity("alice", "obligation@1", {"state": "open", "statement": "under the first", "answers": one, "serves": []})
+    f.entity("alice", "goal@1", {"state": "open", "key": "G9", "text": "has work, renamed"}, lineage=one)
+    bare, shown = set(swept("GOAL")), cli(f.root, "roadmap", "--root", str(f.root), "view")[1].split("## ")
+    filed = [cli(f.root, "roadmap", "--root", str(f.root), "oblige", "--goal", g, "--statement", "s", "--actor", "alice",
+                 "--key", str(f.seed("alice")))[0] for g in ("G1", two[:12], "G9")]
+    check("P06q of two goals with one key, the one with nothing open under it is listed GOAL and its section of the view shows no work of "
+          "the other's; a goal renamed keeps its work; a key two goals carry files nothing, an id says which",
+          bare == {two} and {s[:2]: o[:12] in s for s in shown if s.startswith("G")} == {"G1": False, "G9": True} and filed == [2, 0, 0], (bare, shown, filed))
     # P06j (Codex 57d2f813, 2026-12-17): a closure nobody accepted read as completion, and hid what is still open
     p = Repo()
     p.put("alice", "schema", RM.OBLIGATION2_SCHEMA)

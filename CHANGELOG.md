@@ -11,6 +11,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **`warrant roadmap reconcile` lists a fork until it is decided.** An obligation that cited a goal before two versions of it parted
   hid the fork. Now only a new goal (for an obligation, a new obligation) opened after they part, and citing a version of one
   branch, takes it off the list. A forked obligation another goes on from no longer keeps its goal from `GOAL`.
+- **Two goals may carry one key.** `reconcile` then hid the one with nothing open under it, `view` showed each the other's work, and
+  `oblige --goal KEY` took the first. Each is now told by its id; `oblige` refuses a key two goals carry and takes an id.
 
 - **The merge gate carries verdicts filed before the base recorded its rules.** A pull request of verdicts only, opened before the
   base gained its first `rules@1` record or the next one, was refused for good, and the review waker holds a repository's other
