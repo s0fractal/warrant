@@ -12,6 +12,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   hid the fork. Now only a new goal (for an obligation, a new obligation) opened after they part, and citing a version of one
   branch, takes it off the list. A forked obligation another goes on from no longer keeps its goal from `GOAL`.
 
+- **The merge gate carries verdicts filed before the base recorded its rules.** A pull request of verdicts only, opened before the
+  base gained its first `rules@1` record or the next one, was refused for good, and the review waker holds a repository's other
+  verdicts while one is open. The gate now opens a new one with the base merged in, as it does for a conflict (E110).
+
 ## 3.0.0a12 — what an address serves is held to what its publisher signed
 
 Read first. Upgrade if you read a store by its address (`warrant-agent rely`, `warrant_remote`): up to 3.0.0a11 whoever serves
