@@ -121,8 +121,12 @@ def _checked(url, allow):
 
 
 def _get(url, limit, accept=None):
+    """The bytes at `url`, at most `limit`. `url` is under a root `_checked` admitted (an HTTPS address of a public host, or
+    of one the operator allows) or at GitHub, and no redirect is followed. The host's name is looked up again here: one that
+    meanwhile names a private address has to show that host's certificate there before anything is asked of it."""
     opener = urllib.request.build_opener(_NoRedirect)
-    req = urllib.request.Request(url, headers={"User-Agent": "warrant-agent remote reader", **({"Accept": accept} if accept else {})})
+    headers = {"User-Agent": "warrant-agent remote reader", **({"Accept": accept} if accept else {})}
+    req = urllib.request.Request(url, headers=headers)  # NOSONAR S8703: the root is _checked's, see above
     try:
         with opener.open(req, timeout=TIMEOUT) as r:  # NOSONAR S5332: plain HTTP only for a host the operator allows
             data = r.read(limit + 1)
