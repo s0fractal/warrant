@@ -124,7 +124,8 @@ def measure_store(root=None, calendars=DEFAULT_CALENDARS, timeout: int = 15, ope
 
 
 def upgrade_store(repo, actor, key, calendars=CALENDARS, timeout: int = 15, opener=urllib.request.urlopen):
-    """File the next version of each of `actor`'s stamps whose calendar now has its block; [{lineage, filed, why}]."""
+    """File the next version of each of `actor`'s stamps whose calendar now has its block; [{lineage, filed, why,
+    failed}]: `failed` is a stamp nobody could be asked about, not one that waits for its block."""
     rep, rows = repo.report(), []
     for L, lin in PA._lineages(rep).items():
         leaf = lin["leaf"]
@@ -135,9 +136,9 @@ def upgrade_store(repo, actor, key, calendars=CALENDARS, timeout: int = 15, open
         try:
             got = upgrade_proof(body["records"], blob, calendars, timeout, opener)
             filed = got and PA.record_anchor(repo, actor, key, got, after=leaf)
-            rows.append({"lineage": L, "filed": filed, "why": None if got else "its calendar has no block for it yet"})
+            rows.append({"lineage": L, "filed": filed, "why": None if got else "its calendar has no block for it yet", "failed": False})
         except (OSError, PA.ProofError) as e:
-            rows.append({"lineage": L, "filed": None, "why": str(e)})
+            rows.append({"lineage": L, "filed": None, "why": str(e), "failed": True})
     return rows
 
 
@@ -233,7 +234,8 @@ def main(argv=None):
         repo = Repo(a.root)
         out = {"upgrade": upgrade, "confirm": confirm}.get(a.cmd, stamp)(repo, a)
         sys.stdout.write(json.dumps(out, indent=1, sort_keys=True) + "\n")
-        return 0 if a.cmd != "confirm" or out["holds"] else 1
+        failed = any(x["failed"] for x in out.get("stamps", ()))              # a run reads this code alone (anchor.yml)
+        return 1 if failed or a.cmd == "confirm" and not out["holds"] else 0
     except (Failed, Refused, OSError, RuntimeError, PA.ProofError) as e:
         sys.stdout.write(json.dumps({"error": str(e)}, sort_keys=True) + "\n")
         return 1
