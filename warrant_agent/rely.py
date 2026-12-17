@@ -384,7 +384,7 @@ def anchored(ws, rep, snap, addresses, limits=None, allow=frozenset()):
             out.append(dict(row, not_read="this store names itself by nothing an anchor can keep"))
             continue
         try:
-            b = RM.Remote(RM._checked(address(addr), allow), dict(limits or DEFAULT_LIMITS))
+            b = RM.Remote(RM._checked(address(addr), allow), dict(limits or DEFAULT_LIMITS), allow=allow)
             _, vb, _, _ = api._assess(b)
             rb = vb.report()
             rb["_recs"] = vb.recs
@@ -415,7 +415,7 @@ def _broken(rows):
 def _open(url, limits=None, anchors=(), allow=frozenset()):
     """The store at `url` read and assessed once, with the anchor rows of every store anchoring it (`anchors`: the
     receiver's addresses): what `_ask` answers each question from."""
-    ws = RM.Remote(url, dict(limits or DEFAULT_LIMITS))
+    ws = RM.Remote(url, dict(limits or DEFAULT_LIMITS), allow=allow)
     snap, view, _, _ = api._assess(ws)
     rep = api._report(ws, view)
     # the states each COUNTED schema closes: a schema short of its quorum (a proposal) decides nothing here, as in the

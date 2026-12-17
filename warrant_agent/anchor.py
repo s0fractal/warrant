@@ -36,7 +36,7 @@ def reader(allow=frozenset()):
                 url = RM.source_base(url, commit)
             elif commit:
                 raise Failed("BAD_REQUEST", "--commit names a commit of a GitHub address; this root serves no commits")
-            ws = RM.Remote(url, dict(DEFAULT_LIMITS))
+            ws = RM.Remote(url, dict(DEFAULT_LIMITS), allow=allow)
         except AgentError as e:
             raise Failed("ANCHOR_READ", f"{of}: {e.code}: {e}") from None
         snap = Snapshot([ln for ln in ws.snap.raw if _line_id(ln)[0] in ws.own], {})

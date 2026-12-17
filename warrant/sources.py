@@ -151,7 +151,9 @@ def _other(root, source, commit):
         got = H.identity_of(None, doc["trust"], doc["profile"], snap=snap)
     except Exception as e:                # NOSONAR S112: a store its own rules cannot assess shows no identity
         return f"it shows no identity ({getattr(e, 'code', type(e).__name__)}), and {want[:12]} is named"
-    return None if got == want else f"its identity is {got[:12] if got else 'none'}, and {want[:12]} is named"
+    if got == want:
+        return None
+    return f"its identity is {(got or 'none')[:12]}, and {want[:12]} is named"
 
 
 def with_sources(root, snap, doc, *, trust=None, profile=None):
