@@ -4,17 +4,25 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 2.0.0a1 was Warrant 2. **[protocol]** marks a change of the record format or of the assessment rules
 (docs/V3.md).
 
-## Unreleased
+## 3.0.0a12 — what an address serves is held to what its publisher signed
+
+Read first. Upgrade if you read a store by its address (`warrant-agent rely`, `warrant_remote`): up to 3.0.0a11 whoever serves
+it, or stands in for it, could change the answer in the first two ways below, and the last two left out what stood against a record.
+- **A migration map read from an address is held to its name.** `remote`, `rely` and the anchor reader took the bytes as served,
+  so whoever serves a store that has a migrator could have an unsigned record count in anyone's name. Altered bytes are refused.
+- **`warrant-agent rely` and `remote` hold the rules file to the publisher's signed records.** A server could add a key to
+  `.warrant/v3.json` and have its own acceptances read `RELY` under the store's unchanged identity. Served rules that are not
+  the last `rules@1` version now read `DO NOT RELY`. `--identity ID` (MCP `identity`) holds a later read to the same store.
+  The browser reader warns above what it shows; `status`, `across`, `resolve` and Home name a checkout whose file differs.
+- **A repository's address is read with the sources its signed records name.** `remote`, `rely` and the browser reader read
+  only `.warrant/sources.json`; a counted challenge in a source named by a signed `store@1` was left out unsaid.
+- **A record a migration carried over counts from a source read by address,** as in a clone: the source's map was not read.
 
 New:
 - **`tools/rebuild_release.py VERSION`**, in a clone: builds the tag again and says whether PyPI's files hold the same members,
   contents and modes. For 3.0.0a11 they do, 70 of the wheel and 79 of the sdist.
 - **One agent may carry on another's pull request.** `warrant.review head` by a holder of `pr/acceptor` files a version in the
   state `carried`, where the store's `pr-head@1` has it (`review.PR_HEAD_SCHEMA`); its filer's acceptance never counts for it.
-- **`warrant-agent rely` and `remote` hold the rules file to the publisher's signed records.** A server could add a key to
-  `.warrant/v3.json` and have its own acceptances read `RELY` under the store's unchanged identity. Served rules that are not
-  the last `rules@1` version now read `DO NOT RELY`. `--identity ID` (MCP `identity`) holds a later read to the same store.
-  The browser reader warns above what it shows; `status`, `across`, `resolve` and Home name a checkout whose file differs.
 
 Fixed:
 - **The browser reader's warning about the rules file stands above all it shows.** It stood below what changed and what waits, and
@@ -22,14 +30,9 @@ Fixed:
 - **The reader's page shows the store's identity.** It printed `[object HTMLElement]` in its place.
 - **A store's identity is read from its own records only.** A `rules@1` genesis in a source it reads took its identity away, or
   named a store that has none.
-- **A migration map read from an address is held to its name.** `remote`, `rely` and the anchor reader took the bytes as served,
-  so whoever serves a store that has a migrator could have an unsigned record count in anyone's name. Altered bytes are refused.
-- **A record a migration carried over counts from a source read by address,** as in a clone: the source's map was not read.
 - **A `store@1` record that names no Git ref is named as not read** by `status`, `remote` and the browser reader; it was passed
   over unsaid. `warrant serve` sees the ref of a source a signed record names advance, and a stamped record moved to such a
   source is moved, not lost: both followed only `.warrant/sources.json`.
-- **A repository's address is read with the sources its signed records name.** `remote`, `rely` and the browser reader read
-  only `.warrant/sources.json`; a counted challenge in a source named by a signed `store@1` was left out unsaid.
 - **`warrant roadmap reconcile` lists every goal and obligation that needs a decision, whatever its state:** one whose accepted bytes
   changed (STALE; it listed done obligations only), one accepted and challenged afterwards (ANSWER), and a forked one (FORK, new).
 - **The gate's revert of a vetoed merge** takes the merge's lines out of a file only where the merge put them. An equal line
