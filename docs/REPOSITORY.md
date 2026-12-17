@@ -190,10 +190,11 @@ under his login), a watched or constitutional change merges as soon as its check
 carries its brake (`warrant-gate brake until T: #N head version V`) for the window it would have waited. Within it, his
 `hold` label on the merged pull request or his challenge on its head version makes the gate open the merge's exact
 revert from `gate/revert/` (the store's records kept), which it merges once its checks are green. A file changed again
-since loses the merge's own lines and keeps the later ones; where a later change touched those same lines the gate makes
-no revert and its summary names the files, as `warrant status` does for every open brake: that one is undone by hand. Over
-the 92 merges of this repository up to 2026-12-15, at the end of a 24-hour brake, 76 could be reverted so, 51 before this
-rule. Text that merges is not code that works: the revert merges only with CI green, like any change. A stable release is published only after every brake in the tagged commit's history has closed (release.yml, `python
+since loses the merge's own lines and keeps the later ones; where a later change touched those same lines or the ones
+beside them the gate makes no revert and its summary names the files, as `warrant status` does for every open brake: that
+one is undone by hand. Of the last 92 merges of this repository whose brake of 24 hours had ended by 2026-12-17, 54 could
+be reverted so at its end, 45 of them with no file changed since. Until then lines were matched by their text alone: 68,
+but an equal line of a later change could be taken for the merge's (Codex cd17b351). Text that merges is not code that works: the revert merges only with CI green, like any change. A stable release is published only after every brake in the tagged commit's history has closed (release.yml, `python
 -m warrant.gate brakes --at C --version V`). A pre-release (PEP 440 `aN`, `bN`, `rcN`, `.devN`, by the whole version
 the package declares) goes with brakes open (owner, 2026-11-13: «в нас нема клієнтів — ми обслуговуємо своє
 майбутнє»); a revert of a merge a published version holds names that version in its pull request, an agent records an

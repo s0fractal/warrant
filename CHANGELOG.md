@@ -10,6 +10,10 @@ New:
 - **`tools/rebuild_release.py VERSION`**, in a clone: builds the tag again and says whether PyPI's files hold the same members,
   contents and modes. For 3.0.0a11 they do, 70 of the wheel and 79 of the sdist.
 
+Fixed:
+- **The gate's revert of a vetoed merge** takes the merge's lines out of a file only where the merge put them. An equal line
+  that a later change wrote elsewhere was taken for the merge's and removed; such a file is now named as a conflict.
+
 ## 3.0.0a11 — an agent's action is held to its reader's own rule
 
 Read first:

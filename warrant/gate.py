@@ -1418,24 +1418,32 @@ TAKE_BACK_LINES = 20_000
 
 
 def take_back(before, after, now):
-    """`now` without the change `before` -> `after`, every later change kept; None when the two touch the same lines. Each
-    run of lines the change wrote must stand in `now` as it was written, and goes back to what it was; lines the change
-    only removed go back between the two lines they stood between. Lines added right beside it are no conflict, as they
-    are to Git: most later changes of a test file or a changelog are just that. Only text of whole lines is read, and no
-    more of them than can be compared in a gate's run."""
+    """`now` without the change `before` -> `after`, every later change kept; None when the two touch the same lines or
+    lines side by side. Each run of lines the change wrote must stand in `now` as it was written and where it was: with
+    the runs out of both texts, between the same two lines (or at the same end). The same text elsewhere may be a later
+    change of its own: a merge enables A, a later one disables A and enables B with an equal line (Codex cd17b351).
+    Lines the change only removed go back between the two lines they stood between. Only text of whole lines is read, and
+    no more of them than can be compared in a gate's run."""
     if any(b"\0" in x or (x and not x.endswith(b"\n")) or x.count(b"\n") > TAKE_BACK_LINES for x in (before, after, now)):
         return None
     old, new, here = (x.splitlines(True) for x in (before, after, now))
     kept = difflib.SequenceMatcher(None, new, here, autojunk=False).get_matching_blocks()
-    out, edits = list(here), []
+    out, edits, rest, left, i0, s0 = list(here), [], [], [], 0, 0
     for op, i, j, p, q in difflib.SequenceMatcher(None, new, old, autojunk=False).get_opcodes():
         if op == "equal":
             continue
-        at = [m.b + i - m.a for m in kept if m.a <= i and j <= m.a + m.size and (i < j or m.a < i < m.a + m.size)]
+        at = [m.b + i - m.a for m in kept if m.a <= i and j <= m.a + m.size]
         if not at:
             return None
-        edits.append((at[0], j - i, old[p:q]))
-    for start, size, lines in reversed(edits):
+        rest, left = rest + new[i0:i], left + here[s0:at[0]]
+        edits.append((at[0], j - i, old[p:q], len(rest), len(left)))
+        i0, s0 = j, at[0] + j - i
+    rest, left = rest + new[i0:], left + here[s0:]
+    same = {m.a + k: m.b + k for m in difflib.SequenceMatcher(None, rest, left, autojunk=False).get_matching_blocks()
+            for k in range(m.size)} | {-1: -1, len(rest): len(left)}
+    if any(same.get(a - 1) != b - 1 or same.get(a) != b for *_, a, b in edits):
+        return None
+    for start, size, lines, *_ in reversed(edits):
         out[start:start + size] = lines
     return b"".join(out)
 
@@ -1444,7 +1452,7 @@ def revert_plan(root, base, merge):
     """([tree entry], None) that revert `merge` (its change against its first parent) on top of `base`, the store's
     records kept: a path untouched since goes back as it was, a file changed again since loses the merge's lines and
     keeps the later ones (take_back; its entry also holds its `bytes`, which no commit has yet). (None, why) when it is
-    no merge or a later change touches the same lines: no revert is made in part."""
+    no merge or a later change touches the same lines or the ones beside them: no revert is made in part."""
     parents, _, _ = _commit(root, merge)
     if len(parents) != 2:
         return None, f"{merge[:12]} is not a merge"
@@ -1457,7 +1465,7 @@ def revert_plan(root, base, merge):
     made = {p: take_back(*(held[r[p][2]] for r in (before, after, now))) for p in both}
     bad = [p for p in changed if (p in moved and made.get(p) is None) or any(r.get(p, ("", "blob"))[1] != "blob" for r in (before, after))]
     if bad:
-        return None, (f"its lines changed again since, or no text file: {', '.join(bad[:8])}"
+        return None, (f"its lines or the ones beside them changed again since, or no text file: {', '.join(bad[:8])}"
                       + (f" and {len(bad) - 8} more" if len(bad) > 8 else ""))
     return [{"path": p, "mode": before[p][0], "type": "blob", "bytes": made[p],
              "sha": git(root, "hash-object", "--stdin", stdin=made[p]).decode().strip()} if p in made
