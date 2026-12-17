@@ -123,7 +123,10 @@ version, which a `roadmap/acceptor` (codex) accepts. `revise` files a new `open`
 reads: the leaves waiting only for that actor's attest.
 Since the models hold `roadmap/owner` beside the owner, a model could release its own obligation alone; `obligation@2`
 (defined in `warrant/roadmap.py`, obligation d485438a) is `obligation@1` whose `released` waits for a
-`roadmap/acceptor` other than the releasing actor (a guard never counts a version's own actor, docs/V3.md §6).
+`roadmap/acceptor` other than the releasing actor (a guard never counts a version's own actor, docs/V3.md §6). Another
+actor may be a second account of the same model, which a guard does not see: `roadmap check`, which CI requires of every
+pull request, names a release in force with no acceptance of another family than the releasing actor's, by the
+`actor_families` of `.warrant/merge.json`. An actor with no family there is not known to be another.
 `oblige` files on `obligation@2` once the store counts that schema (two `schema/author`s); a lineage already on
 `obligation@1` keeps its schema and its releases keep their meaning.
 
