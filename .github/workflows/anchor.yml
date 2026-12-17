@@ -4,7 +4,9 @@
 # makes that store (`warrant anchor init`: a v3.json binding the key, its rules@1 genesis, anchor@1). The ids master's
 # store held are then kept where master's writers do not write, and `warrant-agent rely github.com/s0fractal/warrant WHAT
 # --anchor github.com/s0fractal/warrant/tree/stores/anchors` answers DO NOT RELY once one of them is gone. A run that
-# finds one gone fails (ANCHOR_REWRITTEN) and files nothing: the alarm is the red run.
+# finds one gone fails (ANCHOR_REWRITTEN) and files nothing: the alarm is the red run. It then anchors minds' store the
+# same way, in the same branch, since it has a rules@1 identity (2026-12-17). A refusal of one does not stop the
+# other's anchor, and the run is red either way.
 #
 # While the branch and master live in one account, whoever can rewrite both can rewrite both: an anchor here guards
 # against a rewrite of master alone (a force-push, a hand-edited records.jsonl), and its word is the runner key's,
@@ -69,18 +71,29 @@ jobs:
           if [ ! -e "build/$src/.warrant/v3.json" ]; then
             run init --actor anchor-witness --key - --repository "$GITHUB_REPOSITORY anchors" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
-          # by address (warrant_agent.anchor: the core reads no network), at master's tip
-          printf '%s\n' "$SEED" | PYTHONPATH="$GITHUB_WORKSPACE" python -m warrant_agent.anchor --root "build/$src" \
-            witness --of "github.com/$GITHUB_REPOSITORY" --commit "$tip" --actor anchor-witness --key - | tee -a "$GITHUB_STEP_SUMMARY"
+          # by address (warrant_agent.anchor: the core reads no network): this store at master's tip, minds' as served
+          refused=""
+          anchor() {
+            printf '%s\n' "$SEED" | PYTHONPATH="$GITHUB_WORKSPACE" python -m warrant_agent.anchor --root "build/$src" \
+              witness --of "$@" --actor anchor-witness --key - | tee -a "$GITHUB_STEP_SUMMARY" || refused="$refused $1"
+          }
+          anchor "github.com/$GITHUB_REPOSITORY" --commit "$tip"
+          anchor "github.com/$GITHUB_REPOSITORY_OWNER/minds"
           git diff --quiet -- .warrant      # nothing of this run lands in master's store
-          echo "changed=1" >> "$GITHUB_OUTPUT"
+          echo "refused=$refused" >> "$GITHUB_OUTPUT"
       - name: Push the anchor to the witness's store
-        if: steps.anchor.outputs.changed == '1'
         env:
           TIP: ${{ steps.anchor.outputs.tip }}
+          REFUSED: ${{ steps.anchor.outputs.refused }}
         run: |
           set -euo pipefail
           cd build/stores/anchors
           git add .warrant
-          git commit -q -m "anchor-witness: master's store at ${TIP:0:12}"
+          if git diff --cached --quiet; then echo "nothing filed"; exit 0; fi
+          git commit -q -m "anchor-witness: master's store at ${TIP:0:12}${REFUSED:+, not$REFUSED}"
           git push -q origin HEAD:refs/heads/stores/anchors      # a fast-forward, or refused
+      - name: Each store was anchored
+        env:
+          REFUSED: ${{ steps.anchor.outputs.refused }}
+        run: |
+          if [ -n "$REFUSED" ]; then echo "::error::not anchored:$REFUSED (the step above says why)"; exit 1; fi
