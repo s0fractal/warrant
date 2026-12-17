@@ -877,6 +877,23 @@ def carrying_answers():
     check("W30", WAKER.unobserved(out) == [a2[:12]],
           "a finding not run at one head but observed at another in the same replay is observed; one observed at no head "
           "is unobserved, whatever kept it from running (Codex on #501)")
+    r = Repo()
+    heads, finds = {}, {}
+    on = lambda who, kind, t, **more: r.put(who, kind, {"target": t, **more}, refs=[t])
+    for n, where in ((5, "s0fractal/warrant"), (6, "s0fractal/warrant"), (7, "s0fractal/other")):
+        root = r.put("alice", "entity", {"state": "open", "pr": 5 if n == 7 else n, "repository": where}, "pr-head@1")
+        heads[n] = [r.put("alice", "entity", {"state": "head", "commit": "d" * 40}, "pr-head@1", lineage=root)]
+        heads[n].append(r.put("alice", "entity", {"state": "head", "commit": "e" * 40}, "pr-head@1", lineage=heads[n][0]))
+        finds[n] = [on("bob", "challenge", heads[n][0], statement=f"{n}{k}") for k in "abc"]
+    seen, jailed, elsewhere = finds[5]
+    on("carol", "attest", seen, verdict="reproduces", commit="e" * 40, on=heads[5][1])
+    on("carol", "attest", jailed, verdict="reproduces", commit="d" * 40, on=heads[5][0])
+    on("alice", "attest", elsewhere, verdict="reproduces", commit="e" * 40, on=heads[5][1])
+    out = [f"not run {f[:12]} on {heads[n][0][:12]}: this checkout holds another head's code (no observation here)" for n in finds for f in finds[n]]
+    got = WAKER.unobserved(out, *WAKER.findings_of(r.root, "s0fractal/warrant", 5, "carol"))
+    check("W34", got == sorted(x[:12] for x in (jailed, elsewhere)) and "jail" not in WAKER._denied_note(got) and "#5" in WAKER._denied_note(got, 5),
+          "a partial replay names this pull request's findings alone, those the replayer observed at its last version in no run: every "
+          "finding of every pull request before it is at another head's code (86 stood so in each review of #761, read as denied)", (got, finds))
 
 
 if __name__ == "__main__":
