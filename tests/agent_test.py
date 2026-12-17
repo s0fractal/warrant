@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -1434,9 +1435,9 @@ def remote_cases():
         answer = {"sha": b"ab" * 20, "long": b"x" * 5000}
         which = ["sha"]
 
-        def get(u, limit, accept=None):
+        def get(u, limit, accept=None, allow=frozenset()):
             if not u.startswith("https://api.github.com/"):
-                data = was[0](u, limit, accept)
+                data = was[0](u, limit, accept, allow)
                 reads.append(len(data))
                 return data
             data = answer[which[0]][:limit + 1]
@@ -1467,6 +1468,32 @@ def remote_cases():
                    and whole.get("sources_not_read") == [] and "ok" in exact and less.get("error") == "RESOURCE_LIMIT"
                    and long_.get("sources_not_read") == ["checker"] and max(long_read) <= 65
                    and gone.get("sources_not_read") == ["checker"] and gone.get("records") == long_.get("records"))
+        # RE9 (Codex, reviewing 46e9ba36): the name says a public address when it is checked, a private one when it is fetched
+        dns, dial, says, dialled = socket.getaddrinfo, socket.create_connection, [], []
+
+        def lookup(host, port, *a, **k):
+            if host != "moves.example":
+                return dns(host, port, *a, **k)
+            addr = says.pop(0) if len(says) > 1 else says[0]
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (addr, port))]
+
+        def connect(addr, *a, **k):
+            dialled.append(addr[0])
+            raise ConnectionRefusedError("the case dials nothing")
+        socket.getaddrinfo, socket.create_connection = lookup, connect
+        kept = {k: os.environ.pop(k) for k in list(os.environ) if k.lower().endswith("_proxy")}
+        try:
+            says[:] = ["93.184.216.34", "127.0.0.1"]
+            moved = api.call(cfg, "remote", {"url": "https://moves.example/", "op": "status"}).get("error"), list(dialled)
+            says[:] = ["93.184.216.34"]
+            stays = api.call(cfg, "remote", {"url": "https://moves.example/", "op": "status"}).get("error"), list(dialled)
+            dialled.clear()
+            says[:] = ["127.0.0.1"]
+            named9 = Config(dict(doc, remote={"allow_hosts": ["moves.example"]}))
+            ours = api.call(named9, "remote", {"url": "https://moves.example/", "op": "status"}).get("error"), list(dialled)
+        finally:
+            socket.getaddrinfo, socket.create_connection = dns, dial
+            os.environ.update(kept)
         small = Config(dict(doc, workspaces={"me": {"repo": str(me.root), "limits": {"context_bytes": 128}}}))
         terse = api.call(small, "remote", {"url": url, "op": "status"}).get("error")
         with open(r.dot / "records.jsonl", "ab") as f:
@@ -1486,6 +1513,10 @@ def remote_cases():
           "read does: all of them fit exactly, one byte less is refused; a longer one, or a source with no records there, names "
           "the source as not read and the rest is still answered (Codex 645433d7)", remote8,
           (spent, sources, whole, exact.get("error"), less, long_, long_read, gone))
+    check("RE9 the address connected to is one found public at that moment: a name that answers with a private address after it was "
+          "checked is never dialled, a public one is dialled by its address, and a host the operator allows is dialled as it is",
+          moved == ("NOT_PERMITTED", []) and stays == ("REFUSED", ["93.184.216.34"]) and ours == ("REFUSED", ["moves.example"]),
+          (moved, stays, ours))
     own = r.store.snapshot()
     local = r.report()
     counts = {}

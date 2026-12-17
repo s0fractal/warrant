@@ -4333,7 +4333,7 @@ def schemas_due_cases():
 
 def subscription_cases():
     """Subscriptions as records (`store@1`, obligation da1c408c): sources, Home, across and resolve read signed
-    active ELIGIBLE `store@1` records of the reader's own store (never of a source), merging roles per rules@1
+    ELIGIBLE `store@1` records of the reader's own store (never of a source), merging roles per rules@1
     identity without duplicate copies."""
     from warrant import across as AC
     from warrant import gate as GT
@@ -4356,7 +4356,11 @@ def subscription_cases():
         git(main_repo.root, "checkout", "-q", "-f", "master")
         keep.write_bytes(mine)
 
-    # SB1 + SB2 + SB3: store@1 source subscription, challenged/retired exclusion, and source non-transitivity
+    here = RP.Repo(ROOT).report()
+    check("SB0 the store@1 this repository counts is the one the code reads: a subscription filed by it has the states and members read here",
+          here["_recs"][here["schemas"]["store@1"]]["body"] == SUB.STORE_SCHEMA, here["schemas"].get("store@1"))
+
+    # SB1 + SB2 + SB3: store@1 source subscription, challenged/dropped exclusion, and source non-transitivity
     r = Repo(git_init=True)
     r.attest("alice", r.put("bob", "schema", GT.RULES_SCHEMA))
     r.attest("alice", r.put("bob", "schema", SUB.STORE_SCHEMA))
@@ -4375,7 +4379,7 @@ def subscription_cases():
     acc = side.put("bob", "attest", {"target": d, "verdict": "accept"}, refs=[d])
     noise = side.entity("eve", "obligation@1", {"state": "open", "statement": "eve noise", "serves": []})
     side.put("bob", "entity", {
-        "state": "active", "identity": "a" * 64, "where": ["refs/heads/stores/hidden"],
+        "state": "read", "identity": "a" * 64, "where": ["refs/heads/stores/hidden"],
         "roles": ["roadmap/acceptor"], "name": "hidden", "actors": ["bob"],
     }, SUB.SCHEMA, refs=["a" * 64])
     put_branch(r, "stores/bob", side)
@@ -4383,13 +4387,13 @@ def subscription_cases():
     # Without sources.json or store@1, obligation is open
     before = RP.Repo(r.root).report()
     sub = r.put("alice", "entity", {
-        "state": "active", "identity": "b" * 64, "where": ["refs/heads/stores/bob"],
+        "state": "read", "where": ["refs/heads/stores/bob"],
         "roles": ["roadmap/acceptor"], "name": "bob-src", "actors": ["bob"],
-    }, SUB.SCHEMA, refs=["b" * 64])
+    }, SUB.SCHEMA)
     after = RP.Repo(r.root).report()
     cfg = Config({"agent_api": "warrant-agent/3", "workspaces": {"w": {"repo": str(r.root), "operations": ["context"]}}})
     ctx = AG.call(cfg, "context", {"workspace": "w", "targets": [d]}).get("ok", {}).get("targets", {}).get(d, {})
-    check("SB1 active ELIGIBLE store@1 subscription loads declared-actor source records across Repo and agent context",
+    check("SB1 an ELIGIBLE store@1 subscription loads declared-actor source records across Repo and agent context",
           before["lineages"][o]["state"] == "open"
           and after["lineages"][o]["state"] == "done"
           and acc in after["_recs"] and noise not in after["_recs"]
@@ -4400,32 +4404,32 @@ def subscription_cases():
     side2 = Repo()
     side2.attest("alice", side2.put("bob", "schema", SUB.STORE_SCHEMA))
     side2.put("bob", "entity", {
-        "state": "active", "identity": "c" * 64, "where": ["refs/heads/stores/hidden"],
+        "state": "read", "identity": "c" * 64, "where": ["refs/heads/stores/hidden"],
         "roles": ["roadmap/acceptor"], "name": "hidden2", "actors": ["bob"],
     }, SUB.SCHEMA, refs=["c" * 64])
     put_branch(r, "stores/chain", side2)
     r.put("alice", "entity", {
-        "state": "active", "identity": "c" * 64, "where": ["refs/heads/stores/chain"],
+        "state": "read", "where": ["refs/heads/stores/chain"],
         "roles": ["roadmap/acceptor"], "name": "chain-src", "actors": ["bob"],
-    }, SUB.SCHEMA, refs=["c" * 64])
+    }, SUB.SCHEMA)
     rep_chain = RP.Repo(r.root).report()
     check("SB3 a source cannot declare sources: store@1 records inside a source branch are never followed",
           secret_acc not in rep_chain["_recs"], sorted(rep_chain["_recs"]))
 
-    # SB2: challenging the store@1 record (reproduced by replayer) withdraws the source; retiring another does too
+    # SB2: challenging the store@1 record (reproduced by replayer) withdraws the source; dropping another does too
     chal = r.put("bob", "challenge", {"target": sub, "statement": "revoke subscription"}, refs=[sub])
     r.put("carol", "attest", {"target": chal, "verdict": "reproduces", "on": sub}, refs=[chal, sub])
     after_chal = RP.Repo(r.root).report()
     sub2 = r.put("alice", "entity", {
-        "state": "active", "identity": "d" * 64, "where": ["refs/heads/stores/bob"],
+        "state": "read", "where": ["refs/heads/stores/bob"],
         "roles": ["roadmap/acceptor"], "name": "bob-src2", "actors": ["bob"],
-    }, SUB.SCHEMA, refs=["d" * 64])
+    }, SUB.SCHEMA)
     r.put("alice", "entity", {
-        "state": "retired", "identity": "d" * 64, "where": ["refs/heads/stores/bob"],
+        "state": "dropped", "where": ["refs/heads/stores/bob"],
         "roles": ["roadmap/acceptor"], "name": "bob-src2", "actors": ["bob"],
-    }, SUB.SCHEMA, lineage=sub2, refs=["d" * 64])
+    }, SUB.SCHEMA, lineage=sub2)
     after_ret = RP.Repo(r.root).report()
-    check("SB2 challenged or retired store@1 subscriptions are ignored by sources",
+    check("SB2 challenged or dropped store@1 subscriptions are ignored by sources",
           acc not in after_chal["_recs"] and acc not in after_ret["_recs"],
           (acc in after_chal["_recs"], acc in after_ret["_recs"]))
 
@@ -4442,12 +4446,12 @@ def subscription_cases():
     reader.put("alice", "entity", {**json.loads((reader.dot / "v3.json").read_text()), "state": "in force"}, GT.RULES)
     reader.entity("alice", "obligation@1", {"state": "open", "statement": "cites target", "serves": []}, refs=[cited_rec])
     reader.put("alice", "entity", {
-        "state": "active", "identity": t_ident, "where": [str(target.root)],
-        "roles": ["replayer"], "name": "target-one",
+        "state": "read", "identity": t_ident, "where": [str(target.root)],
+        "roles": ["replayer"], "name": "target-one", "actors": ["alice"],
     }, SUB.SCHEMA, refs=[t_ident])
     reader.put("alice", "entity", {
-        "state": "active", "identity": t_ident, "where": [str(target.root)],
-        "roles": ["roadmap/acceptor"], "name": "target-two",
+        "state": "read", "identity": t_ident, "where": [str(target.root)],
+        "roles": ["roadmap/acceptor"], "name": "target-two", "actors": ["alice"],
     }, SUB.SCHEMA, refs=[t_ident])
     reader.commit("reader")
 
@@ -4462,6 +4466,55 @@ def subscription_cases():
           and any(row["id"] == cited_rec and row["state"] == "RESOLVED" for row in res_ans["rows"])
           and any(node["id"] == cited_rec for node in acr_ans["nodes"]),
           (target_rows, res_ans["rows"], acr_ans["nodes"]))
+
+    # SB6 + SB7: a location says where to look, the identity found there says which store it is (Codex 4fba13d5)
+    def store_named(name):
+        x = Repo(git_init=True)
+        x.attest("alice", x.put("bob", "schema", GT.RULES_SCHEMA))
+        x.write_config(name)
+        ident = x.put("alice", "entity", {**json.loads((x.dot / "v3.json").read_text()), "state": "in force"}, GT.RULES)
+        held = x.entity("alice", "obligation@1", {"state": "open", "statement": f"held in {name}", "serves": []})
+        x.commit(name)
+        return x, ident, held
+    (a, a_id, a_held), (b, b_id, b_held), (me, _, _) = store_named("one/a"), store_named("two/b"), store_named("me/reader")
+    me.attest("alice", me.put("bob", "schema", SUB.STORE_SCHEMA))
+    me.entity("alice", "obligation@1", {"state": "open", "statement": "cites b", "serves": []}, refs=[b_held])
+
+    def subscribe(name, ident, where, lineage=None):
+        return me.put("alice", "entity", {"state": "read", "identity": ident, "where": where, "name": name, "actors": ["alice"]},
+                      SUB.SCHEMA, **({"lineage": lineage} if lineage else {}))
+
+    def seen():
+        rows = H.listing(H.empty(), store_root=me.root)
+        got = AC.answer(AC.home_readings(H.empty(), store_root=me.root), {"query": "open"})
+        told = RS.answer(H.empty(), ids=[b_held], store_root=me.root)
+        return (rows, {n["id"] for n in got["nodes"]}, [x["store"] for x in got["unavailable"]], told["rows"][0]["state"], [x["store"] for x in told["unavailable"]])
+    only_b = subscribe("want-a", a_id, [str(b.root)])
+    rows0, across0, gone0, res0, left0 = seen()
+    subscribe("want-a", a_id, [str(b.root), str(a.root)], lineage=only_b)
+    rows1, across1, gone1, res1, _ = seen()
+    check("SB6 a subscription to store A never reads store B: B at its location is passed over and the next one tried, and where "
+          "none holds A the subscription is named as not read by Home, across and resolve",
+          a_id != b_id and [r.get("identity") for r in rows0] == [None] and b_id[:12] in rows0[0]["problem"] and across0 == set()
+          and gone0 == ["want-a"] == left0 and res0 == "MISSING"
+          and [r.get("identity") for r in rows1] == [a_id] and a_held in across1 and b_held not in across1 and gone1 == [] and res1 == "MISSING",
+          (rows0, across0, gone0, res0, left0, rows1, across1, gone1, res1))
+    for side, branch in ((a, "store-a"), (b, "store-b")):
+        git(me.root, "fetch", "-q", str(side.root), f"master:refs/heads/{branch}")
+    subscribe("src-wrong", a_id, ["refs/heads/store-b"])
+    subscribe("src-right", b_id, ["refs/heads/store-b"])
+    subscribe("src-gone", a_id, ["refs/heads/store-none"])
+    trust, profile, _ = RP.Repo(me.root).config()
+    info = {x["name"]: x for x in SRC.with_sources(me.root, RP.Repo(me.root).store.snapshot(), {}, trust=trust, profile=profile)[1]}
+    recs, wrong, right = RP.Repo(me.root).report()["_recs"], info.get("src-wrong", {}), info.get("src-right", {})
+    check("SB7 a ref is read for the identity its subscription names: another store there adds nothing and says why, and the one that "
+          "names what is there is read beside it",
+          wrong.get("records") == 0 and b_id[:12] in wrong.get("why", "") and right.get("records", 0) > 0 and "why" not in right
+          and info["src-gone"]["commit"] is None and "why" not in info["src-gone"] and b_held in recs, info)
+    me.put("alice", "entity", {"state": "dropped", "identity": b_id, "where": ["refs/heads/store-b"], "name": "src-right", "actors": ["alice"]},
+           SUB.SCHEMA, lineage=next(i for i, r in recs.items() if r["body"].get("name") == "src-right"))
+    check("SB7b with only the subscription to another store left, nothing of the ref's store is read",
+          b_held not in RP.Repo(me.root).report()["_recs"])
 
     # SB5: store@1 name collisions terminate cleanly across subscriptions, home, and _merge_sources (finding 916a9884)
     def mk_sub(idx, name, refs=None):

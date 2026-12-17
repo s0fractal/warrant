@@ -214,8 +214,8 @@ class Place:
 
 
 def places(doc, store_root=None):
-    doc, _ = H.with_store(doc, store_root)
-    out, unavailable = [], []
+    doc, subs = H.with_store(doc, store_root)
+    out, unavailable = [], [{"store": n, "why": why[:200]} for n, why in H.unread(subs)]
     for name, r in sorted(doc["repositories"].items()):
         try:
             out.append(Place(name, r["path"], H.store_of(doc, name)))

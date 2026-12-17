@@ -401,7 +401,10 @@ def answer(readings, q, budget=BUDGET, adapter=None):
 def home_readings(doc, store_root=None):
     """One Reading per repository of a Home (and active `store@1` subscriptions in `store_root` when given);
     a repository whose operations leave out `graph` is named, not read."""
-    doc, _ = H.with_store(doc, store_root)
+    doc, subs = H.with_store(doc, store_root)
+
+    def absent(why):
+        raise Refusal("NOT_FOUND", why)
 
     def read(name, r):
         if "graph" not in r.get("operations", H.OPERATIONS):
@@ -411,4 +414,5 @@ def home_readings(doc, store_root=None):
         snap = snapshot_of(Store(H.store_of(doc, name)))
         snap, _ = SRC.with_sources(path, snap, SRC.config_doc(path), trust=trust, profile=profile)
         return snap, trust, profile, repository
-    return [Reading(name, lambda name=name, r=r: read(name, r), os.path.expanduser(r["path"])) for name, r in sorted(doc["repositories"].items())]
+    return ([Reading(name, lambda name=name, r=r: read(name, r), os.path.expanduser(r["path"])) for name, r in sorted(doc["repositories"].items())]
+            + [Reading(name, lambda why=why: absent(why)) for name, why in H.unread(subs)])

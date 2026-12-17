@@ -21,11 +21,15 @@ publisher's rules, and with `action` whether it may rest on that under the opera
 
 The address is the request's; where it may lead is the operator's: HTTPS only, no redirect to another host, and no
 host that resolves to a loopback, private, link-local or reserved address unless the operator's configuration names it
-(`remote.allow_hosts`), so an agent cannot point this server at the network it runs in. Nothing is written."""
+(`remote.allow_hosts`), so an agent cannot point this server at the network it runs in. The address connected to is the
+one found public, whatever the name says by then; through a proxy the operator sets, the proxy looks the name up.
+Nothing is written."""
 import hashlib
+import http.client
 import ipaddress
 import re
 import socket
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -98,6 +102,59 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _public(host, port):
+    """The addresses `host` names now, refused unless every one is public."""
+    try:
+        addrs = [x[4][0] for x in socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)]
+        public = all(ipaddress.ip_address(a).is_global for a in addrs)
+    except (socket.gaierror, ValueError):
+        raise AgentError("NOT_FOUND", f"{host}: no address") from None
+    need(addrs and public, "NOT_PERMITTED",
+         f"{host} resolves to an address that is not public: the operator names such a host in remote.allow_hosts")
+    return list(dict.fromkeys(addrs))
+
+
+class _PublicConnection(http.client.HTTPSConnection):
+    """HTTPS to an address that was itself found public: a name looked up once to be checked and again to connect may
+    answer differently the second time (Codex, reviewing 46e9ba36). The certificate is still the name's."""
+
+    proxied, tls = False, None
+
+    def set_tunnel(self, *a, **k):
+        self.proxied = True
+        super().set_tunnel(*a, **k)
+
+    def connect(self):
+        if self.proxied:
+            super().connect()
+            return
+        why = None
+        for addr in _public(self.host, self.port):
+            try:
+                sock = socket.create_connection((addr, self.port), self.timeout)
+            except OSError as e:
+                why = e
+                continue
+            try:
+                self.sock = self.tls.wrap_socket(sock, server_hostname=self.host)
+            except OSError:
+                sock.close()
+                raise
+            return
+        raise why
+
+
+class _PublicHTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        tls = ssl.create_default_context()
+
+        def connection(host, **k):
+            c = _PublicConnection(host, context=tls, **k)
+            c.tls = tls
+            return c
+        return self.do_open(connection, req)
+
+
 def _checked(url, allow):
     """`url` refused unless it is an HTTPS address of a public host, or of a host the operator allows."""
     try:
@@ -111,18 +168,16 @@ def _checked(url, allow):
     if host in allow:
         return url
     need(u.scheme == "https", "BAD_REQUEST", "a store is read over HTTPS")
-    try:
-        addrs = {ipaddress.ip_address(x[4][0]) for x in socket.getaddrinfo(host, u.port or 443, proto=socket.IPPROTO_TCP)}
-    except (socket.gaierror, ValueError):
-        raise AgentError("NOT_FOUND", f"{host}: no address") from None
-    need(addrs and all(a.is_global for a in addrs), "NOT_PERMITTED",
-         f"{host} resolves to an address that is not public: the operator names such a host in remote.allow_hosts")
+    _public(host, u.port or 443)
     return url
 
 
-def _get(url, limit, accept=None):
-    opener = urllib.request.build_opener(_NoRedirect)
-    req = urllib.request.Request(url, headers={"User-Agent": "warrant-agent remote reader", **({"Accept": accept} if accept else {})})
+def _get(url, limit, accept=None, allow=frozenset()):
+    """The bytes at `url`, at most `limit`, with no redirect followed: from an address found public as it is connected to,
+    unless `allow` names the host. `url` is under a root `_checked` admitted, or at GitHub."""
+    opener = urllib.request.build_opener(_NoRedirect, *([] if urllib.parse.urlsplit(url).hostname in allow else [_PublicHTTPS]))
+    headers = {"User-Agent": "warrant-agent remote reader", **({"Accept": accept} if accept else {})}
+    req = urllib.request.Request(url, headers=headers)  # NOSONAR S8703: the root is _checked's, see above
     try:
         with opener.open(req, timeout=TIMEOUT) as r:  # NOSONAR S5332: plain HTTP only for a host the operator allows
             data = r.read(limit + 1)
@@ -139,8 +194,8 @@ class Remote:
 
     repo, signer = None, None
 
-    def __init__(self, url, limits, under=None):
-        self.name, self.limits, self.url = url, limits, url
+    def __init__(self, url, limits, under=None, allow=frozenset()):
+        self.name, self.limits, self.url, self.allow = url, limits, url, allow
         self.budget = limits["store_bytes"]       # every byte read counts: receiver, records, maps, sources (Codex 86bc524b)
         self.doc = self._receiver_doc()
         lines = [x + b"\n" for x in self._read(url + FILES[1], "its records").split(b"\n") if x]
@@ -174,7 +229,7 @@ class Remote:
         limit = self.budget if cap is None else min(cap, self.budget)
         need(self.budget > 0, "RESOURCE_LIMIT", f"{self.url}: with {what} it is larger than this server reads")
         try:
-            data = _get(url, limit, accept)
+            data = _get(url, limit, accept, self.allow)
         except AgentError as e:
             if e.code == "RESOURCE_LIMIT":
                 self.budget -= limit
@@ -249,7 +304,7 @@ def remote(api, cfg, req):
     url = _checked(req["url"] if isinstance(req["url"], str) else "", allow)
     under = cfg.workspace(req["under"]) if req.get("under") is not None else None
     limits = (under or next(iter(cfg.workspaces.values()))).limits
-    ws = Remote(url, limits, under)
+    ws = Remote(url, limits, under, allow)
     rest = {k: v for k, v in req.items() if k not in ("url", "op", "under")}
     if req["op"] == "find":
         return dict(api.W.find(api, _Cfg(ws), dict(rest, workspace="remote")), url=url, under=req.get("under"))

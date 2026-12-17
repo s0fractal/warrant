@@ -532,6 +532,8 @@ def render(st):
     for x in st.get("sources") or []:
         if not x["commit"]:
             what = "not in this clone (fetch the ref)"
+        elif x.get("why"):
+            what = f"not read: {x['why']}"
         else:
             what = f"{x['records']} record(s) by its actors at {x['commit'][:12]}"
             what += f", {x['left_out']} by others left out" if x["left_out"] else ""
@@ -568,8 +570,8 @@ def home_cmd(a):
 def across_cmd(a):
     """`warrant across [stores|actor A|open|challenges|rests HASH]`: one read over Home's repositories (warrant.across)."""
     doc = H.load()
-    merged, _ = H.with_store(doc, a.store)
-    if not merged["repositories"]:
+    merged, subs = H.with_store(doc, a.store)
+    if not merged["repositories"] and not H.unread(subs):
         raise Refused("Home registers no repository (warrant home add DIR)")
     q = {"query": a.query, **{k: v for k, v in (("schema", a.schema), ("offset", a.offset), ("max_bytes", a.max_bytes))
                               if v is not None}}
@@ -588,7 +590,7 @@ def render_home(out):
         ident = f"identity {r['identity'][:12]}" if r.get("identity") else "no identity"
         same = f" (same store as {', '.join(r['same'])})" if r.get("same") else ""
         rows.append(f"{r['name']:<12}{r.get('repository') or r.get('problem')} · {ident}{same} · {r.get('records', '?')} records"
-                    f" · {signer} · {r['path']}")
+                    f" · {signer} · {r['path'] or 'at no location'}")
     return "\n".join(rows) + "\n"
 
 
