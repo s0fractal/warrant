@@ -146,8 +146,9 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
                    already: it filed the obligation, or said what is still owed, and left it open;
         UNPLANNED  a pull request merged within `days` that serves no obligation or goal: oblige and close the work it
                    did, or leave it as work outside the plan (it ages out of the list);
-        IDLE       an open obligation untouched for `days` that no pull request serves, but the one that filed it: keep
-                   it (revise, to say it still holds), start it, or release it with the reason (obligation@2: a second actor accepts);
+        IDLE       an open obligation untouched for `days`, and so is every unmerged pull request that serves it (one
+                   merged before its last version is history, not work on what is still owed): keep it (revise, to say it
+                   still holds), start it, or release it with the reason (obligation@2: a second actor accepts);
         DEFERRED   a released obligation: the plan's right to take it up again (`revise` by its root's actor, or a
                    new obligation citing it);
         STALE      a done obligation whose acceptance rests on bytes no longer at the head: accept it again or reopen it;
@@ -187,7 +188,7 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
             done_by = [p for p in prs if merged.get(p, 0) >= at]     # a revision after the merge has answered it
             if done_by:
                 item("CLOSE", L, goal, b["statement"], at, pulls=[recs[p]["body"].get("pr") for p in done_by])
-            elif not prs and at < horizon:
+            elif max([at, *(recs[rep["lineages"][p]["leaf"] or p]["at"] for p in prs)]) < horizon:
                 item("IDLE", L, goal, b["statement"], at)
         elif lin["state"] == "released":
             eff = recs[lin["effective"]]["body"] if lin.get("effective") else b

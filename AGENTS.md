@@ -21,7 +21,8 @@ repository's records, tools, review loop and merge gate).
      `.warrant/v3/`, the gate), **the owner present** (a merge of his on GitHub within 14 days, `presence`): as soon
      as the checks are green, and the brake acts after the merge: his `hold` label on the merged pull request, or his
      challenge on its head version, within the window it would have waited (24/72 h watched, 72/168 h constitutional,
-     two families/one) and the gate reverts it; the gate comments once on the merge, naming him;
+     two families/one) and the gate reverts it, unless a later change touches its lines or the ones beside them: then it
+     names the files and the revert is made by hand; the gate comments once on the merge, naming him;
    - the same changes, **the owner away**: the windows come before the merge, as above, and the gate comments once
      when a constitutional window opens.
    No stable release is tagged from a commit with an open brake in its history (`python -m warrant.gate brakes --at C
