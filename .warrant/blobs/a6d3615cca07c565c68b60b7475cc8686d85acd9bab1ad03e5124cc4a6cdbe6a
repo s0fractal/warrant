@@ -1,0 +1,164 @@
+Roadmap verdict by codex: challenge T 7b00272f5216f36db62b2f292a49a5e73fc32b13ba9d366f7d98a32c17efbd72
+D 49dc6627383f4327154a18fe8d3e2e72ede21a64c5bc3dcb947d10c75ebf7872
+Base M af97ab340f89271b9f4208c758f052b1475601d6
+
+The owed remote reader does not preserve the publisher's counted challenges when its source is declared by an eligible signed store@1 record, supported by the local reader at M. Remote._declared (warrant_agent/remote.py:241-251) reads only sources.json. Unlike warrant/sources.py:with_sources it does not merge subscriptions.sources_from_store from the publisher's own snapshot.
+
+Counterexample: a publisher has a done, accepted obligation and an eligible store@1 pointing at refs/heads/stores/bob, restricted to bob. That ref contains bob's signed challenge of the closure. The publisher's local Repo.report sees that challenge and reports CHALLENGED. Reading its address with warrant_remote over actual stdio MCP reports challenges_standing=0, sources=[], sources_not_read=[]; context gives ELIGIBLE and no challenges; find kind=challenge gives no records. The local HTTP transport is explicitly allowed in the operator's fixture configuration. A separately mocked GitHub transport supplies the same store, valid commit SHA and source bytes: the reader never even asks for that commit or source. A control adding the equivalent legacy sources.json declaration reports the challenge and reads the source, demonstrating the signed declaration is the missing link. No external GitHub server was queried for this synthetic store.
+
+Expected: read eligible signed subscriptions from the publisher's own snapshot, not from fetched sources, enforce identity/actor restrictions and the existing budget, and either read their records or name them unread. No empty source lists and ELIGIBLE conclusion that silently omit a source challenge.
+
+Checks: roadmap due at M confirms D/T/refs, no requires, guard waiting on roadmap/acceptor; MCP context confirms this (context limit enlarged to 1 MiB in a review-only configuration because the default 64 KiB refuses this target). tests/agent_test.py sections remote_cases, rules_cases and mcp_cases passed using the MCP SDK (RE1-RE9, RK1-RK5, M01-M03). 18 remote mutants were separately applied in a copy outside the worktree, each running only remote_cases and printing FAIL for its named case; all killed. Exact ids and cases below. The preexisting byte-budget and DNS-rebinding cases pass. No full-suite or live remote-store result claimed.
+
+Reproduction (run from this base checkout with the MCP SDK Python; set TMPDIR to a directory under the review work folder and PYTHONPATH to the checkout). The script uses only synthetic fixture keys, never the operator's key.
+
+```python
+import asyncio, functools, http.server, json, os, sys, threading
+from pathlib import Path
+from unittest import mock
+sys.path.insert(0, str(Path.cwd() / 'tests'))
+from world import Repo, git
+from warrant import gate as GT, subscriptions as SUB, repo as RP
+from warrant_agent import api, remote as RMT
+from warrant_agent.config import Config
+from mcp import ClientSession
+from mcp.client.stdio import StdioServerParameters, stdio_client
+
+r=Repo(git_init=True)
+r.attest('alice',r.put('bob','schema',GT.RULES_SCHEMA))
+r.attest('alice',r.put('bob','schema',SUB.STORE_SCHEMA))
+r.put('alice','entity',{**json.loads((r.dot/'v3.json').read_text()),'state':'in force'},GT.RULES)
+o=r.entity('alice','obligation@1',{'state':'open','statement':'ship','serves':[]})
+d=r.entity('alice','obligation@1',{'state':'done','statement':'ship','serves':[]},lineage=o)
+r.attest('bob',d)
+r.commit('publisher')
+side=Repo()
+ch=side.put('bob','challenge',{'target':d,'statement':'counterexample'},refs=[d])
+# Build a real source ref using Git object plumbing, without changing the publisher checkout.
+blob=git(r.root,'hash-object','-w',str(side.dot/'records.jsonl'))
+import subprocess
+def inp(args,data):
+ return subprocess.run(['git','-C',str(r.root),*args],input=data,text=True,capture_output=True,check=True,env=dict(os.environ,GIT_AUTHOR_NAME='t',GIT_AUTHOR_EMAIL='t@t',GIT_COMMITTER_NAME='t',GIT_COMMITTER_EMAIL='t@t')).stdout.strip()
+wt=inp(['mktree'],f'100644 blob {blob}\trecords.jsonl\n')
+rt=inp(['mktree'],f'040000 tree {wt}\t.warrant\n')
+c=inp(['commit-tree',rt], 'source\n')
+git(r.root,'update-ref','refs/heads/stores/bob',c)
+r.put('alice','entity',{'state':'read','where':['refs/heads/stores/bob'],'name':'bob-source','actors':['bob'],'roles':['roadmap/acceptor']},SUB.SCHEMA)
+local=RP.Repo(r.root).report()
+assert ch in local['_recs'] and local['challenges'][ch]['counted']
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+ def log_message(self,*a):pass
+srv=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(r.root)))
+threading.Thread(target=srv.serve_forever,daemon=True).start()
+u=f'http://127.0.0.1:{srv.server_port}/'
+cfgpath=r.home/'mcp.json'
+cfgpath.write_text(json.dumps({'agent_api':'warrant-agent/3','remote':{'allow_hosts':['127.0.0.1']},'workspaces':{'me':{'repo':str(r.root)}}}))
+async def calls():
+ params=StdioServerParameters(command=sys.executable,args=['-m','warrant_agent.mcp_server','--config',str(cfgpath)],env=dict(os.environ,PYTHONPATH=str(Path.cwd())))
+ async with stdio_client(params) as (rd,wr):
+  async with ClientSession(rd,wr) as s:
+   await s.initialize()
+   out={}
+   for op,extra in [('status',{}),('context',{'targets':[d]}),('find',{'kind':'challenge'})]:
+    res=await s.call_tool('warrant_remote',{'url':u,'op':op,**extra})
+    assert not res.is_error,res
+    out[op]=res.structured_content.get('data',res.structured_content)
+   return out
+try: out=asyncio.run(calls())
+finally:srv.shutdown()
+# Also model raw.githubusercontent.com using only an injected transport, with a valid commit and source bytes available.
+url='https://raw.githubusercontent.com/example/publisher/master/'
+asked=[]
+legacy=[False]
+def get(u,limit,accept=None,allow=frozenset()):
+ asked.append(u)
+ if u==url+'.warrant/v3.json': data=(r.dot/'v3.json').read_bytes()
+ elif u==url+'.warrant/records.jsonl':data=(r.dot/'records.jsonl').read_bytes()
+ elif u==url+'.warrant/sources.json' and legacy[0]:data=json.dumps({'warrant':'sources/1','sources':[{'name':'bob-source','ref':'refs/heads/stores/bob','actors':['bob']}]}).encode()
+ elif u.startswith('https://api.github.com/'): data=c.encode()
+ elif u==RMT.source_base(url,c)+'.warrant/records.jsonl':data=(side.dot/'records.jsonl').read_bytes()
+ else:raise RMT.AgentError('NOT_FOUND','no file')
+ assert len(data)<=limit
+ return data
+cfg=Config({'agent_api':'warrant-agent/3','workspaces':{'me':{'repo':str(r.root)}}})
+with mock.patch.object(RMT,'_get',get),mock.patch.object(RMT,'_checked',lambda u,a:u):
+ raw=api.call(cfg,'remote',{'url':url,'op':'status'})['ok']
+ signed_requests=list(asked)
+ legacy[0]=True
+ control=api.call(cfg,'remote',{'url':url,'op':'status'})['ok']
+ assert control['challenges_standing']==1 and len(control['sources'])==1,control
+print(json.dumps({'local_counted_challenge':ch,'local_reliance':local['lineages'][o]['reliance'],'mcp_status':{k:out['status'][k] for k in ['challenges_standing','sources','sources_not_read']},'mcp_context_challenges':out['context']['targets'][d]['challenges'],'mcp_context_lineage':out['context']['targets'][d]['lineage'],'mcp_find_challenges':out['find']['records'],'github_transport_status':{k:raw[k] for k in ['challenges_standing','sources','sources_not_read']},'github_requests':signed_requests,'legacy_sources_json_control':{k:control[k] for k in ['challenges_standing','sources','sources_not_read']}},indent=2))
+assert out['status']['challenges_standing']==0 and out['status']['sources_not_read']==[] and not out['context']['targets'][d]['challenges'] and not raw['sources']
+print('REPRODUCED: counted publisher challenge silently omitted by remote over MCP and GitHub transport')
+```
+
+Observed output:
+```
+{
+  "local_counted_challenge": "422d4cb85032d3a3093794eeeb1c7be6e31f2ba5bb0547e84f07911adc691d93",
+  "local_reliance": "CHALLENGED",
+  "mcp_status": {
+    "challenges_standing": 0,
+    "sources": [],
+    "sources_not_read": []
+  },
+  "mcp_context_challenges": {},
+  "mcp_context_lineage": {
+    "root": "ab2409267ea6dc48d693331a2559905240f7989782006c26a8405c8659faf023",
+    "state": "done",
+    "reliance": "ELIGIBLE",
+    "leaf": "57ad721268a45238b2d33fe1cfc03ea651b755af53e47e59a1da1d1f42b640b4",
+    "effective": "57ad721268a45238b2d33fe1cfc03ea651b755af53e47e59a1da1d1f42b640b4",
+    "verdict": "OK"
+  },
+  "mcp_find_challenges": [],
+  "github_transport_status": {
+    "challenges_standing": 0,
+    "sources": [],
+    "sources_not_read": []
+  },
+  "github_requests": [
+    "https://raw.githubusercontent.com/example/publisher/master/.warrant/v3.json",
+    "https://raw.githubusercontent.com/example/publisher/master/.warrant/records.jsonl",
+    "https://raw.githubusercontent.com/example/publisher/master/.warrant/sources.json"
+  ],
+  "legacy_sources_json_control": {
+    "challenges_standing": 1,
+    "sources": [
+      {
+        "name": "bob-source",
+        "ref": "refs/heads/stores/bob",
+        "commit": "2b769a9255edf90f2f6378c06e305fd7b46c843d",
+        "records": 1,
+        "left_out": 5
+      }
+    ],
+    "sources_not_read": []
+  }
+}
+REPRODUCED: counted publisher challenge silently omitted by remote over MCP and GitHub transport
+```
+
+Mutation results:
+```
+A212 KILLED ['RE9']
+A342 KILLED ['RE9']
+A343 KILLED ['RE9']
+A344 KILLED ['RE9']
+A213 KILLED ['RE4']
+A214 KILLED ['RE5']
+A215 KILLED ['RE3']
+A216 KILLED ['RE1']
+A217 KILLED ['RE6']
+A218 KILLED ['RE6']
+A219 KILLED ['RE6']
+A220 KILLED ['RE7']
+A341 KILLED ['RE8']
+A332 KILLED ['RE8']
+A333 KILLED ['RE8']
+A334 KILLED ['RE8']
+A221 KILLED ['RE7']
+A222 KILLED ['RE7']
+18/18 named remote mutants killed by their cases
+```
