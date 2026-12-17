@@ -8,6 +8,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 - **`warrant roadmap due --json`** gives each version's `state`. The review waker tells its reviewer when a version puts its duty off
   (`released`, `withdrawn`): what is judged then is its reasons and its condition for taking the work up again, not whether it is done.
+- **`warrant roadmap reconcile` lists a fork until it is decided.** An obligation that cited a goal before two versions of it parted
+  hid the fork. Now only a new goal (for an obligation, a new obligation) opened after they part, and citing a version of one
+  branch, takes it off the list. A forked obligation another goes on from no longer keeps its goal from `GOAL`.
 
 ## 3.0.0a12 — what an address serves is held to what its publisher signed
 

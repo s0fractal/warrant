@@ -2036,6 +2036,39 @@ def reconcile_cases():
           {x["id"]: x.get("challenges") for x in got if x["kind"] == "ANSWER"} == {r_: [c] for r_, c in last.items()}
           and {x["id"]: x["versions"] for x in got if x["kind"] == "FORK"} == two and len(got) == len(last) + len(two)
           and all(f"[challenged by {c[:12]}]" in shown for c in last.values()) and all(f"two versions: {v[0][:12]}" in shown for v in two.values()), (got, shown))
+    # P06o (Codex 7df0a620, 2026-12-17): an obligation that cited the goal before it forked read as the goal gone on
+    f = Repo()
+    goals, branches = {}, {}
+    for key in ("early", "first branch", "other kind", "ancestor", "gone on"):
+        g = goals[key] = f.entity("alice", "goal@1", {"state": "open", "key": key, "text": "forks"})
+        if key == "early":
+            f.entity("alice", "obligation@1", {"state": "open", "statement": "before the fork", "answers": g, "serves": []})
+            f.entity("alice", "goal@1", {"state": "open", "key": "dependent", "text": "cites it before the fork"}, refs=[g])
+        one = f.entity("alice", "goal@1", {"state": "open", "key": key, "text": "one"}, lineage=g)
+        if key == "first branch":                                   # it cites a branch, when there was no other
+            f.entity("alice", "goal@1", {"state": "open", "key": "dependent", "text": "cites the only version"}, refs=[one])
+        two = f.entity("alice", "goal@1", {"state": "open", "key": key, "text": "two"}, lineage=g)
+        branches[g] = sorted((one, two))
+        if key == "other kind":                                     # work under a branch does not say which version holds
+            f.entity("alice", "obligation@1", {"state": "open", "statement": "after the fork", "answers": one, "serves": []})
+        if key == "ancestor":                                       # nor does what cites the version both succeed
+            f.entity("alice", "goal@1", {"state": "open", "key": "dependent", "text": "cites the ancestor"}, refs=[g])
+        if key == "gone on":                                        # the version cited may be a later one of its branch
+            late = f.entity("alice", "goal@1", {"state": "open", "key": key, "text": "two, later"}, lineage=two)
+            f.entity("alice", "goal@1", {"state": "open", "key": "went on", "text": "two holds"}, refs=[late])
+
+    def swept(kind):
+        return {x["id"]: x for x in json.loads(cli(f.root, "roadmap", "--root", str(f.root), "reconcile", "--json")[1])["reconcile"] if x["kind"] == kind}
+    check("P06o a forked goal is FORK until a new goal, opened after the versions that part, cites one of them or a later version of its "
+          "branch: what cited it before, an obligation, and one citing the version both succeed do not hide it",
+          {k: x["versions"] for k, x in swept("FORK").items()} == {g: branches[g] for k, g in goals.items() if k != "gone on"}, swept("FORK"))
+    g = f.entity("alice", "goal@1", {"state": "open", "key": "left", "text": "its one obligation forks"})
+    o = f.entity("alice", "obligation@1", {"state": "open", "statement": "forks", "answers": g, "serves": []})
+    a, b = (f.entity("alice", "obligation@1", {"state": "open", "statement": n, "answers": g, "serves": []}, lineage=o) for n in ("a", "b"))
+    forked = (o in swept("FORK"), g in swept("GOAL"))
+    n = f.entity("alice", "obligation@1", {"state": "open", "statement": "goes on", "serves": []}, refs=[b])
+    check("P06p a forked obligation keeps its goal from GOAL while it waits for a decision, and no longer once another goes on from it",
+          forked == (True, False) and o not in swept("FORK") and g in swept("GOAL"), (forked, swept("FORK"), swept("GOAL"), n))
     # P06j (Codex 57d2f813, 2026-12-17): a closure nobody accepted read as completion, and hid what is still open
     p = Repo()
     p.put("alice", "schema", RM.OBLIGATION2_SCHEMA)
