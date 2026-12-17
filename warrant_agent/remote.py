@@ -8,7 +8,7 @@ are read once per call, bounded by the operator's `store_bytes`, and assessed in
   - under the publisher's own rules (`under` omitted): what that store counts, as it would answer itself;
   - under one of this agent's workspaces (`under: NAME`): that workspace's trust and profile, so a record counts here
     only when this agent's own rules say so (a name means what its trust binds it to, not what the publisher says).
-Each source its .warrant/sources.json declares is read at the commit its ref names now (GitHub's commits API, for a
+Each source the store names, in .warrant/sources.json or by its own signed store@1 records, is read at the commit its ref names now (GitHub's commits API, for a
 root on raw.githubusercontent.com), by its declared actors only, as warrant/sources.py reads one; a source this read
 cannot resolve is named under `sources_not_read`, never read as empty. `status` gives its identity (the root of its
 rules@1 lineage), the lineages by schema and state, the challenges standing and each source with its commit; `find` and `context` answer as warrant_find and warrant_context do for a local workspace. No checkout is
@@ -239,16 +239,25 @@ class Remote:
         return data
 
     def _declared(self):
-        """The sources its .warrant/sources.json declares; none when it has none; a declaration that cannot be read is
-        named under sources_not_read."""
+        """The sources the store names, as a clone of it reads them (sources.all_declared): those of its
+        .warrant/sources.json and of its own signed store@1 records, which count by its own rules whoever reads (Codex
+        0920af2e: a challenge in a store so named was left out unsaid). A declaration that cannot be read is named under
+        sources_not_read."""
+        doc = {}
         try:
-            return SRC.declared(C.parse(self._read(self.url + ".warrant/sources.json", "its sources declaration", 1 << 16)))
+            doc = C.parse(self._read(self.url + ".warrant/sources.json", "its sources declaration", 1 << 16))
+            SRC.declared(doc)
         except AgentError as e:
             if e.code != "NOT_FOUND":
                 self.sources_not_read.append("(sources.json not read)")
         except ValueError:
             self.sources_not_read.append("(sources.json malformed)")
-        return []
+            doc = {}
+        try:
+            return SRC.all_declared(self.snap, doc, self.doc["trust"], self.doc["profile"])
+        except ValueError as e:                  # rules or records its own engine refuses: the read itself says so
+            self.sources_not_read.append(f"(store@1 not read: {type(e).__name__})")
+            return SRC.declared(doc)
 
     def _source(self, x):
         """The lines of source `x` by its actors, read at the commit its ref names, or none (and it is named unread)."""
@@ -259,10 +268,16 @@ class Remote:
             return set()
         try:
             got = [ln + b"\n" for ln in self._read(base + FILES[1], "its sources").split(b"\n") if ln]
+            store = None if x.get("identity") is None else (self._read(base + FILES[0], "its sources", 1 << 20), got, {
+                h: self._read(f"{base}.warrant/blobs/{h}", "its sources") for h in _maps(got)})
         except AgentError as e:
             if e.code == "RESOURCE_LIMIT":
                 raise
             self.sources_not_read.append(x["name"])          # no records there: named, and the rest is still read
+            return set()
+        why = store and SRC.another(x["identity"], lambda: store)      # a store@1 that names a store reads no other one
+        if why:
+            self.sources_not_read.append(f"{x['name']} ({why})")
             return set()
         mine = [ln for ln in got if _actor(ln) in x["actors"]]
         self.sources.append({"name": x["name"], "ref": x["ref"], "commit": commit, "records": len(mine),

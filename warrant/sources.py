@@ -140,20 +140,31 @@ def _merge_sources(doc_srcs, sub_srcs):
 def _other(root, source, commit):
     """Why the store at `commit` is not the one a source names by its identity, or None when it is. That identity is
     read as any store's is, under its own `.warrant/v3.json`, over every record it holds."""
-    from . import home as H                                 # late: home reads subscriptions, as this module does
-    want = source.get("identity")
-    if want is None or commit is None:
+    if source.get("identity") is None or commit is None:
         return None                                         # a ref not in this clone is named by its commit None
+    return another(source["identity"], lambda: (_git(root, "cat-file", "blob", f"{commit}:.warrant/v3.json"), [
+        ln + b"\n" for ln in _git(root, "cat-file", "blob", f"{commit}:{RECORDS}").split(b"\n") if ln], _blobs(root, commit)))
+
+
+def another(want, store):
+    """Why the store `store()` gives (its v3.json's bytes, its raw lines, its blobs) does not have the identity `want`,
+    or None when it does."""
+    from . import home as H                                 # late: home reads subscriptions, as this module does
     try:
-        doc = C.parse(_git(root, "cat-file", "blob", f"{commit}:.warrant/v3.json"))
-        raw = _git(root, "cat-file", "blob", f"{commit}:{RECORDS}")
-        snap = Snapshot([ln + b"\n" for ln in raw.split(b"\n") if ln], _blobs(root, commit), sort=True)
-        got = H.identity_of(None, doc["trust"], doc["profile"], snap=snap)
+        config, lines, blobs = store()
+        doc = C.parse(config)
+        got = H.identity_of(None, doc["trust"], doc["profile"], snap=Snapshot(lines, blobs, sort=True))
     except Exception as e:                # NOSONAR S112: a store its own rules cannot assess shows no identity
         return f"it shows no identity ({getattr(e, 'code', type(e).__name__)}), and {want[:12]} is named"
     if got == want:
         return None
     return f"its identity is {(got or 'none')[:12]}, and {want[:12]} is named"
+
+
+def all_declared(snap, doc, trust, profile):
+    """The sources a store names: those of its sources/1 document `doc`, and those of the ELIGIBLE `store@1` records of
+    `snap`, the store's own records and no source's, under its own rules."""
+    return _merge_sources(declared(doc), SUB.sources_from_store(snap, trust, profile))
 
 
 def with_sources(root, snap, doc, *, trust=None, profile=None):
@@ -162,9 +173,7 @@ def with_sources(root, snap, doc, *, trust=None, profile=None):
     left_out} (commit None: the ref is not in this clone). When `trust` and `profile` are passed, ELIGIBLE `store@1`
     records in `snap` itself (never from any loaded source) are read beside `sources.json`; one that names an identity
     adds nothing when the ref holds another store, and its row says `why`."""
-    srcs = declared(doc)
-    if trust is not None and profile is not None:
-        srcs = _merge_sources(srcs, SUB.sources_from_store(snap, trust, profile))
+    srcs = declared(doc) if trust is None or profile is None else all_declared(snap, doc, trust, profile)
     if not srcs:
         return snap, []
     lines, blobs, info = set(snap.raw), dict(snap.blobs), []

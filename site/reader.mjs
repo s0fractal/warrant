@@ -155,13 +155,99 @@ const actorOf = (line) => {
   try { return JSON.parse(new TextDecoder().decode(line)).record.actor; } catch { return null; }     // unreadable: no actor's
 };
 
+// The sources a store's own signed store@1 records name (warrant/subscriptions.py sources_from_store): [{name, ref,
+// actors, identity}] of each one ELIGIBLE and in state `read` under the store's own rules, for each Git ref it names.
+// Codex 0920af2e: a challenge in a store so named was left out unsaid, though a clone of the store reads it.
+const STORE = "store@1", SOURCE_NAME_MAX = 63;
+const strs = (xs) => Array.isArray(xs) && xs.every((x) => typeof x === "string" && x !== "");
+function uniqueName(raw, used, first = raw) {
+  let cand = first.slice(0, SOURCE_NAME_MAX);
+  for (let n = 2; used.has(cand); n++) cand = `${raw.slice(0, SOURCE_NAME_MAX - `-${n}`.length)}-${n}`;
+  used.add(cand);
+  return cand;
+}
+export async function signedSources(own, doc, backend, blobsOf) {
+  const dec = new TextDecoder();
+  const some = own.some((l) => { try { return JSON.parse(dec.decode(l)).record.schema === STORE; } catch { return false; } });
+  if (!some || !isPlain(doc?.trust) || !isPlain(doc?.profile)) return [];
+  const { rep, recs } = await assessed(own, doc, backend, blobsOf);
+  const subs = [];
+  for (const [root, lin] of Object.entries(rep.lineages)) {
+    const b = recs.get(lin.effective)?.body;
+    if (lin.schema !== STORE || lin.state !== "read" || lin.reliance !== "ELIGIBLE" || !isPlain(b)) continue;
+    const identity = b.identity ?? null, roles = Object.hasOwn(b, "roles") ? b.roles : [];
+    const ok = (identity === null || hex64(identity)) && strs(b.where) && b.where.length > 0 && strs(roles) && typeof b.name === "string"
+      && SRC_NAME.test(b.name) && Array.isArray(b.actors) && b.actors.length > 0 && b.actors.every(isActor);
+    if (ok) subs.push({ root, identity, where: b.where, name: b.name, actors: b.actors });
+  }
+  subs.sort((a, b) => order(a.identity ?? "", b.identity ?? "") || order(a.root, b.root));
+  const used = new Set();
+  return subs.flatMap((s) => s.where.filter((w) => SRC_REF.test(w) && !w.includes("..")).map((ref, k) => (
+    { name: uniqueName(s.name, used, k === 0 ? s.name : `${s.name.slice(0, 50)}-${k + 1}`), ref, actors: s.actors, identity: s.identity })));
+}
+
+// {rep, recs, lines} of a store's lines under its own rules, with the migration maps its migrated records count by.
+async function assessed(lines, doc, backend, blobsOf) {
+  const { maps } = await named(lines, backend);
+  const prep = await prepare({ lines, blobs: await blobsOf([...maps]), trust: doc.trust, profile: doc.profile, as_of: null, code: "" }, backend);
+  return { rep: assessPrepared(prep), recs: new Map([...prep.snap.lines].map(([i, envs]) => [i, envs[0].record])), lines: prep.snap.lines };
+}
+
+// warrant/sources.py _merge_sources: what sources.json declares first, then the signed ones that add something.
+function mergeSources(declared, signed) {
+  const key = (s) => canonStr([s.ref, [...s.actors].sort(utf16)]), plain = new Set(declared.map(key)), seen = new Set();
+  const names = new Set(declared.map((s) => s.name)), out = [...declared];
+  for (const s of signed) {
+    const at = key(s), full = `${at} ${s.identity}`;
+    if (plain.has(at) || seen.has(full)) continue;
+    seen.add(full);
+    out.push({ ...s, name: uniqueName(s.name, names) });
+  }
+  return out;
+}
+
+// Why the store served at `at` is not the one `want` names (warrant/sources.py another), or null when it is.
+async function another(want, at, lines, backend, fetcher) {
+  try {
+    const doc = JSON.parse(new TextDecoder().decode(await get(at + ".warrant/v3.json", fetcher)));
+    const a = await assessed(lines, doc, backend, (names) => blobsAt(names, [at], backend, fetcher));
+    const got = (await storeIdentity(a.rep, a.lines, backend)).identity;
+    return got === want ? null : `its identity is ${(got ?? "none").slice(0, 12)}, and ${want.slice(0, 12)} is named`;
+  } catch { return `it shows no identity, and ${want.slice(0, 12)} is named`; }
+}
+
+// {name: bytes} of the blobs `names`, each from the first of `roots` that serves it; bytes that do not hash to their
+// name are refused. 16 requests at a time.
+async function blobsAt(names, roots, backend, fetcher) {
+  const out = new Map();
+  let next = 0;
+  const worker = async () => {
+    while (next < names.length) { // NOSONAR S9382: one request after another within a worker, 16 workers at once
+      const name = names[next++];
+      let got = null;
+      for (const at of roots) { got = await get(at + ".warrant/blobs/" + name, fetcher); if (got !== null) break; } // NOSONAR S9382
+      if (got === null) continue;
+      if (await backend.sha256(got) !== name) throw new Refused(`the transport altered blob ${name}: its bytes do not hash to its name`); // NOSONAR S9382
+      out.set(name, got);
+    }
+  };
+  await Promise.all(Array.from({ length: 16 }, worker));
+  return out;
+}
+
 // {lines, sources, bases}: the store's own lines and each declared source's lines by its actors, in canonical order.
-async function withSources(root, own, backend, fetcher, sourceBase, sourceCommit) {
+async function withSources(root, own, doc, backend, fetcher, sourceBase, sourceCommit) {
   const dec = new TextDecoder(), byText = new Map(own.map((l) => [dec.decode(l), l])), sources = [], bases = [];
-  for (const s of declaredSources(await sourcesDoc(root, fetcher))) {
+  const signed = await signedSources(own, doc, backend, (names) => blobsAt(names, [root], backend, fetcher));
+  for (const s of mergeSources(declaredSources(await sourcesDoc(root, fetcher)), signed)) {
     const commit = await sourceCommit(s.ref, root, fetcher); // NOSONAR S9382: sources in declared order
     const at = sourceBase(commit ?? s.ref, root);
     const raw = at === null ? null : await get(at + ".warrant/records.jsonl", fetcher); // NOSONAR S9382: sources in declared order
+    const why = raw === null || (s.identity ?? null) === null ? null : await another(s.identity, at, split(raw), backend, fetcher); // NOSONAR S9382
+    if (why !== null) {
+      sources.push({ name: s.name, ref: s.ref, commit, base: null, records: 0, left_out: 0, why });
+      continue;
+    }
     const mine = raw === null ? [] : split(raw).filter((l) => s.actors.includes(actorOf(l)));
     for (const l of mine) byText.set(dec.decode(l), l);
     if (raw !== null) bases.push(at);
@@ -195,7 +281,8 @@ async function canonicalOrder(lines, backend) {
 }
 
 // {lines, blobs, doc, missing, mode, asked, sources}: the store at `base`, its blobs by `mode` ("quick" | "full"), with
-// beside its own lines each declared source's lines by that source's actors only (warrant/sources.py): a source decides
+// beside its own lines those of each source it names, in sources.json or by its own signed store@1 records, by that
+// source's actors only (warrant/sources.py): a source decides
 // nothing by being read, a line by another actor there is left out and counted, a source not served is named, never
 // read as empty.
 export async function fetchStore(base, backend, { full = false, fetcher = globalThis.fetch, sourceBase = rawSourceBase,
@@ -206,24 +293,10 @@ export async function fetchStore(base, backend, { full = false, fetcher = global
   let doc;
   try { doc = loadsLenient(new TextDecoder().decode(config)); } catch { throw new Refused(`${root}.warrant/v3.json: not JSON`); }
   const own = split((await get(root + ".warrant/records.jsonl", fetcher)) || new Uint8Array());
-  const { lines, sources, bases } = await withSources(root, own, backend, fetcher, sourceBase, sourceCommit);
+  const { lines, sources, bases } = await withSources(root, own, doc, backend, fetcher, sourceBase, sourceCommit);
   const { all, maps } = await named(lines, backend);
-  const wanted = [...(full ? all : maps)].sort(utf16), got = new Array(wanted.length);
-  let next = 0;
-  const worker = async () => {             // 16 requests at a time; the results are put back in order
-    while (next < wanted.length) { // NOSONAR S9382: one request after another within a worker, 16 workers at once
-      const k = next++;
-      for (const at of [root, ...bases]) { got[k] = await get(at + ".warrant/blobs/" + wanted[k], fetcher); if (got[k] !== null) break; } // NOSONAR S9382
-    }
-  };
-  await Promise.all(Array.from({ length: 16 }, worker));
-  const hashes = await Promise.all(got.map((b) => (b === null ? null : backend.sha256(b))));
-  const blobs = new Map(), missing = [];
-  for (let k = 0; k < wanted.length; k++) {
-    if (got[k] === null) { missing.push(wanted[k]); continue; }
-    if (hashes[k] !== wanted[k]) throw new Refused(`the transport altered blob ${wanted[k]}: its bytes do not hash to its name`);
-    blobs.set(wanted[k], got[k]);
-  }
+  const wanted = [...(full ? all : maps)].sort(utf16), got = await blobsAt(wanted, [root, ...bases], backend, fetcher);
+  const blobs = new Map(wanted.filter((h) => got.has(h)).map((h) => [h, got.get(h)])), missing = wanted.filter((h) => !got.has(h));
   return { lines, own, blobs, doc, missing, mode: full ? "full" : "quick", asked: wanted.length, base: root, sources };
 }
 
@@ -1899,7 +1972,7 @@ export function envelope(r, id, now = Math.floor(Date.now() / 1000)) {
     timers: { fuse_hours: solo.fuse_hours ?? null, window_hours: solo.window_hours ?? null, brake_open: null },
     next_actions: nextActions(lin, status, grounding, drift),
     not_checked: ["timers.brake_open: whether a merge's brake is open is read from Git history, which this reader has not",
-                  ...(r.store?.sources ?? []).filter((s) => s.base === null).map((s) => `source ${s.name} (${s.ref}): not served where this reader can find it; what its actors accepted there is not counted`)],
+                  ...(r.store?.sources ?? []).filter((s) => s.base === null).map((s) => `source ${s.name} (${s.ref}): ${s.why ? `not read, ${s.why}` : "not served where this reader can find it"}; what its actors accepted there is not counted`)],
   };
 }
 

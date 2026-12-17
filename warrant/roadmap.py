@@ -188,7 +188,8 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
                    still holds), start it, or release it with the reason (obligation@2: a second actor accepts);
         DEFERRED   a released obligation: the plan's right to take it up again (`revise` by its root's actor, or a
                    new obligation citing it);
-        STALE      a done obligation whose acceptance rests on bytes no longer at the head: accept it again or reopen it;
+        STALE      a done obligation, or a goal met, withdrawn or reformulated, whose acceptance rests on bytes no longer
+                   at the head: accept it again or reopen it (Codex 53abccf2: goals were left out);
         GOAL       an open goal with no open obligation: oblige the next step, or file it met or withdrawn.
 
     What is in force decides, not the last version filed: a closure or a release nobody accepted leaves the obligation
@@ -255,6 +256,8 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
             if not any(x for O, x in rep["lineages"].items() if x["schema"] in OBLIGATIONS
                        and keys.get(in_force(O, x).get("answers")) == g and in_force(O, x).get("state") == "open"):
                 item("GOAL", L, g, in_force(L, lin)["text"], recs[lin["leaf"] or L]["at"], **pending(L, lin))
+        elif lin["schema"] == GOAL and lin.get("reliance") == "STALE":
+            item("STALE", L, recs[L]["body"]["key"], in_force(L, lin)["text"], recs[lin["leaf"] or L]["at"])
     order = {k: i for i, k in enumerate(RECONCILE_KINDS)}
     return sorted(out, key=lambda x: (order[x["kind"]], x["at"], x["id"]))
 

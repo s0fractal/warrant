@@ -140,3 +140,27 @@ class Repo:
         git(self.root, "add", "-A")
         git(self.root, "commit", "-q", "--allow-empty", "-m", msg)
         return git(self.root, "rev-parse", "HEAD")
+
+
+def signed_sources_store():
+    """(publisher, source, obligation, closure, challenge): the publisher's own signed store@1 records name the source twice, once
+    by no identity for bob and once by its identity for carol, and once by another store's identity for dave; bob's challenge of
+    the publisher's accepted closure, carol's and dave's words are only there. For the remote reader and the browser's (Codex 0920af2e)."""
+    from warrant import gate as GT
+    from warrant import subscriptions as SUB
+    r, side = Repo(), Repo()
+    for x in (r, side):
+        x.put("alice", "schema", GT.RULES_SCHEMA)
+    r.attest("alice", r.put("bob", "schema", SUB.STORE_SCHEMA))
+    ident = side.put("bob", "entity", dict(json.loads((side.dot / "v3.json").read_text()), state="in force"), GT.RULES)
+    o = r.entity("alice", "obligation@1", {"state": "open", "statement": "ship", "serves": []})
+    d = r.entity("alice", "obligation@1", {"state": "done", "statement": "ship", "serves": []}, lineage=o)
+    r.attest("bob", d)
+    ch = side.put("bob", "challenge", {"target": d, "statement": "counterexample"}, refs=[d])
+    for who in ("carol", "dave"):
+        side.attest(who, d, verdict="seen")
+    for who, i in (("bob", None), ("carol", ident), ("dave", "ab" * 32)):
+        r.put("alice", "entity", dict({"state": "read", "where": ["refs/heads/stores/side", "/elsewhere"], "name": "side", "actors": [who]},
+                                      **({"identity": i} if i else {})), SUB.SCHEMA)
+    r.put("alice", "entity", {"state": "dropped", "where": ["refs/heads/stores/side"], "name": "gone", "actors": ["eve"]}, SUB.SCHEMA)
+    return r, side, o, d, ch
