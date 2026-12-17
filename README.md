@@ -11,8 +11,8 @@ nothing and `pip install warrant-graph` finds nothing without `--pre`. Ask the r
 was admitted:
 
 ```bash
-pip install --pre "warrant-graph>=3.0.0a11"
-warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a11"
+pip install --pre "warrant-graph>=3.0.0a12"
+warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a12"
 ```
 
 `RELY` means the release was admitted under the rules it was published with, accepted by the actor the answer
@@ -87,34 +87,34 @@ name `warrant` is another project.
 ### May I rely on it? One command, from the address
 
 ```bash
-pip install --pre "warrant-graph>=3.0.0a11"                       # the newest version
-warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a11"
+pip install --pre "warrant-graph>=3.0.0a12"                       # the newest version
+warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a12"
 ```
 
 It reads the store over HTTPS (no clone, nothing written), under the publisher's own rules, and answers each record
-the question names (a ref such as `warrant-graph==3.0.0a11`, a goal's key, a claim's id, or 8+ hex digits of a record's
+the question names (a ref such as `warrant-graph==3.0.0a12`, a goal's key, a claim's id, or 8+ hex digits of a record's
 id) with `RELY`, `RELY ON RECORDS`, `WAITING`, `NOT DONE`, `SUPERSEDED` or `DO NOT RELY`, who accepted it and what
 stands against it. Any repository that keeps `.warrant/` works the same way.
 
 ### Is a release admitted? Check it yourself
 
-The short answer is the command above: `warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a11"`.
+The short answer is the command above: `warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a12"`.
 To re-run the admission itself: each release `n+1` is published only when the published release `n` admits it (G12):
 `n`'s engine, installed from PyPI, gives the same reports over this repository's store
 and finds a release duty of `n+1` closed and accepted. In a clone (the checkout's engine needs `cryptography`, so it
 runs from a venv of its own):
 
 ```bash
-python3 -m venv /tmp/n && /tmp/n/bin/pip install --pre "warrant-graph==3.0.0a10"      # n: the published release
+python3 -m venv /tmp/n && /tmp/n/bin/pip install --pre "warrant-graph==3.0.0a11"      # n: the published release
 python3 -m venv /tmp/h && /tmp/h/bin/pip install cryptography                       # the checkout's interpreter
-PYTHONPATH=. /tmp/h/bin/python -P -m warrant.differential --python /tmp/n/bin/python --root . --release 3.0.0a11
+PYTHONPATH=. /tmp/h/bin/python -P -m warrant.differential --python /tmp/n/bin/python --root . --release 3.0.0a12
 ```
 
 The verdict is `SAME` with `accepted: [ID]`, the closure of the release duty. Then
 `PYTHONPATH=. /tmp/h/bin/python -m warrant show ID` says whose acceptance it is and whether anything stands
 against it; `release.yml`'s run on the tag printed the same verdict before it published.
 
-And do the files on PyPI hold what the tag holds? `python3 tools/rebuild_release.py 3.0.0a11`, in a clone with its tags,
+And do the files on PyPI hold what the tag holds? `python3 tools/rebuild_release.py 3.0.0a12`, in a clone with its tags,
 builds the tag again with the build tools it pins and compares every member with PyPI's wheel and sdist. The archives' own
 digests differ (the files' times are in them), so it compares contents, not digests.
 

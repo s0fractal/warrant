@@ -179,7 +179,9 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
                    that answers it, or a revision that says what is still owed. At once, not after the window: three stood unanswered
                    for a month (2026-11-18 to 2026-12-17), since no list named them;
         FORK       an obligation or a goal of which two versions succeed one: it has no state any more and
-                   no merge (docs/V3.md R-FORK-RECOVERY): go on in a new goal or obligation that cites one of them;
+                   no merge (docs/V3.md R-FORK-RECOVERY): go on in a new goal (for an obligation, a new obligation) that cites
+                   the version it goes on from, one of the two or a later one of its branch. What was opened before
+                   they parted, or cites only what both succeed, decided nothing (Codex 7df0a620);
         CLOSE      an open obligation a pull request merged since its last version serves: close it citing that pull
                    request, or say in a revision what is still owed (the next sweep then waits for a later merge). A
                    pull request whose own merge brought that last version (`filed`, what `filed_in` read) answered it
@@ -229,7 +231,22 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
         return {"pending": [recs[v]["body"].get("state"), v]} if v and v != lin["effective"] else {}
 
     plan = (*OBLIGATIONS, GOAL)
-    went_on = {x for L, lin in rep["lineages"].items() if lin["schema"] in plan for x in recs[L]["refs"]}
+
+    def gone_on(L, lin):
+        """Whether a fork was decided: a new lineage of its kind, opened after the versions that part, cites one past the fork."""
+        parted = {v for _, vs in lin["forks"] for v in vs}
+        last, past = max((recs[v]["at"] for v in parted), default=0), set()
+        for v in lin["versions"]:
+            walk = [v]
+            while walk[-1] and walk[-1] not in parted:
+                walk.append(recs[walk[-1]]["lineage"])
+            past |= {v} if walk[-1] else set()
+        return any(past & set(recs[n]["refs"]) and recs[n]["at"] > last for n, x in rep["lineages"].items()
+                   if n != L and (x["schema"] == GOAL) == (lin["schema"] == GOAL) and x["schema"] in plan)
+
+    left = {L for L, lin in rep["lineages"].items() if lin["schema"] in plan and lin["forks"] and gone_on(L, lin)}
+    waited_on = {keys.get(in_force(O, x).get("answers")) for O, x in rep["lineages"].items()      # the goals with something open under them
+                 if x["schema"] in OBLIGATIONS and O not in left and in_force(O, x).get("state") == "open"}
     for L, lin in rep["lineages"].items():
         if lin["schema"] not in plan:
             continue
@@ -238,15 +255,14 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
         held = rep["versions"][lin["leaf"]]["challenged_by"] if lin["leaf"] else []
         if held:                                            # whatever its state: an accepted end is challenged too
             item("ANSWER", L, goal, text, at, challenges=held, **waits)
-        if not lin["leaf"] and not went_on & set(lin["versions"]):
+        if lin["forks"] and L not in left:
             item("FORK", L, goal, text, at, versions=sorted(v for _, vs in lin["forks"] for v in vs))
         if held or not lin["leaf"]:
             continue
         if b.get("state") != "open" and lin.get("reliance") == "STALE":
             item("STALE", L, goal, text, at)
         if lin["schema"] == GOAL:
-            if b.get("state") == "open" and not any(x for O, x in rep["lineages"].items() if x["schema"] in OBLIGATIONS
-                                                    and keys.get(in_force(O, x).get("answers")) == goal and in_force(O, x).get("state") == "open"):
+            if b.get("state") == "open" and goal not in waited_on:
                 item("GOAL", L, goal, text, at, **waits)
             continue
         prs = sorted({p for v in lin["versions"] for p in served.get(v, []) if lin["leaf"] not in (filed or {}).get(p, ())})
