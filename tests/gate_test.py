@@ -1397,7 +1397,43 @@ def refresh_cases():
           approve(held) == ["actions/runs/41/approve"] and got and "41" in got[0][1]
           and approve(moved_h) == approve(closed_h) == approve(plain_h) == approve(other_h) == approve(code_h) == [],
           (got, held.calls, moved_h.calls, plain_h.calls, other_h.calls))
-
+    # E110 (minds#175, 2026-12-17): verdicts filed before the base recorded its rules, or their next version, are refused
+    # for good (nothing but a merge of the base brings the records), while GitHub has no conflict to show
+    doc = lambda: dict(json.loads((r.dot / "v3.json").read_text()), state="in force")
+    got, why = {}, {}
+    for case in ("first", "next"):
+        r = Repo()
+        (r.dot / "merge.json").write_text(json.dumps(MERGE))
+        o = r.entity("alice", "obligation@1", {"state": "open", "statement": "o", "serves": []})
+        d = r.entity("alice", "obligation@1", {"state": "done", "statement": "o", "serves": []}, lineage=o)
+        r.put("alice", "schema", GT.RULES_SCHEMA)
+        g = r.put("alice", "entity", doc(), GT.RULES) if case == "next" else None
+        git(r.root, "init", "-q", "-b", "master")
+        r.commit("base")
+        git(r.root, "checkout", "-q", "-b", "codex/verdicts/x")
+        r.attest("bob", d)
+        head = r.commit("bob's verdict")
+        git(r.root, "checkout", "-q", "master")
+        r.store.write_lines(GT.lines_of((r.dot / "records.jsonl").read_bytes()))
+        if g:
+            r.profile["roles"]["replayer"] = sorted(set(r.profile["roles"]["replayer"]) | {"eve"})
+            r.write_config()
+        r.put("bob", "entity", doc(), GT.RULES, lineage=g)
+        base = r.commit("the base records its rules")
+        a = GT.assess(r.root, base, dict(facts, head=head), green(head))
+        why[case] = sorted(c for c in codes(a) if c.startswith("RULES_"))
+        got[case] = GT.refresh_verdicts(r.root, GT.Base(r.root, base), GH("clean"), [a])
+    git(r.root, "checkout", "-q", "codex/verdicts/x")
+    r.store.write_lines(GT.lines_of((r.dot / "records.jsonl").read_bytes()))
+    git(r.root, "merge", "-q", "-s", "ours", "-m", "holds the base", "master")
+    head = git(r.root, "rev-parse", "HEAD")
+    a.pr = dict(a.pr, head=head)                            # refused all the same: another carry would bring nothing
+    held = GT.refresh_verdicts(r.root, GT.Base(r.root, base), GH("clean"), [a])
+    check("E110 a pull request of verdicts only whose head is behind the base's rules record is carried as a conflicting one is, at the "
+          "first version and at a later one; one that holds the base already is not, whatever refuses it",
+          why == {"first": ["RULES_UNRECORDED"], "next": ["RULES_CHAIN"]}
+          and all(len(x) == 1 and x[0][0] == 9 and x[0][1].startswith("carried by #10") for x in got.values()) and held == [],
+          (why, got, held))
 
 def take_back_cases():
     """The owner's brake on a merge whose files moved on (8a62f53cfb3b: on 2026-11-17 none of the 18 merges with an open

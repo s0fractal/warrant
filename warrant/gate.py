@@ -1561,7 +1561,9 @@ def union_plan(root, base, head):
 
 def refresh_verdicts(root, b, gh, found):
     """[(pr, outcome)]: each open pull request of verdicts only, from a branch of this repository under its prefix,
-    that GitHub cannot merge (its records conflict with the base's: two branches append to one file) is carried by a
+    that GitHub cannot merge (its records conflict with the base's: two branches append to one file), or whose head is
+    refused for the rules and lacks the base (filed before the base recorded them, or their next version: it would be
+    refused for good, and the waker holds its repository's verdicts while one is open; minds#175), is carried by a
     new one: the base merged into its head through GitHub's API, the stores' union as its records, on a new branch
     under the same prefix named by the base and the old number, opened as a pull request with CI started on it; the
     old one is closed with a comment naming the new one, its branch kept. A pull request of the claims
@@ -1570,6 +1572,8 @@ def refresh_verdicts(root, b, gh, found):
     a pull request's branch with a pull_request run held for approval (action_required, under the repository's
     approval policy), which keeps the required check expected until the owner approves it (#379 run 43427696972,
     #382 run 43468860556); a pull request the token opens starts none."""
+    def behind(a):
+        return any(c.startswith("RULES_") for c, _ in a.shared) and ancestry(root, b.commit, a.pr["head"]) is False
     out = []
     for a in found:
         if not a.facts.get("verdicts") or {c for c, _ in a.shared} & {"VERDICTS_FORK", "VERDICTS_BRANCH", "HEAD_MOVED"}:
@@ -1577,7 +1581,7 @@ def refresh_verdicts(root, b, gh, found):
         n, head, branch = a.pr["number"], a.pr["head"], a.pr.get("branch")
         try:
             p = gh.api(f"pulls/{_number(n)}")
-            if p.get("mergeable_state") != "dirty":
+            if p.get("mergeable_state") != "dirty" and not behind(a):
                 continue
             # The carry is of the head assessed; a source that moved since holds verdicts it would not carry (Codex
             # on #383 at f1da8d88: a verdict pushed after the survey was lost with the source's branch). The next
