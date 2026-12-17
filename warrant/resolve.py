@@ -36,6 +36,9 @@ from .store import Store
 
 FORMAT = "resolve/1"
 STATES = ("PRESENT", "RESOLVED", "LOCATED", "DROPPED", "MISSING")
+# how `git log` is asked for what a history removed: first by commits with one parent, then by merges, against each parent
+# (git shows no diff of a merge by itself; it leaves out a side whose file the merge did not take, unless --full-history or -m)
+REMOVALS = (("--full-history", "--no-merges"), ("--merges", "-m"))
 GIT_PLACES = ("cas/cells", "cas/atoms")           # a minds chain's content-addressed objects, by the sha256 of their bytes
 # Standard VARS-1 cell schema hashes (minds verify/minds_verify.py H_SCHEMA).
 MINDS_SCHEMAS = {
@@ -101,7 +104,7 @@ class Place:
         self.cell_schemas = {}
         rel = os.path.relpath(os.path.realpath(store_path), os.path.realpath(self.path))
         self.store_rel = None if rel == ".." or rel.startswith(".." + os.sep) else rel
-        self._dropped_records = None
+        self._removed = {}
 
     def holds(self, i):
         return i in self.snap.lines or i in self.snap.blobs
@@ -150,31 +153,51 @@ class Place:
 
         A record: the newest commit of HEAD's history whose diff of records.jsonl removes a line whose record has the id
         `i` (each removed line's id is computed from its bytes, so it is `i`'s bytes by construction). A blob: the newest
-        commit that deleted blobs/`i`, its bytes read from that commit's parent and hashed to the name, or refused. Only
-        HEAD's history, as a store is read from the checkout; a removal made only in a merge's resolution is not seen."""
+        commit that deleted blobs/`i`, its bytes read as that commit's parent had them and hashed to the name, or refused.
+        A merge is named only when no other commit removed `i` (REMOVALS): it removes what one of its parents held and it
+        does not, also when it takes the other parent's whole file. Only HEAD's history, as a store is read from the checkout."""
         if self.store_rel is None or self.holds(i):
             return None
         base = "" if self.store_rel == "." else self.store_rel + "/"
-        if self._dropped_records is None:
-            self._dropped_records = self._removed_lines(base + "records.jsonl")
-        if i in self._dropped_records:
-            return "DROPPED", self._dropped_records[i]
-        path = f"{base}blobs/{i}"
-        try:
-            commit = git(self.path, "log", "--diff-filter=D", "--format=%H", "-n", "1", "HEAD", "--", path)
-            data = git(self.path, "cat-file", "blob", f"{commit}^:{path}", raw=True) if commit else None
-        except (subprocess.CalledProcessError, OSError):
-            return None
-        if data is None:
-            return None
-        if _sha(data) != i:
-            raise Mismatch(f"git:{self.name}:{commit}^:{path} does not hash to its name")
-        return "DROPPED", f"git:{self.name}:{commit}:{path}"
+        for how in REMOVALS:
+            if how not in self._removed:
+                self._removed[how] = (self._removed_lines(base + "records.jsonl", how), self._removed_blobs(base + "blobs", how))
+            lines, blobs = self._removed[how]
+            if i in lines:
+                return "DROPPED", lines[i]
+            if i not in blobs:
+                continue
+            commit, oid = blobs[i]
+            try:
+                data = git(self.path, "cat-file", "blob", oid, raw=True)
+            except (subprocess.CalledProcessError, OSError):
+                return None
+            if _sha(data) != i:
+                raise Mismatch(f"git:{self.name}:{commit}^:{base}blobs/{i} does not hash to its name")
+            return "DROPPED", f"git:{self.name}:{commit}:{base}blobs/{i}"
+        return None
 
-    def _removed_lines(self, path):
-        """{record id: where} of every record line HEAD's history removed from `path`, the newest removal of each."""
+    def _removed_blobs(self, path, how):
+        """{file name: (commit, Git's id of its bytes)} of every file HEAD's history deleted from the directory `path`."""
         try:
-            log = git(self.path, "log", "-p", "--no-renames", "--no-color", "--format=commit %H", "HEAD", "--", path)
+            log = git(self.path, "log", *how, "--raw", "--no-abbrev", "--no-renames", "--diff-filter=D", "--format=commit %H",
+                      "HEAD", "--", path)
+        except (subprocess.CalledProcessError, OSError):
+            return {}
+        out, commit = {}, None
+        for line in log.splitlines():
+            if line.startswith("commit "):
+                commit = line[len("commit "):]
+            elif line.startswith(":") and commit:
+                meta, _, name = line.partition("\t")
+                out.setdefault(name.rsplit("/", 1)[-1], (commit, meta.split()[2]))
+        return out
+
+    def _removed_lines(self, path, how):
+        """{record id: where} of every record line HEAD's history removed from `path`, read as `how` says (REMOVALS), the
+        newest removal of each."""
+        try:
+            log = git(self.path, "log", *how, "-p", "--no-renames", "--no-color", "--format=commit %H", "HEAD", "--", path)
         except (subprocess.CalledProcessError, OSError):
             return {}
         out, commit = {}, None
