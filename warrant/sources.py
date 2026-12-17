@@ -23,7 +23,7 @@ from pathlib import Path
 from . import jcs as C
 from . import shapes as S
 from . import subscriptions as SUB
-from .store import Snapshot, read_inside
+from .store import Refused, Snapshot, read_inside
 
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}\Z")
 REF = re.compile(r"refs/(heads|warrant)/[A-Za-z0-9._/-]{1,200}\Z")
@@ -93,6 +93,8 @@ def _actor(line):
 
 
 def _blobs(root, commit):
+    """{name: bytes} of the blobs in `commit`'s store. Refused when one is not named by its hash: whoever pushes the ref
+    writes the file, and other bytes in place of a migration map would say which unsigned records count."""
     try:
         rows = _git(root, "ls-tree", "-z", f"{commit}:{BLOBS.rstrip('/')}").decode().split("\0")
     except subprocess.CalledProcessError:
@@ -102,12 +104,15 @@ def _blobs(root, commit):
         kind, obj = meta.split()[1:3]
         if S.hex64(name) and kind == "blob":
             out[name] = _git(root, "cat-file", "blob", obj)
+    bad = [h for h, b in out.items() if C.digest(b) != h]
+    if bad:
+        raise Refused(f"it holds blobs not named by their hash: {', '.join(h[:12] for h in sorted(bad)[:3])}")
     return out
 
 
 def read(root, source):
     """(commit, [raw lines by its actors], {blob: bytes}, left out) of one source at its ref in the clone at `root`;
-    commit None when the ref is not here."""
+    commit None when the ref is not here. Refused when its store holds a blob not named by its hash."""
     commit = _commit(root, source["ref"])
     if commit is None:
         return None, [], {}, 0
@@ -178,7 +183,8 @@ def with_sources(root, snap, doc, *, trust=None, profile=None):
     records by its actors and its blobs, one snapshot in canonical order; and per source {name, ref, commit, records,
     left_out} (commit None: the ref is not in this clone). When `trust` and `profile` are passed, ELIGIBLE `store@1`
     records in `snap` itself (never from any loaded source) are read beside `sources.json`; one that names an identity
-    adds nothing when the ref holds another store, and its row says `why`."""
+    adds nothing when the ref holds another store, and none does that holds a blob not named by its hash: its row says
+    `why`."""
     srcs = declared(doc) if trust is None or profile is None else all_declared(snap, doc, trust, profile)
     info = [{"name": s["name"], "ref": None, "commit": None, "records": 0, "left_out": 0, "why": s["why"]} for s in srcs if not s["ref"]]
     srcs = [s for s in srcs if s["ref"]]
@@ -186,8 +192,11 @@ def with_sources(root, snap, doc, *, trust=None, profile=None):
         return snap, info
     lines, blobs = set(snap.raw), dict(snap.blobs)
     for s in srcs:
-        commit, got, b, left = read(root, s)
-        why = _other(root, s, commit)                       # of the commit just read: the ref may move in between
+        try:
+            commit, got, b, left = read(root, s)
+            why = _other(root, s, commit)                       # of the commit just read: the ref may move in between
+        except Refused as e:
+            commit, why = _commit(root, s["ref"]), str(e)
         if why:
             info.append({"name": s["name"], "ref": s["ref"], "commit": commit, "records": 0, "left_out": 0, "why": why})
             continue

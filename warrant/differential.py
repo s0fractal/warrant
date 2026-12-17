@@ -31,7 +31,7 @@ from pathlib import Path
 from . import engine as E
 from . import jcs as C
 from . import sources
-from .store import Store, dot_of, read_inside
+from .store import Refused, Store, dot_of, read_inside
 
 FORMAT = "differential/1"
 IDENTITY = ("assessment", "code")            # what names the engine, not what it found
@@ -149,7 +149,7 @@ def rewritten(root, ref):
     this checkout's store does not. The store is the repository's as it is read: its own records with those its
     declared sources hold by their actors (warrant/sources.py), so a record moved to a source (the claims checker's
     acceptances, 2026-11-18) is kept, not gone (Codex on the 3.0.0a9 closure, 40e9bfb0). A source whose ref this
-    clone lacks is named unavailable, never read as empty. A blob is kept only by a copy, here or in a source, whose
+    clone lacks, or whose store holds a blob not named by its hash, is named unavailable, never read as empty. A blob is kept only by a copy, here or in a source, whose
     bytes are the tag's: a file of its name with other bytes is lost history too (Codex a38145f2 on the 3.0.0a9
     closure)."""
     dot = dot_of(root)
@@ -163,7 +163,10 @@ def rewritten(root, ref):
                 copies.setdefault(p.name, []).append(p.read_bytes())
     unavailable = []
     for src in sources.declared(sources.config_doc(root)):
-        commit, lines, held, _ = sources.read(root, src)
+        try:
+            commit, lines, held, _ = sources.read(root, src)
+        except Refused:
+            commit, lines, held = None, [], {}
         if commit is None:
             unavailable.append(src["name"])
         now |= {x.rstrip(b"\n") for x in lines}

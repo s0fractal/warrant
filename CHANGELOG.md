@@ -7,9 +7,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 ## 3.0.0a12 — what an address serves is held to what its publisher signed
 
 Read first. Upgrade if you read a store by its address (`warrant-agent rely`, `warrant_remote`): up to 3.0.0a11 whoever serves
-it, or stands in for it, could change the answer in the first two ways below, and the last two left out what stood against a record.
+it, or stands in for it, could change the answer in the first and third ways below; the second concerns every store with sources and
+a migrator, in a clone too; the last two left out what stood against a record.
 - **A migration map read from an address is held to its name.** `remote`, `rely` and the anchor reader took the bytes as served,
   so whoever serves a store that has a migrator could have an unsigned record count in anyone's name. Altered bytes are refused.
+- **So is a blob in a source's Git ref.** Whoever pushes that ref could put other bytes in place of the store's own migration map, in
+  a clone as well, and have an unsigned record of the source's actors count. Such a source is not read, and `status` says why.
 - **`warrant-agent rely` and `remote` hold the rules file to the publisher's signed records.** A server could add a key to
   `.warrant/v3.json` and have its own acceptances read `RELY` under the store's unchanged identity. Served rules that are not
   the last `rules@1` version now read `DO NOT RELY`. `--identity ID` (MCP `identity`) holds a later read to the same store.
