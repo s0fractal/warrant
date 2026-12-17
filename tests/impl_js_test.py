@@ -1018,7 +1018,7 @@ def main():
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
     if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
-        return run_sections([vectors_check_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases, browser_envelope_cases])
+        return run_sections([vectors_check_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_envelope_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -1041,6 +1041,7 @@ def main():
     browser_pins_vector_cases()
     js_pins_vector_cases()
     browser_identity_cases()
+    browser_rules_file_cases()
     frame_parity_cases()
     if a.limits:
         limit_cases(tally)
@@ -2015,6 +2016,83 @@ def js_pins_vector_cases():
 
 
 # ---------------------------------------------------------------- J24: a store's identity (obligation ec6d1ebe)
+def browser_rules_file_cases():
+    """The browser's reader holds the rules file it is served to the store's signed rules@1 records as warrant/rules.py does."""
+    from warrant import gate as GT
+    from warrant import records as R
+    from warrant import rules as RU
+    from world import KEYS
+
+    def store(name, bodies, served=None):
+        """A store whose rules@1 lineage is `bodies` [(lineage index or None, actor, key, change of the first body)]."""
+        r = Repo()
+        r.put("alice", "schema", GT.RULES_SCHEMA)
+        base, ids = json.loads((r.dot / "v3.json").read_text()), []
+        docs = []
+        for after, who, key, change in bodies:
+            doc = json.loads(json.dumps(base))
+            change(doc)
+            docs.append(doc)
+            rec = R.record("entity", who, r.t, dict(doc, state="in force"), GT.RULES, None if after is None else ids[after], [], None)
+            r.t += 1
+            i, line = R.line(rec, KEYS[key])
+            r.store.add_lines([line])
+            ids.append(i)
+        if served is not None:
+            doc = docs[served] if isinstance(served, int) else json.loads(json.dumps(docs[-1]))
+            if callable(served):
+                served(doc)
+            (r.dot / "v3.json").write_text(json.dumps(doc))
+        return name, r
+
+    def same(d):
+        return None
+
+    def rekey(d):                                    # bob's key is replaced by dave's
+        d["trust"]["keys"]["bob"] = [KEYS["dave"].public]
+
+    def more(d):
+        rekey(d)
+        d["trust"]["keys"]["carol"] = sorted([KEYS["carol"].public, "cd" * 32])
+
+    def odd(d):
+        d["profile"] = []
+    g = (None, "bob", "bob", same)
+    stores = dict([
+        store("none", []), store("one", [g], 0), store("file changed", [g], more), store("a float in it", [g], lambda d: d.update(x=1.5)),
+        store("two versions", [g, (0, "bob", "bob", rekey)], 1), store("older", [g, (0, "bob", "bob", rekey)], 0),
+        store("by the key taken out", [g, (0, "bob", "bob", rekey), (1, "bob", "bob", more)], 1),
+        store("by the new key", [g, (0, "bob", "bob", rekey), (1, "bob", "dave", more)], 2),
+        store("by no pr/acceptor", [g, (0, "alice", "alice", rekey)], 0), store("fork", [g, (0, "bob", "bob", rekey), (0, "bob", "bob", more)], 0),
+        store("two geneses", [g, (None, "bob", "bob", lambda d: d.update(repository="o/n"))], 0), store("genesis signed by a stranger", [(None, "bob", "eve", same)], 0),
+        store("a profile of no roles", [(None, "bob", "bob", odd), (0, "bob", "bob", same)], 1)])
+    py = {k: RU.of(r.dot, r.store.snapshot()) for k, r in stores.items()}
+    js, servers = {}, []
+    try:
+        for k, r in stores.items():
+            srv, base = _serve(r.root)
+            servers.append(srv)
+            js[k] = _js_eval(base, "return R.summary(r).ruled;")
+            if k == "one":
+                url = base
+            if k == "file changed":
+                beside = base
+        foreign = _js_eval(url, "const p = await R.read({ ...store, own: store.own.filter((l) => !new TextDecoder().decode(l).includes('in force')),"
+                                " sources: [{}] }, R.receiver(store.doc, null), b, src); return p.ruled.state;")
+        others = _js_eval(url, "return R.summary(r).others.stores.map((x) => x.ruled ?? null);", [beside, url])
+    finally:
+        for srv in servers:
+            srv.shutdown()
+    states = {k: x["state"] for k, x in py.items()}
+    check("J29 the browser's reader says of the rules file what warrant/rules.py says, to the word, in every state: none recorded, current, "
+          "older, changed, forked, two geneses, versions signed by a key taken out or by no pr/acceptor",
+          js == py and set(states.values()) == {"UNRECORDED", "CURRENT", "OLDER", "OTHER", "FORK", "TWO"}
+          and states["by the key taken out"] == states["by the new key"] == "CURRENT" and py["by the new key"]["number"] == 3,
+          {k: (py[k], js.get(k)) for k in py if js.get(k) != py[k]} or states)
+    check("J29 a rules record only a source holds is not the store's own; a store read beside the main one carries why its file is refused",
+          foreign == "UNRECORDED" and others == [py["file changed"]["why"], None], (foreign, others))
+
+
 def browser_identity_cases():
     """The browser's reader names a store as warrant/graph.py identity does: the root of its one rules@1 lineage when the
     root carries a signature under a key its own body binds to its author; a store with none, with two, or with a copy
@@ -3483,8 +3561,8 @@ def _watch_golden(reader):
         w = {k: v for k, v in (out.get("watch") or {}).items() if k != "toward"}
         # `code` and `assessment` name the runtime (impl-js codeIdentity: the node and OpenSSL versions), not what was
         # read: a digest over them holds on one machine only (CI's node is not a developer's)
-        s = {k: v for k, v in (out.get("summary") or {}).items() if k not in ("cited", "identity", "code", "assessment")}
-        if isinstance(s.get("others"), dict):          # each other store's identity is J24's, added after the digests
+        s = {k: v for k, v in (out.get("summary") or {}).items() if k not in ("cited", "identity", "ruled", "code", "assessment")}
+        if isinstance(s.get("others"), dict):          # each other store's identity is J24's (`ruled` J29's), added after the digests
             s["others"] = dict(s["others"], stores=[{k: v for k, v in x.items() if k != "identity"} for x in s["others"]["stores"]])
         outs.append([rc, w, s])
     try:

@@ -224,7 +224,7 @@ export async function fetchStore(base, backend, { full = false, fetcher = global
     if (hashes[k] !== wanted[k]) throw new Refused(`the transport altered blob ${wanted[k]}: its bytes do not hash to its name`);
     blobs.set(wanted[k], got[k]);
   }
-  return { lines, blobs, doc, missing, mode: full ? "full" : "quick", asked: wanted.length, base: root, sources };
+  return { lines, own, blobs, doc, missing, mode: full ? "full" : "quick", asked: wanted.length, base: root, sources };
 }
 
 // The receiver's rules: the reader's own {trust, profile} when given, else the publisher's own (its v3.json).
@@ -245,7 +245,8 @@ export async function read(store, rules, backend, source) {
   const recs = new Map();
   for (const [id, envs] of prep.snap.lines) recs.set(id, envs[0].record);
   const identity = await storeIdentity(rep, prep.snap.lines, backend);
-  return { rep, recs, store, identity, whose: rules.whose, rules: { trust: rules.trust, profile: rules.profile } };
+  const ruled = await storedRules(prep.snap.lines, store, backend);
+  return { rep, recs, store, identity, ruled, whose: rules.whose, rules: { trust: rules.trust, profile: rules.profile } };
 }
 
 // A store's identity, as warrant/graph.py identity gives it (docs/V3.md §14, obligation ec6d1ebe): the root of its one
@@ -257,16 +258,64 @@ export async function storeIdentity(rep, lines, backend) {
     return { identity: null, why: roots.length ? `${roots.length} ${RULES} lineages: the store names its rules by none`
                                               : `no ${RULES} genesis: the store is named only by where it is read` };
   }
-  const root = roots[0], signed = new Uint8Array([...new TextEncoder().encode(SIG_DOMAIN), ...hexToBytes(root)]);
+  const root = roots[0], signed = idSigned(root);
   for (const env of lines.get(root) ?? []) {
     if (await selfSigned(env, signed, backend)) return { identity: root, by: RULES };
   }
   return { identity: null, why: `the ${RULES} genesis ${root.slice(0, 12)} is signed by no key its body binds to its author: a copy re-signed elsewhere names no store` };
 }
 
-// Whether envelope `env` is signed (over `signed`) by a key its record's own body binds to its actor (trust.keys).
-async function selfSigned(env, signed, backend) {
-  const rec = env?.record ?? {}, sig = env?.sig, trust = rec.body?.trust;
+const idSigned = (i) => new Uint8Array([...new TextEncoder().encode(SIG_DOMAIN), ...hexToBytes(i)]);
+const isRules = (r) => r?.kind === "entity" && r.schema === RULES && isPlain(r.body) && r.body.state === "in force";
+
+// Whether the store's .warrant/v3.json, as it was served, is what its own rules@1 records lead to: warrant/rules.py
+// `rules`, the same answer {state, identity, version, number, why} (impl_js_test J29). The file is signed by nobody, so
+// whoever serves it can add a key to it; the records are followed from the genesis, each version signed under the keys
+// and the pr/acceptor role of the version before it, and nothing is read under the file. `lines` the snapshot's
+// {id: [envelope]}; `store.own` the store's own lines, where others' were read beside them.
+export async function storedRules(lines, store, backend) {
+  let ids = [...lines].filter(([, envs]) => isRules(envs[0]?.record)).map(([i]) => i);
+  if (ids.length && store.own && store.sources?.length) {
+    const dec = new TextDecoder(), own = new Set();
+    for (const l of store.own) {
+      try { own.add(await backend.sha256(canon(JSON.parse(dec.decode(l)).record))); } catch { /* no record: no version */ } // NOSONAR S9382
+    }
+    ids = ids.filter((i) => own.has(i));
+  }
+  ids.sort(utf16);
+  const rec = (i) => lines.get(i)[0].record;
+  const signedUnder = async (i, body) => {
+    for (const env of lines.get(i)) if (await selfSigned(env, idSigned(i), backend, body)) return true; // NOSONAR S9382
+    return false;
+  };
+  const keep = async (xs, body) => { const ok = await Promise.all(xs.map((i) => signedUnder(i, body))); return xs.filter((_, k) => ok[k]); };
+  const roots = await keep(ids.filter((i) => (rec(i).lineage ?? null) === null));
+  const out = (state, path = [], why = null) => ({ state, identity: roots.length === 1 ? roots[0] : null, version: path.at(-1) ?? null, number: path.length, why });
+  if (!roots.length) return out("UNRECORDED");
+  if (roots.length > 1) return out("TWO", [], `the store holds ${roots.length} ${RULES} geneses: its rules are one lineage`);
+  const path = [roots[0]];
+  for (;;) {
+    const last = rec(path.at(-1)).body, roles = isPlain(last.profile) ? last.profile.roles : null;
+    const held = isPlain(roles) && Array.isArray(roles["pr/acceptor"]) ? roles["pr/acceptor"] : [];
+    const after = await keep(ids.filter((i) => rec(i).lineage === path.at(-1) && held.includes(rec(i).actor)), last); // NOSONAR S9382
+    if (after.length > 1) return out("FORK", path, `${after.length} versions of the publisher's rules follow ${path.at(-1).slice(0, 12)}`);
+    if (!after.length) break;
+    path.push(after[0]);
+  }
+  const text = (x) => { try { return new TextDecoder().decode(canon(x)); } catch { return null; } };
+  const file = text(store.doc), same = path.filter((i) => { const { state: _, ...body } = rec(i).body; return file !== null && text(body) === file; });
+  const tip = path.at(-1), n = path.length;
+  if (same.includes(tip)) return out("CURRENT", path);
+  if (same.length) {
+    return out("OLDER", path, `the rules served (.warrant/v3.json) are version ${path.indexOf(same.at(-1)) + 1} of the publisher's own, whose records name version ${n}, ${tip.slice(0, 12)}`);
+  }
+  return out("OTHER", path, `the rules served (.warrant/v3.json) are not the ones the publisher's signed records name (version ${n}, ${tip.slice(0, 12)}): the file was changed by someone who did not sign`);
+}
+
+// Whether envelope `env` is signed (over `signed`) by a key that `body`, its record's own unless given, binds to its
+// actor (trust.keys).
+async function selfSigned(env, signed, backend, body = undefined) {
+  const rec = env?.record ?? {}, sig = env?.sig, trust = (body ?? rec.body)?.trust;
   const keys = isPlain(trust) && isPlain(trust.keys) && Object.hasOwn(trust.keys, rec.actor) ? trust.keys[rec.actor] : null;
   if (!isPlain(sig) || !Array.isArray(keys)) return false;
   for (const k of keys.filter((x) => typeof x === "string" && hex64(x))) {
@@ -476,7 +525,7 @@ export async function readOthers(addresses, backend, source, { fetcher = globalT
       const store = await fetchStore(address, backend, { fetcher });
       const r = await read(store, receiver(store.doc, null), backend, source);
       return { address, name: typeof store.doc.repository === "string" ? store.doc.repository : address, identity: r.identity.identity,
-               doc: store.doc, r, why: null };
+               ruled: r.ruled.why, doc: store.doc, r, why: null };
     } catch (e) {
       return { address, name: address, identity: null, r: null, why: String(e?.message ?? e) };
     }
@@ -699,6 +748,7 @@ export function summary(r) {
   return {
     repository: typeof store.doc.repository === "string" ? store.doc.repository : null,
     identity: r.identity ?? null,                               // warrant status's: the root of its one self-signed rules@1 lineage
+    ruled: r.ruled ?? null,                                     // warrant status's `rules`: is the file served the one its records name
     root: store.mode === "full" ? rep.snapshot : null,          // the store's root only when every named blob was read
     assessment: rep.assessment, code: rep.code, as_of: rep.as_of, rules: r.whose,
     records: r.recs.size, signed: rep.basis.SIGNED, migrated: rep.basis.MIGRATED,
@@ -730,7 +780,7 @@ function othersSummary(r) {
   const { voices, left } = outside(r);
   const n = [...voices.values()].reduce((k, xs) => k + xs.length, 0);
   return { stores: r.others.map((o) => ({ address: o.address, name: o.name, identity: o.identity ?? null, read: o.r !== null, why: o.why,
-                                           records: o.r ? o.r.recs.size : null, rules: o.r ? "its own" : null })),
+                                           records: o.r ? o.r.recs.size : null, rules: o.r ? "its own" : null, ...(o.ruled ? { ruled: o.ruled } : {}) })),
            voices: n, counted: 0, left_out: [...left.values()].reduce((k, x) => k + x, 0),
            lineages: Object.keys(r.rep.lineages).filter((L) => outsideOf(r, L).voices.length).length };
 }

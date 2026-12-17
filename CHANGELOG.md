@@ -14,6 +14,7 @@ New:
 - **`warrant-agent rely` and `remote` hold the rules file to the publisher's signed records.** A server could add a key to
   `.warrant/v3.json` and have its own acceptances read `RELY` under the store's unchanged identity. Served rules that are not
   the last `rules@1` version now read `DO NOT RELY`. `--identity ID` (MCP `identity`) holds a later read to the same store.
+  The browser reader warns above what it shows; `status`, `across`, `resolve` and Home name a checkout whose file differs.
 
 Fixed:
 - **The gate's revert of a vetoed merge** takes the merge's lines out of a file only where the merge put them. An equal line

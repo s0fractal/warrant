@@ -28,6 +28,7 @@ import sys
 
 from . import engine as E
 from . import home as H
+from . import rules as RU
 from . import jcs as C
 from . import records as R
 from . import shapes as S
@@ -95,6 +96,8 @@ class Place:
             self.identity = H.identity_of(store_path, trust, profile, snap=self.snap)
         except Exception:                # NOSONAR S112: a store its own rules cannot assess has no identity, and still resolves
             self.identity = None
+        ruled = RU.of(H.dot_of(self.path), self.snap)
+        self.rules = ruled["why"] if ruled else None            # said, and deciding nothing: resolve asks where bytes are
         self.records = {i: envs[0]["record"] for i, envs in self.snap.lines.items()}
         try:
             rows = git(self.path, "for-each-ref", "--format=%(objectname) %(refname)", "refs/vars/heads").splitlines()
@@ -297,7 +300,8 @@ def answer(doc, ids=None, store_root=None):
                      "unavailable": unavailable})
     lens = C.doc_id({"code": E.code_identity(), "query": {"ids": sorted(set(ids or []))}})
     return {"warrant": FORMAT, "completeness": "UNATTESTED", "untrusted": True, "root": root, "lens": lens,
-            "stores": [p.name for p in ps], "identities": {p.name: p.identity for p in ps}, "unavailable": unavailable,
+            "stores": [p.name for p in ps], "identities": {p.name: p.identity for p in ps},
+            **({"rules": {p.name: p.rules for p in ps if p.rules}} if any(p.rules for p in ps) else {}), "unavailable": unavailable,
             "counts": counts, "rows": rows}
 
 
@@ -323,7 +327,8 @@ def run(argv=None):
         print(json.dumps(out, indent=1, sort_keys=True))
     else:
         for name, ident in out["identities"].items():
-            print(f"store {name}: " + (f"identity {ident[:12]}" if ident else "no identity (named by where it is read)"))
+            print(f"store {name}: " + (f"identity {ident[:12]}" if ident else "no identity (named by where it is read)")
+                  + (f"; {out['rules'][name]}" if name in out.get("rules", {}) else ""))
         print("cited ids: " + " · ".join(f"{s} {n}" for s, n in out["counts"].items()))
         for r in out["rows"]:
             extra = (f" · {r['schema']}" if r.get("schema") else "") + (f" · {r['where']}" if r["where"] else "")

@@ -297,7 +297,10 @@ def listing(doc, store_root=None):
     """One row per registered repository: where it is, the repository its v3.json names, its store's identity (the root
     of its one self-signed rules@1 lineage, or None), how many record lines its store holds, and its signer with whether
     that repository's trust binds the identity's key to it. Rows of one identity name each other under `same`: one
-    store registered at two places, whatever each calls itself (obligation ec6d1ebe)."""
+    store registered at two places, whatever each calls itself (obligation ec6d1ebe). `rules`: why its v3.json is not
+    the file its own signed rules@1 records name (warrant.rules), only when it is not."""
+    from . import rules as RU                               # late: the graph and the store read no Home
+    from .store import Store
     doc, subs = with_store(doc, store_root)
     rows = []
     for name, r in sorted(doc["repositories"].items()):
@@ -308,7 +311,10 @@ def listing(doc, store_root=None):
             f = dot_of(p) / "records.jsonl"
             row.update(repository=repository, records=sum(1 for _ in f.open("rb")) if f.is_file() else 0,
                        bound=None if not r.get("signer") else doc["identities"][r["signer"]]["public"] in trust["keys"].get(r["signer"], []))
-            row["identity"] = identity_of(store_of(doc, name), trust, profile)
+            snap = Store(store_of(doc, name)).snapshot()
+            row["identity"] = identity_of(store_of(doc, name), trust, profile, snap=snap)
+            ruled = RU.of(dot_of(p), snap)
+            row.update({"rules": ruled["why"]} if ruled and ruled["why"] else {})
             if row["identity"] in subs:
                 row["roles"] = list(subs[row["identity"]]["roles"])
         except (OSError, ValueError) as e:

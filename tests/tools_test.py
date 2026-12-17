@@ -3038,6 +3038,26 @@ def resolve_cases():
           and rows["again"].get("same") == ["a"] and rows["b"].get("identity") is None and "same" not in rows["b"],
           (ids, rows))
     from warrant import across as AC
+    from warrant import cli as CLI
+    good, changed = (a.dot / "v3.json").read_bytes(), json.loads((a.dot / "v3.json").read_text())
+
+    def said():
+        row = {x["name"]: x.get("rules") for x in H.listing(twice)}
+        heads = {x.name: x.header().get("rules") for x in AC.home_readings(twice)}
+        st = cli(a.root, "status")[1]
+        return row, heads, next((ln for ln in st.splitlines() if ln.startswith("rules")), st), CLI.render_home(
+            {"home": "-", "identities": [], "repositories": H.listing(twice)}), RS.answer(twice, [nowhere]).get("rules")
+    before = said()
+    changed["trust"]["keys"]["bob"].append("ab" * 32)                 # a clone whose rules file someone changed
+    (a.dot / "v3.json").write_text(json.dumps(changed))
+    after = said()
+    (a.dot / "v3.json").write_bytes(good)
+    why = after[0]["a"] or ""
+    check("RV3b a checkout whose .warrant/v3.json is not the version its signed records name is said so by Home, by resolve, by across in the "
+          "store's header and by status; one whose file is that version, or that records none, is not",
+          set(before[0].values()) == set(before[1].values()) == {None} and "version 1" in before[2] and "did not sign" not in before[3]
+          and "did not sign" in why and after[0]["again"] == why and after[0]["b"] is None and why in after[1].values()
+          and "OTHER" in after[2] and why in after[3] and before[4] is None and after[4] == {"a": why, "again": why}, (before, after))
     once = H.add_repository(H.add_repository(H.empty(), str(a.root), "a"), str(b.root), "b")
     c1, c2 = RS.answer(once)["counts"], RS.answer(twice)["counts"]
     renamed = H.add_repository(H.add_repository(H.empty(), str(a.root), "zz"), str(b.root), "b")
