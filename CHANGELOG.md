@@ -15,6 +15,12 @@ Fixed:
   that a later change wrote elsewhere was taken for the merge's and removed; such a file is now named as a conflict.
 - **`warrant roadmap reconcile`** lists as IDLE an open obligation whose pull requests are all merged before its last version,
   or left untouched as long as it. Any pull request that ever served it kept it off the list.
+  It reads what is in force, not the last version filed: a closure nobody accepted no longer hides its obligation, and one that
+  a counted challenge holds is listed at once (ANSWER).
+- **The agent's `next`** names the acceptance that changes the most. It ranked by what cites each and assessed the first few, so
+  it could miss that one; `complete` says whether the order is settled.
+- **The agent's `remote`** counts GitHub's answer naming a source's commit against `store_bytes`, and asks for the id alone. A
+  source that serves no records is named as not read, where it ended the whole read.
 - **`warrant roadmap check`** fails on a release of an `obligation@2` that no actor of another model family accepted, when
   `.warrant/merge.json` declares `actor_families`. The schema alone asks only for another actor.
 

@@ -1957,6 +1957,40 @@ def reconcile_cases():
     wide = [x["id"] for x in RM.reconcile(RP.Repo(r.root).report(), now, days=40) if x["kind"] in ("UNPLANNED", "IDLE")]
     check("P06c a done obligation whose acceptance went stale is listed STALE; a wider window takes in the older merge and "
           "lets the older obligation count as recent", stale == [done] and wide == [old, unplanned], (stale, wide))
+    # P06j (Codex 57d2f813, 2026-12-17): a closure nobody accepted read as completion, and hid what is still open
+    p = Repo()
+    p.put("alice", "schema", RM.OBLIGATION2_SCHEMA)
+    made, goal = {}, {}
+    for n, (schema, state, who, extra) in enumerate([("obligation@1", "done", "alice", {"evidence": []}),
+                                                     ("obligation@2", "released", "dave", {"residual": ["later"]})]):
+        goal[state] = p.entity("alice", "goal@1", {"state": "open", "key": f"G{n}", "text": "t"})
+        body = {"state": "open", "statement": f"still open, {state}", "answers": goal[state], "serves": []}
+        made[state] = p.put("alice", "entity", body, schema=schema, refs=[goal[state]])
+        made[state, "v"] = p.put(who, "entity", dict(body, state=state, statement="as if it were over", **extra), schema=schema,
+                                 lineage=made[state], refs=[goal[state]], guard=RM.OBLIGATION2_SCHEMA["states"][state])
+        p.t += 60
+        p.attest("alice", p.entity("alice", "pr-head@1", {"state": "open", "pr": n, "title": "t", "serves": [made[state]]}), verdict="merged")
+    look = lambda days: RM.reconcile(RP.Repo(p.root).report(), p.t + days * day)  # noqa: E731
+    soon, late = look(1), look(30)
+    _, shown = cli(p.root, "roadmap", "--root", str(p.root), "reconcile", "--now", str(p.t + 30 * day))
+    no = p.put("bob", "challenge", {"target": made["done", "v"], "statement": "not yet"}, refs=[made["done", "v"]])
+    held = [(x["kind"], x["id"], x.get("challenges")) for x in look(1)]
+    _, told = cli(p.root, "roadmap", "--root", str(p.root), "reconcile", "--now", str(p.t + day))
+    again = p.put("alice", "entity", {"state": "done", "statement": "still open, done", "answers": goal["done"], "serves": [], "evidence": []},
+                  schema="obligation@1", lineage=made["done", "v"], refs=[goal["done"]], guard=RM.OBLIGATION2_SCHEMA["states"]["done"])
+    answered = look(1)
+    check("P06k a closure a counted challenge holds is ANSWER at once, naming the challenge, until a later version answers it "
+          "(645433d7, 3fdb9069 and 5b85ebb5 stood a month with no list naming them)",
+          held == [("ANSWER", made["done"], [no])] and f"challenged by {no[:12]}]" in told and answered == [], (held, told, answered))
+    p.attest("bob", again)
+    p.attest("bob", made["released", "v"])
+    over = [(x["kind"], x["id"]) for x in look(30)]
+    check("P06j a closure or a release nobody accepted leaves its obligation open: no CLOSE asks for it again, its goal is not "
+          "GOAL, and past the window it is IDLE by the statement in force, naming the version that waits; accepted, it is over",
+          soon == [] and [(x["kind"], x["id"], x["text"], x.get("pending")) for x in late]
+          == [("IDLE", made[s], f"still open, {s}", [s, made[s, "v"]]) for s in ("done", "released")]
+          and f"[done {made['done', 'v'][:12]} waits for an acceptance]" in shown
+          and over == [("DEFERRED", made["released"]), ("GOAL", goal["done"]), ("GOAL", goal["released"])], (soon, late, shown, over))
     # P06e (found on 044f79ca, 2026-12-15): a revision saying what is still owed answers the merges before it; a later merge asks again
     close_items = lambda: [(x["id"], x["pulls"]) for x in RM.reconcile(RP.Repo(r.root).report(), r.t + day) if x["kind"] == "CLOSE"]
     r.t += 60

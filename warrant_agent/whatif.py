@@ -5,9 +5,11 @@ which one act of the agent's would change the most. Nothing is filed; the engine
          the lineages whose state or reliance would change if the store held none of `without` and the actor
          (default: the workspace's signer) had accepted each of `accept`, from now to then
   next   {workspace, actor?, limit?}
-         the versions waiting for the actor's acceptance (its frontier's `attest`), ranked first by how many lineages
-         rest on each (the graph, at once), the first `limit` (default 5) then assessed with that acceptance alone:
-         what it would change, the most first; where one act unblocks the most
+         of the versions waiting for the actor's acceptance (its frontier's `attest`), the `limit` (default 5) that
+         change the most when accepted alone, each assessed so; where one act unblocks the most. An acceptance can
+         change its own lineage and those that require it closed, transitively, and no other: one whose bound is no
+         better than the rows found is not assessed. `complete` false: the assessments ran out (64) before that, and
+         an act left out may change more
 
 An acceptance supposed here is signed by a key made for the call and bound to the actor in a copy of the trust, as
 prepare's own check makes one (api._refusals); it counts only where the actor's roles let it, under the workspace's
@@ -26,7 +28,8 @@ from warrant.store import Snapshot, _line_id
 from .errors import need
 from . import changes as CH
 
-NEXT_MAX = 12                     # candidates assessed exactly by one `next`: each is one more assessment of the store
+NEXT_MAX = 12                     # rows one `next` answers with
+NEXT_ASSESSED = 64                # candidates it assesses at most, each one more assessment of the store
 
 
 def _rows(before, after):
@@ -59,6 +62,26 @@ def _resting(rep, L):
     for x in rep["lineages"][L]["versions"]:
         out |= {G.lineage_of(rep, n["id"]) for n in G.why(rep, x)["nodes"]}
     return out - {None, L}
+
+
+def _requirers(rep, recs):
+    """{lineage: the lineages with a version that requires it closed}: the only way an acceptance reaches another lineage."""
+    out = {}
+    for L, lin in rep["lineages"].items():
+        for v in lin["versions"]:
+            for q in (recs[v]["guard"] or {}).get("requires", []):
+                out.setdefault(q, set()).add(L)
+    return out
+
+
+def _bound(users, L):
+    """The most lineages an acceptance in lineage L can change: L and every one that requires it, transitively."""
+    seen, todo = {L}, [L]
+    while todo:
+        new = users.get(todo.pop(), set()) - seen
+        seen |= new
+        todo += new
+    return len(seen)
 
 
 def _report(api, ws, snap, trust, profile):
@@ -105,15 +128,23 @@ def next_(api, cfg, req):
     snap, view, trust, profile = api._assess(ws)
     now = _report(api, ws, snap, trust, profile)
     waiting = [x["version"] for x in G.frontier(now, profile, actor, view.recs)["attest"]]
-    # first by what rests on each, transitively (the graph alone, at once); then the first `limit` assessed exactly
-    reach = {v: _resting(now, G.lineage_of(now, v)) for v in waiting}
-    order = sorted(waiting, key=lambda v: (-len(reach[v]), v))
-    at, rows = max(int(time.time()), view.as_of or 0), []
-    for v in order[:limit]:
+    # what rests on a version (the graph) is no measure of what accepting it changes, and a shortlist by it left out the
+    # act that changed the most (Codex 3fdb9069): they are taken by the most each can change, until none left can do better
+    reach, users = {v: _resting(now, G.lineage_of(now, v)) for v in waiting}, _requirers(now, view.recs)
+    best = {v: (-_bound(users, G.lineage_of(now, v)), -len(reach[v]), v) for v in waiting}
+    at, rows, complete = max(int(time.time()), view.as_of or 0), [], True
+    rank = lambda x: (-x["changes"], -x["rests_on_it"], x["version"])  # noqa: E731
+    for n, v in enumerate(sorted(waiting, key=best.get)):
+        rows.sort(key=rank)
+        if len(rows) >= limit and rank(rows[limit - 1]) < best[v]:
+            break
+        if n == NEXT_ASSESSED:
+            complete = False
+            break
         hyp, htrust = _supposed(snap, trust, actor, [v], at)
         ch = _rows(now, _report(api, ws, hyp, htrust, profile))
         rows.append({"version": v, "lineage": G.lineage_of(now, v), "rests_on_it": len(reach[v]), "changes": len(ch),
                      "lineages": [x["lineage"] for x in ch][:16]})
-    rows.sort(key=lambda x: (-x["changes"], -x["rests_on_it"], x["version"]))
-    return api._budget({**api._header(now), "actor": actor, "waiting": len(waiting), "next": rows},
+    rows.sort(key=rank)
+    return api._budget({**api._header(now), "actor": actor, "waiting": len(waiting), "complete": complete, "next": rows[:limit]},
                        ws.limits["context_bytes"])

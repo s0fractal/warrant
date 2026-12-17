@@ -70,15 +70,19 @@ def _actor(line):
 RAW = re.compile(r"https://raw\.githubusercontent\.com/([A-Za-z0-9_.-]{1,100})/([A-Za-z0-9_.-]{1,100})/")
 
 
-def source_commit(url, ref):
-    """The commit `ref` names now in the repository a raw.githubusercontent.com root serves, by GitHub's commits API;
-    None elsewhere or when GitHub names none (the source is then named as not read, never read as empty)."""
+SHA_ONLY, SHA_BYTES = "application/vnd.github.sha", 64        # GitHub answers a commit's id alone, 40 bytes
+
+
+def source_commit(url, ref, get=None):
+    """The commit `ref` names now in the repository a raw.githubusercontent.com root serves, by GitHub's commits API,
+    asked for the id alone; None elsewhere or when GitHub names none (the source is then named as not read, never read
+    as empty). `get`: a Remote's own reader, so that the answer counts against its budget (Codex 645433d7)."""
     m = RAW.match(url)
     if not m:
         return None
     try:
-        sha = C.parse(_get(f"https://api.github.com/repos/{m[1]}/{m[2]}/commits/{ref}", 1 << 20)).get("sha")
-    except (AgentError, ValueError, AttributeError):
+        sha = (get or _get)(f"https://api.github.com/repos/{m[1]}/{m[2]}/commits/{ref}", SHA_BYTES, SHA_ONLY).decode().strip()
+    except (AgentError, UnicodeDecodeError):
         return None
     return sha if S.hex_of(sha, 40) else None
 
@@ -116,9 +120,9 @@ def _checked(url, allow):
     return url
 
 
-def _get(url, limit):
+def _get(url, limit, accept=None):
     opener = urllib.request.build_opener(_NoRedirect)
-    req = urllib.request.Request(url, headers={"User-Agent": "warrant-agent remote reader"})
+    req = urllib.request.Request(url, headers={"User-Agent": "warrant-agent remote reader", **({"Accept": accept} if accept else {})})
     try:
         with opener.open(req, timeout=TIMEOUT) as r:  # NOSONAR S5332: plain HTTP only for a host the operator allows
             data = r.read(limit + 1)
@@ -139,10 +143,10 @@ class Remote:
         self.name, self.limits, self.url = url, limits, url
         self.budget = limits["store_bytes"]       # every byte read counts: receiver, records, maps, sources (Codex 86bc524b)
         self.doc = self._receiver_doc()
-        lines = [x + b"\n" for x in self._spend(_get(url + FILES[1], self.budget), "its records").split(b"\n") if x]
+        lines = [x + b"\n" for x in self._read(url + FILES[1], "its records").split(b"\n") if x]
         blobs = {}
         for h in _maps(lines):                    # a migration's map: its records count only with it (as site/ reads it)
-            blobs[h] = self._spend(_get(f"{url}.warrant/blobs/{h}", self.budget), "the migration maps")
+            blobs[h] = self._read(f"{url}.warrant/blobs/{h}", "the migration maps")
         try:
             self.snap = Snapshot(lines, blobs)
         except ValueError as e:                  # store.Refused included
@@ -158,24 +162,31 @@ class Remote:
 
     def _receiver_doc(self):
         try:
-            doc = C.parse(self._spend(_get(self.url + FILES[0], min(1 << 20, self.budget)), "its receiver"))
+            doc = C.parse(self._read(self.url + FILES[0], "its receiver", 1 << 20))
         except ValueError:
             doc = None
         if not (isinstance(doc, dict) and isinstance(doc.get("trust"), dict) and isinstance(doc.get("profile"), dict)):
             raise AgentError("BAD_REQUEST", f"{self.url}{FILES[0]} is no repository's receiver")
         return doc
 
-    def _spend(self, data, what):
+    def _read(self, url, what, cap=None, accept=None):
+        """The bytes at `url`, at most `cap` of them, taken from the budget, also when it holds more and they are dropped."""
+        limit = self.budget if cap is None else min(cap, self.budget)
+        need(self.budget > 0, "RESOURCE_LIMIT", f"{self.url}: with {what} it is larger than this server reads")
+        try:
+            data = _get(url, limit, accept)
+        except AgentError as e:
+            if e.code == "RESOURCE_LIMIT":
+                self.budget -= limit
+            raise
         self.budget -= len(data)
-        need(self.budget >= 0, "RESOURCE_LIMIT", f"{self.url}: with {what} it is larger than this server reads")
         return data
 
     def _declared(self):
         """The sources its .warrant/sources.json declares; none when it has none; a declaration that cannot be read is
         named under sources_not_read."""
         try:
-            return SRC.declared(C.parse(self._spend(_get(self.url + ".warrant/sources.json", min(1 << 16, self.budget)),
-                                                       "its sources declaration")))
+            return SRC.declared(C.parse(self._read(self.url + ".warrant/sources.json", "its sources declaration", 1 << 16)))
         except AgentError as e:
             if e.code != "NOT_FOUND":
                 self.sources_not_read.append("(sources.json not read)")
@@ -185,12 +196,18 @@ class Remote:
 
     def _source(self, x):
         """The lines of source `x` by its actors, read at the commit its ref names, or none (and it is named unread)."""
-        commit = source_commit(self.url, x["ref"])
+        commit = source_commit(self.url, x["ref"], lambda url, cap, accept: self._read(url, "its sources' commits", cap, accept))
         base = source_base(self.url, commit) if commit else None
         if base is None:
             self.sources_not_read.append(x["name"])
             return set()
-        got = [ln + b"\n" for ln in self._spend(_get(base + FILES[1], self.budget), "its sources").split(b"\n") if ln]
+        try:
+            got = [ln + b"\n" for ln in self._read(base + FILES[1], "its sources").split(b"\n") if ln]
+        except AgentError as e:
+            if e.code == "RESOURCE_LIMIT":
+                raise
+            self.sources_not_read.append(x["name"])          # no records there: named, and the rest is still read
+            return set()
         mine = [ln for ln in got if _actor(ln) in x["actors"]]
         self.sources.append({"name": x["name"], "ref": x["ref"], "commit": commit, "records": len(mine),
                              "left_out": len(got) - len(mine)})
@@ -204,7 +221,7 @@ class Remote:
         if h in self.snap.blobs:
             return self.snap.blobs[h]
         try:
-            data = self._spend(_get(f"{self.url}.warrant/blobs/{h}", self.budget), "its blobs")
+            data = self._read(f"{self.url}.warrant/blobs/{h}", "its blobs")
         except AgentError as e:
             if e.code == "RESOURCE_LIMIT":
                 raise
