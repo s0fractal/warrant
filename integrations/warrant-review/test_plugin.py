@@ -196,11 +196,13 @@ def due_json(head, pr=7):
 class Codex:
     """A fake `codex exec`: records each command, exits `code`, and may leave a file in its worktree."""
 
-    def __init__(self, code=0, dirty=False):
-        self.calls, self.code, self.dirty = [], code, dirty
+    def __init__(self, code=0, dirty=False, says=b""):
+        self.calls, self.code, self.dirty, self.says = [], code, dirty, says
 
     def __call__(self, cmd, **kw):
         self.calls.append(cmd)
+        if self.says:
+            kw["stdout"].write(self.says)
         if self.dirty:
             (Path(cmd[cmd.index("-C") + 1]) / "left.txt").write_text("x")
         return subprocess.CompletedProcess(cmd, self.code)
@@ -259,6 +261,43 @@ def wakes():
           and "gave up" in f.report(b, held=False),
           "a wake that exited non-zero is retried after a doubling backoff, three attempts in all, then given up; the "
           "listing says so", states)
+
+    at = "ERROR: You\u2019ve hit your usage limit. Upgrade to Pro, or try again at 4:00 AM.\n".encode()
+    agent = Codex(code=1, says=b"hook: UserPromptSubmit Completed\n" + at * 2)
+    r = WAKER.Waker(entry(home, base / "trees"), replayers=base / "no-seeds", codex="/bin/codex", run=agent, clock=lambda: now[0])
+    c, d = due_json(heads[0], pr=10), due_json(heads[1], pr=11)
+
+    def memo(x):
+        p = home / "wakes" / f"{x['pr']}-{x['head']}.json"
+        return json.loads(p.read_text()) if p.is_file() else {"attempts": []}      # none: the head was not asked for
+    lines = [r.wake(c)[1], r.wake(c)[1], r.wake(d)[1]]
+    once = len(agent.calls)
+    for _ in range(2 * WAKER.MAX_TRIES):
+        now[0] += WAKER.LIMIT_WAIT + 1
+        lines.append(r.wake(c)[1])
+    asked, limited = len(agent.calls), memo(c)
+    now[0] += WAKER.LIMIT_WAIT + 1
+    agent.code, agent.says = 0, b"done\n"
+    lines += [r.wake(c)[1], r.wake(d)[1]]
+    check("C18", once == 1 and asked == 1 + 2 * WAKER.MAX_TRIES and limited["attempts"] == [] and len(limited["limited"]) == asked
+          and all("usage limit" in x and "asked again after" in x for x in lines[:-2])
+          and all(x.startswith("woken, codex exited 0") for x in lines[-2:]) and len(memo(c)["attempts"]) == 1,
+          "a run that ended at the reviewer's usage limit is no attempt: it is never given up over, the reviewer is asked "
+          "once an hour in the whole repository, not once per head, and the head is reviewed when the limit is over", lines)
+    # the line counts only as the last one of this run's own output, and only when the run failed and left no work
+    others = [Codex(code=1, says=at + b"ERROR: stream disconnected\n"), Codex(code=1, says=b"quoted: " + at),
+              Codex(code=0, says=at), Codex(code=1, says=at, dirty=True)]
+    got = []
+    for n, agent in enumerate(others, 12):
+        x = due_json(heads[0], pr=n)
+        WAKER.Waker(entry(home, base / "trees"), replayers=base / "no-seeds", codex="/bin/codex", run=agent, clock=lambda: now[0]).wake(x)
+        got.append([t["exit"] for t in memo(x)["attempts"]])
+    x = due_json(heads[1], pr=12)
+    (home / "logs" / f"12-{x['head']}.log").write_bytes(at)
+    WAKER.Waker(entry(home, base / "trees"), replayers=base / "no-seeds", codex="/bin/codex", run=Codex(code=1), clock=lambda: now[0]).wake(x)
+    got.append([t["exit"] for t in memo(x)["attempts"]])
+    check("C19", got == [[1], [1], [0], [1], [1]], "any other failure is an attempt still: another last line, the line quoted, a run "
+          "that exited 0, one that left work, and an earlier run's line in the same log", got)
 
 
 def mcp_call():
