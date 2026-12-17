@@ -121,26 +121,45 @@ def read(root, source):
 
 
 def _merge_sources(doc_srcs, sub_srcs):
-    """Combine `sources.json` and active `store@1` source declarations without duplicating `(ref, actors)` or names."""
+    """Combine `sources.json` and `store@1` source declarations without duplicating names or `(ref, actors)`; two
+    records that name two identities at one ref both stand, since only one of them can be there."""
     out = list(doc_srcs)
-    seen = {(s["ref"], tuple(sorted(s["actors"]))) for s in out}
-    names = {s["name"] for s in out}
+    plain = {(s["ref"], tuple(sorted(s["actors"]))) for s in out}
+    seen, names = set(), {s["name"] for s in out}
     for s in sub_srcs:
-        key = (s["ref"], tuple(sorted(s["actors"])))
-        if key in seen:
+        at = (s["ref"], tuple(sorted(s["actors"])))
+        if at in plain or (*at, s.get("identity")) in seen:
             continue
-        seen.add(key)
+        seen.add((*at, s.get("identity")))
         fallback = f"store-{s['identity'][:12]}" if s.get("identity") else "source"
         name = SUB.unique_name(s["name"], names, fallback)
         out.append(dict(s, name=name))
     return out
 
 
+def _other(root, source, commit):
+    """Why the store at `commit` is not the one a source names by its identity, or None when it is. That identity is
+    read as any store's is, under its own `.warrant/v3.json`, over every record it holds."""
+    from . import home as H                                 # late: home reads subscriptions, as this module does
+    want = source.get("identity")
+    if want is None or commit is None:
+        return None                                         # a ref not in this clone is named by its commit None
+    try:
+        doc = C.parse(_git(root, "cat-file", "blob", f"{commit}:.warrant/v3.json"))
+        raw = _git(root, "cat-file", "blob", f"{commit}:{RECORDS}")
+        snap = Snapshot([ln + b"\n" for ln in raw.split(b"\n") if ln], _blobs(root, commit), sort=True)
+        got = H.identity_of(None, doc["trust"], doc["profile"], snap=snap)
+    except Exception as e:                # NOSONAR S112: a store its own rules cannot assess shows no identity
+        return f"it shows no identity ({getattr(e, 'code', type(e).__name__)}), and {want[:12]} is named"
+    return None if got == want else f"its identity is {got[:12] if got else 'none'}, and {want[:12]} is named"
+
+
 def with_sources(root, snap, doc, *, trust=None, profile=None):
     """(snapshot, sources read) of the repository at `root`: `snap` (its own store) with each declared source's
     records by its actors and its blobs, one snapshot in canonical order; and per source {name, ref, commit, records,
-    left_out} (commit None: the ref is not in this clone). When `trust` and `profile` are passed, active ELIGIBLE
-    `store@1` records in `snap` itself (never from any loaded source) are read beside `sources.json`."""
+    left_out} (commit None: the ref is not in this clone). When `trust` and `profile` are passed, ELIGIBLE `store@1`
+    records in `snap` itself (never from any loaded source) are read beside `sources.json`; one that names an identity
+    adds nothing when the ref holds another store, and its row says `why`."""
     srcs = declared(doc)
     if trust is not None and profile is not None:
         srcs = _merge_sources(srcs, SUB.sources_from_store(snap, trust, profile))
@@ -149,6 +168,10 @@ def with_sources(root, snap, doc, *, trust=None, profile=None):
     lines, blobs, info = set(snap.raw), dict(snap.blobs), []
     for s in srcs:
         commit, got, b, left = read(root, s)
+        why = _other(root, s, commit)                       # of the commit just read: the ref may move in between
+        if why:
+            info.append({"name": s["name"], "ref": s["ref"], "commit": commit, "records": 0, "left_out": 0, "why": why})
+            continue
         lines |= set(got)
         blobs.update(b)
         info.append({"name": s["name"], "ref": s["ref"], "commit": commit, "records": len(got), "left_out": left})

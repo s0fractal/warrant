@@ -226,31 +226,34 @@ def subscriptions_of(store_root):
     return SUB.home_entries_from_store(snap, trust, profile)
 
 
-def _known_identities_and_paths(doc):
-    idents, paths = set(), set()
+def _known_identities(doc):
+    idents = set()
     for name, r in doc["repositories"].items():
-        p = os.path.realpath(os.path.expanduser(r["path"]))
-        paths.add(p)
         try:
-            trust, profile, _ = receiver(p)
+            trust, profile, _ = receiver(r["path"])
             ident = identity_of(store_of(doc, name), trust, profile)
             if ident:
                 idents.add(ident)
         except Exception:  # NOSONAR S112: unreadable home entries stay ignored when deduping
             continue
-    return idents, paths
+    return idents
 
 
-def _pick_home_path(paths, existing_paths):
+def _pick_home_path(ident, paths):
+    """(the first of `paths` that holds the store `ident`, why each one before it does not): a location says where to
+    look, and the identity found there says which store it is (Codex 4fba13d5)."""
+    why = []
     for p in paths:
-        if p in existing_paths:
-            return None
         try:
-            receiver(p)
-        except (OSError, ValueError):
+            trust, profile, _ = receiver(p)
+            got = identity_of(confined(os.path.join(p, ".warrant"), p), trust, profile)
+        except Exception as e:             # NOSONAR S112: a location that cannot be read is named, and the next one tried
+            why.append(f"{p}: {getattr(e, 'code', type(e).__name__)}")
             continue
-        return p
-    return None
+        if got == ident:
+            return p, why
+        why.append(f"{p}: its identity is {got[:12] if got else 'none'}")
+    return None, why
 
 
 def _unique_sub_name(entry, ident, used):
@@ -260,26 +263,34 @@ def _unique_sub_name(entry, ident, used):
 
 def with_store(doc, store_root=None):
     """`(merged_doc, subs_by_identity)`: extend Home `doc` with `store@1` subscriptions from `store_root`'s
-    own store, deduplicated by `rules@1` identity and path so one store is read without copies."""
+    own store, deduplicated by `rules@1` identity so one store is read without copies. A subscription whose store is at
+    none of its locations has `unread` there: {name, why}."""
     if not store_root:
         return doc, {}
     subs = subscriptions_of(store_root)
     if not subs:
         return doc, {}
     merged = dict(doc, repositories=dict(doc["repositories"]))
-    idents, paths = _known_identities_and_paths(merged)
+    idents = _known_identities(merged)
     used_names = set(merged["repositories"])
     for ident, entry in sorted(subs.items()):
         if ident in idents:
             continue
-        p = _pick_home_path(entry["paths"], paths)
-        if not p:
-            continue
+        if not entry["paths"]:
+            continue                                        # only refs or addresses: nothing here for Home to open
+        p, why = _pick_home_path(ident, entry["paths"])
         name = _unique_sub_name(entry, ident, used_names)
-        merged["repositories"][name] = {"path": p}
-        idents.add(ident)
-        paths.add(p)
+        if p:
+            merged["repositories"][name] = {"path": p}
+            idents.add(ident)
+        else:
+            entry["unread"] = {"name": name, "why": f"no location holds the store {ident[:12]}: " + "; ".join(why)}
     return merged, subs
+
+
+def unread(subs):
+    """[(name, why)] of the subscriptions whose store none of their locations holds."""
+    return sorted((x["unread"]["name"], x["unread"]["why"]) for x in subs.values() if x.get("unread"))
 
 
 def listing(doc, store_root=None):
@@ -308,4 +319,4 @@ def listing(doc, store_root=None):
     for row in rows:
         same = sorted(x["name"] for x in rows if x is not row and row.get("identity") and x.get("identity") == row["identity"])
         row.update({"same": same} if same else {})
-    return rows
+    return rows + [{"name": n, "path": None, "signer": None, "operations": [], "problem": why} for n, why in unread(subs)]

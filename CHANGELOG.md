@@ -21,6 +21,9 @@ Fixed:
   it could miss that one; `complete` says whether the order is settled.
 - **The agent's `remote`** counts GitHub's answer naming a source's commit against `store_bytes`, and asks for the id alone. A
   source that serves no records is named as not read, where it ended the whole read.
+- **A `store@1` subscription** is read only where the identity it names is found. A location holding another store was read as
+  the one named, by Home, `across`, `resolve` and as a source; the next location is now tried, and one found nowhere is named
+  as not read. The code also read a shape of `store@1` no store counts (`active`/`retired`): it reads `read`/`dropped` now.
 - **`warrant roadmap check`** fails on a release of an `obligation@2` that no actor of another model family accepted, when
   `.warrant/merge.json` declares `actor_families`. The schema alone asks only for another actor.
 

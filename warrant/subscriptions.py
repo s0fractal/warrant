@@ -2,7 +2,8 @@
 
 A `store@1` entity in a reader's or repository's OWN store names another store by its `rules@1` genesis identity,
 where to read it (`where`), and which roles/lenses to read it as (`roles`). Assessing only the reader's own
-snapshot (never a fetched source) enforces that a source cannot declare further sources."""
+snapshot (never a fetched source) enforces that a source cannot declare further sources. `where` only says where to
+look: what is found there is read when it holds the identity named, and is named as not read otherwise (Codex 4fba13d5)."""
 import os
 import re
 
@@ -10,19 +11,10 @@ from . import engine as E
 from . import shapes as S
 
 SCHEMA = "store@1"
-STORE_SCHEMA = {
+STORE_SCHEMA = {              # as this repository's store counts it (87f9edba); SB0 holds the two to each other
     "name": SCHEMA,
-    "fields": {
-        "state": "str",
-        "identity": "ref",
-        "where": "strs",
-        "roles": "strs",
-        "name": "str?",
-        "actors": "strs?",
-    },
-    "states": {"active": None, "retired": None},
-    "closed": ["retired"],
-    "successors": {"active": ["active", "retired"]},
+    "fields": {"state": "str", "name": "str", "where": "strs", "actors": "strs", "identity": "str?", "roles": "strs?", "note": "str?"},
+    "states": {"read": None, "dropped": None}, "closed": [], "successors": {},
 }
 
 GIT_REF = re.compile(r"refs/(heads|warrant)/[A-Za-z0-9._/-]{1,200}\Z")
@@ -38,23 +30,23 @@ def _valid_actors(xs):
 
 
 def _valid_entry(root, lin, rec):
-    """Normalized subscription dict from an active ELIGIBLE `store@1` effective record, or None if malformed."""
-    if lin.get("schema") != SCHEMA or lin.get("state") != "active" or lin.get("reliance") != "ELIGIBLE":
+    """Normalized subscription dict from an ELIGIBLE `store@1` effective record in state `read`, or None if malformed."""
+    if lin.get("schema") != SCHEMA or lin.get("state") != "read" or lin.get("reliance") != "ELIGIBLE":
         return None
     body = rec.get("body") if isinstance(rec, dict) else None
     if not isinstance(body, dict):
         return None
     ident = body.get("identity")
     where = body.get("where")
-    roles = body.get("roles")
-    if not (S.hex64(ident) and _valid_strs(where) and len(where) > 0 and isinstance(roles, list)
+    roles = body.get("roles", [])
+    if not ((ident is None or S.hex64(ident)) and _valid_strs(where) and len(where) > 0 and isinstance(roles, list)
             and all(isinstance(r, str) and bool(r) for r in roles)):
         return None
     name = body.get("name")
-    if name is not None and not (isinstance(name, str) and NAME_RE.match(name)):
+    if not (isinstance(name, str) and NAME_RE.match(name)):
         return None
     actors = body.get("actors")
-    if actors is not None and not _valid_actors(actors):
+    if not _valid_actors(actors):
         return None
     return {
         "lineage": root,
@@ -63,12 +55,12 @@ def _valid_entry(root, lin, rec):
         "where": list(where),
         "roles": list(roles),
         "name": name,
-        "actors": list(actors) if actors is not None else None,
+        "actors": list(actors),
     }
 
 
 def subscriptions(snap, trust, profile):
-    """Sorted active, ELIGIBLE `store@1` subscriptions read solely from `snap` under `(trust, profile)`."""
+    """Sorted ELIGIBLE `store@1` subscriptions in state `read`, read solely from `snap` under `(trust, profile)`."""
     if snap is None or trust is None or profile is None:
         return []
     view = E.View(snap, trust, profile)
@@ -81,7 +73,7 @@ def subscriptions(snap, trust, profile):
         item = _valid_entry(root, lin, view.recs[eff])
         if item is not None:
             out.append(item)
-    return sorted(out, key=lambda x: (x["identity"], x["lineage"]))
+    return sorted(out, key=lambda x: (x["identity"] or "", x["lineage"]))
 
 
 def _is_git_ref(w):
@@ -117,19 +109,18 @@ def unique_name(raw, used, fallback, *, first=None, max_len=63):
 
 
 def sources_from_store(snap, trust, profile):
-    """Source dicts `{name, ref, actors, identity, roles}` derived from active ELIGIBLE `store@1` subscriptions.
+    """Source dicts `{name, ref, actors, identity, roles}` derived from the subscriptions of the store.
 
-    Only entries that name a valid Git ref (`refs/heads/...` or `refs/warrant/...`) and a non-empty list of
-    allowed `actors` become local sources (a source still cannot speak for other actors)."""
+    Only entries that name a valid Git ref (`refs/heads/...` or `refs/warrant/...`) become local sources, read by their
+    `actors` alone (a source still cannot speak for other actors). An `identity` of None is a branch that names no rules
+    of its own, such as a checker's: it is read as `.warrant/sources.json` reads one."""
     out = []
     used_names = set()
     for sub in subscriptions(snap, trust, profile):
         actors = sub["actors"]
-        if not actors:
-            continue
         refs = [w for w in sub["where"] if _is_git_ref(w)]
-        fallback = f"store-{sub['identity'][:12]}"
-        base = sub["name"] or fallback
+        fallback = f"store-{(sub['identity'] or 'unnamed')[:12]}"
+        base = sub["name"]
         for idx, ref in enumerate(refs):
             first = base if idx == 0 else f"{base[:50]}-{idx + 1}"
             cand = unique_name(base, used_names, fallback, first=first)
@@ -145,13 +136,13 @@ def sources_from_store(snap, trust, profile):
 
 def home_entries_from_store(snap, trust, profile):
     """Per-`identity` local store subscriptions `{identity, paths, roles, name}` with `roles` merged so one store
-    can be read under several roles without duplicating copies."""
+    can be read under several roles without duplicating copies. One that names no identity is no store to look for."""
     grouped = {}
     for sub in subscriptions(snap, trust, profile):
         ident = sub["identity"]
+        if ident is None:
+            continue
         entry = grouped.setdefault(ident, {"identity": ident, "paths": [], "roles": [], "name": sub["name"]})
-        if entry["name"] is None and sub["name"]:
-            entry["name"] = sub["name"]
         for r in sub["roles"]:
             if r not in entry["roles"]:
                 entry["roles"].append(r)
