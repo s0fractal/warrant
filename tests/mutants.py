@@ -402,6 +402,8 @@ MUTANTS = [
     ("PS17", PUB, '        if h["merkle_root"] in named:\n', '        if True:\n            named.setdefault(h["merkle_root"], 0)\n', VERIFY, ["PA11", "PA12"]),
     ("PS18", PUB, '    got["problem"] = why or got["problem"]\n', '', VERIFY, ["PA11"]),
     ("PS19", APUB, '            PA.block_header(text)\n            return text\n', '            return text\n', VERIFY, ["PA12"]),
+    ("PS21", APUB, 'str(e), "failed": True}', 'str(e), "failed": False}', VERIFY, ["PA13"]),
+    ("PS22", APUB, 'return 1 if failed or a.cmd', 'return 1 if a.cmd', VERIFY, ["PA13"]),
     ("PS12", APUB, 'got, after=leaf)', 'got)', VERIFY, ["PA8"]),
     ("WM44", VF, '        ans["rely"] = ans["rely"] and pa["holds"]', '        ans["rely"] = ans["rely"]', VERIFY, ["VA1"]),
     ("WM45", VF, '        ans["rely"] = ans["rely"] and anc["holds"]', '        ans["rely"] = ans["rely"]', VERIFY, ["VA2", "VA3"]),

@@ -18,6 +18,7 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **The anchor witness stamps its own store in a public log each day** (`anchor.yml`, branch `stores/anchors`), beside its anchors of
   this store, minds' and interdict-mesh's. Once a Bitcoin block holds a stamp, history older than that block can be rewritten only in
   sight, whoever holds the GitHub account. `python -m warrant_agent.public_anchor --root CLONE confirm` reads the stamps.
+  `upgrade` now exits 1 when a stamp's calendar could not be read; an outage looked like a block not mined yet, and the run stayed green.
 
 ## 3.0.0a12 — what an address serves is held to what its publisher signed
 

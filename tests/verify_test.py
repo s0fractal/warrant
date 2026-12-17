@@ -1689,6 +1689,28 @@ def public_anchor_history_cases():
           and got["holds"] is True and seen["commit"] == at and len(seen["verified"]["pending"]) == 1
           and seen["look_up"] == [{"height": 880_001, "merkle_root": want[::-1].hex()}], (waits, empty, filed, again, seen))
 
+    # PA13 (Codex on #761, 2026-12-17): the daily run reads the exit code alone, and an outage read as "no block yet" ended it green
+    r, first, at = world("s0fractal/pa13")
+    stamp(r, "https://calendar.invalid")
+    stamp(r)
+    codes, real = {}, APA.upgrade_proof
+    for name, kind in (("waits", None), ("down", OSError("the calendar is down")), ("again", None)):
+        def ask(digest, ots, calendars=APA.CALENDARS, timeout=15, opener=None, kind=kind):
+            if kind and b"calendar.invalid" in ots:
+                raise kind
+            return None
+        APA.upgrade_proof = ask
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as told:
+                codes[name] = APA.main(["--root", str(r.root), "upgrade", "--actor", "alice", "--key", str(r.seed("alice"))])
+        finally:
+            APA.upgrade_proof = real
+        codes[name] = codes[name], sorted((x.get("failed"), x["why"]) for x in json.loads(told.getvalue())["stamps"])
+    none_yet = (False, "its calendar has no block for it yet")
+    check("PA13 `upgrade` exits 0 while the calendars have no block yet and 1 when one could not be read; the other stamps are still asked "
+          "about and every row says which it was", codes == {"waits": (0, [none_yet] * 2), "again": (0, [none_yet] * 2),
+                                                             "down": (1, [none_yet, (True, "the calendar is down")])}, codes)
+
     asked.clear()
     r, first, at = world("s0fractal/pa9")
     stamp(r, "https://calendar.invalid")
