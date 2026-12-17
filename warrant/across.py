@@ -33,6 +33,7 @@ from . import engine as E
 from . import graph as G
 from . import home as H
 from . import jcs as C
+from . import rules as RU
 from . import shapes as S
 from . import sources as SRC
 from .store import Refused, Snapshot, Store, confined
@@ -77,14 +78,16 @@ def snapshot_of(st, limit=STORE_BYTES):
 
 class Reading:
     """One store as one assessment, or why it could not be read. `read()` returns (snapshot, trust, profile,
-    repository); whatever it or the assessment raises makes this store unavailable and leaves the others as they are.
+    repository) and, where the rules are the store's own file, warrant.rules.of it: `rules` is then why that file is not
+    the one its signed records name, said in the header and deciding nothing (a clone is whoever made it); whatever it or the assessment raises makes this store unavailable and leaves the others as they are.
     `root`, a checkout of the store's repository, puts the assessment through the G14 gate."""
 
     def __init__(self, name, read, root=None):
         self.name, self.why, self.view, self.rep, self.repository, self.root = name, None, None, None, None, root
-        self.identity, self.key, self.names = None, name, [name]
+        self.identity, self.key, self.names, self.rules = None, name, [name], None
         try:
-            snap, trust, profile, self.repository = read()
+            snap, trust, profile, self.repository, *ruled = read()
+            self.rules = ruled[0]["why"] if ruled and ruled[0] else None
             self.view = E.View(snap, trust, profile)
             self.rep = self.view.report()
             self.identity = G.identity(self.rep, snap)["identity"]
@@ -111,7 +114,8 @@ class Reading:
     def shown(self):
         """What this reading's header names besides the records and the receiver: the repository its v3.json names and
         the names it was read as. The answer's lens binds them (across.identity)."""
-        return {"repository": _short(self.repository) if isinstance(self.repository, str) else None, "names": self.names}
+        return {"repository": _short(self.repository) if isinstance(self.repository, str) else None, "names": self.names,
+                **({"rules": self.rules} if self.rules else {})}
 
     def holds(self, i):
         return i in self.view.snap.lines or i in self.view.snap.blobs
@@ -122,6 +126,7 @@ class Reading:
                "profile": rep["profile"], "records": len(self.view.recs), "rejected": len(rep["rejected"]),
                "problems": len(rep["problems"]), "identity": self.identity}
         out |= {"read_as": self.names} if len(self.names) > 1 else {}
+        out |= {"rules": self.rules} if self.rules else {}
         return out | ({"repository": _short(self.repository)} if isinstance(self.repository, str) else {})
 
     def verdict(self, i):
@@ -338,7 +343,7 @@ def united(readings):
         first = xs[0]
         one = Reading(first.name, lambda xs=xs, f=first: (_compose([x.view.snap for x in xs]), f.view.trust,
                                                           f.view.profile, f.repository), first.root)
-        one.names = [x.name for x in xs]
+        one.names, one.rules = [x.name for x in xs], next((x.rules for x in xs if x.rules), None)
         out.append(one)
     return out
 
@@ -412,7 +417,8 @@ def home_readings(doc, store_root=None):
         path = os.path.expanduser(r["path"])
         trust, profile, repository = H.receiver(path)
         snap = snapshot_of(Store(H.store_of(doc, name)))
+        ruled = RU.of(H.dot_of(path), snap)
         snap, _ = SRC.with_sources(path, snap, SRC.config_doc(path), trust=trust, profile=profile)
-        return snap, trust, profile, repository
+        return snap, trust, profile, repository, ruled
     return ([Reading(name, lambda name=name, r=r: read(name, r), os.path.expanduser(r["path"])) for name, r in sorted(doc["repositories"].items())]
             + [Reading(name, lambda why=why: absent(why)) for name, why in H.unread(subs)])

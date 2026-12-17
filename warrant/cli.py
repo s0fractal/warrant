@@ -32,6 +32,7 @@ from . import graph as G
 from . import home as H
 from . import jcs as C
 from . import records as R
+from . import rules as RU
 from .store import Refused, Store, confined, read_inside
 
 LOOP = ("review", "gate", "claims", "roadmap", "drift", "snapshot", "anchor")       # the review loop's commands, each its own module's parser
@@ -456,7 +457,8 @@ def status(a):
     state, reliance, what is wrong, and (with --actor) what waits for that actor (warrant.graph.frontier)."""
     store = store_dir(a)
     trust, profile, name = receiver(a, store)
-    snap, srcs, _ = _sourced(store, Store(store).snapshot(), trust, profile)
+    own = Store(store).snapshot()
+    snap, srcs, _ = _sourced(store, own, trust, profile)
     root = Path(store).resolve().parent
     view = E.View(snap, trust, profile, a.as_of)
     rep, forks = view.report(), CH.forks(view)
@@ -475,7 +477,7 @@ def status(a):
         by, state = lineages.setdefault(lin["schema"], {}), lin["state"] or "none"     # none: no effective version yet
         by[state] = by.get(state, 0) + 1
         reliance[lin["reliance"]] = reliance.get(lin["reliance"], 0) + 1
-    return {"repository": name, "identity": G.identity(rep, snap), "store": store, "snapshot": rep["snapshot"], "assessment": rep["assessment"],
+    return {"repository": name, "identity": G.identity(rep, snap), "rules": RU.of(store, own), "store": store, "snapshot": rep["snapshot"], "assessment": rep["assessment"],
             "trusted": sorted(trust.get("keys", {})), "roles": {r: sorted(a) for r, a in sorted(profile.get("roles", {}).items())},
             "records": len(snap.lines), "blobs": len(snap.blobs), "canonical": rep["canonical"],
             "completeness": rep["completeness"], "rejected": len(rep["rejected"]),
@@ -514,6 +516,7 @@ def render(st):
     ident = st["identity"]
     rows = [("repository", st["repository"] or "(no repository named)"),
             ("identity", f"{ident['identity'][:12]} (the genesis of its rules@1)" if ident["identity"] else ident["why"]),
+            ("rules", RU.line(st["rules"])),
             ("store", f"{st['store']} · snapshot {st['snapshot'][:12]}"),
             ("records", f"{st['records']} · blobs {st['blobs']} · {'canonical' if st['canonical'] else 'NOT canonical'}"
                         f" · rejected {st['rejected']} · completeness {st['completeness']}"),
@@ -590,7 +593,7 @@ def render_home(out):
         ident = f"identity {r['identity'][:12]}" if r.get("identity") else "no identity"
         same = f" (same store as {', '.join(r['same'])})" if r.get("same") else ""
         rows.append(f"{r['name']:<12}{r.get('repository') or r.get('problem')} · {ident}{same} · {r.get('records', '?')} records"
-                    f" · {signer} · {r['path'] or 'at no location'}")
+                    f" · {signer} · {r['path'] or 'at no location'}" + (f"\n{'':<12}{r['rules']}" if r.get("rules") else ""))
     return "\n".join(rows) + "\n"
 
 

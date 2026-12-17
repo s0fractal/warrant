@@ -73,6 +73,7 @@ from .config import DEFAULT_LIMITS
 from warrant import anchor as AN
 from warrant import envelope as EV
 from warrant import graph as G
+from warrant import rules as RU
 from warrant import shapes as S
 
 from .errors import AgentError
@@ -553,12 +554,9 @@ def _header(a):
 
 
 def _rules_line(r):
-    if r["why"]:
-        return f"RULES {r['state']}: {r['why']}"
-    if r["state"] == "UNRECORDED":
-        return "no signed record names those rules: the file is the word of whoever serves this address"
-    return (f"that file is version {r['number']} of the rules this store's signed records name; the store's identity is "
-            f"{r['identity']} (--identity holds a later read to it)")
+    if r["why"] or r["state"] == "UNRECORDED":
+        return ("RULES " if r["why"] else "") + RU.line(r)
+    return f"{RU.line(r)}; the store's identity is {r['identity']} (--identity holds a later read to it)"
 
 
 def _said(s):

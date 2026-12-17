@@ -3,8 +3,12 @@
 `.warrant/v3.json` is the projection of a store's `rules@1` lineage, and nobody signs the file. `rules` says which version
 of the lineage a served file is, reading nothing under the file. warrant.graph.identity names the store; this says
 whether the file beside the records is that store's own. Data only: nothing is executed or written."""
+import json
+from pathlib import Path
+
 from . import graph as G
 from . import jcs as C
+from .store import read_inside
 
 RULES = G.RULES
 
@@ -57,6 +61,26 @@ def rules(snap, doc, ids=None):
                                   f"own, whose records name version {len(path)}, {path[-1][:12]}")
     return out("OTHER", path, "the rules served (.warrant/v3.json) are not the ones the publisher's signed records name "
                               f"(version {len(path)}, {path[-1][:12]}): the file was changed by someone who did not sign")
+
+
+def line(r):
+    """`rules`' answer in one line for a person."""
+    if r is None:
+        return "no .warrant/v3.json beside the records: the rules are the ones given"
+    if r["why"]:
+        return f"{r['state']}: {r['why']}"
+    if r["state"] == "UNRECORDED":
+        return "no signed record names those rules: .warrant/v3.json is the word of whoever gave it"
+    return f".warrant/v3.json is version {r['number']} of the rules this store's signed records name"
+
+
+def of(dot, snap):
+    """`rules` of the v3.json beside a store's own records (`dot` its directory, `snap` those records), or None where
+    there is no such file, or none that can be read: whoever reads the store under it has said so."""
+    try:
+        return rules(snap, json.loads(read_inside(Path(dot) / "v3.json", dot)))
+    except (OSError, ValueError):
+        return None
 
 
 def _is_rules(r):

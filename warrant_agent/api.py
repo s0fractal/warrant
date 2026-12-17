@@ -37,6 +37,7 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
 
 from warrant import across as A
 from warrant import drift as D
@@ -47,6 +48,7 @@ from warrant import jcs as C
 from warrant import keys as K
 from warrant import records as R
 from warrant import review as RV
+from warrant import rules as RU
 from warrant import shapes as S
 from warrant import sources as SRC
 from warrant import verify as V
@@ -58,7 +60,7 @@ from . import glossary as GL
 from . import remote as RM_
 from . import whatif as WI
 from . import work as W
-from .config import OPERATIONS, repository_config
+from .config import OPERATIONS, STORE_DIR, repository_config
 from .errors import CODES, AgentError, need
 
 PACKAGE = V.PACKAGE
@@ -296,8 +298,10 @@ def _reading(ws):
     def read():
         ws.permit("graph")
         trust, profile = ws.receiver()
-        repository = repository_config(ws.repo)[2] if ws.repo is not None else None
-        return A.snapshot_of(ws.open(), ws.limits["store_bytes"]), trust, profile, repository
+        snap = A.snapshot_of(ws.open(), ws.limits["store_bytes"])
+        if ws.repo is None:
+            return snap, trust, profile, None
+        return snap, trust, profile, repository_config(ws.repo)[2], RU.of(Path(ws.repo) / STORE_DIR, snap)
     return A.Reading(ws.name, read, ws.repo)
 
 
