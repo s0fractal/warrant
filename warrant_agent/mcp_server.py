@@ -253,9 +253,10 @@ def build(cfg):
                        leaves: Annotated[bool | None, Field(description="find: only each lineage's latest version.")] = None,
                        limit: Annotated[int | None, Field(description="find: at most this many rows.")] = None,
                        targets: Annotated[list[str] | None, Field(description="context: record ids or prefixes.")] = None,
-                       action: Annotated[str | None, Field(description="rely: the action of the operator's policy you are about to take.")] = None
+                       action: Annotated[str | None, Field(description="rely: the action of the operator's policy you are about to take.")] = None,
+                       identity: Annotated[str | None, Field(description="The store's identity as you know it (status gives it): another store is refused.")] = None
                        ) -> dict[str, Any]:
-        return run("remote", _req(url=url, op=op, under=under, schema=schema, kind=kind, actor=actor, where=where,
+        return run("remote", _req(url=url, op=op, under=under, identity=identity, schema=schema, kind=kind, actor=actor, where=where,
                                   text=text, state=state, leaves=leaves, limit=limit, targets=targets, action=action))
 
     @server.tool(name="warrant_whatif", annotations=reads, description=(

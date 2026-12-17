@@ -412,7 +412,7 @@ def _broken(rows):
     return "its history was rewritten: " + "; ".join(parts)
 
 
-def _open(url, limits=None, anchors=(), allow=frozenset()):
+def _open(url, limits=None, anchors=(), allow=frozenset(), identity=None):
     """The store at `url` read and assessed once, with the anchor rows of every store anchoring it (`anchors`: the
     receiver's addresses): what `_ask` answers each question from."""
     ws = RM.Remote(url, dict(limits or DEFAULT_LIMITS), allow=allow)
@@ -423,7 +423,7 @@ def _open(url, limits=None, anchors=(), allow=frozenset()):
     closed = {name: (view.recs[sid].get("body") or {}).get("closed") or [] for name, sid in rep["schemas"].items()
               if sid in view.recs}
     named = [(a, "receiver") for a in anchors] + [(a, "publisher") for a in declared_anchors(ws.doc) if a not in anchors]
-    return {"url": url, "ws": ws, "snap": snap, "view": view, "rep": rep, "closed": closed,
+    return {"url": url, "ws": ws, "snap": snap, "view": view, "rep": rep, "closed": closed, "rules": ws.rules(identity),
             "rows": anchored(ws, rep, snap, named, limits, allow)}
 
 
@@ -456,7 +456,7 @@ def _ask(o, what, as_actor=None):
     if o.get("operators") is not None:
         answered = [dict(x, behind=G.behind(rep, x["version"], o["operators"], ws.doc["trust"]["keys"], by_key=True)
                          if x["version"] in rep["versions"] else None) for x in answered]
-    why = _broken(rows)
+    why = o["rules"]["why"] or _broken(rows)
     if why:
         answered = [dict(x, verdict="DO NOT RELY", reliance_basis="none", why=why) for x in answered]
     if o.get("rule") is not None:
@@ -465,13 +465,15 @@ def _ask(o, what, as_actor=None):
             "anchored": rows,
             "store": {"snapshot": rep["snapshot"], "records": len(o["snap"].lines), "repository": ws.doc.get("repository"),
                       "sources": [{"name": s["name"], "commit": s["commit"], "records": s["records"]} for s in ws.sources],
-                      "sources_not_read": ws.sources_not_read, "rules": "the publisher's own (.warrant/v3.json)"}}
+                      "sources_not_read": ws.sources_not_read, "rules": "the publisher's own (.warrant/v3.json)",
+                      "rules_recorded": o["rules"]}}
 
 
-def answer(url, what, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None, rule=None, history=None):
+def answer(url, what, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None, rule=None, history=None,
+           identity=None):
     """`_ask` of one question over the store at `url`; `rule`: (action, its rule in the receiver's action-policy/1);
     `history`: gate.history of the receiver's own stores, for a rule that asks for one."""
-    return _ask(dict(_open(url, limits, anchors, allow), operators=operators, rule=rule, history=history), what, as_actor=as_actor)
+    return _ask(dict(_open(url, limits, anchors, allow, identity), operators=operators, rule=rule, history=history), what, as_actor=as_actor)
 
 
 RELEASE = re.compile(r"(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?\Z")
@@ -490,11 +492,12 @@ def release_key(version):
     return (tuple(nums), {"a": 0, "b": 1, "rc": 2, None: 3}[m[2]], int(m[3] or 0))
 
 
-def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None, rule=None, history=None):
+def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None, rule=None, history=None,
+             identity=None):
     """{address, package, store, latest, releases: [...]}: `_ask` of every ref `PACKAGE==VERSION` the store's entities
     name exactly, newest first; `latest` is the newest of them. Read once (the published page, site/releases.txt, is
     this over the store at one commit)."""
-    o = dict(_open(url, limits, anchors, allow), operators=operators, rule=rule, history=history)
+    o = dict(_open(url, limits, anchors, allow, identity), operators=operators, rule=rule, history=history)
     head = package + "=="
     refs = {n for r in o["view"].recs.values() if r.get("kind") == "entity" and isinstance(r.get("body"), dict)
             for n in _names(r["body"]) if n.startswith(head) and release_key(n[len(head):]) is not None}
@@ -546,7 +549,16 @@ def _header(a):
     return [f"{a['address']}  {st['repository'] or ''}  snapshot {st['snapshot'][:12]}, {st['records']} records"
             + (f", sources {', '.join(s['name'] for s in st['sources'])}" if st["sources"] else "")
             + (f"; NOT READ: {', '.join(st['sources_not_read'])}" if st["sources_not_read"] else ""),
-            "under the publisher's own rules: a name means what its .warrant/v3.json binds it to"]
+            "under the publisher's own rules: a name means what its .warrant/v3.json binds it to", "  " + _rules_line(st["rules_recorded"])]
+
+
+def _rules_line(r):
+    if r["why"]:
+        return f"RULES {r['state']}: {r['why']}"
+    if r["state"] == "UNRECORDED":
+        return "no signed record names those rules: the file is the word of whoever serves this address"
+    return (f"that file is version {r['number']} of the rules this store's signed records name; the store's identity is "
+            f"{r['identity']} (--identity holds a later read to it)")
 
 
 def _said(s):
@@ -700,6 +712,8 @@ def main(argv=None):
                     help="a store you chose that anchors this one (repeat); the publisher's v3.json `anchors` are read too")
     ap.add_argument("--as", dest="as_actor", metavar="ACTOR",
                     help="your actor name under the publisher's .warrant/v3.json trust bindings (marks standing records that name authored or accepted as basis=own)")
+    ap.add_argument("--identity", metavar="ID", help="the store's identity as you know it (an earlier answer prints it): another store here, or "
+                    "one that names none, is not relied on")
     ap.add_argument("--operators", metavar="FILE", help="your operators/1 file: name the operators and model families behind each answer")
     ap.add_argument("--policy", metavar="FILE", help="your action-policy/1 file: what each action may rest on (with --action, --operators)")
     ap.add_argument("--action", metavar="NAME", help="the action of --policy you are about to take: refused (exit 1) unless its rule is met")
@@ -710,6 +724,8 @@ def main(argv=None):
         operators = None if a.operators is None else GT.own(a.operators, "--operators", G.operators_problem)
         rule = _rule(a)
         history = _history(a, rule, operators)
+        if a.identity is not None and not S.hex64(a.identity):
+            raise AgentError("BAD_REQUEST", "--identity is 64 hex")
         if a.selection:
             if a.what is not None or a.releases is not None or rule is not None:
                 ap.error("--selection takes only ADDRESS")
@@ -734,12 +750,13 @@ def main(argv=None):
         _local_hint(a.address)
         url = RM._checked(address(a.address), set())
         if a.releases:
-            res = releases(url, a.releases, anchors=a.anchor, as_actor=a.as_actor, operators=operators, rule=rule, history=history)
+            res = releases(url, a.releases, anchors=a.anchor, as_actor=a.as_actor, operators=operators, rule=rule, history=history,
+                           identity=a.identity)
             sys.stdout.write(json.dumps(res, sort_keys=True, indent=1, ensure_ascii=False) + "\n" if a.json
                              else releases_text(res, a.address))
             top = res["releases"][0]["answered"] if res["releases"] else []
             return 0 if top and all(_may(x) for x in top) else (1 if top else 2)
-        res = answer(url, a.what, anchors=a.anchor, as_actor=a.as_actor, operators=operators, rule=rule, history=history)
+        res = answer(url, a.what, anchors=a.anchor, as_actor=a.as_actor, operators=operators, rule=rule, history=history, identity=a.identity)
     except AgentError as e:
         sys.stdout.write(json.dumps(e.to_json(), sort_keys=True) + "\n")
         return 2
