@@ -3063,6 +3063,73 @@ def dropped_cases():
     check("RV9 a dropped blob whose bytes in history do not hash to its name is refused (BYTES_MISMATCH), never DROPPED",
           refused is not None and "does not hash" in refused, refused)
 
+    def history(ends):
+        """A store whose main line and a side branch `ends` in a merge: (answer rows, the ids, the commits)."""
+        r = Repo(name="s0fractal/m", git_init=True)
+        g = lambda *a: git(r.root, *a)  # noqa: E731
+        r.entity("alice", "goal@1", {"state": "open", "key": "Q0", "text": "first"})
+        r.commit("first")
+        g("branch", "side")
+        x = r.entity("alice", "obligation@1", {"state": "open", "statement": "later dropped", "serves": []})
+        b = r.blob(b"later dropped")
+        r.entity("alice", "goal@1", {"state": "open", "key": "Q1", "text": "cites"}, refs=[x, b])
+        at = {"held": r.commit("held")}
+        rec, trunk = r.dot / "records.jsonl", g("rev-parse", "--abbrev-ref", "HEAD").strip()
+
+        def drop():
+            rec.write_text("".join(ln for ln in rec.read_text().splitlines(True) if RS.R.rid(json.loads(ln)["record"]) != x))
+            (r.dot / "blobs" / b).unlink()
+        ends(r, g, at, drop, trunk)
+        at["head"] = g("rev-parse", "HEAD").strip()
+        return {w["id"]: w for w in RS.answer(H.add_repository(H.empty(), str(r.root), "m"), [x, b])["rows"]}, x, b, at
+
+    def other(r, g, name, base):
+        g("checkout", "-q", "-B", name, base)
+        (r.root / name).write_text(name)
+        r.commit(name)
+
+    def only_merge(r, g, at, drop, trunk):                # both sides hold it; the merge alone does not
+        other(r, g, "kept", at["held"])
+        g("checkout", "-q", trunk)
+        (r.root / "more").write_text("more")
+        r.commit("more")
+        g("merge", "-q", "--no-ff", "--no-commit", "kept")
+        drop()
+        at["by"] = r.commit("the merge alone drops them")
+
+    def other_side(r, g, at, drop, trunk):                # the merge takes the whole store of a side that never held it
+        other(r, g, "side", "side")
+        g("merge", "-q", "-s", "ours", "-m", "the side's store", trunk)
+        at["by"] = g("rev-parse", "HEAD").strip()
+
+    def plain_first(r, g, at, drop, trunk):               # a commit drops it, then a branch that still holds it is merged
+        other(r, g, "kept", at["held"])
+        g("checkout", "-q", trunk)
+        drop()
+        at["by"] = r.commit("dropped")
+        g("merge", "-q", "--no-ff", "-m", "a branch that held it", "kept")
+
+    def not_taken(r, g, at, drop, trunk):                 # dropped by a commit of the side whose store the merge did not take
+        drop()
+        at["by"] = r.commit("dropped")
+        other(r, g, "side", "side")
+        g("merge", "-q", "-s", "ours", "-m", "the side's store", trunk)
+
+    def merge_not_taken(r, g, at, drop, trunk):           # as only_merge, on the side whose store the merge did not take
+        only_merge(r, g, at, drop, trunk)
+        other(r, g, "side", "side")
+        g("merge", "-q", "-s", "ours", "-m", "the side's store", trunk)
+    got = {}
+    for ends in (only_merge, other_side, plain_first, not_taken, merge_not_taken):
+        rows, x, b, at = history(ends)
+        got[ends.__name__] = [rows[i]["state"] == "DROPPED" and rows[i]["where"] == f"git:m:{at['by']}:.warrant/{p}"
+                              for i, p in ((x, "records.jsonl"), (b, f"blobs/{b}"))] + [at["by"] == at["head"]]
+    check("RV10 a record and a blob that only a merge dropped, or that went with the side whose store a merge did not take, read "
+          "DROPPED and name the merge; one a commit dropped names that commit, whatever was merged after (Codex 6cf9d6f4)",
+          got == {"only_merge": [True, True, True], "other_side": [True, True, True], "plain_first": [True, True, False],
+                  "not_taken": [True, True, False], "merge_not_taken": [True, True, False]}, got)
+
+
 def voices_cases():
     """W4's stranger path in the core command: `warrant init --voices` and `warrant say`, with nothing but the package."""
     from warrant import commons as CM

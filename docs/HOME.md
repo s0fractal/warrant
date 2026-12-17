@@ -136,7 +136,7 @@ Each cited hex64 gets one state: `PRESENT` (in the citing store), `RESOLVED` (it
 name in another store of Home, or in a registered clone's minds chain: `refs/vars/heads/*`, `cas/cells/` and
 `cas/atoms/`, named by the sha256 of their bytes), `LOCATED` (a tree names the path, the object is absent here),
 `DROPPED` (a store dropped it: a registered clone's history of that store held its bytes, a line removed from
-`records.jsonl` or a file deleted from `blobs/`, hashed to the name; `where` names the commit that dropped it) or
+`records.jsonl` or a file deleted from `blobs/`, hashed to the name; `where` names the commit that dropped it, a merge only when no other commit did) or
 `MISSING` (no store holds it and no registered clone's history of a store ever did). `DROPPED` says where the bytes
 were, not why: a retirement and a hand rewrite read alike, and the dropping commit is where to look. Where the bytes are is not whether they changed (that is `drift`'s). Bytes that do not hash to their name are
 refused (`BYTES_MISMATCH`), never `MISSING`. Nothing is executed or written; the answer binds what it read (`root`,
@@ -156,6 +156,10 @@ Measured on 2026-12-07 over the eight stores of this Home (12.9 s, about 5 s of 
 checker's acceptances moved to its own store (warrant `c1d7a316`), a rules version filed by the wrong actor taken out
 (warrant `3c6b6b45`), a closure filed in another actor's lineage taken out (minds `889ac489`), a joined attest dropped
 from a pull request's tail (sokol-core `d312f4ac`). Before, all four read `MISSING`.
+
+Since 2026-12-17 the merges of a history are read too (Codex's challenge `6cf9d6f4`): a record that only a merge removed, or
+that went with the side whose file a merge did not take, reads `DROPPED`. Each history's deleted blobs are read in one pass
+instead of one per id, so the eight stores take 17 s, with 88 ids `MISSING` and the same 4 `DROPPED`.
 
 ## Not yet
 
