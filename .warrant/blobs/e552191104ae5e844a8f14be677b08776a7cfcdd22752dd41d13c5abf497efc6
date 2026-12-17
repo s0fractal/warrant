@@ -1,0 +1,141 @@
+{
+  "base": "3e19548e8ac1464b50bf18fa61f002c694d68271",
+  "checks": [
+    "roadmap check: 143 lineages, 0 problems",
+    "claims check: 148 live claims, 0 problems"
+  ],
+  "comparison": [
+    {
+      "archive_records": 12150,
+      "commit": "cc01511b38c4865274f649e276387d82e1a8cc96",
+      "gate_deltas": {},
+      "label": "first",
+      "lineage_deltas": {},
+      "lineages": 923,
+      "new_lines": 117,
+      "overlay_counts": [
+        4258,
+        16408
+      ],
+      "previous_records": 12542,
+      "problems": [
+        [],
+        []
+      ],
+      "served_bytes": 630960,
+      "served_records": 509
+    },
+    {
+      "archive_records": 12548,
+      "commit": "c1094146bbe14a1d389918f27eade843ee89bbdc",
+      "gate_deltas": {},
+      "label": "at_M",
+      "lineage_deltas": {},
+      "lineages": 923,
+      "new_lines": 117,
+      "overlay_counts": [
+        4258,
+        16806
+      ],
+      "previous_records": 12940,
+      "problems": [
+        [],
+        []
+      ],
+      "served_bytes": 617748,
+      "served_records": 509
+    }
+  ],
+  "decision": "accept",
+  "duty": "3ab396ad24dbfa78791d78bd1a002afce0784e8072752b81ef62cff3010105c5",
+  "limits": "No checker seed accessed or signed replay run. This verifies the first shelving run and published checker run at M; archive growth and hypothetical future checkout reversions are not bounded by this verdict.",
+  "method": "At M under M trust/profile, compare main + receipts + checker served lines with the same union plus all archived checker lines. Compare every lineage reliance/state/effective/leaf/forks and every drift.gate verdict. Assert previous source lines are a byte-exact subset of served plus archive, and served and archive are disjoint. Performed for first shelving run and checker run at M.",
+  "receipts": "1a22c552be07129ebc5a9547a469f26790caa5d8",
+  "reviewer": "codex",
+  "script": "import sys, subprocess, tarfile, io, json\nfrom pathlib import Path\nROOT = Path.cwd()\nsys.path.insert(0, str(ROOT))\nfrom warrant.repo import Repo\nfrom warrant.store import Snapshot\nfrom warrant.engine import View\nfrom warrant import drift\nWORK = Path(__file__).parent\nGIT = WORK / 'source.git'\ndef git(*args):\n    return subprocess.check_output(['git', '--git-dir='+str(GIT), *args])\ndef store(rev):\n    with tarfile.open(fileobj=io.BytesIO(git('archive', rev, '.warrant'))) as tf:\n        files = {m.name: tf.extractfile(m).read() for m in tf if m.isfile()}\n    served = files['.warrant/records.jsonl'].splitlines(keepends=True)\n    archive = [line for p,b in files.items() if p.startswith('.warrant/archive/') and p.endswith('/records.jsonl') for line in b.splitlines(keepends=True)]\n    blobs = {p.split('/')[-1]:b for p,b in files.items() if p.startswith('.warrant/blobs/')}\n    return served, archive, blobs\nrepo = Repo(ROOT)\ntrust, profile, _ = repo.config()\nmain = repo.store.snapshot()\nreceipts, _, receipt_blobs = store('receipts')\nreceipts = [x for x in receipts if json.loads(x)['record']['actor'] == 'merge-gate']\nsummary=[]\nfor label, rev in [('first', 'cc01511b'), ('at_M', 'HEAD')]:\n    commit=git('rev-parse',rev).decode().strip()\n    served, archive, blobs = store(rev)\n    prev, prev_archive, _ = store(rev+'^')\n    assert not set(served) & set(archive)\n    assert set(prev+prev_archive) <= set(served+archive)\n    reports=[]\n    gates=[]\n    counts=[]\n    for extra in ([], archive):\n        snap=Snapshot(main.raw+receipts+served+extra, dict(main.blobs, **receipt_blobs, **blobs), sort=True)\n        v=View(snap, trust, profile)\n        rep=v.report()\n        rep['_recs'],rep['_basis'],rep['_blobs']=v.recs,v.basis,snap.blobs\n        counts.append(len(snap.lines))\n        reports.append(rep)\n        gates.append(drift.gate(rep, ROOT))\n    fields=['reliance','state','effective','leaf','forks']\n    delta={L:{k:[reports[0]['lineages'][L][k],reports[1]['lineages'][L][k]] for k in fields if reports[0]['lineages'][L][k]!=reports[1]['lineages'][L][k]} for L in reports[0]['lineages']}\n    delta={L:d for L,d in delta.items() if d}\n    assert reports[0]['lineages'].keys()==reports[1]['lineages'].keys()\n    gd={L:[gates[0].get(L),gates[1].get(L)] for L in gates[0].keys()|gates[1].keys() if gates[0].get(L,{}).get('verdict')!=gates[1].get(L,{}).get('verdict')}\n    summary.append(dict(label=label,commit=commit,served_bytes=sum(map(len,served)),served_records=len(served),archive_records=len(archive),previous_records=len(prev+prev_archive),new_lines=len(set(served+archive)-set(prev+prev_archive)),overlay_counts=counts,lineages=len(delta) if delta else len(reports[0]['lineages']),lineage_deltas=delta,gate_deltas=gd,problems=[r.get('problems') for r in reports]))\n    assert not delta and not gd\nprint(json.dumps(summary,indent=2))\n",
+  "served_bytes_including_all_blobs": 1315020,
+  "source": "c1094146bbe14a1d389918f27eade843ee89bbdc",
+  "tests": {
+    "checks_passed": 31,
+    "command": "WARRANT_SECTION=claims_cases python3 -B tests/tools_test.py",
+    "log": "ok   C01 a claim quoting the spec, witnessed by a printed case and a mutant on it: no problem\nok   C02 a live claim whose sentence is not in the spec is refused\nok   C03 a witness no test prints is refused\nok   C04 a mutant not in the harness is refused\nok   C05 a live Warrant 2 claim is refused until retired; retired, it stays in the store as history\nok   C06 a mutant whose cases are not among the claim's witnesses is refused\nok   C07 a backed claim with no mutant is unburned\nok   C10 a schema awaiting its second author is a proposal the claims check does not refuse\nok   C08 the claims checker signs only with a key the trust binds to its own identity, refused before it runs anything\nok   C20 the code a checker's result is checked against is the commit's whole tree, also from a directory inside the checkout\nok   C09 filing claims is idempotent; a changed sentence is a new version of the same lineage\nok   C16 the claims check refuses a repository whose .warrant/claims.json is absent, not a claims/1 document or names a path outside it\nok   C16b an absent .warrant/claims.json explains that claims/1 is optional and points to warrant status\nok   C17 the specification, the witness files and the mutant harness are the ones the repository's claims.json names\nok   C18 a claim's specification, witness file or mutant harness that is a link leading outside the repository is refused (CONFIG) before it is read or run\nok   C21 claims.json may name several sources: each claim's sentence is checked in its own source, a claim of a source not named is refused, a list empty, repeated or naming a retired source is no configuration, the view lists every source's claims, and a claim is filed only under a named source\nok   C22 with `coverage`, every listed keyword outside a heading lies in some live claim's sentence (any state, an informative one included), whole: one that does not, or that a claim covers only in part, is UNCLAIMED_KEYWORD with its line, the words of a keyword across a line break or spaces included; a heading, a longer word or lower case is no keyword; without `coverage` nothing is asked; a coverage list empty, lower-case, repeated or with a trailing newline is no configuration\nok   C19 a relative --root is the repository it names: its witnesses run and its mutants are counted (Codex finding 89aaf813e35e on #226)\nACCEPT V3-3-1 6d1f302603cf\nclaims checker: 1 of 1 backed claims run, 0 fresh at this commit\nclaims checker: 0 of 1 backed claims run, 1 fresh at this commit\nok   C11 the claims checker's acceptance names the commit, its tree, the checker's code there and its environment\nok   C20 an acceptance a run of the same branch re-executed and found holding is not run again (its result at its commit cannot change), and a run names what held, so a pull request whose base moved re-executes only what is new (#364: 136 acceptances, 40 minutes each time); the file it keeps is one of the checkout, as every path a tool writes\nok   C22 the command line CI runs (tools/claims.py verify --done, the shim) works: the code a done entry is bound to is the checker's code at the commit, not the identity of the running process (observed on #367 at 0eeb3072: REFUSED IDENTITY tools/claims.py is imported and not in the identity)\nok   C21 a done file counts only as the runner's own: one the tree holds is refused (Codex on #367: a committed done file skipped the replay of what it named), and an entry counts only for the checker code that wrote it\nok   C12 CI re-executes the checker's acceptances new since the base and refuses one whose code is not the checker's at its commit\nACCEPT V3-3-1 6d1f302603cf\nclaims checker: 1 of 1 backed claims run, 0 fresh at this commit\nok   C13 an acceptance holds for its commit: the view says whether it is at this tree, and the checker accepts again at a tree none of its acceptances is at\nACCEPT V3-3-1 6d1f302603cf\nclaims checker: 1 of 1 backed claims run, 0 fresh at this commit\nclaims checker: 1 loose tip(s) of its chain taken in\nclaims checker: 0 older acceptance(s) moved to its archive/\nok   C30 a run into its own store takes in the branch of its chain left in the repository's store: a fork open before (a last acceptance raced the switch) is joined after\nok   C32 after a run the checker's store serves the newest three acceptances of a version and one that another record cites; the rest are in archive/, each line as it was signed, none lost and none in both\nok   C33 the claim reads as before the shelves: accepted, its pins the newest acceptance's; a shelved successor leaves no loose tip, so the runs after the first take in nothing more, and with the shelves the chain is whole\nok   C35 nothing signed in the last second is shelved, however many: the chain's head stays the only tip of that second\nok   C34 with nothing to accept the store is left byte for byte: no new commit every two hours\nHELD   V3-3-1 f7874f3c7d60\nclaims checker: 1 of 1 backed claims run, 0 fresh at this commit\nok   C14 the checker accepts no claim whose mutant survives, and CI refuses an acceptance that does not hold again at its commit\nok   C31 CI re-executes the checker's acceptances this pull request adds to this store, not those its own store (a source read beside it) holds: a pull request does not answer for a source's records, and re-running every one the checker filed since the base would grow with every run\nall passed\n",
+    "mutants": {
+      "definition": "51ced6ee6ab80f53eec03335a6d5f274c31ddd60ddfee6ce93dd82dd0f39078b",
+      "rows": [
+        {
+          "detail": "",
+          "failed": [
+            "C32"
+          ],
+          "id": "SV1",
+          "outcome": "KILLED",
+          "rc": 1,
+          "sections": [
+            "claims_cases"
+          ]
+        },
+        {
+          "detail": "",
+          "failed": [
+            "C32"
+          ],
+          "id": "SV2",
+          "outcome": "KILLED",
+          "rc": 1,
+          "sections": [
+            "claims_cases"
+          ]
+        },
+        {
+          "detail": "",
+          "failed": [
+            "C32"
+          ],
+          "id": "SV3",
+          "outcome": "KILLED",
+          "rc": 1,
+          "sections": [
+            "claims_cases"
+          ]
+        },
+        {
+          "detail": "",
+          "failed": [
+            "C32"
+          ],
+          "id": "SV4",
+          "outcome": "KILLED",
+          "rc": 1,
+          "sections": [
+            "claims_cases"
+          ]
+        },
+        {
+          "detail": "",
+          "failed": [
+            "C33"
+          ],
+          "id": "SV5",
+          "outcome": "KILLED",
+          "rc": 1,
+          "sections": [
+            "claims_cases"
+          ]
+        },
+        {
+          "detail": "",
+          "failed": [
+            "C35"
+          ],
+          "id": "SV6",
+          "outcome": "KILLED",
+          "rc": 1,
+          "sections": [
+            "claims_cases"
+          ]
+        }
+      ]
+    }
+  },
+  "version": "2a68f8ab82096292e33d29cce15a982efd769fe4e56bcb3c1f007664ee3deeec"
+}
