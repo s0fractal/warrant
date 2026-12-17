@@ -4,6 +4,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 2.0.0a1 was Warrant 2. **[protocol]** marks a change of the record format or of the assessment rules
 (docs/V3.md).
 
+## Unreleased
+
+- **`warrant roadmap due --json`** gives each version's `state`. The review waker tells its reviewer when a version puts its duty off
+  (`released`, `withdrawn`): what is judged then is its reasons and its condition for taking the work up again, not whether it is done.
+
 ## 3.0.0a12 — what an address serves is held to what its publisher signed
 
 Read first. Upgrade if you read a store by its address (`warrant-agent rely`, `warrant_remote`): up to 3.0.0a11 whoever serves

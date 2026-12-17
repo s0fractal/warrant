@@ -785,6 +785,14 @@ def asking():
           and not WAKER.binds(answer, closure) and WAKER.binds({"kind": "challenge", "body": {"target": q}}, asked),
           "a question asked of Codex is put to him as a question (not a closure awaiting acceptance), and an attest of "
           "any verdict on it is a publishable answer; on a closure only an acceptance or a challenge is", say[:200])
+    told = {st: WAKER.accept_prompt(W(), dict(closure, schema="obligation@2", state=st), "cd" * 20, Path("/tmp/x"))
+            for st in ("done", "met", None, "released", "withdrawn")}
+    work = [st for st, t in told.items() if "Judge whether what D owes is done" in t and "undone" not in t]
+    left = [st for st, t in told.items() if "That the work is undone is no objection" in t and "whether what D owes is done" not in t
+            and f"T's state is `{st}`" in t and "residual" in t]
+    check("W26", work == ["done", "met", None] and left == ["released", "withdrawn"],
+          "a version that puts its duty off or drops it is put to Codex as that: are its reasons true and its condition for taking the "
+          "work up again one a reader can see met, not whether the work is done (myc ec6cba3b was challenged for being undone)", (work, left))
     schema = dict(asked, schema="schema", statement="the schema rules@1, filed by claude, is short of its quorum")
     told = WAKER.accept_prompt(W(), schema, "cd" * 20, Path("/tmp/x"))
     backing = {"kind": "attest", "schema": None, "body": {"target": q, "verdict": "accept"}}
