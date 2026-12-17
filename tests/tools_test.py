@@ -2659,15 +2659,16 @@ def differential_cases():
     swapped["source, other bytes"] = release("0.2", [closed])
     (r.dot / "blobs" / spare).write_bytes(b"other bytes")
     swapped["here, other bytes"] = release("0.2", [closed])
+    lost = DF.rewritten(r.root, "v0.2")["blobs"]                   # asked of the history alone: compared by bytes, not by name
     (r.dot / "blobs" / spare).write_bytes(real)
     git(r.root, "update-ref", "-d", "refs/heads/stores/bl")
     (r.dot / "sources.json").unlink()
     got = {k: (c, v["verdict"], (v.get("release") or {}).get("history", {}).get("blobs")) for k, (c, v) in swapped.items()}
     check("D09c a blob of n's tag is kept only by a copy with the tag's bytes: a source's copy with them keeps it; "
-          "one of its name with other bytes in a source is lost; here the store itself refuses it, so no verdict is made "
+          "one of its name with other bytes is lost, in a source or here, where the store itself refuses it and no verdict is made "
           "(UNMADE) (Codex a38145f2 on the 3.0.0a9 closure)",
           got == {"source, same bytes": (0, "SAME", 0), "source, other bytes": (1, "REFUSED", 1),
-                  "here, other bytes": (2, "UNMADE", None)}, got)
+                  "here, other bytes": (2, "UNMADE", None)} and lost == [spare], (got, lost))
     stages["no tag"] = release("0.3", [closed])
     stages["not a version"] = release("0.2^{}", [closed])         # git would read v0.2^{} as v0.2's commit
     git(r.root, "branch", "v0.4")                                   # a branch, not a tag (Codex finding 9b3268821dd4)

@@ -149,9 +149,9 @@ def rewritten(root, ref):
     this checkout's store does not. The store is the repository's as it is read: its own records with those its
     declared sources hold by their actors (warrant/sources.py), so a record moved to a source (the claims checker's
     acceptances, 2026-11-18) is kept, not gone (Codex on the 3.0.0a9 closure, 40e9bfb0). A source whose ref this
-    clone lacks, or whose store holds a blob not named by its hash, is named unavailable, never read as empty. A blob is kept only by a copy, here or in a source, whose
-    bytes are the tag's: a file of its name with other bytes is lost history too (Codex a38145f2 on the 3.0.0a9
-    closure)."""
+    clone lacks, or whose store holds a blob not named by its hash, is named unavailable, never read as empty. A blob
+    is kept only by a copy, here or in a source, whose bytes are the tag's: a file of its name with other bytes is lost
+    history too (Codex a38145f2 on the 3.0.0a9 closure)."""
     dot = dot_of(root)
     then = {x for x in git_bytes(root, "show", f"{ref}:.warrant/records.jsonl").split(b"\n") if x.strip()}
     now = {x for x in (dot / "records.jsonl").read_bytes().split(b"\n") if x.strip()}
