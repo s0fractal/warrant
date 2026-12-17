@@ -1833,6 +1833,17 @@ def git_merge_cases():
           "first-parent commit that brought it was made, with no `merged` observation; one whose last head is not was "
           "not; an observation still counts where Git shows no merge", got == {before: [1], seen: [4]}, got)
     newest = json.loads(out)["merges"] if code == 0 else out
+    # P06i (Codex on the closure of b9345594, 2026-12-17): a merged pull request kept an obligation revised after it out of IDLE for good
+    fresh, r.t = oblige("a pull request is at work on it"), t0 + 30 * RM.DAY
+    pull(5, fresh, unmerged)
+
+    def idle(day):
+        code, out = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--now", str(t0 + day * RM.DAY), "--json")
+        return {x["id"] for x in json.loads(out)["reconcile"] if x["kind"] == "IDLE"} if code == 0 else out
+    idles = [idle(d) for d in (10, 31, 60)]
+    check("P06i an open obligation is IDLE once it and every pull request that serves it are untouched for the window: the one "
+          "revised after its pull request was merged too, and one whose unmerged pull request was left; not while one is at work",
+          idles == [set(), {after, partly}, {after, partly, fresh}], (idles, after, partly, fresh))
     # P06g (MAN-1, IM-1 and the duty of 3.0.0a11, 2026-12-15): the pull request that filed an obligation, or revised it,
     # and left it open is not what answers it. Real commits here: each merge brings the store as it then stood.
     r = Repo()
