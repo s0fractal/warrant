@@ -2040,10 +2040,11 @@ def browser_signed_sources_cases():
     py = SRC.all_declared(r.store.snapshot(), {}, r.trust, r.profile)
     check("JR5 a counted challenge in a source that only a signed store@1 names stands in the browser's reader; a source it cannot find is "
           "named, and the names and order are warrant/sources.py's (Codex 0920af2e)",
-          got.get("reliance") == "CHALLENGED" and got.get("ch") is True and [x["name"] for x in src] == [x["name"] for x in py] and len(py) == 3
-          and [x["base"] for x in gone.get("sources") or [0]] == [None] * 3 and gone.get("reliance") == "ELIGIBLE", (got, gone, py))
+          got.get("reliance") == "CHALLENGED" and got.get("ch") is True and [x["name"] for x in src] == [x["name"] for x in py] and len(py) == 4
+          and [x.get("why") for x in src if x["ref"] is None] == [x["why"] for x in py if x["ref"] is None] != []
+          and [x["base"] for x in gone.get("sources") or [0]] == [None] * 4 and gone.get("reliance") == "ELIGIBLE", (got, gone, py))
     check("JR6 one that names an identity is read only from that store, and another one says why",
-          got.get("seen") == ["carol"] and sorted("abababababab is named" in (x.get("why") or "") for x in src) == [False, False, True], (got,))
+          got.get("seen") == ["carol"] and sorted("abababababab is named" in (x.get("why") or "") for x in src) == [False, False, False, True], (got,))
     check("JR7 a rules@1 genesis a source holds does not name the store the browser reads", got.get("held") == 1 and "named" in got
           and got["named"] is None, (got.get("held"), got.get("named")))
 

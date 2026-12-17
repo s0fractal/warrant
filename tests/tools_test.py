@@ -1988,27 +1988,54 @@ def reconcile_cases():
     wide = [x["id"] for x in RM.reconcile(RP.Repo(r.root).report(), now, days=40) if x["kind"] in ("UNPLANNED", "IDLE")]
     check("P06c a done obligation whose acceptance went stale is listed STALE; a wider window takes in the older merge and "
           "lets the older obligation count as recent", stale == [done] and wide == [old, unplanned], (stale, wide))
+    from warrant import bootstrap as BOOT
     # P06m (Codex 53abccf2, 2026-12-17): a met goal accepted at bytes since changed was not listed, the done obligation beside it was
     q = Repo(git_init=True)
     (q.root / "kept.txt").write_text("one\n")
     q.commit("the bytes")
     at = git(q.root, "rev-parse", "HEAD")
     blob = git(q.root, "rev-parse", "HEAD:kept.txt")
-    ends = {}
-    for schema, first, last in (("goal@1", {"state": "open", "key": "G1", "text": "held"}, {"state": "met"}),
+    q.put("alice", "schema", RM.OBLIGATION2_SCHEMA)
+    ends, guards = {}, {x["name"]: x["states"] or {} for x in (*BOOT.SCHEMAS, RM.OBLIGATION2_SCHEMA)}
+    for schema, first, last in (("obligation@2", {"state": "open", "statement": "put off", "serves": []}, {"state": "released", "residual": ["later"]}),
+                                ("goal@1", {"state": "open", "key": "G1", "text": "held"}, {"state": "met"}),
                                 ("goal@1", {"state": "open", "key": "G2", "text": "given up"}, {"state": "withdrawn"}),
                                 ("obligation@1", {"state": "open", "statement": "owed", "serves": []}, {"state": "done", "evidence": []})):
-        root = q.entity("alice", schema, first)
-        q.attest("bob", q.entity("alice", schema, dict(first, **last), lineage=root), commit=at, files={"kept.txt": blob})
+        root = q.put("alice", "entity", first, schema=schema)
+        end = q.put("dave" if last["state"] == "released" else "alice", "entity", dict(first, **last), schema=schema, lineage=root, guard=guards[schema].get(last["state"]))
+        q.attest("bob", end, commit=at, files={"kept.txt": blob})
         ends[root] = schema
-    listed = lambda: {x["id"]: x["goal"] for x in json.loads(cli(q.root, "roadmap", "--root", str(q.root), "reconcile", "--json")[1])["reconcile"]  # noqa: E731
-                      if x["kind"] == "STALE"}
+
+    def listed(kind="STALE"):
+        return {x["id"]: x["goal"] for x in json.loads(cli(q.root, "roadmap", "--root", str(q.root), "reconcile", "--json")[1])["reconcile"] if x["kind"] == kind}
     held = listed()
     (q.root / "kept.txt").write_text("two\n")
     q.commit("other bytes")
     moved = listed()
-    check("P06m a goal met or withdrawn whose acceptance names bytes since changed is listed STALE with its key, as a done obligation is",
-          held == {} and set(moved) == set(ends) and sorted(x or "" for x in moved.values()) == ["", "G1", "G2"], (held, moved, ends))
+    put_off = listed("DEFERRED")
+    check("P06m a goal met or withdrawn, and an obligation done or released, whose acceptance names bytes since changed is listed STALE, a goal "
+          "with its key; a released one is listed DEFERRED too (Codex c9183154)",
+          held == {} and set(moved) == set(ends) and sorted(x or "" for x in moved.values()) == ["", "", "G1", "G2"]
+          and [ends[x] for x in put_off] == ["obligation@2"], (held, moved, ends, put_off))
+    # P06n: an accepted end that is challenged afterwards, and a fork, were in no list at all
+    last = {}
+    for root, schema in ends.items():
+        leaf = RP.Repo(q.root).report()["lineages"][root]["leaf"]
+        last[root] = q.put("bob", "challenge", {"target": leaf, "statement": "a counterexample"}, refs=[leaf])
+    two = {}
+    for schema, body in (("goal@1", {"state": "open", "key": "G3", "text": "forked"}), ("obligation@1", {"state": "open", "statement": "forked", "serves": []})):
+        root = q.entity("alice", schema, body)
+        two[root] = sorted(q.entity("alice", schema, dict(body, because=n) if schema == "goal@1" else dict(body, statement=n), lineage=root) for n in ("a", "b"))
+    cited = q.entity("alice", "obligation@1", {"state": "open", "statement": "forked, gone on", "serves": []})
+    more = [q.entity("alice", "obligation@1", {"state": "open", "statement": f"forked, gone on {n}", "serves": []}, lineage=cited) for n in ("a", "b")]
+    q.entity("alice", "obligation@1", {"state": "open", "statement": "goes on", "serves": []}, refs=[more[1]])
+    got = json.loads(cli(q.root, "roadmap", "--root", str(q.root), "reconcile", "--json")[1])["reconcile"]
+    shown = cli(q.root, "roadmap", "--root", str(q.root), "reconcile")[1]
+    check("P06n a goal or an obligation accepted as ended and then challenged is ANSWER, and one of which two versions succeed one is FORK until "
+          "another cites it, at once and each once, with what holds it; the printed list names it too",
+          {x["id"]: x.get("challenges") for x in got if x["kind"] == "ANSWER"} == {r_: [c] for r_, c in last.items()}
+          and {x["id"]: x["versions"] for x in got if x["kind"] == "FORK"} == two and len(got) == len(last) + len(two)
+          and all(f"[challenged by {c[:12]}]" in shown for c in last.values()) and all(f"two versions: {v[0][:12]}" in shown for v in two.values()), (got, shown))
     # P06j (Codex 57d2f813, 2026-12-17): a closure nobody accepted read as completion, and hid what is still open
     p = Repo()
     p.put("alice", "schema", RM.OBLIGATION2_SCHEMA)
@@ -4222,6 +4249,18 @@ def serve_source_cases():
     check("SR7 warrant serve reads a source again once its ref advances, with no local store file changed; the first "
           "read had its first record only",
           first in before and second not in before and {first, second} <= after, (sorted(before), sorted(after)))
+    from warrant import subscriptions as SUB
+    (r.dot / "sources.json").unlink()
+    r.attest("alice", r.put("bob", "schema", SUB.STORE_SCHEMA))
+    space = SV.Space({"w": str(r.root)})
+    unnamed = set(space.report("w")["_recs"])
+    r.put("alice", "entity", {"state": "read", "where": ["refs/heads/stores/bob"], "name": "bob", "actors": ["bob"]}, SUB.SCHEMA)
+    named = set(space.report("w")["_recs"])
+    third = side.put("bob", "attest", {"target": o, "verdict": "seen", "note": "a third time"}, refs=[o])
+    publish(tip)
+    moved = set(space.report("w")["_recs"])
+    check("SR7b so is a source only a signed store@1 names: its ref advancing is seen with no local file changed",
+          first not in unnamed and {first, second} <= named and third not in named and third in moved, (len(unnamed), len(named), len(moved)))
 
 
 def sources_cases():
@@ -4607,6 +4646,17 @@ def subscription_cases():
            SUB.SCHEMA, lineage=next(i for i, r in recs.items() if r["body"].get("name") == "src-right"))
     check("SB7b with only the subscription to another store left, nothing of the ref's store is read",
           b_held not in RP.Repo(me.root).report()["_recs"])
+
+    # SB9: a record that names no ref was passed over unsaid; two of them by one actor are two
+    for n in ("away", "farther"):
+        me.put("alice", "entity", {"state": "read", "where": ["/elsewhere", "https://example.org/x/"], "name": n, "actors": ["alice"]}, SUB.SCHEMA)
+    told = cli(me.root, "status")[1]
+    none = Repo(git_init=True)
+    none.attest("alice", none.put("bob", "schema", SUB.STORE_SCHEMA))
+    none.put("alice", "entity", {"state": "read", "where": ["/elsewhere"], "name": "away", "actors": ["alice"]}, SUB.SCHEMA)
+    check("SB9 a subscription that names no Git ref is named by status as not read, each of them, beside other sources or alone",
+          [told.count(f"{n} at no ref: not read: none of the 2 location(s)") for n in ("away", "farther")] == [1, 1]
+          and "away at no ref: not read: none of the 1 location(s)" in cli(none.root, "status")[1], told)
 
     # SB5: store@1 name collisions terminate cleanly across subscriptions, home, and _merge_sources (finding 916a9884)
     def mk_sub(idx, name, refs=None):

@@ -182,8 +182,12 @@ export async function signedSources(own, doc, backend, blobsOf) {
   }
   subs.sort((a, b) => order(a.identity ?? "", b.identity ?? "") || order(a.root, b.root));
   const used = new Set();
-  return subs.flatMap((s) => s.where.filter((w) => SRC_REF.test(w) && !w.includes("..")).map((ref, k) => (
-    { name: uniqueName(s.name, used, k === 0 ? s.name : `${s.name.slice(0, 50)}-${k + 1}`), ref, actors: s.actors, identity: s.identity })));
+  return subs.flatMap((s) => {
+    const refs = s.where.filter((w) => SRC_REF.test(w) && !w.includes(".."));
+    return (refs.length ? refs : [null]).map((ref, k) => (
+      { name: uniqueName(s.name, used, k === 0 ? s.name : `${s.name.slice(0, 50)}-${k + 1}`), ref, actors: s.actors, identity: s.identity,
+        ...(ref === null ? { why: `none of the ${s.where.length} location(s) it names is a Git ref, the only kind followed here` } : {}) }));
+  });
 }
 
 // {rep, recs, lines} of a store's lines under its own rules, with the migration maps its migrated records count by.
@@ -199,7 +203,7 @@ function mergeSources(declared, signed) {
   const names = new Set(declared.map((s) => s.name)), out = [...declared];
   for (const s of signed) {
     const at = key(s), full = `${at} ${s.identity}`;
-    if (plain.has(at) || seen.has(full)) continue;
+    if (s.ref !== null && (plain.has(at) || seen.has(full))) continue;
     seen.add(full);
     out.push({ ...s, name: uniqueName(s.name, names) });
   }
@@ -240,6 +244,10 @@ async function withSources(root, own, doc, backend, fetcher, sourceBase, sourceC
   const dec = new TextDecoder(), byText = new Map(own.map((l) => [dec.decode(l), l])), sources = [], bases = [];
   const signed = await signedSources(own, doc, backend, (names) => blobsAt(names, [root], backend, fetcher));
   for (const s of mergeSources(declaredSources(await sourcesDoc(root, fetcher)), signed)) {
+    if (s.ref === null) {
+      sources.push({ name: s.name, ref: null, commit: null, base: null, records: 0, left_out: 0, why: s.why });
+      continue;
+    }
     const commit = await sourceCommit(s.ref, root, fetcher); // NOSONAR S9382: sources in declared order
     const at = sourceBase(commit ?? s.ref, root);
     const raw = at === null ? null : await get(at + ".warrant/records.jsonl", fetcher); // NOSONAR S9382: sources in declared order
@@ -1977,7 +1985,7 @@ export function envelope(r, id, now = Math.floor(Date.now() / 1000)) {
     timers: { fuse_hours: solo.fuse_hours ?? null, window_hours: solo.window_hours ?? null, brake_open: null },
     next_actions: nextActions(lin, status, grounding, drift),
     not_checked: ["timers.brake_open: whether a merge's brake is open is read from Git history, which this reader has not",
-                  ...(r.store?.sources ?? []).filter((s) => s.base === null).map((s) => `source ${s.name} (${s.ref}): ${s.why ? `not read, ${s.why}` : "not served where this reader can find it"}; what its actors accepted there is not counted`)],
+                  ...(r.store?.sources ?? []).filter((s) => s.base === null).map((s) => `source ${s.name} (${s.ref ?? "no ref"}): ${s.why ? `not read, ${s.why}` : "not served where this reader can find it"}; what its actors accepted there is not counted`)],
   };
 }
 

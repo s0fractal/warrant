@@ -200,22 +200,45 @@ class Remote:
         self.budget = limits["store_bytes"]       # every byte read counts: receiver, records, maps, sources (Codex 86bc524b)
         self.doc = self._receiver_doc()
         lines = [x + b"\n" for x in self._read(url + FILES[1], "its records").split(b"\n") if x]
-        blobs = {}
-        for h in _maps(lines):                    # a migration's map: its records count only with it (as site/ reads it)
-            blobs[h] = self._read(f"{url}.warrant/blobs/{h}", "the migration maps")
-        try:
-            self.snap = Snapshot(lines, blobs)
+        try:                                      # a migration's map: its records count only with it (as site/ reads it)
+            self.snap = Snapshot(lines, self._fetched(_maps(lines), [url]))
         except ValueError as e:                  # store.Refused included
             raise AgentError("RESOURCE_LIMIT" if "limit" in str(e) else "REFUSED", str(e)) from None
         self._receiver = under.receiver() if under is not None else (self.doc["trust"], self.doc["profile"])
         self.own = set(self.snap.lines)          # the ids of its own records.jsonl, before any source's (an anchor's ground)
         self.sources, self.sources_not_read = [], []
-        extra = set()
+        extra, bases, read = set(), [url], []
         for x in self._declared():               # each at the commit its ref names, by its actors only (sources.py)
-            extra |= self._source(x)
-        if extra:
-            self.snap = Snapshot(sorted(set(self.snap.raw) | extra, key=_line_id), self.snap.blobs)
+            got, base = self._source(x)
+            if base:
+                extra, bases, read = extra | got, [*bases, base], [*read, (x["name"], _maps(got))]
+        want = {h for hs in [_maps(lines), *(hs for _, hs in read)] for h in hs} - set(self.snap.blobs)
+        maps = self._fetched(sorted(want), bases)     # in a clone the blobs of a store and its sources are one set
+        gone = [h for h in _maps(lines) if h not in self.snap.blobs and h not in maps]
+        need(not gone, "NOT_FOUND", f"{url}: the migration map {gone[0][:12] if gone else ''} its records count by is not served")
+        for name, hs in read:
+            self.sources_not_read += [f"{name} (its migration map {h[:12]} is not served: records it carries over do not count)"
+                                      for h in hs if h in want and h not in maps]
+        if extra or maps:
+            self.snap = Snapshot(sorted(set(self.snap.raw) | extra, key=_line_id), {**self.snap.blobs, **maps})
             self.snap.own = self.own
+
+    def _fetched(self, names, bases):
+        """{hash: bytes} of the blobs `names`, each from the first of `bases` that serves it, and refused when the bytes are
+        not the ones its name says: a map altered on the way would let an unsigned record in."""
+        out = {}
+        for h in names:
+            for base in bases:
+                try:
+                    data = self._read(f"{base}.warrant/blobs/{h}", "the migration maps")
+                except AgentError as e:
+                    if e.code != "NOT_FOUND":
+                        raise
+                    continue
+                need(hashlib.sha256(data).hexdigest() == h, "REFUSED", f"{base}: what it serves as blob {h[:12]} does not hash to its name")
+                out[h] = data
+                break
+        return out
 
     def _receiver_doc(self):
         try:
@@ -261,29 +284,33 @@ class Remote:
             return SRC.declared(doc)
 
     def _source(self, x):
-        """The lines of source `x` by its actors, read at the commit its ref names, or none (and it is named unread)."""
+        """(the lines of source `x` by its actors, read at the commit its ref names, and the address read), or (none, None)
+        and it is named unread."""
+        if not x["ref"]:
+            self.sources_not_read.append(f"{x['name']} ({x['why']})")
+            return set(), None
         commit = source_commit(self.url, x["ref"], lambda url, cap, accept: self._read(url, "its sources' commits", cap, accept))
         base = source_base(self.url, commit) if commit else None
         if base is None:
             self.sources_not_read.append(x["name"])
-            return set()
+            return set(), None
         try:
             got = [ln + b"\n" for ln in self._read(base + FILES[1], "its sources").split(b"\n") if ln]
-            store = None if x.get("identity") is None else (self._read(base + FILES[0], "its sources", 1 << 20), got, {
-                h: self._read(f"{base}.warrant/blobs/{h}", "its sources") for h in _maps(got)})
+            store = None if x.get("identity") is None else (self._read(base + FILES[0], "its sources", 1 << 20), got,
+                                                                self._fetched(_maps(got), [base]))
         except AgentError as e:
             if e.code == "RESOURCE_LIMIT":
                 raise
             self.sources_not_read.append(x["name"])          # no records there: named, and the rest is still read
-            return set()
+            return set(), None
         why = store and SRC.another(x["identity"], lambda: store)      # a store@1 that names a store reads no other one
         if why:
             self.sources_not_read.append(f"{x['name']} ({why})")
-            return set()
+            return set(), None
         mine = [ln for ln in got if _actor(ln) in x["actors"]]
         self.sources.append({"name": x["name"], "ref": x["ref"], "commit": commit, "records": len(mine),
                              "left_out": len(got) - len(mine)})
-        return set(mine)
+        return set(mine), base
 
     def rules(self, identity=None):
         """warrant.rules of the receiver file this address served, over the store's own records; with `identity`, the

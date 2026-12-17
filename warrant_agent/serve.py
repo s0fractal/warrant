@@ -241,6 +241,7 @@ class Space:
     def __init__(self, roots):
         self.roots = dict(roots)
         self.cache = {}
+        self.named = {}                 # root: (the store's files as stamped, the sources they name)
 
     @classmethod
     def from_home(cls):
@@ -248,14 +249,17 @@ class Space:
         return cls({n: os.path.expanduser(r["path"]) for n, r in sorted(doc["repositories"].items())})
 
     def _stamp(self, root):
-        """What the report depends on: the store's files, and the commit each declared source's ref names now (a
-        source's ref advancing changes no local file: Codex c6be9748, the receipts read stale until a restart)."""
+        """What the report depends on: the store's files, and the commit the ref of each source names now (a source's
+        ref advancing changes no local file: Codex c6be9748, the receipts read stale until a restart). Which sources
+        those are, its signed store@1 records among them, is read once per state of the files."""
         dot = Path(root) / ".warrant"
         files = tuple((p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in sorted(dot.glob("*"))
                       if p.is_file() and p.suffix in (".jsonl", ".json"))
         try:
-            tips = tuple((x["name"], SRC._commit(root, x["ref"])) for x in SRC.declared(SRC.config_doc(root)))
-        except (ValueError, OSError) as e:
+            if self.named.get(root, (None,))[0] != files:
+                self.named[root] = (files, SRC.of(Repo(root)))
+            tips = tuple((x["name"], SRC._commit(root, x["ref"])) for x in self.named[root][1])
+        except (Failed, ValueError, OSError) as e:
             tips = (("refused", str(e)[:200]),)
         return files, tips, D.checkout(root)["tree"]     # the gate compares HEAD's tree: a new commit is a new report
 

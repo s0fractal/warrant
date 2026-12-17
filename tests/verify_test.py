@@ -1644,6 +1644,20 @@ def public_anchor_history_cases():
           "branch no declaration names keeps nothing, and a declared one that lacks the record does not stand for it",
           moved == {"archive/2026-12/records.jsonl": (False, True, {"alice": 1}, []), "records.jsonl": (False, True, {"alice": 1}, []),
                     "archive/2026-11/records.jsonl": (False, False, {}, [first])}, moved)
+    from warrant import subscriptions as SUB
+    blob = subprocess.run(["git", "-C", str(r.root), "hash-object", "-w", "--stdin"], input=b"".join(gone), capture_output=True, check=True).stdout.decode().strip()
+    env = dict(os.environ, GIT_INDEX_FILE=str(TMP / "pa7-signed.index"))
+    subprocess.run(["git", "-C", str(r.root), "update-index", "--add", "--cacheinfo", f"100644,{blob},.warrant/records.jsonl"], env=env, check=True)
+    tree = subprocess.run(["git", "-C", str(r.root), "write-tree"], env=env, capture_output=True, check=True).stdout.decode().strip()
+    git(r.root, "update-ref", "refs/heads/stores/alice", git(r.root, "commit-tree", tree, "-m", "moved").strip())
+    r.attest("alice", r.put("bob", "schema", SUB.STORE_SCHEMA))
+    sub = r.put("alice", "entity", {"state": "read", "where": ["refs/heads/stores/alice"], "name": "alice", "actors": ["alice"],
+                                    "identity": "ab" * 32}, SUB.SCHEMA)
+    wrong = PA.check(RP.Repo(r.root))["anchors"][0]
+    r.put("alice", "entity", {"state": "read", "where": ["refs/heads/stores/alice"], "name": "alice", "actors": ["alice"]}, SUB.SCHEMA, lineage=sub)
+    right = PA.check(RP.Repo(r.root))["anchors"][0]
+    check("PA7b so is one moved to a store that only a signed store@1 names; under another store's identity that branch stands for nothing",
+          (wrong["moved"], wrong["missing"], right["moved"], right["missing"]) == ({}, [first], {"alice": 1}, []), (wrong, right))
 
     r, first, at = world("s0fractal/pa8")
     leaf = stamp(r)

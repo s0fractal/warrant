@@ -22,9 +22,16 @@ Fixed:
 - **The reader's page shows the store's identity.** It printed `[object HTMLElement]` in its place.
 - **A store's identity is read from its own records only.** A `rules@1` genesis in a source it reads took its identity away, or
   named a store that has none.
+- **A migration map read from an address is held to its name.** `remote`, `rely` and the anchor reader took the bytes as served,
+  so whoever serves a store that has a migrator could have an unsigned record count in anyone's name. Altered bytes are refused.
+- **A record a migration carried over counts from a source read by address,** as in a clone: the source's map was not read.
+- **A `store@1` record that names no Git ref is named as not read** by `status`, `remote` and the browser reader; it was passed
+  over unsaid. `warrant serve` sees the ref of a source a signed record names advance, and a stamped record moved to such a
+  source is moved, not lost: both followed only `.warrant/sources.json`.
 - **A repository's address is read with the sources its signed records name.** `remote`, `rely` and the browser reader read
   only `.warrant/sources.json`; a counted challenge in a source named by a signed `store@1` was left out unsaid.
-- **`warrant roadmap reconcile` lists a met or withdrawn goal whose accepted bytes changed,** as it lists a done obligation.
+- **`warrant roadmap reconcile` lists every goal and obligation that needs a decision, whatever its state:** one whose accepted bytes
+  changed (STALE; it listed done obligations only), one accepted and challenged afterwards (ANSWER), and a forked one (FORK, new).
 - **The gate's revert of a vetoed merge** takes the merge's lines out of a file only where the merge put them. An equal line
   that a later change wrote elsewhere was taken for the merge's and removed; such a file is now named as a conflict.
 - **`warrant roadmap reconcile`** lists as IDLE an open obligation whose pull requests are all merged before its last version,

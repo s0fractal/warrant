@@ -208,7 +208,7 @@ def identity_of(store_path, trust, profile, *, snap=None):
     from . import jcs as C
     from .store import Store
     snap = Store(store_path).snapshot() if snap is None else snap
-    key = (snap.digest, C.doc_id(trust), C.doc_id(profile))
+    key = (snap.digest, C.doc_id(trust), C.doc_id(profile), None if snap.own is None else frozenset(snap.own))
     if key in _IDENTITY_CACHE:
         return _IDENTITY_CACHE[key]
     ident = G.identity(E.View(snap, trust, profile).report(), snap)["identity"]

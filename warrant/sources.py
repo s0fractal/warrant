@@ -128,7 +128,7 @@ def _merge_sources(doc_srcs, sub_srcs):
     seen, names = set(), {s["name"] for s in out}
     for s in sub_srcs:
         at = (s["ref"], tuple(sorted(s["actors"])))
-        if at in plain or (*at, s.get("identity")) in seen:
+        if s["ref"] and (at in plain or (*at, s.get("identity")) in seen):
             continue
         seen.add((*at, s.get("identity")))
         fallback = f"store-{s['identity'][:12]}" if s.get("identity") else "source"
@@ -163,8 +163,14 @@ def another(want, store):
 
 def all_declared(snap, doc, trust, profile):
     """The sources a store names: those of its sources/1 document `doc`, and those of the ELIGIBLE `store@1` records of
-    `snap`, the store's own records and no source's, under its own rules."""
+    `snap`, the store's own records and no source's, under its own rules. One with `ref` None is named and not read."""
     return _merge_sources(declared(doc), SUB.sources_from_store(snap, trust, profile))
+
+
+def of(repo):
+    """The sources the repository `repo` (warrant.repo.Repo) names, with a ref to read each at."""
+    trust, profile = repo.config()[:2]
+    return [s for s in all_declared(repo.store.snapshot(), config_doc(repo.root), trust, profile) if s["ref"]]
 
 
 def with_sources(root, snap, doc, *, trust=None, profile=None):
@@ -174,9 +180,11 @@ def with_sources(root, snap, doc, *, trust=None, profile=None):
     records in `snap` itself (never from any loaded source) are read beside `sources.json`; one that names an identity
     adds nothing when the ref holds another store, and its row says `why`."""
     srcs = declared(doc) if trust is None or profile is None else all_declared(snap, doc, trust, profile)
+    info = [{"name": s["name"], "ref": None, "commit": None, "records": 0, "left_out": 0, "why": s["why"]} for s in srcs if not s["ref"]]
+    srcs = [s for s in srcs if s["ref"]]
     if not srcs:
-        return snap, []
-    lines, blobs, info = set(snap.raw), dict(snap.blobs), []
+        return snap, info
+    lines, blobs = set(snap.raw), dict(snap.blobs)
     for s in srcs:
         commit, got, b, left = read(root, s)
         why = _other(root, s, commit)                       # of the commit just read: the ref may move in between
