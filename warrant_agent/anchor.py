@@ -39,6 +39,9 @@ def reader(allow=frozenset()):
             ws = RM.Remote(url, dict(DEFAULT_LIMITS), allow=allow)
         except AgentError as e:
             raise Failed("ANCHOR_READ", f"{of}: {e.code}: {e}") from None
+        why = ws.rules()["why"]
+        if why:
+            raise Failed("ANCHOR_RULES", f"{of}: {why}")
         snap = Snapshot([ln for ln in ws.snap.raw if _line_id(ln)[0] in ws.own], {})
         return (commit or "", snap, *AN.identity_of(snap, ws.doc), ws.doc["trust"])
     return read

@@ -11,6 +11,9 @@ New:
   contents and modes. For 3.0.0a11 they do, 70 of the wheel and 79 of the sdist.
 - **One agent may carry on another's pull request.** `warrant.review head` by a holder of `pr/acceptor` files a version in the
   state `carried`, where the store's `pr-head@1` has it (`review.PR_HEAD_SCHEMA`); its filer's acceptance never counts for it.
+- **`warrant-agent rely` and `remote` hold the rules file to the publisher's signed records.** A server could add a key to
+  `.warrant/v3.json` and have its own acceptances read `RELY` under the store's unchanged identity. Served rules that are not
+  the last `rules@1` version now read `DO NOT RELY`. `--identity ID` (MCP `identity`) holds a later read to the same store.
 
 Fixed:
 - **The gate's revert of a vetoed merge** takes the merge's lines out of a file only where the merge put them. An equal line

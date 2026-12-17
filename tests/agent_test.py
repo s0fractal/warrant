@@ -792,6 +792,124 @@ def work_cases():
           [u["workspace"] for u in ok(box).get("unavailable", [])] == ["gone"] if "ok" in box else box.get("error") is not None, box)
 
 
+def rules_cases():
+    """The rules a store is read under are the ones its signed records name, whatever file its server gives (docs/V3.md §14)."""
+    import functools
+    import http.server
+    from warrant import gate as GT
+    from warrant import rules as RU
+    from warrant_agent import anchor as ANR
+    from warrant_agent import rely as RL
+    evil = KEYS["eve"]
+
+    def store():
+        r = Repo()
+        r.put("alice", "schema", GT.RULES_SCHEMA)
+        o = r.entity("alice", "obligation@1", {"state": "open", "statement": "ship it", "serves": []})
+        d = r.entity("alice", "obligation@1", {"state": "done", "statement": "ship it", "serves": [], "refs": ["pkg==1.0"]}, lineage=o)
+        return r, d
+
+    def doc(r):
+        return json.loads((r.dot / "v3.json").read_text())
+
+    def rules(r, who, body, lineage=None, key=None):
+        rec = R.record("entity", who, r.t, dict(body, state="in force"), GT.RULES, lineage, [], None)
+        r.t += 1
+        i, line = R.line(rec, key or KEYS[who])
+        r.store.add_lines([line])
+        return i
+
+    def read(r, d=None):
+        return RU.rules(r.store.snapshot(), d or doc(r))
+
+    def more(d, who, key):
+        return dict(d, trust=dict(d["trust"], keys=dict(d["trust"]["keys"], **{who: d["trust"]["keys"].get(who, []) + [key.public]})))
+    r, done = store()
+    plain = read(r)
+    g = rules(r, "bob", doc(r))
+    first, forged = read(r), more(doc(r), "bob", evil)
+    other = read(r, forged)
+    hidden = dict(forged, profile=dict(forged["profile"], quorum={"schema/author": 9}))      # under it rules@1 is no counted schema
+    check("RK1 the file served is held to the store's own signed rules: its last version reads CURRENT, a copy with a key added OTHER, also "
+          "when it would leave the rules records uncounted, and a store that records none UNRECORDED",
+          (plain["state"], first["state"], other["state"], read(r, hidden)["state"]) == ("UNRECORDED", "CURRENT", "OTHER", "OTHER")
+          and first["identity"] == other["identity"] == g and first["why"] is None and other["why"], (plain, first, other))
+    old, new = doc(r), doc(r)
+    new["trust"]["keys"]["bob"] = [KEYS["dave"].public]                     # bob's key is replaced
+    v2 = rules(r, "bob", new, g)
+    second, rolled = read(r, new), read(r, old)
+    rules(r, "bob", forged, v2)                                             # signed by the key v2 took out
+    rules(r, "alice", more(new, "alice", evil), v2)                         # alice holds no pr/acceptor
+    still = read(r, new)
+    v3 = rules(r, "bob", more(new, "carol", evil), v2, key=KEYS["dave"])
+    third = read(r, more(new, "carol", evil))
+    rules(r, "bob", more(new, "alice", evil), v2, key=KEYS["dave"])
+    fork = read(r, new)
+    check("RK2 each version is signed under the one before it: a key taken out signs no later version, an actor without pr/acceptor none, "
+          "the new key does; the rules as they were before a change read OLDER, and two versions after one read FORK",
+          (second["state"], second["number"], second["version"]) == ("CURRENT", 2, v2) and rolled["state"] == "OLDER" and still == second
+          and (third["state"], third["version"], third["number"]) == ("CURRENT", v3, 3) and fork["state"] == "FORK" and fork["why"],
+          (second, rolled, still, third, fork))
+    odd = [read(r, x) for x in ({"a": 1.5}, {}, [])]
+    z, _ = store()
+    rules(z, "bob", dict(doc(z), profile=[]))
+    rules(z, "bob", dict(doc(z), profile={"roles": {"pr/acceptor": "bob"}}))
+    check("RK3 a file that is no rules, a genesis with a malformed profile, and a second genesis are answers, not errors",
+          {x["state"] for x in odd} == {"FORK"} and read(z)["state"] == "TWO" and read(z)["identity"] is None, (odd, read(z)))
+
+    r, done = store()
+    g = rules(r, "bob", doc(r))
+    good = (r.dot / "v3.json").read_bytes()
+    me = Repo()
+    cfg = Config({"agent_api": "warrant-agent/3", "remote": {"allow_hosts": ["127.0.0.1"]}, "workspaces": {"me": {"repo": str(me.root)}}})
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(r.root)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+
+    def ask(op, **more_):
+        return api.call(cfg, "remote", dict({"url": url, "op": op}, **more_))
+
+    def word(**k):
+        return [x["verdict"] for x in RL.answer(url, "pkg==1.0", allow={"127.0.0.1"}, **k)["answered"]]
+    try:
+        waiting = word()
+        accept = R.record("attest", "bob", r.t, {"verdict": "accept", "target": done}, refs=[done])
+        kept = r.store.lines()
+        r.store.add_lines([R.line(accept, evil)[1]])                        # the server's acceptance in bob's name
+        (r.dot / "v3.json").write_text(json.dumps(more(doc(r), "bob", evil)))
+        before = next(x["state"] for x in RP.Repo(r.root).report()["lineages"].values() if x["leaf"] == done)
+        bad, said = RL.answer(url, "pkg==1.0", allow={"127.0.0.1"}), RL.text(RL.answer(url, "pkg==1.0", allow={"127.0.0.1"}))
+        ops = [ask(op, **k).get("error") for op, k in (("find", {"text": "ship"}), ("context", {"targets": [done]}))]
+        told, under = ask("status").get("ok", {}), ask("find", text="ship", under="me")
+        try:
+            seen = ANR.reader({"127.0.0.1"})(url)[2]
+        except RP.Failed as e:
+            seen = e.code
+        (r.dot / "v3.json").write_bytes(good)
+        r.store.write_lines(kept)
+        r.attest("bob", done)
+        right, pinned, wrong = word(), word(identity=g), RL.answer(url, "pkg==1.0", allow={"127.0.0.1"}, identity="ab" * 32)
+        line = RL.text(RL.answer(url, "pkg==1.0", allow={"127.0.0.1"}))
+        r.store.write_lines([ln for ln in r.store.lines() if b'"schema":"rules@1"' not in ln])
+        dropped, held = word(), word(identity=g)
+        refused = [ask("find", text="ship", identity=g).get("error"), ask("status", identity="x").get("error"),
+                   ask("find", text="ship", identity=g, under="me").get("error")]
+    finally:
+        srv.shutdown()
+    check("RK4 a server that adds its key to the rules file and accepts in another's name gets DO NOT RELY, whatever the file itself would "
+          "count; find, context and an anchor's witness are refused, status says what is wrong, and a reader's own rules still read the records",
+          waiting == ["WAITING"] and before == "done" and [x["verdict"] for x in bad["answered"]] == ["DO NOT RELY"]
+          and "RULES OTHER" in said and ops == ["REFUSED", "REFUSED"] and seen == "ANCHOR_RULES" and told.get("rules", {}).get("state") == "OTHER" and "ok" in under,
+          (waiting, before, bad["answered"], said[:400], ops, seen, told.get("rules"), under.get("error")))
+    check("RK5 the identity an answer prints holds a later read to that store: another one, or one whose rules records are gone, is not relied on",
+          right == pinned == ["RELY"] and g in line and [x["verdict"] for x in wrong["answered"]] == ["DO NOT RELY"] and dropped == ["RELY"]
+          and held == ["DO NOT RELY"] and refused == ["REFUSED", "BAD_REQUEST", "REFUSED"], (right, pinned, dropped, held, refused, line[:500]))
+
+
 def rely_cases():
     """`warrant-agent rely ADDRESS WHAT`: one command, an address and a question, answered from the store read over
     HTTP(S) under the publisher's rules. A duty done and accepted reads RELY; an open one NOT DONE (its record stands;
@@ -3153,7 +3271,7 @@ if __name__ == "__main__":
         roadmap_parity_cases,
         work_cases,
         find_exact_cases,
-        remote_cases, rely_cases, persuasion_cases, scar_cases,
+        remote_cases, rules_cases, rely_cases, persuasion_cases, scar_cases,
         agent_whatif_cases,
         mcp_cases,
         home_cases,
