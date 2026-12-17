@@ -172,22 +172,31 @@ function rulesFile(x) {
     : `version ${x.number} of the rules this store's signed records name`;
 }
 
+// The one thing said above all else, whatever the page shows: the rules it read under are not the store's signed ones.
+// Its box is made and moved here, not laid out in reader.html: the two files may be cached apart (Codex a8a958d7: it
+// stood in #floor, under what changed and what waits, and changes=1 hid it).
+function drawRulesAlert(r) {
+  const box = section("rules-alert"), why = r && r.whose !== "reader" ? r.ruled?.why : null;
+  box.parentNode.prepend(box);
+  fill(box, why ? el("p", { class: "status bad", role: "alert",
+    text: `Do not rely on what is shown here: ${why}. Every state below was read under that file.` }) : null);
+  box.hidden = !why;
+}
+
 function drawFloor() {
   const s = summary(current.r), box = $("floor");
   fill(box,
     el("h2", { text: s.repository || "A store with no name" }),
-    s.ruled?.why && s.rules !== "reader" ? el("p", { class: "status bad", role: "alert",
-      text: `Do not rely on what is shown here: ${s.ruled.why}. Every state below was read under that file.` }) : null,
     el("dl", { class: "facts" },
-      fact("identity", s.identity?.identity ? `${short(s.identity.identity)}: the genesis of its rules, signed by the key it names`
-                                            : `none (${s.identity?.why ?? "not read"}): the name above is one the store gives itself`),
+      fact("identity", ...(s.identity?.identity ? [short(s.identity.identity), ": the genesis of its rules, signed by the key it names"]
+                                                : [`none (${s.identity?.why ?? "not read"}): the name above is one the store gives itself`])),
       fact("rules", s.rules === "reader" ? "yours (the trust and profile you gave)" : "the publisher's own (.warrant/v3.json): under other rules the same bytes give other answers"),
       s.ruled ? fact("rules file", rulesFile(s.ruled)) : [],
       fact("records", `${s.records} · signed ${s.signed} · vouched for by a migration ${s.migrated} · rejected ${s.rejected}`),
       fact("root", s.root ? short(s.root) : "not computed: the root covers every blob, and only the migration maps were fetched",
            s.root ? null : " ", s.root ? null : link("fetch every blob", { full: true })),
       fact("blobs", `${s.blobs.read} read of ${s.blobs.asked} asked for` + (s.blobs.missing ? ` · ${s.blobs.missing} named and not served` : "")),
-      ...(s.sources ?? []).map((x) => fact("source", `${x.name} at ${x.ref}: ${sourceLine(x)}`)),
+      ...(s.sources ?? []).map((x) => fact("source", `${x.name} at ${x.ref ?? "no ref"}: ${sourceLine(x)}`)),
       fact("completeness", `${s.completeness}: no store can show that it holds everything said about its records`),
       fact("reliance", counts(s.reliance)),
       s.pins ? fact("pins", pinsLine(s.pins)) : [],
@@ -617,6 +626,7 @@ function showForm(yes) {
 
 function draw() {
   if (!current) return;
+  drawRulesAlert(current.r);
   current.watch = watchNow();
   drawChanges();
   drawWaits();
@@ -687,6 +697,7 @@ async function run() {
     current = null;
     for (const id of ["changes", "floor", "lineage", "list"]) $(id).hidden = true;
     section("waits").hidden = true;
+    drawRulesAlert(null);
     showForm(true);                                         // a refusal is said beside the form that can ask again
     say(`Refused: ${e?.message ?? e}`, true);                    // a refusal is shown whole; nothing partial is drawn
   } finally {

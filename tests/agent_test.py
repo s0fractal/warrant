@@ -822,13 +822,80 @@ def remote_signed_sources_cases():
     lin = ((ctx.get("targets") or {}).get(d) or {}).get("lineage") or {}
     check("RE10 a store's own signed store@1 records name sources as its sources.json does: a counted challenge there is read and stands "
           "by address as in a clone, and a source that cannot be resolved is named, never left out unsaid (Codex 0920af2e)",
-          st.get("challenges_standing") == 1 and lin.get("reliance") == "CHALLENGED" and len(unread.get("sources_not_read", [])) == 3
+          st.get("challenges_standing") == 1 and lin.get("reliance") == "CHALLENGED" and len(unread.get("sources_not_read", [])) == 4
           and unread.get("challenges_standing") == 0, (st, lin, unread.get("sources_not_read")))
-    check("RE11 a store@1 that names an identity is read only from the store of that identity; another one is named with the reason; one "
-          "dropped, and a place that is no ref, add nothing",
+    check("RE12 a rules@1 genesis a source holds does not name the store read by address: it says it has no identity, as `rules` does",
+          "identity" in st and st["identity"].get("identity") is None and st["rules"]["state"] == "UNRECORDED"
+          and "rules@1 in force" in st.get("lineages", {}), (st.get("identity"), st.get("rules"), st.get("lineages")))
+    check("RE11 a store@1 that names an identity is read only from the store of that identity; another one is named with the reason, as is "
+          "one that names no ref to read; one dropped adds nothing",
           [x["actor"] for x in found.get("records", [])] == ["carol"] and len(st.get("sources", [])) == 2
-          and len(st.get("sources_not_read", [])) == 1 and "abababababab is named" in st["sources_not_read"][0],
+          and [any(w in x for x in st.get("sources_not_read", [])) for w in ("abababababab is named", "away (none of the 2 location(s)", "gone")]
+          == [True, True, False] and len(st["sources_not_read"]) == 2,
           (found, st.get("sources"), st.get("sources_not_read")))
+
+
+def remote_maps_cases():
+    """The migration maps an address serves: held to their names, and read for a source's records as for the store's own."""
+    import functools
+    import http.server
+    from unittest import mock
+    from warrant.jcs import canon as JCS_canon
+    from warrant_agent import remote as RMT
+    roles = dict(ROLES, migrator=["carol"])
+    r, side = Repo(git_init=True, roles=roles), Repo(roles=roles)
+    o = r.entity("alice", "obligation@1", {"state": "open", "statement": "ship", "serves": []})
+    d = r.entity("alice", "obligation@1", {"state": "done", "statement": "ship", "serves": []}, lineage=o)
+    r.attest("bob", d)
+    (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+        {"name": "side", "ref": "refs/heads/stores/side", "actors": ["bob", "carol"]}]}))
+
+    def carried(x, rec):                                   # an unsigned record of `x`, and the map that lets it count
+        i, line = R.line(rec, None)
+        x.store.add_lines([line])
+        h = x.store.put_blob(JCS_canon({"map": [[i, ["11" * 32], []]]}))
+        x.put("carol", "attest", {"target": h, "verdict": "migrated"}, R.MIGRATION, refs=[h])
+        return i, h
+    ch, h = carried(side, R.record("challenge", "bob", r.t, {"target": d, "statement": "counterexample"}, None, None, [d], None))
+    _, plain = carried(r, R.record("entity", "dave", 5, {"state": "open", "statement": "carried over", "serves": []}, "obligation@1"))
+    (r.root / "src").mkdir()
+    shutil.copytree(side.dot, r.root / "src" / ".warrant")
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(r.root)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    cfg = Config({"agent_api": "warrant-agent/3", "remote": {"allow_hosts": ["127.0.0.1"]}, "workspaces": {"me": {"repo": str(r.root)}}})
+
+    def ask(**more):
+        out = api.call(cfg, "remote", dict({"url": url, "op": "context", "targets": [d]}, **more))
+        return out.get("error") or (out["ok"]["targets"][d]["lineage"]["reliance"], list(out["ok"]["targets"][d]["challenges"]))
+    own, theirs = r.dot / "blobs", r.root / "src" / ".warrant" / "blobs"
+    try:
+        with mock.patch.object(RMT, "source_commit", lambda u, ref, get=None: "ab" * 20), mock.patch.object(RMT, "source_base", lambda u, c: u + "src/"):
+            both = ask(), ask(under="me")
+            (theirs / h).rename(own / h)                   # a clone has the blobs of both in one set
+            (own / plain).rename(theirs / plain)
+            crossed = ask()
+            (own / h).unlink()
+            lost = ask(), (api.call(cfg, "remote", {"url": url, "op": "status"}).get("ok") or {}).get("sources_not_read")
+            (theirs / plain).unlink()
+            none = ask()
+            forged, line = R.line(R.record("attest", "bob", 6, {"target": d, "verdict": "accept"}, None, None, [d]), None)
+            with open(r.dot / "records.jsonl", "ab") as f:
+                f.write(line)
+            (own / plain).write_bytes(JCS_canon({"map": [[forged, ["22" * 32], []]]}))
+            altered = ask()
+    finally:
+        srv.shutdown()
+    check("RE13 a challenge a migration carried over in a source counts by address as in a clone: the source's map is read, wherever of the two "
+          "it is served; one served nowhere is named (Codex f0cff4de)",
+          both == (("CHALLENGED", [ch]),) * 2 and crossed == ("CHALLENGED", [ch]) and lost[0] == ("ELIGIBLE", [])
+          and [f"side (its migration map {h[:12]} is not served" in x for x in lost[1] or []] == [True] and none == "NOT_FOUND", (both, crossed, lost, none))
+    check("RE14 a migration map whose bytes are not the ones its name says is refused: one altered by whoever serves it would let in an "
+          "unsigned acceptance in another's name", altered == "REFUSED", altered)
 
 
 def rules_cases():
@@ -3310,7 +3377,7 @@ if __name__ == "__main__":
         roadmap_parity_cases,
         work_cases,
         find_exact_cases,
-        remote_cases, remote_signed_sources_cases, rules_cases, rely_cases, persuasion_cases, scar_cases,
+        remote_cases, remote_signed_sources_cases, remote_maps_cases, rules_cases, rely_cases, persuasion_cases, scar_cases,
         agent_whatif_cases,
         mcp_cases,
         home_cases,

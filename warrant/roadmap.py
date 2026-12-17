@@ -174,9 +174,11 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
     their `serves`, and when they were merged: `git_merged`, what `merged_in` read, else their `merged` observations).
     Nothing here is decided: an item is closed by the record its decision files, and the next sweep no longer lists it.
 
-        ANSWER     an open obligation whose closure or release a counted challenge holds: file a new version that answers
-                   it, or a revision that says what is still owed. At once, not after the window: three stood unanswered
+        ANSWER     an obligation or a goal whose last version a counted challenge holds, accepted or not: file a new version
+                   that answers it, or a revision that says what is still owed. At once, not after the window: three stood unanswered
                    for a month (2026-11-18 to 2026-12-17), since no list named them;
+        FORK       an obligation or a goal of which two versions succeed one: it has no state any more and
+                   no merge (docs/V3.md R-FORK-RECOVERY): go on in a new goal or obligation that cites one of them;
         CLOSE      an open obligation a pull request merged since its last version serves: close it citing that pull
                    request, or say in a revision what is still owed (the next sweep then waits for a later merge). A
                    pull request whose own merge brought that last version (`filed`, what `filed_in` read) answered it
@@ -188,8 +190,8 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
                    still holds), start it, or release it with the reason (obligation@2: a second actor accepts);
         DEFERRED   a released obligation: the plan's right to take it up again (`revise` by its root's actor, or a
                    new obligation citing it);
-        STALE      a done obligation, or a goal met, withdrawn or reformulated, whose acceptance rests on bytes no longer
-                   at the head: accept it again or reopen it (Codex 53abccf2: goals were left out);
+        STALE      an obligation or a goal in any state but open whose acceptance rests on bytes no longer at the head:
+                   accept it again or reopen it (a released one is listed DEFERRED too; Codex 53abccf2, c9183154);
         GOAL       an open goal with no open obligation: oblige the next step, or file it met or withdrawn.
 
     What is in force decides, not the last version filed: a closure or a release nobody accepted leaves the obligation
@@ -225,44 +227,46 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
         v = lin["leaf"]
         return {"pending": [recs[v]["body"].get("state"), v]} if v and v != lin["effective"] else {}
 
+    plan = (*OBLIGATIONS, GOAL)
+    went_on = {x for L, lin in rep["lineages"].items() if lin["schema"] in plan for x in recs[L]["refs"]}
     for L, lin in rep["lineages"].items():
-        if lin["schema"] not in OBLIGATIONS:
+        if lin["schema"] not in plan:
             continue
         b, at, waits = in_force(L, lin), recs[lin["leaf"] or L]["at"], pending(L, lin)
-        goal = keys.get(b.get("answers"))
-        prs = sorted({p for v in lin["versions"] for p in served.get(v, [])
-                      if (lin["leaf"] or L) not in (filed or {}).get(p, ())})
+        goal, text = (recs[L]["body"]["key"], b["text"]) if lin["schema"] == GOAL else (keys.get(b.get("answers")), b["statement"])
+        held = rep["versions"][lin["leaf"]]["challenged_by"] if lin["leaf"] else []
+        if held:                                            # whatever its state: an accepted end is challenged too
+            item("ANSWER", L, goal, text, at, challenges=held, **waits)
+        if not lin["leaf"] and not went_on & set(lin["versions"]):
+            item("FORK", L, goal, text, at, versions=sorted(v for _, vs in lin["forks"] for v in vs))
+        if held or not lin["leaf"]:
+            continue
+        if b.get("state") != "open" and lin.get("reliance") == "STALE":
+            item("STALE", L, goal, text, at)
+        if lin["schema"] == GOAL:
+            if b.get("state") == "open" and not any(x for O, x in rep["lineages"].items() if x["schema"] in OBLIGATIONS
+                                                    and keys.get(in_force(O, x).get("answers")) == goal and in_force(O, x).get("state") == "open"):
+                item("GOAL", L, goal, text, at, **waits)
+            continue
+        prs = sorted({p for v in lin["versions"] for p in served.get(v, []) if lin["leaf"] not in (filed or {}).get(p, ())})
         if b.get("state") == "open":
             done_by = [p for p in prs if merged.get(p, 0) >= at and not waits]     # a revision after the merge has answered it
-            held = rep["versions"][lin["leaf"]]["challenged_by"] if waits else []
-            if held:
-                item("ANSWER", L, goal, b["statement"], at, challenges=held, **waits)
-            elif done_by:
-                item("CLOSE", L, goal, b["statement"], at, pulls=[recs[p]["body"].get("pr") for p in done_by])
+            if done_by:
+                item("CLOSE", L, goal, text, at, pulls=[recs[p]["body"].get("pr") for p in done_by])
             elif max([at, *(recs[rep["lineages"][p]["leaf"] or p]["at"] for p in prs)]) < horizon:
-                item("IDLE", L, goal, b["statement"], at, **waits)
+                item("IDLE", L, goal, text, at, **waits)
         elif b.get("state") == "released":
-            item("DEFERRED", L, goal, b["statement"], recs[lin["effective"]]["at"], reason=(b.get("residual") or [None])[-1])
-        elif b.get("state") == "done" and lin.get("reliance") == "STALE":
-            item("STALE", L, goal, b["statement"], at)
+            item("DEFERRED", L, goal, text, recs[lin["effective"]]["at"], reason=(b.get("residual") or [None])[-1])
     for L, at in merged.items():
         refs = recs[L]["body"].get("serves") or []
-        plan = [r for r in refs if r in keys or (version_of.get(r) and rep["lineages"][version_of[r]]["schema"] in OBLIGATIONS)]
-        if not plan and at >= horizon:
+        known = [r for r in refs if r in keys or (version_of.get(r) and rep["lineages"][version_of[r]]["schema"] in OBLIGATIONS)]
+        if not known and at >= horizon:
             item("UNPLANNED", L, None, recs[L]["body"].get("title") or "", at, pull=recs[L]["body"].get("pr"))
-    for L, lin in rep["lineages"].items():
-        if lin["schema"] == GOAL and lin["state"] == "open":
-            g = recs[L]["body"]["key"]
-            if not any(x for O, x in rep["lineages"].items() if x["schema"] in OBLIGATIONS
-                       and keys.get(in_force(O, x).get("answers")) == g and in_force(O, x).get("state") == "open"):
-                item("GOAL", L, g, in_force(L, lin)["text"], recs[lin["leaf"] or L]["at"], **pending(L, lin))
-        elif lin["schema"] == GOAL and lin.get("reliance") == "STALE":
-            item("STALE", L, recs[L]["body"]["key"], in_force(L, lin)["text"], recs[lin["leaf"] or L]["at"])
     order = {k: i for i, k in enumerate(RECONCILE_KINDS)}
     return sorted(out, key=lambda x: (order[x["kind"]], x["at"], x["id"]))
 
 
-RECONCILE_KINDS = ("ANSWER", "CLOSE", "UNPLANNED", "IDLE", "DEFERRED", "STALE", "GOAL")
+RECONCILE_KINDS = ("ANSWER", "FORK", "CLOSE", "UNPLANNED", "IDLE", "DEFERRED", "STALE", "GOAL")
 
 
 def _goal_order(key):
@@ -364,9 +368,11 @@ def run(argv=None):
             dump({"reconcile": got, "merges": {"git": len(merges), "newest": last}})
         for x in [] if a.json else got:
             reason = f" — {x['reason'][:120]}" if x.get("reason") else ""
-            waits = " [{} {} {}]".format(x["pending"][0], x["pending"][1][:12], "waits for an acceptance" if not x.get("challenges")
-                                         else "challenged by " + ", ".join(c[:12] for c in x["challenges"])) if x.get("pending") else ""
-            print(f"{x['kind']} {x['id'][:12]} {x['goal'] or '-'}: {x['text'][:100]}{reason}{waits}")
+            waits = [*x.get("pending", [])[:1], *(v[:12] for v in x.get("pending", [])[1:]),
+                     *(["challenged by " + ", ".join(c[:12] for c in x["challenges"])] if x.get("challenges") else
+                       ["waits for an acceptance"] if x.get("pending") else []),
+                     *(["two versions: " + ", ".join(v[:12] for v in x["versions"])] if x.get("versions") else [])]
+            print(f"{x['kind']} {x['id'][:12]} {x['goal'] or '-'}: {x['text'][:100]}{reason}{' [' + ' '.join(waits) + ']' if waits else ''}")
         if not a.json:
             seen = f"newest {time.strftime('%Y-%m-%d', time.gmtime(last))}" if merges else "none: only filed observations count"
             print(f"reconcile: {len(got)} item(s) to decide; {len(merges)} merge(s) read from Git, {seen}")

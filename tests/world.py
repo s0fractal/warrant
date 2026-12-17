@@ -144,7 +144,8 @@ class Repo:
 
 def signed_sources_store():
     """(publisher, source, obligation, closure, challenge): the publisher's own signed store@1 records name the source twice, once
-    by no identity for bob and once by its identity for carol, and once by another store's identity for dave; bob's challenge of
+    by no identity for bob and once by its identity for carol, once by another store's identity for dave, and a place that is no
+    ref for eve; bob's challenge of
     the publisher's accepted closure, carol's and dave's words are only there. For the remote reader and the browser's (Codex 0920af2e)."""
     from warrant import gate as GT
     from warrant import subscriptions as SUB
@@ -162,5 +163,6 @@ def signed_sources_store():
     for who, i in (("bob", None), ("carol", ident), ("dave", "ab" * 32)):
         r.put("alice", "entity", dict({"state": "read", "where": ["refs/heads/stores/side", "/elsewhere"], "name": "side", "actors": [who]},
                                       **({"identity": i} if i else {})), SUB.SCHEMA)
+    r.put("alice", "entity", {"state": "read", "where": ["/elsewhere", "https://example.org/x/"], "name": "away", "actors": ["eve"]}, SUB.SCHEMA)
     r.put("alice", "entity", {"state": "dropped", "where": ["refs/heads/stores/side"], "name": "gone", "actors": ["eve"]}, SUB.SCHEMA)
     return r, side, o, d, ch

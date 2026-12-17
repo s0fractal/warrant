@@ -2026,7 +2026,8 @@ def browser_signed_sources_cases():
     read = ("const s2 = await R.fetchStore(%s, b, { sourceBase: (at) => %s }); const q = await R.read(s2, R.receiver(s2.doc, null), b, src);"
             " const lin = q.rep.lineages[%s];"
             " return { reliance: lin.reliance, ch: q.rep.challenges[%s]?.stands ?? null, seen: [...q.recs.values()]"
-            ".filter((x) => x.body.verdict === 'seen').map((x) => x.actor), sources: R.summary(q).sources };")
+            ".filter((x) => x.body.verdict === 'seen').map((x) => x.actor), sources: R.summary(q).sources,"
+            " named: q.identity.identity, held: Object.values(q.rep.lineages).filter((x) => x.schema === 'rules@1').length };")
     try:
         got = _js_eval(base, read % (json.dumps(base), "at.endsWith('stores/side/') || at === 'refs/heads/stores/side' ? " + json.dumps(base2) + " : null",
                                      json.dumps(o), json.dumps(ch)))
@@ -2039,10 +2040,72 @@ def browser_signed_sources_cases():
     py = SRC.all_declared(r.store.snapshot(), {}, r.trust, r.profile)
     check("JR5 a counted challenge in a source that only a signed store@1 names stands in the browser's reader; a source it cannot find is "
           "named, and the names and order are warrant/sources.py's (Codex 0920af2e)",
-          got.get("reliance") == "CHALLENGED" and got.get("ch") is True and [x["name"] for x in src] == [x["name"] for x in py] and len(py) == 3
-          and [x["base"] for x in gone.get("sources") or [0]] == [None] * 3 and gone.get("reliance") == "ELIGIBLE", (got, gone, py))
+          got.get("reliance") == "CHALLENGED" and got.get("ch") is True and [x["name"] for x in src] == [x["name"] for x in py] and len(py) == 4
+          and [x.get("why") for x in src if x["ref"] is None] == [x["why"] for x in py if x["ref"] is None] != []
+          and [x["base"] for x in gone.get("sources") or [0]] == [None] * 4 and gone.get("reliance") == "ELIGIBLE", (got, gone, py))
     check("JR6 one that names an identity is read only from that store, and another one says why",
-          got.get("seen") == ["carol"] and sorted("abababababab is named" in (x.get("why") or "") for x in src) == [False, False, True], (got,))
+          got.get("seen") == ["carol"] and sorted("abababababab is named" in (x.get("why") or "") for x in src) == [False, False, False, True], (got,))
+    check("JR7 a rules@1 genesis a source holds does not name the store the browser reads", got.get("held") == 1 and "named" in got
+          and got["named"] is None, (got.get("held"), got.get("named")))
+
+
+PAGE_DOM = """
+import fs from "node:fs";
+class Node_ {
+  constructor(tag) { Object.assign(this, { tag, children: [], parentNode: null, hidden: false, value: "", checked: false, on: {} }); }
+  set textContent(t) { this.children = [String(t)]; }
+  get textContent() { return this.children.map((c) => (typeof c === "string" ? c : `[${c.tag}]${c.textContent}`)).join(" "); }
+  setAttribute(k, v) { this[k] = v; }
+  addEventListener(k, f) { this.on[k] = f; }
+  remove() { const p = this.parentNode; if (p) p.children = p.children.filter((c) => c !== this); this.parentNode = null; }
+  put(at, ks) { for (const k of ks) if (k instanceof Node_) { k.remove(); k.parentNode = this; } this.children.splice(at(), 0, ...ks); }
+  append(...ks) { this.put(() => this.children.length, ks); }
+  prepend(...ks) { this.put(() => 0, ks); }
+  replaceChildren(...ks) { this.children = []; this.append(...ks); }
+  replaceWith(n) { const p = this.parentNode, i = p.children.indexOf(this); p.children[i] = n; n.parentNode = p; }
+}
+const find = (n, id) => (n.id === id ? n : n.children.reduce((got, c) => got ?? (c instanceof Node_ ? find(c, id) : null), null));
+const main = new Node_("main"), kept = new Map(), [page, query, mine] = JSON.parse(process.argv[1]);
+let box = main;
+for (const m of fs.readFileSync(new URL(`${page}.html`, SITE), "utf8").split("<main>")[1].matchAll(/<(\\w+)[^>]*?\\sid="([\\w-]+)"([^>]*)>/g)) {
+  const n = new Node_(m[1]);
+  n.id = m[2];
+  n.hidden = / hidden/.test(m[3]);
+  if (m[1] === "section") main.append(box = n); else box.append(n);
+}
+const real = globalThis.fetch;
+const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+set("document", { createElement: (t) => new Node_(t), createTextNode: String, getElementById: (id) => find(main, id), querySelector: () => main, body: main });
+set("location", { search: "?" + query, href: "http://localhost/?" + query });
+set("history", { pushState() {} });
+set("addEventListener", () => {});
+set("localStorage", { get length() { return kept.size; }, getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) });
+set("fetch", async (u, o) => (String(u).startsWith("file:") ? new Response(fs.readFileSync(new URL(u))) : real(u, o)));
+const R = await import(new URL("reader.mjs", SITE)), P = await import(new URL("page.mjs", SITE)), W = await import(new URL("warrant.mjs", SITE));
+const base = new URLSearchParams(query).get("base"), b = W.webBackend();
+if (base) {                                              // a mark set at an earlier visit, under the same served file
+  const store = await R.fetchStore(base, b, {}), src = new Uint8Array(fs.readFileSync(new URL("warrant.mjs", SITE)));
+  const r = await R.read(store, R.receiver(store.doc, null), b, src);
+  P.saveMark(P.markKey(base, await R.rulesId(r, b)), await R.makeMark(r, base, b));
+  if (mine) find(main, "mine").value = JSON.stringify({ trust: store.doc.trust, profile: store.doc.profile });
+}
+await import(new URL(`${page}-page.mjs`, SITE));
+const status = () => find(main, "status").textContent;
+for (let i = 0; i < 400 && !/Read and assessed|Refused|Failed/.test(status()); i++) await new Promise((r) => setTimeout(r, 25));
+console.log(JSON.stringify(main.children.filter((n) => !n.hidden && n.children.length).map((n) => [n.id, n.textContent])));
+process.exit(0);
+"""
+
+
+def _page(page, query, mine=False):
+    """[[section id, its text]] of site/<page>.html as its own script leaves it, in order and with nothing hidden: the whole
+    page module runs, over a tree that keeps what is put where, with a mark kept from an earlier visit."""
+    src = f"const SITE = {json.dumps((ROOT / 'site').as_uri() + '/')};\n" + PAGE_DOM
+    p = subprocess.run([NODE, "--input-type=module", "-e", src, json.dumps([page, query, mine])], capture_output=True, text=True, check=False, timeout=120)
+    try:
+        return json.loads(p.stdout)
+    except ValueError:
+        return [["crash", p.stderr[-600:]]]
 
 
 def browser_rules_file_cases():
@@ -2106,6 +2169,9 @@ def browser_rules_file_cases():
                 url = base
             if k == "file changed":
                 beside = base
+        pages = {k: _page(*v) for k, v in {"all": ("reader", f"base={beside}&actor=alice"), "changes": ("reader", f"base={beside}&changes=1"),
+                                           "mine": ("reader", f"base={beside}", True), "sound": ("reader", f"base={url}&actor=alice"),
+                                           "desk": ("desk", f"store={beside}&store={url}")}.items()}
         foreign = _js_eval(url, "const p = await R.read({ ...store, own: store.own.filter((l) => !new TextDecoder().decode(l).includes('in force')),"
                                 " sources: [{}] }, R.receiver(store.doc, null), b, src); return p.ruled.state;")
         others = _js_eval(url, "return R.summary(r).others.stores.map((x) => x.ruled ?? null);", [beside, url])
@@ -2120,6 +2186,18 @@ def browser_rules_file_cases():
           {k: (py[k], js.get(k)) for k in py if js.get(k) != py[k]} or states)
     check("J29 a rules record only a source holds is not the store's own; a store read beside the main one carries why its file is refused",
           foreign == "UNRECORDED" and others == [py["file changed"]["why"], None], (foreign, others))
+    told, shown = py["file changed"]["why"], {k: [b[0] for b in v] for k, v in pages.items()}
+    check("J30 the page itself, run whole over a drawn tree: the warning about a changed rules file is the first thing shown, above the form, what "
+          "changed and what waits, and stays with changes=1, which hides the rest of the floor (Codex a8a958d7)",
+          all(pages[k][0][0] == "rules-alert" and told in pages[k][0][1] for k in ("all", "changes"))
+          and {"asking", "changes", "waits", "floor", "list"} <= set(shown["all"]) and "floor" not in shown["changes"] and "list" in shown["changes"], pages)
+    check("J30 no warning where the file is the one the records name, or under the reader's own rules",
+          all("rules-alert" not in shown[k] and "floor" in shown[k] and "Do not rely" not in str(pages[k]) for k in ("mine", "sound")), shown)
+    check("J30 a page prints no object in place of text: the store's identity is shown, and nothing reads [object …]",
+          "[object" not in str(pages) and f"[code]{py['one']['identity'][:12]}" in dict(map(tuple, pages["sound"])).get("floor", ""), pages["sound"])
+    blocks = [x.split("Do not rely on this block: ") for x in dict(map(tuple, pages["desk"])).get("stores", "").split("[article]")[1:]]
+    check("J30 the desk names such a store in its own block, above its counts, and says nothing of the other",
+          len(blocks) == 2 and len(blocks[0]) == 2 and blocks[0][1].startswith(told) and "reliance:" in blocks[0][1] and len(blocks[1]) == 1, pages["desk"])
 
 
 def browser_identity_cases():

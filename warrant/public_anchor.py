@@ -184,13 +184,13 @@ NO_COMMIT = ("no commit of this clone's history holds the stamped records: the h
              "shallow, or another store was stamped")
 
 
-def in_sources(root, ids):
-    """{source: [id]} of the records in `ids` this repository's declared sources hold, served or on their shelves
+def in_sources(repo, ids):
+    """{source: [id]} of the records in `ids` the sources this repository names hold, served or on their shelves
     (`.warrant/archive/`, claims.shelve): a record moved to the store of the actor that files it is not a lost one."""
-    out, left = {}, set(ids)
-    for s in SRC.declared(SRC.config_doc(root)):
+    root, out, left = repo.root, {}, set(ids)
+    for s in SRC.of(repo):
         commit = SRC._commit(root, s["ref"]) if left else None
-        if commit is None:
+        if commit is None or SRC._other(root, s, commit):
             continue
         for path in git(root, "ls-tree", "-r", "--name-only", "--full-tree", commit, "--", ".warrant/").splitlines():
             if path == RECORDS or (path.startswith(".warrant/archive/") and path.endswith("/records.jsonl")):
@@ -200,18 +200,18 @@ def in_sources(root, ids):
     return {name: got for name, got in out.items() if got}
 
 
-def against_history(root, wanted, now):
+def against_history(repo, wanted, now):
     """{records root: {commit, moved, missing, problem}}: the commit whose records each root in `wanted` is the root of,
     and of them the ids the store (`now`) holds no longer: `moved` counts those a declared source holds, `missing` names
     the rest. A proof alone says some digest is old; this says what it is of."""
     try:
-        found = stamped(root, wanted)
+        found = stamped(repo.root, wanted)
     except subprocess.CalledProcessError:
         found = {}
     out = {}
     for w in wanted:
         commit, ids = found.get(w, (None, set()))
-        moved = in_sources(root, ids - now) if ids - now else {}
+        moved = in_sources(repo, ids - now) if ids - now else {}
         gone = sorted((ids - now).difference(*moved.values()))
         problem = None
         if commit is None:
@@ -281,7 +281,7 @@ def check_proof(repo, ots_bytes, headers=()):
         verified = verify_ots_proof(digest, ots_bytes)
     except ProofError as e:
         raise Failed("PUBLIC_ANCHOR_INVALID", str(e)) from None
-    got = against_history(repo.root, {digest: None}, set(repo.store.snapshot().lines))[digest]
+    got = against_history(repo, {digest: None}, set(repo.store.snapshot().lines))[digest]
     block, why = in_block(verified, headers)
     got["problem"] = why or got["problem"]
     return {"repository": repo.config()[2], "records": digest, **got, "block": block, "holds": got["problem"] is None,
@@ -327,7 +327,7 @@ def check(repo, headers=()):
     current = M.roots(snap)["records"]
     rows, lins = [], _lineages(rep)
     leaves = [rep["_recs"][lin["leaf"]]["body"] for lin in lins.values() if lin["leaf"]]
-    told = against_history(repo.root, {b["records"]: b["size"] for b in leaves}, set(snap.lines)) if leaves else {}
+    told = against_history(repo, {b["records"]: b["size"] for b in leaves}, set(snap.lines)) if leaves else {}
     for L, lin in lins.items():
         leaf = lin["leaf"]
         if not leaf:

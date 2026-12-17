@@ -112,14 +112,15 @@ def unique_name(raw, used, fallback, *, first=None, max_len=63):
 def sources_from_store(snap, trust, profile):
     """Source dicts `{name, ref, actors, identity, roles}` derived from the subscriptions of the store.
 
-    Only entries that name a valid Git ref (`refs/heads/...` or `refs/warrant/...`) become local sources, read by their
-    `actors` alone (a source still cannot speak for other actors). An `identity` of None is a branch that names no rules
+    Each valid Git ref named (`refs/heads/...` or `refs/warrant/...`) is a source, read by its `actors` alone (a source
+    still cannot speak for other actors). A record that names none is one source with `ref` None and `why`: nothing is read
+    for it, and whoever reads the sources names it, so that no declaration is passed over unsaid. An `identity` of None is a branch that names no rules
     of its own, such as a checker's: it is read as `.warrant/sources.json` reads one."""
     out = []
     used_names = set()
     for sub in subscriptions(snap, trust, profile):
         actors = sub["actors"]
-        refs = [w for w in sub["where"] if _is_git_ref(w)]
+        refs = [w for w in sub["where"] if _is_git_ref(w)] or [None]
         fallback = f"store-{(sub['identity'] or 'unnamed')[:12]}"
         base = sub["name"]
         for idx, ref in enumerate(refs):
@@ -131,6 +132,7 @@ def sources_from_store(snap, trust, profile):
                 "actors": list(actors),
                 "identity": sub["identity"],
                 "roles": list(sub["roles"]),
+                **({} if ref else {"why": f"none of the {len(sub['where'])} location(s) it names is a Git ref, the only kind followed here"}),
             })
     return out
 

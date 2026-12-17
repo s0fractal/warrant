@@ -182,8 +182,12 @@ export async function signedSources(own, doc, backend, blobsOf) {
   }
   subs.sort((a, b) => order(a.identity ?? "", b.identity ?? "") || order(a.root, b.root));
   const used = new Set();
-  return subs.flatMap((s) => s.where.filter((w) => SRC_REF.test(w) && !w.includes("..")).map((ref, k) => (
-    { name: uniqueName(s.name, used, k === 0 ? s.name : `${s.name.slice(0, 50)}-${k + 1}`), ref, actors: s.actors, identity: s.identity })));
+  return subs.flatMap((s) => {
+    const refs = s.where.filter((w) => SRC_REF.test(w) && !w.includes(".."));
+    return (refs.length ? refs : [null]).map((ref, k) => (
+      { name: uniqueName(s.name, used, k === 0 ? s.name : `${s.name.slice(0, 50)}-${k + 1}`), ref, actors: s.actors, identity: s.identity,
+        ...(ref === null ? { why: `none of the ${s.where.length} location(s) it names is a Git ref, the only kind followed here` } : {}) }));
+  });
 }
 
 // {rep, recs, lines} of a store's lines under its own rules, with the migration maps its migrated records count by.
@@ -199,7 +203,7 @@ function mergeSources(declared, signed) {
   const names = new Set(declared.map((s) => s.name)), out = [...declared];
   for (const s of signed) {
     const at = key(s), full = `${at} ${s.identity}`;
-    if (plain.has(at) || seen.has(full)) continue;
+    if (s.ref !== null && (plain.has(at) || seen.has(full))) continue;
     seen.add(full);
     out.push({ ...s, name: uniqueName(s.name, names) });
   }
@@ -240,6 +244,10 @@ async function withSources(root, own, doc, backend, fetcher, sourceBase, sourceC
   const dec = new TextDecoder(), byText = new Map(own.map((l) => [dec.decode(l), l])), sources = [], bases = [];
   const signed = await signedSources(own, doc, backend, (names) => blobsAt(names, [root], backend, fetcher));
   for (const s of mergeSources(declaredSources(await sourcesDoc(root, fetcher)), signed)) {
+    if (s.ref === null) {
+      sources.push({ name: s.name, ref: null, commit: null, base: null, records: 0, left_out: 0, why: s.why });
+      continue;
+    }
     const commit = await sourceCommit(s.ref, root, fetcher); // NOSONAR S9382: sources in declared order
     const at = sourceBase(commit ?? s.ref, root);
     const raw = at === null ? null : await get(at + ".warrant/records.jsonl", fetcher); // NOSONAR S9382: sources in declared order
@@ -317,16 +325,18 @@ export async function read(store, rules, backend, source) {
   const rep = assessPrepared(prep);
   const recs = new Map();
   for (const [id, envs] of prep.snap.lines) recs.set(id, envs[0].record);
-  const identity = await storeIdentity(rep, prep.snap.lines, backend);
-  const ruled = await storedRules(prep.snap.lines, store, backend);
+  const own = await ownIds(prep.snap.lines, store, backend);
+  const identity = await storeIdentity(rep, prep.snap.lines, backend, own);
+  const ruled = await storedRules(prep.snap.lines, store, backend, own);
   return { rep, recs, store, identity, ruled, whose: rules.whose, rules: { trust: rules.trust, profile: rules.profile } };
 }
 
 // A store's identity, as warrant/graph.py identity gives it (docs/V3.md §14, obligation ec6d1ebe): the root of its one
 // rules@1 lineage, when an envelope of that root is signed by a key the root's own body binds to its author (not
 // v3.json's trust: a store gives itself that); else {identity: null, why}. `lines` the snapshot's {id: [envelope]}.
-export async function storeIdentity(rep, lines, backend) {
-  const roots = Object.keys(rep.lineages).filter((L) => rep.lineages[L].schema === RULES).sort(utf16);
+// `own`: the ids of the store's own records, when `lines` hold those of its sources too: no source names the store.
+export async function storeIdentity(rep, lines, backend, own = null) {
+  const roots = Object.keys(rep.lineages).filter((L) => rep.lineages[L].schema === RULES && (own === null || own.has(L))).sort(utf16);
   if (roots.length !== 1) {
     return { identity: null, why: roots.length ? `${roots.length} ${RULES} lineages: the store names its rules by none`
                                               : `no ${RULES} genesis: the store is named only by where it is read` };
@@ -339,23 +349,26 @@ export async function storeIdentity(rep, lines, backend) {
 }
 
 const idSigned = (i) => new Uint8Array([...new TextEncoder().encode(SIG_DOMAIN), ...hexToBytes(i)]);
+// The ids of the store's own records among `lines`, or null when nothing else was read beside them, or when no rules@1
+// record is there, the only kind this is asked about.
+async function ownIds(lines, store, backend) {
+  if (!store.own || !store.sources?.length || ![...lines.values()].some((envs) => isRules(envs[0]?.record))) return null;
+  const dec = new TextDecoder(), own = new Set();
+  for (const l of store.own) {
+    try { own.add(await backend.sha256(canon(JSON.parse(dec.decode(l)).record))); } catch { /* no record: no version */ } // NOSONAR S9382
+  }
+  return own;
+}
+
 const isRules = (r) => r?.kind === "entity" && r.schema === RULES && isPlain(r.body) && r.body.state === "in force";
 
 // Whether the store's .warrant/v3.json, as it was served, is what its own rules@1 records lead to: warrant/rules.py
 // `rules`, the same answer {state, identity, version, number, why} (impl_js_test J29). The file is signed by nobody, so
 // whoever serves it can add a key to it; the records are followed from the genesis, each version signed under the keys
 // and the pr/acceptor role of the version before it, and nothing is read under the file. `lines` the snapshot's
-// {id: [envelope]}; `store.own` the store's own lines, where others' were read beside them.
-export async function storedRules(lines, store, backend) {
-  let ids = [...lines].filter(([, envs]) => isRules(envs[0]?.record)).map(([i]) => i);
-  if (ids.length && store.own && store.sources?.length) {
-    const dec = new TextDecoder(), own = new Set();
-    for (const l of store.own) {
-      try { own.add(await backend.sha256(canon(JSON.parse(dec.decode(l)).record))); } catch { /* no record: no version */ } // NOSONAR S9382
-    }
-    ids = ids.filter((i) => own.has(i));
-  }
-  ids.sort(utf16);
+// {id: [envelope]}; `own` the ids of the store's own records, where others' were read beside them (ownIds).
+export async function storedRules(lines, store, backend, own = null) {
+  const ids = [...lines].filter(([i, envs]) => isRules(envs[0]?.record) && (own === null || own.has(i))).map(([i]) => i).sort(utf16);
   const rec = (i) => lines.get(i)[0].record;
   const signedUnder = async (i, body) => {
     for (const env of lines.get(i)) if (await selfSigned(env, idSigned(i), backend, body)) return true; // NOSONAR S9382
@@ -1972,7 +1985,7 @@ export function envelope(r, id, now = Math.floor(Date.now() / 1000)) {
     timers: { fuse_hours: solo.fuse_hours ?? null, window_hours: solo.window_hours ?? null, brake_open: null },
     next_actions: nextActions(lin, status, grounding, drift),
     not_checked: ["timers.brake_open: whether a merge's brake is open is read from Git history, which this reader has not",
-                  ...(r.store?.sources ?? []).filter((s) => s.base === null).map((s) => `source ${s.name} (${s.ref}): ${s.why ? `not read, ${s.why}` : "not served where this reader can find it"}; what its actors accepted there is not counted`)],
+                  ...(r.store?.sources ?? []).filter((s) => s.base === null).map((s) => `source ${s.name} (${s.ref ?? "no ref"}): ${s.why ? `not read, ${s.why}` : "not served where this reader can find it"}; what its actors accepted there is not counted`)],
   };
 }
 
