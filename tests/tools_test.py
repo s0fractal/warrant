@@ -2659,15 +2659,16 @@ def differential_cases():
     swapped["source, other bytes"] = release("0.2", [closed])
     (r.dot / "blobs" / spare).write_bytes(b"other bytes")
     swapped["here, other bytes"] = release("0.2", [closed])
+    lost = DF.rewritten(r.root, "v0.2")["blobs"]                   # asked of the history alone: compared by bytes, not by name
     (r.dot / "blobs" / spare).write_bytes(real)
     git(r.root, "update-ref", "-d", "refs/heads/stores/bl")
     (r.dot / "sources.json").unlink()
     got = {k: (c, v["verdict"], (v.get("release") or {}).get("history", {}).get("blobs")) for k, (c, v) in swapped.items()}
     check("D09c a blob of n's tag is kept only by a copy with the tag's bytes: a source's copy with them keeps it; "
-          "one of its name with other bytes in a source is lost; here the store itself refuses it, so no verdict is made "
+          "one of its name with other bytes is lost, in a source or here, where the store itself refuses it and no verdict is made "
           "(UNMADE) (Codex a38145f2 on the 3.0.0a9 closure)",
           got == {"source, same bytes": (0, "SAME", 0), "source, other bytes": (1, "REFUSED", 1),
-                  "here, other bytes": (2, "UNMADE", None)}, got)
+                  "here, other bytes": (2, "UNMADE", None)} and lost == [spare], (got, lost))
     stages["no tag"] = release("0.3", [closed])
     stages["not a version"] = release("0.2^{}", [closed])         # git would read v0.2^{} as v0.2's commit
     git(r.root, "branch", "v0.4")                                   # a branch, not a tag (Codex finding 9b3268821dd4)
@@ -4370,6 +4371,43 @@ def sources_cases():
           bool(first) and prev == first[0] and mine_here and not rep2.get("chain_forks"), (prev, first, rep2.get("chain_forks")))
 
 
+def misnamed_source_cases():
+    """A blob in a source's tree whose bytes are not its name's: whoever pushes the source's ref writes the file, so it
+    could stand for the store's own migration map and say which unsigned records count."""
+    r = Repo(roles=dict(ROLES, migrator=["carol"]), git_init=True)
+    o = r.entity("alice", "obligation@1", {"state": "open", "statement": "s", "serves": []})
+    d = r.entity("alice", "obligation@1", {"state": "done", "statement": "s", "serves": []}, lineage=o)
+    m = r.store.put_blob(JCS.canon({"map": [["cd" * 32, ["11" * 32], []]]}))
+    r.put("carol", "attest", {"target": m, "verdict": "migrated"}, R.MIGRATION, refs=[m])
+    r.commit("the repository's store")
+    i, line = R.line(R.record("attest", "bob", 6, {"target": d, "verdict": "accept"}, None, None, [d]), None)   # unsigned
+
+    def source(blob):
+        """The commit of a tree that holds bob's unsigned line and `blob` under the map's name, at stores/bob."""
+        def oid(data):
+            return subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=r.root, input=data, capture_output=True, check=True).stdout.decode().strip()
+
+        def tree(rows):
+            return subprocess.run(["git", "mktree"], cwd=r.root, input="\n".join(rows) + "\n", capture_output=True, text=True, check=True).stdout.strip()
+        blobs = tree([f"100644 blob {oid(blob)}\t{m}"])
+        dot = tree([f"100644 blob {oid(line)}\trecords.jsonl", f"040000 tree {blobs}\tblobs"])
+        tip = git(r.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", "-m", "s", tree([f"040000 tree {dot}\t.warrant"])).strip()
+        git(r.root, "update-ref", "refs/heads/stores/bob", tip)
+
+    (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+        {"name": "bob", "ref": "refs/heads/stores/bob", "actors": ["bob"]}]}))
+    got = {}
+    for name, blob in (("the map's own bytes", (r.dot / "blobs" / m).read_bytes()), ("other bytes", JCS.canon({"map": [[i, ["22" * 32], []]]}))):
+        source(blob)
+        rep = RP.Repo(r.root).report()
+        row = json.loads(cli(r.root, "status", "--json")[1] or "{}").get("sources", [{}])[0]
+        got[name] = (rep["lineages"][o]["state"], row.get("records"), row.get("why"), DF.rewritten(r.root, "HEAD").get("sources"))
+    why = f"it holds blobs not named by their hash: {m[:12]}"
+    check("SR10 a source that holds a blob not named by its hash is not read and status says why, so its writer cannot put other bytes in "
+          "place of the store's migration map and have an unsigned record count; with the map's own bytes it is read, and the line "
+          "counts for nothing", got == {"the map's own bytes": ("open", 1, None, None), "other bytes": ("open", 0, why, ["bob"])}, got)
+
+
 def status_brakes_cases():
     """`warrant status` shows the gate's brakes still open at HEAD (no network) and whether each can still be reverted
     exactly; a merge whose files changed again since cannot, and status says so instead of leaving the veto implied."""
@@ -4908,6 +4946,7 @@ if __name__ == "__main__":
         schemas_due_cases,
         status_brakes_cases,
         sources_cases,
+        misnamed_source_cases,
         serve_source_cases,
         first_contact_cases,
         across_checkout_cases,
