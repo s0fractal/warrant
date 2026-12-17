@@ -9,6 +9,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 New:
 - **`tools/rebuild_release.py VERSION`**, in a clone: builds the tag again and says whether PyPI's files hold the same members,
   contents and modes. For 3.0.0a11 they do, 70 of the wheel and 79 of the sdist.
+- **One agent may carry on another's pull request.** `warrant.review head` by a holder of `pr/acceptor` files a version in the
+  state `carried`, where the store's `pr-head@1` has it (`review.PR_HEAD_SCHEMA`); its filer's acceptance never counts for it.
 
 Fixed:
 - **The gate's revert of a vetoed merge** takes the merge's lines out of a file only where the merge put them. An equal line

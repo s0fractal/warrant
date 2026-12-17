@@ -35,6 +35,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import bootstrap as B
 from . import chains as CH
 from . import gate as GT
 from . import records as R
@@ -52,6 +53,11 @@ DENIED = "denied"
 JAIL_DENIED = re.compile(r"PermissionError: \[Errno 1\] Operation not permitted|\b(?:listen|bind|connect) EPERM\b")
 REPLAY_VERDICTS = ("reproduces", "does_not_reproduce", "no_result", "does_not_apply")
 PR_HEAD = "pr-head@1"
+# pr-head@1 with a head another agent files: `carried`, entered only by a holder of pr/acceptor and accepted as a head is.
+# A state of its own and not `head` under `successors`, which would exclude every head filed by an actor without that role.
+PR_HEAD_SCHEMA = next(s for s in B.SCHEMAS if s["name"] == PR_HEAD)
+PR_HEAD_SCHEMA = dict(PR_HEAD_SCHEMA, states=dict(PR_HEAD_SCHEMA["states"], carried=PR_HEAD_SCHEMA["states"]["head"]),
+                      closed=["carried", "head"], successors={"carried": [GT.ACCEPTOR]})
 
 
 def lineage_of(rep, repository, n):
@@ -125,7 +131,7 @@ def replayable(rep):
             continue
         path = rep["lineages"][L]["path"]
         for h in path[path.index(t):]:
-            if recs[h]["body"].get("state") == "head":
+            if recs[h]["body"].get("state") in GT.HEADS:
                 out.append((c, h, finding_test(r["body"])))
     return out
 
@@ -234,9 +240,10 @@ def _head_view(rep, v):
     """The view's lines of version v when it is a head: its guard, the findings against it, the merge observed."""
     recs = rep["_recs"]
     vb, g = recs[v]["body"], rep["versions"][v]
-    if vb.get("state") != "head":
+    if vb.get("state") not in GT.HEADS:
         return []
     out = [f"- head `{v[:12]}` at `{str(vb.get('commit'))[:12]}`: {g['guard']}"
+           + (f", carried by {recs[v]['actor']}" if vb["state"] == "carried" else "")
            + (f", accepted by {', '.join(g['accepted_by'])}" if g["accepted_by"] else "")]
     out += [_finding_view(recs, c, x) for c, x in sorted(rep["challenges"].items()) if x["target"] == v]
     for a in sorted(recs):
@@ -356,6 +363,19 @@ def range_snapshots(root, rng):
     return base, head, snaps[0], snaps[1]
 
 
+def _head_state(repo, opener, a, schema):
+    """The state a head by `a.actor` is filed in: `head` by who opened the pull request's lineage, else `carried`, when
+    this store's schema has it and the actor holds its role. Another's head would be excluded, so it is refused unsigned."""
+    if a.actor == opener:
+        return "head"
+    roles, held = schema["successors"].get("carried"), repo.config()[1]["roles"]
+    if roles is None:
+        raise Failed("REVIEW", f"#{a.pr} is {opener}'s, and the {PR_HEAD} this store counts lets no other actor file its head")
+    if not any(a.actor in held.get(r, []) for r in roles):
+        raise Failed("REVIEW", f"#{a.pr} is {opener}'s: only a holder of {', '.join(roles)} may carry it")
+    return "carried"
+
+
 def _pr_record(repo, rep, a, name):
     """The record `open`, `head` or `merged` files."""
     if a.cmd == "open":
@@ -367,9 +387,10 @@ def _pr_record(repo, rep, a, name):
         raise Failed("REVIEW", f"#{a.pr}'s heads fork")
     if a.cmd == "head":
         x = git(repo.root, "rev-parse", "--verify", f"{a.commit or 'HEAD'}^{{commit}}")
-        body = {"state": "head", "commit": x, "tree": git(repo.root, "rev-parse", f"{x}^{{tree}}"), "answers": sorted(a.answers)}
         schema = rep["_recs"][rep["schemas"][PR_HEAD]]["body"]
-        return R.record("entity", a.actor, 0, body, PR_HEAD, lineage=leaf, refs=a.answers, guard=schema["states"]["head"])
+        state = _head_state(repo, rep["_recs"][L]["actor"], a, schema)
+        body = {"state": state, "commit": x, "tree": git(repo.root, "rev-parse", f"{x}^{{tree}}"), "answers": sorted(a.answers)}
+        return R.record("entity", a.actor, 0, body, PR_HEAD, lineage=leaf, refs=a.answers, guard=schema["states"][state])
     merge = git(repo.root, "rev-parse", "--verify", f"{a.merge}^{{commit}}")
     tip = git(repo.root, "rev-parse", f"{merge}^2")
     return R.record("attest", a.actor, 0, {"target": leaf, "verdict": "merged", "merge": merge, "tip": tip,

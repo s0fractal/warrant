@@ -266,6 +266,8 @@ an issue opened through the form `.github/ISSUE_TEMPLATE/voice.yml` (a record id
 
 A pull request is a `pr-head@1` lineage: `python3 tools/review.py open --pr N --title T` files its
 root, `head --pr N` a version naming the commit to review (the `HEAD` of the checkout) and its tree.
+A holder of `pr/acceptor` may take on a pull request another actor opened: `head --pr N` then files the version in the state
+`carried`, and its own acceptance never counts for it; the actor who opened it may go on with `head`.
 The reviewer accepts the head version or files `finding@1` challenges against it, through MCP
 (integrations/warrant-review/skills/warrant-review/SKILL.md). The review replay checker runs each
 finding's test at each later head and attests the result; `review.py verify` in CI re-executes those
