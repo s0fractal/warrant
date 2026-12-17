@@ -10,6 +10,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1412,7 +1413,7 @@ def remote_cases():
         ctx = api.call(cfg, "remote", {"url": url, "op": "context", "targets": [o[:12]]}).get("ok", {})
         from warrant_agent import remote as RMT
         was = RMT.source_commit, RMT.source_base
-        RMT.source_commit = lambda u, ref: "ab" * 20 if ref == "refs/heads/stores/checker" else None
+        RMT.source_commit = lambda u, ref, get=None: "ab" * 20 if ref == "refs/heads/stores/checker" else None
         RMT.source_base = lambda u, c: u + "src/" if c == "ab" * 20 else None
         try:
             srcd = api.call(cfg, "remote", {"url": url, "op": "status"}).get("ok", {})
@@ -1428,6 +1429,44 @@ def remote_cases():
         size = len((r.dot / "v3.json").read_bytes()) + len((r.dot / "records.jsonl").read_bytes())
         tight = Config(dict(doc, workspaces={"me": {"repo": str(me.root), "limits": {"store_bytes": size + 1}}}))  # the map is over
         over = api.call(tight, "remote", {"url": url, "op": "status"}).get("error")
+        # RE8 (Codex 645433d7): GitHub's answer naming a source's commit was read past the budget, a mebibyte for each
+        was, raw, asked, reads = (RMT._get, RMT.source_base), RMT.RAW, [], []
+        answer = {"sha": b"ab" * 20, "long": b"x" * 5000}
+        which = ["sha"]
+
+        def get(u, limit, accept=None):
+            if not u.startswith("https://api.github.com/"):
+                data = was[0](u, limit, accept)
+                reads.append(len(data))
+                return data
+            data = answer[which[0]][:limit + 1]
+            asked.append((len(data), accept))
+            RMT.need(len(data) <= limit, "RESOURCE_LIMIT", "too long")
+            return data
+        RMT._get, RMT.RAW = get, re.compile(r"http://(127)\.(0)\.0\.1:\d+/")
+        RMT.source_base = lambda u, c: u + "src/"
+
+        def named(store_bytes=None, base=None):
+            reads.clear()
+            asked.clear()
+            if base:
+                RMT.source_base = lambda u, c: u + base
+            lim = {"limits": {"store_bytes": store_bytes}} if store_bytes else {}
+            return api.call(Config(dict(doc, workspaces={"me": dict({"repo": str(me.root)}, **lim)})), "remote", {"url": url, "op": "status"})
+        try:
+            whole = named().get("ok", {})
+            spent, sources, kinds = sum(reads) + sum(n for n, _ in asked), len(asked), {a for _, a in asked}
+            exact, less = named(spent), named(spent - 1)
+            which[0] = "long"
+            long_, long_read = named().get("ok", {}), [n for n, _ in asked]
+            which[0] = "sha"
+            gone = named(base="nothing/").get("ok", {})
+        finally:
+            (RMT._get, RMT.source_base), RMT.RAW = was, raw
+        remote8 = (sources == 1 and kinds == {"application/vnd.github.sha"}
+                   and whole.get("sources_not_read") == [] and "ok" in exact and less.get("error") == "RESOURCE_LIMIT"
+                   and long_.get("sources_not_read") == ["checker"] and max(long_read) <= 65
+                   and gone.get("sources_not_read") == ["checker"] and gone.get("records") == long_.get("records"))
         small = Config(dict(doc, workspaces={"me": {"repo": str(me.root), "limits": {"context_bytes": 128}}}))
         terse = api.call(small, "remote", {"url": url, "op": "status"}).get("error")
         with open(r.dot / "records.jsonl", "ab") as f:
@@ -1443,6 +1482,10 @@ def remote_cases():
           "never an error of the server (Codex 86bc524b)",
           over == "RESOURCE_LIMIT" and terse == "RESOURCE_LIMIT" and (bad.get("ok") or {}).get("rejected") == 1,
           (over, terse, bad.get("error") or (bad.get("ok") or {}).get("rejected")))
+    check("RE8 the answer that names a source's commit is asked for as the id alone and counts against store_bytes as every other "
+          "read does: all of them fit exactly, one byte less is refused; a longer one, or a source with no records there, names "
+          "the source as not read and the rest is still answered (Codex 645433d7)", remote8,
+          (spent, sources, whole, exact.get("error"), less, long_, long_read, gone))
     own = r.store.snapshot()
     local = r.report()
     counts = {}
@@ -1503,6 +1546,40 @@ def agent_whatif_cases():
           "first (a's closure: two lineages), with what rests on it counted",
           first.get("version") == a_done and first.get("changes") == 2 and first.get("rests_on_it") == 1
           and [x["changes"] for x in nxt.get("next", [])] == [2, 1, 1], nxt.get("next"))
+    w = Repo()                                             # Codex 3fdb9069: thirteen decoys many lineages cite, one that frees another
+    obl = lambda s, **k: w.entity("alice", "obligation@1", dict({"state": "open", "statement": s, "serves": []}, **k))  # noqa: E731
+    over = lambda L, s, **k: w.entity("alice", "obligation@1", {"state": "done", "statement": s, "serves": []}, lineage=L, **k)  # noqa: E731
+    for k in range(13):
+        decoy = obl(f"decoy {k}")
+        for j in range(2):
+            obl(f"cites {k} {j}", serves=[decoy])
+        over(decoy, f"decoy {k}")
+    key, freed = obl("the one that matters"), obl("waits for it")
+    w.attest("bob", over(freed, "waits for it", requires=[key]))
+    matters = over(key, "the one that matters")
+    both = [obl(f"half {k}") for k in range(2)]            # each can free a third, and alone does not: a bound is no answer
+    third = obl("needs both halves")
+    w.attest("bob", over(third, "needs both halves", requires=both))
+    for k in range(2):
+        over(both[k], f"half {k}")
+    wcfg = Config({"agent_api": "warrant-agent/3", "workspaces": {"w": {"repo": str(w.root)}}})
+    from warrant_agent import whatif as WI
+    ask = lambda n: api.call(wcfg, "next", {"workspace": "w", "actor": "bob", "limit": n}).get("ok", {})  # noqa: E731
+    tops = [ask(n) for n in (1, 5, 12)]
+    runs, real, cap = [], WI._supposed, WI.NEXT_ASSESSED
+    WI._supposed = lambda *a: runs.append(1) or real(*a)
+    try:
+        ask(1)
+        cost = len(runs)
+        WI.NEXT_ASSESSED = 1
+        short = ask(2)
+    finally:
+        WI._supposed, WI.NEXT_ASSESSED = real, cap
+    check("WF4 next names the acceptance that changes the most, however little rests on it and at any limit; one that can do no "
+          "better is not assessed, and an answer cut short says so (Codex 3fdb9069)",
+          [(x.get("waiting"), x.get("complete"), x["next"][0]["version"], x["next"][0]["changes"], len(x["next"])) for x in tops]
+          == [(16, True, matters, 2, n) for n in (1, 5, 12)] and all(x["changes"] == 1 for x in tops[2]["next"][1:])
+          and cost <= 3 and short.get("complete") is False, (tops, cost, short))
     bad = [api.call(cfg, "whatif", {"workspace": "w"}).get("error"),
            api.call(cfg, "next", {"workspace": "w", "actor": "bob", "limit": 0}).get("error"),
            api.call(cfg, "next", {"workspace": "w"}).get("error")]

@@ -268,7 +268,7 @@ def build(cfg):
                        accept: Annotated[list[str] | None, Field(description="Versions to suppose accepted.")] = None,
                        actor: Annotated[str | None, Field(description="Who accepts; your signer if omitted.")] = None,
                        next: Annotated[bool | None, Field(description="Rank the acceptances waiting for the actor.")] = None,
-                       limit: Annotated[int | None, Field(description="next: at most this many (default 10).")] = None
+                       limit: Annotated[int | None, Field(description="next: at most this many, 1 to 12 (default 5).")] = None
                        ) -> dict[str, Any]:
         if next:
             return run("next", _req(workspace=workspace, actor=actor, limit=limit))
