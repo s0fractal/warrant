@@ -1184,6 +1184,12 @@ MUTANTS = [
     ("P47", "integrations/warrant-review/waker/waker.py", "                if denied:                  # by a partial", "                if False:                  # by a partial", WAKER, ["W29"]),
     ("P49", "integrations/warrant-review/waker/waker.py", "        if ok:                          # a partial one covers too", "        if ok and not denied:           # a partial one covers too", WAKER, ["W29"]),
     ("P50", "integrations/warrant-review/waker/waker.py", "    return sorted({x.split()[2] for x in out if x.startswith(\"not run \") and len(x.split()) > 2} - seen)", "    return sorted({x.split()[2] for x in out if x.startswith(\"not run \") and len(x.split()) > 2})", WAKER, ["W30"]),
+    ("P51", "integrations/warrant-review/waker/waker.py", '            doc["attempts"].pop()\n', "", WAKER, ["C18"]),
+    ("P52", "integrations/warrant-review/waker/waker.py", "        if t < until:", "        if False:", WAKER, ["C18"]),
+    ("P53", "integrations/warrant-review/waker/waker.py", "LIMIT.match(lines[-1])", "any(LIMIT.search(x) for x in lines)", WAKER, ["C19"]),
+    ("P54", "integrations/warrant-review/waker/waker.py", "        limited = r.returncode != 0 and not left and", "        limited = not left and", WAKER, ["C19"]),
+    ("P55", "integrations/warrant-review/waker/waker.py", "        limited = r.returncode != 0 and not left and", "        limited = r.returncode != 0 and", WAKER, ["C19"]),
+    ("P56", "integrations/warrant-review/waker/waker.py", "        f.seek(start)\n", "", WAKER, ["C19"]),
     ("P48", "integrations/warrant-review/waker/waker.py", "    denied = w.denied_of(x[\"pr\"])\n", "    denied = []\n", WAKER, ["W29"]),
     ("P13", "integrations/warrant-review/install.py", "    if path.exists():", "    if False:", WAKER, ["C14"]),
     # warrant verify (warrant/verify.py, docs/VERIFY.md): a package assessed alone; the one-file verifier and its build

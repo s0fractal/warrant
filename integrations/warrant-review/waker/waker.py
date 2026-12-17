@@ -50,8 +50,10 @@ each with its own base branch, bare mirror, state directory (below, HOME is that
 
 One wake per head, and per closure: one whose attempt exited 0 is never woken again (delete its memo
 to wake it again). An attempt that exited otherwise (or never finished) is retried after BACKOFF
-seconds, doubled each time, at most MAX_TRIES attempts in all; then the memo says it gave up. An
-acceptance wake is done only once its verdict reached GitHub: a pull request from its branch of this
+seconds, doubled each time, at most MAX_TRIES attempts in all; then the memo says it gave up. A run that ended at
+Codex's usage limit (LIMIT, the last line of its log) reviewed nothing and is no attempt: the memo keeps it under `limited`,
+and HOME/resting.json holds every wake of that reviewer for this repository for LIMIT_WAIT seconds, so that the next
+one asks again and no head or closure is given up over a limit. An acceptance wake is done only once its verdict reached GitHub: a pull request from its branch of this
 repository exists, in any state, or the base holds codex's verdict on that item (never published twice).
 An attempt that exited 0 and left nothing to publish is "unpublished", a failed attempt; a publication
 that failed is retried after the same backoff, without waking Codex; the run's lines say which.
@@ -118,6 +120,8 @@ REPO_NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
 KEEP_TREES = 3
 MAX_TRIES = 3
 BACKOFF = 900
+LIMIT_WAIT = 3600                           # how long a reviewer at its usage limit is left alone before the next try
+LIMIT = re.compile(rb"ERROR: You.{1,3}ve hit your usage limit\b")     # codex exec's last line then; it exits 1
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 SANDBOX = "/usr/bin/sandbox-exec"
 CHECKER_PATHS = ("warrant",)               # the checker's whole import closure: the package (warrant.repo.identity)
@@ -925,14 +929,18 @@ class Waker:
         what, detail = (state or self.state)(doc)
         if what != "retry":
             return False, detail
-        t = self.clock()
+        t, until = self.clock(), self.resting(who)
+        if t < until:
+            return False, f"not woken: {who} is at its usage limit; asked again after {iso(until)}"
         attempt = {"started": t, "started_at": iso(t)}
         doc["attempts"].append(attempt)
         p.write_text(json.dumps(doc, indent=1))
         path = worktree()
         attempt["worktree"] = str(path)
         argv, result = command(path)
-        with open(self.home / "logs" / f"{key}.log", "ab") as log, open(result or os.devnull, "wb") as out:
+        logged = self.home / "logs" / f"{key}.log"
+        before = logged.stat().st_size if logged.exists() else 0
+        with open(logged, "ab") as log, open(result or os.devnull, "wb") as out:
             r = self.run(argv, stdout=out if result else log, stderr=log if result else subprocess.STDOUT,
                          stdin=subprocess.DEVNULL, check=False, timeout=4 * 3600, cwd=str(path))
         attempt.update(finished=self.clock(), exit=r.returncode)
@@ -941,8 +949,22 @@ class Waker:
             attempt["kept"] = left[:20]
         else:
             git("-C", str(self.mirror), "worktree", "remove", str(path))
+        limited = r.returncode != 0 and not left and at_limit(logged, before)
+        if limited:
+            doc["attempts"].pop()
+            doc["limited"] = [*doc.get("limited", []), attempt][-20:]
+            rest = self.home / "resting.json"
+            held = json.loads(rest.read_text()) if rest.is_file() else {}
+            rest.write_text(json.dumps({**held, who: attempt["finished"] + LIMIT_WAIT}, indent=1))
         p.write_text(json.dumps(doc, indent=1))
+        if limited:
+            return False, f"not reviewed: {who} is at its usage limit; asked again after {iso(attempt['finished'] + LIMIT_WAIT)}"
         return True, f"woken, {who} exited {r.returncode}" + (f"; worktree kept: {path}" if left else "")
+
+    def resting(self, who):
+        """The time until which reviewer `who` is not woken here, since its last run ended at its usage limit; 0: none."""
+        p = self.home / "resting.json"
+        return json.loads(p.read_text()).get(who, 0) if p.is_file() else 0
 
     def report(self, a, held):
         """The line for a due head that is not woken now (a dry run, or HOME/HOLD)."""
@@ -1198,6 +1220,15 @@ def prompt(w, a, path, incomplete=None, rev=None):
             f"detached at H (its remote origin is the repository). The plugin's stdio MCP client is "
             f"{plugin / CLIENT}. These facts come from `warrant.review due` at M, run by the "
             "review waker; check them yourself before you rely on them." + gap)
+
+
+def at_limit(log, start):
+    """Whether what a run appended to its log after byte `start` ends with the line that says its usage limit is hit. Only
+    the last line: a reviewed file or a message may quote it."""
+    with open(log, "rb") as f:
+        f.seek(start)
+        lines = f.read().rstrip().splitlines()
+    return bool(lines and LIMIT.match(lines[-1]))
 
 
 def accept_prompt(w, c, base, path, rev=None):
