@@ -1,0 +1,87 @@
+Codex roadmap verdict evidence
+M: e8069bbbe0a5f5fb2392e94f9e4904696b9f3c19
+D: da1c408c9e56d4bd78dba7d2d9a9bd18ebb3acad620df65e5972ea9005bcd783
+T: 6e2514cf91c8f47118e62698259765a4192861f1371cd5256f5fe8fd06070ca7
+
+A store subscription's identity does not constrain its locations. home._pick_home_path validates only the receiver file and with_store trusts the first path without comparing its rules@1 identity to the signed identity. sources.with_sources reads each ref and imports its allowed actors without testing identity either. Across and resolve subsequently key by the actual store B; the signed subscription to A silently reads B. This breaks the identity/location relationship D owes, and a stale first location prevents trying a valid second location of A. No new signer or role authority is claimed: the defect is which store is read, not signature forgery.
+
+Expected: locations of B cannot satisfy a subscription to A. Refuse/name the mismatch or try the next location until A is found; do not import B under that subscription. Verify actual self-signed rules identity before consuming source records or registering Home paths.
+
+Locations: warrant/home.py:243-253,275-280; warrant/sources.py:150-154.
+
+Reproduce at M: save the following Python outside the checkout, run from the checkout root with TMPDIR pointing to a private scratch directory. Fixtures use deterministic test keys, not production keys. Prints FAIL F1 on M.
+
+import sys,json,os
+from pathlib import Path
+ROOT=Path.cwd()
+sys.path[:0]=[str(ROOT/'tests'),str(ROOT)]
+from world import Repo,git
+from warrant import gate as G,home as H,subscriptions as S,across as A,resolve as R,repo as RP
+
+def identity(r):
+    r.attest('alice',r.put('bob','schema',G.RULES_SCHEMA))
+    return r.put('alice','entity',{**json.loads((r.dot/'v3.json').read_text()),'state':'in force'},G.RULES)
+reader=Repo(git_init=True)
+identity(reader)
+reader.attest('alice',reader.put('bob','schema',S.STORE_SCHEMA))
+a,b=Repo(git_init=True),Repo(git_init=True)
+aid=identity(a)
+# Different rules genesis, rather than relying on timestamps.
+b.write_config('different/store')
+bid=identity(b)
+assert aid != bid
+held=b.entity('alice','obligation@1',{'state':'open','statement':'B only','serves':[]})
+a.commit('A'); b.commit('B')
+reader.entity('alice','obligation@1',{'state':'open','statement':'cites B','serves':[]},refs=[held])
+sub=reader.put('alice','entity',{'state':'active','identity':aid,'where':[str(b.root),str(a.root)],'roles':['replayer'],'name':'subscribed-a','actors':['alice']},S.SCHEMA,refs=[aid])
+reader.commit('reader')
+doc=H.empty()
+rows=H.listing(doc,store_root=reader.root)
+ac=A.answer(A.home_readings(doc,store_root=reader.root),{'query':'open'})
+rs=R.answer(doc,ids=[held],store_root=reader.root)
+print(json.dumps({'expected_identity':aid,'wrong_identity':bid,'home_rows':rows,'across_reads_B':any(n['id']==held for n in ac['nodes']),'resolve_B':rs['rows']},indent=1))
+# Same mismatch via a source branch: actual B records are loaded as subscription to A.
+ref=git(b.root,'rev-parse','HEAD')
+git(reader.root,'fetch','-q',str(b.root),'master:refs/heads/store-b')
+reader.put('alice','entity',{'state':'active','identity':aid,'where':['refs/heads/store-b'],'roles':['replayer'],'name':'source-a','actors':['alice']},S.SCHEMA,refs=[aid])
+rep=RP.Repo(reader.root).report()
+print('source_reads_B_despite_identity_A:',held in rep['_recs'])
+print('FAIL F1 identity A subscription loads B and ignores valid fallback A' if rows[0].get('identity')==bid and any(n['id']==held for n in ac['nodes']) and rs['rows'][0]['state']=='RESOLVED' and held in rep['_recs'] else 'probe did not reproduce')
+
+Observed output:
+{
+ "expected_identity": "7084fbe87b7d6e1e10771cf9283552f92c84fa4f77aa9b26cac2cd9f6b8eadde",
+ "wrong_identity": "2ac0274e84edd55cf35ad7cade5c6631d953af0277c0ca2c09cd77b2d0fb3a4a",
+ "home_rows": [
+  {
+   "name": "subscribed-a",
+   "path": "/Users/s0fractal/.warrant/work/codex/6e2514cf91c8/tmp/tmp8p8cu9o1/repo",
+   "signer": null,
+   "operations": [
+    "context",
+    "read",
+    "graph",
+    "handoff",
+    "prepare",
+    "commit"
+   ],
+   "repository": "different/store",
+   "records": 9,
+   "bound": null,
+   "identity": "2ac0274e84edd55cf35ad7cade5c6631d953af0277c0ca2c09cd77b2d0fb3a4a"
+  }
+ ],
+ "across_reads_B": true,
+ "resolve_B": [
+  {
+   "id": "623732ce316f98e20942a81b11656c5900ff233d6c6d8fab60f5f82cb947043f",
+   "state": "RESOLVED",
+   "where": "store:subscribed-a",
+   "cited_by": []
+  }
+ ]
+}
+source_reads_B_despite_identity_A: True
+FAIL F1 identity A subscription loads B and ignores valid fallback A
+
+Validation: tests/tools_test.py sections subscription_cases, sources_cases, home_cases, resolve_cases passed. Selected T421-T425 substitutions were applied individually in a scratch copy and run against subscription_cases with each mutant's named stop cases. All five killed (SB2, SB1, SB4, SB4, SB5). The full suites and full mutant harness were not run. The due report at M exactly matched D/T and showed no evidence, subject, goal or requires. MCP context confirmed T PENDING with one roadmap/acceptor acceptance missing and no open requires. Context used actor context-observer to omit the oversized codex frontier; signer remains codex.
