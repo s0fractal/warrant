@@ -17,6 +17,11 @@ New:
   The browser reader warns above what it shows; `status`, `across`, `resolve` and Home name a checkout whose file differs.
 
 Fixed:
+- **The browser reader's warning about the rules file stands above all it shows.** It stood below what changed and what waits, and
+  `changes=1` hid it. The desk, which gave such a store's counts with no warning, names it in the store's block.
+- **The reader's page shows the store's identity.** It printed `[object HTMLElement]` in its place.
+- **A store's identity is read from its own records only.** A `rules@1` genesis in a source it reads took its identity away, or
+  named a store that has none.
 - **A repository's address is read with the sources its signed records name.** `remote`, `rely` and the browser reader read
   only `.warrant/sources.json`; a counted challenge in a source named by a signed `store@1` was left out unsaid.
 - **`warrant roadmap reconcile` lists a met or withdrawn goal whose accepted bytes changed,** as it lists a done obligation.

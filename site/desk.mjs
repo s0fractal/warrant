@@ -212,6 +212,7 @@ export async function block(s, r, mark, { backend, source, actor, watch = null }
     repository: sum.repository, rules: sum.rules, records: sum.records, rejected: sum.rejected, lineages: all.length,
     reliance: sum.reliance,                                // reader.mjs shown(): never ELIGIBLE on pins not compared
     challenged: all.filter((x) => x.standing > 0).length,  // lineages with a counted challenge that stands
+    ...(r.ruled?.why ? { ruled: r.ruled.why } : {}),       // the file served is not the rules the store's records sign
     changes: { mark: c.mark !== null, at: c.mark?.at ?? null, line: reader.changesLine(c), new: c.mark ? c.new : null, quiet: c.mark ? c.quiet : null,
                listed: c.mark ? c.listed.map((x) => ({ lineage: x.lineage, schema: x.schema, title: x.title, new: x.new })) : [] },
     ...(actor ? { waits: waitsCount(reader.waitsFor(r, actor)) } : {}),          // nothing computed without an actor

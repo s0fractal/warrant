@@ -824,6 +824,9 @@ def remote_signed_sources_cases():
           "by address as in a clone, and a source that cannot be resolved is named, never left out unsaid (Codex 0920af2e)",
           st.get("challenges_standing") == 1 and lin.get("reliance") == "CHALLENGED" and len(unread.get("sources_not_read", [])) == 3
           and unread.get("challenges_standing") == 0, (st, lin, unread.get("sources_not_read")))
+    check("RE12 a rules@1 genesis a source holds does not name the store read by address: it says it has no identity, as `rules` does",
+          "identity" in st and st["identity"].get("identity") is None and st["rules"]["state"] == "UNRECORDED"
+          and "rules@1 in force" in st.get("lineages", {}), (st.get("identity"), st.get("rules"), st.get("lineages")))
     check("RE11 a store@1 that names an identity is read only from the store of that identity; another one is named with the reason; one "
           "dropped, and a place that is no ref, add nothing",
           [x["actor"] for x in found.get("records", [])] == ["carol"] and len(st.get("sources", [])) == 2

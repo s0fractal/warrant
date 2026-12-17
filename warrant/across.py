@@ -320,7 +320,9 @@ def identity(reps, unavailable, code, adapter, query, shown=None):
 
 def _compose(snaps):
     """One snapshot of every line of `snaps` once, in canonical order, and all their blobs (as warrant_agent.overlay)."""
-    return Snapshot(sorted({raw for s in snaps for raw in s.raw}), {h: b for s in snaps for h, b in s.blobs.items()})
+    out = Snapshot(sorted({raw for s in snaps for raw in s.raw}), {h: b for s in snaps for h, b in s.blobs.items()})
+    out.own = {i for s in snaps for i in (s.lines if s.own is None else s.own)}
+    return out
 
 
 def united(readings):

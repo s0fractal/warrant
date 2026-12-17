@@ -317,16 +317,18 @@ export async function read(store, rules, backend, source) {
   const rep = assessPrepared(prep);
   const recs = new Map();
   for (const [id, envs] of prep.snap.lines) recs.set(id, envs[0].record);
-  const identity = await storeIdentity(rep, prep.snap.lines, backend);
-  const ruled = await storedRules(prep.snap.lines, store, backend);
+  const own = await ownIds(prep.snap.lines, store, backend);
+  const identity = await storeIdentity(rep, prep.snap.lines, backend, own);
+  const ruled = await storedRules(prep.snap.lines, store, backend, own);
   return { rep, recs, store, identity, ruled, whose: rules.whose, rules: { trust: rules.trust, profile: rules.profile } };
 }
 
 // A store's identity, as warrant/graph.py identity gives it (docs/V3.md §14, obligation ec6d1ebe): the root of its one
 // rules@1 lineage, when an envelope of that root is signed by a key the root's own body binds to its author (not
 // v3.json's trust: a store gives itself that); else {identity: null, why}. `lines` the snapshot's {id: [envelope]}.
-export async function storeIdentity(rep, lines, backend) {
-  const roots = Object.keys(rep.lineages).filter((L) => rep.lineages[L].schema === RULES).sort(utf16);
+// `own`: the ids of the store's own records, when `lines` hold those of its sources too: no source names the store.
+export async function storeIdentity(rep, lines, backend, own = null) {
+  const roots = Object.keys(rep.lineages).filter((L) => rep.lineages[L].schema === RULES && (own === null || own.has(L))).sort(utf16);
   if (roots.length !== 1) {
     return { identity: null, why: roots.length ? `${roots.length} ${RULES} lineages: the store names its rules by none`
                                               : `no ${RULES} genesis: the store is named only by where it is read` };
@@ -339,23 +341,26 @@ export async function storeIdentity(rep, lines, backend) {
 }
 
 const idSigned = (i) => new Uint8Array([...new TextEncoder().encode(SIG_DOMAIN), ...hexToBytes(i)]);
+// The ids of the store's own records among `lines`, or null when nothing else was read beside them, or when no rules@1
+// record is there, the only kind this is asked about.
+async function ownIds(lines, store, backend) {
+  if (!store.own || !store.sources?.length || ![...lines.values()].some((envs) => isRules(envs[0]?.record))) return null;
+  const dec = new TextDecoder(), own = new Set();
+  for (const l of store.own) {
+    try { own.add(await backend.sha256(canon(JSON.parse(dec.decode(l)).record))); } catch { /* no record: no version */ } // NOSONAR S9382
+  }
+  return own;
+}
+
 const isRules = (r) => r?.kind === "entity" && r.schema === RULES && isPlain(r.body) && r.body.state === "in force";
 
 // Whether the store's .warrant/v3.json, as it was served, is what its own rules@1 records lead to: warrant/rules.py
 // `rules`, the same answer {state, identity, version, number, why} (impl_js_test J29). The file is signed by nobody, so
 // whoever serves it can add a key to it; the records are followed from the genesis, each version signed under the keys
 // and the pr/acceptor role of the version before it, and nothing is read under the file. `lines` the snapshot's
-// {id: [envelope]}; `store.own` the store's own lines, where others' were read beside them.
-export async function storedRules(lines, store, backend) {
-  let ids = [...lines].filter(([, envs]) => isRules(envs[0]?.record)).map(([i]) => i);
-  if (ids.length && store.own && store.sources?.length) {
-    const dec = new TextDecoder(), own = new Set();
-    for (const l of store.own) {
-      try { own.add(await backend.sha256(canon(JSON.parse(dec.decode(l)).record))); } catch { /* no record: no version */ } // NOSONAR S9382
-    }
-    ids = ids.filter((i) => own.has(i));
-  }
-  ids.sort(utf16);
+// {id: [envelope]}; `own` the ids of the store's own records, where others' were read beside them (ownIds).
+export async function storedRules(lines, store, backend, own = null) {
+  const ids = [...lines].filter(([i, envs]) => isRules(envs[0]?.record) && (own === null || own.has(i))).map(([i]) => i).sort(utf16);
   const rec = (i) => lines.get(i)[0].record;
   const signedUnder = async (i, body) => {
     for (const env of lines.get(i)) if (await selfSigned(env, idSigned(i), backend, body)) return true; // NOSONAR S9382

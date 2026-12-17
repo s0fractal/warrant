@@ -61,6 +61,7 @@ class Snapshot:
         """`sort`: the lines are a union of stores (warrant/sources.py) to read in canonical order, each record's id
         computed once here rather than once more for a sort beforehand."""
         self.blobs = dict(blobs)
+        self.own = None                     # the ids of the store's own records, set where others' were read beside them
         self.rejected, self.lines, seen = {}, {}, set()
         lines = list(lines)
         envs, keys = {}, {}

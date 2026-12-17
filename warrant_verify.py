@@ -37,8 +37,8 @@ DIGESTS = {
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "84e49ab00a5959abccaefd100b6ea63421141915830ebb52915d7fdfe7f538b6",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
-    "warrant/graph.py": "b46f8d36e80b6470ef78ed443c13dc322f15034cee4e308e0fb46336b30d458f",
-    "warrant/store.py": "66087df6b60f7e0a440ccbafed8d8d4d125b2de9a5b4c0a35e7395e675d210cf",
+    "warrant/graph.py": "a745be1630adc060b973b876a875725564a8697909492c16d02a567713affa9f",
+    "warrant/store.py": "4bea2a3dd46310d66b80f85e022dae5412e45f09587735cdbeb047ffc1896064",
     "warrant/engine.py": "955df6cfaee275464f2e62cccb6af9daa8950743e2d5b02c88c14a249647f047",
     "warrant/verify.py": "3d3588e5f7d9a3eb5fb4880e49e610798b40451a0bc0fb868794068ed7388b95",
 }
@@ -1627,9 +1627,11 @@ def identity(rep, snap):
     anyone may append a record dated earlier, and the store's name would move. Not the `repository` string of v3.json:
     a store gives itself that, and another can copy it. Nor the store's admission alone: v3.json's trust is self-given
     too, and a record's id does not cover its signature, so a store could copy the genesis, bind its author to a key of
-    its own and re-sign it. `snap` holds the envelopes. A store that copies the genesis with its signature claims to
+    its own and re-sign it. `snap` holds the envelopes, and only the store's own records name it: a source read beside
+    them (Snapshot.own) would else give a store its name, or take it away with a second genesis. A store that copies the genesis with its signature claims to
     continue those rules, as a minds chain that copies a genesis does."""
-    roots = sorted(L for L, lin in rep["lineages"].items() if lin["schema"] == RULES)
+    own = snap.lines if snap.own is None else snap.own
+    roots = sorted(L for L, lin in rep["lineages"].items() if lin["schema"] == RULES and L in own)
     if len(roots) != 1:
         return {"identity": None, "why": f"{len(roots)} {RULES} lineages: the store names its rules by none" if roots
                 else f"no {RULES} genesis: the store is named only by where it is read"}
@@ -1870,6 +1872,7 @@ class Snapshot:
         """`sort`: the lines are a union of stores (warrant/sources.py) to read in canonical order, each record's id
         computed once here rather than once more for a sort beforehand."""
         self.blobs = dict(blobs)
+        self.own = None                     # the ids of the store's own records, set where others' were read beside them
         self.rejected, self.lines, seen = {}, {}, set()
         lines = list(lines)
         envs, keys = {}, {}

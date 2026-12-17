@@ -215,6 +215,7 @@ class Remote:
             extra |= self._source(x)
         if extra:
             self.snap = Snapshot(sorted(set(self.snap.raw) | extra, key=_line_id), self.snap.blobs)
+            self.snap.own = self.own
 
     def _receiver_doc(self):
         try:

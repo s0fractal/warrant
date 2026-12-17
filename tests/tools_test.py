@@ -4552,6 +4552,26 @@ def subscription_cases():
     me.attest("alice", me.put("bob", "schema", SUB.STORE_SCHEMA))
     me.entity("alice", "obligation@1", {"state": "open", "statement": "cites b", "serves": []}, refs=[b_held])
 
+    # SB8: what a store reads beside its own records names it by nothing and takes no name from it
+    (main, m_id, _), (other, x_id, _), bare = store_named("main/store"), store_named("other/store"), Repo(git_init=True)
+    bare.commit("no rules")
+    named = {}
+    for x in (main, bare):
+        for step in ("alone", "beside"):
+            if step == "beside":
+                git(x.root, "fetch", "-q", str(other.root), "HEAD:refs/heads/stores/other")
+                (x.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+                    {"name": "other", "ref": "refs/heads/stores/other", "actors": ["alice", "bob"]}]}))
+            st = json.loads(cli(x.root, "status", "--json")[1])
+            one = H.add_repository(H.empty(), str(x.root), "x")
+            read = AC.home_readings(one)
+            named[x is main, step] = (st["identity"]["identity"], H.listing(one)[0]["identity"], read[0].identity,
+                                      AC.united([*read, *AC.home_readings(one)])[0].identity, sum(s["records"] for s in st["sources"]) > 0)
+    check("SB8 a store's identity is read from its own records: a rules@1 genesis in a source it reads neither names a store that has none "
+          "nor takes its name from one that has, in status, Home, across and a reading united from two",
+          named == {(True, "alone"): (m_id,) * 4 + (False,), (True, "beside"): (m_id,) * 4 + (True,),
+                    (False, "alone"): (None,) * 4 + (False,), (False, "beside"): (None,) * 4 + (True,)} and x_id != m_id, (named, m_id, x_id))
+
     def subscribe(name, ident, where, lineage=None):
         return me.put("alice", "entity", {"state": "read", "identity": ident, "where": where, "name": name, "actors": ["alice"]},
                       SUB.SCHEMA, **({"lineage": lineage} if lineage else {}))

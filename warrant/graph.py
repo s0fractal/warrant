@@ -493,9 +493,11 @@ def identity(rep, snap):
     anyone may append a record dated earlier, and the store's name would move. Not the `repository` string of v3.json:
     a store gives itself that, and another can copy it. Nor the store's admission alone: v3.json's trust is self-given
     too, and a record's id does not cover its signature, so a store could copy the genesis, bind its author to a key of
-    its own and re-sign it. `snap` holds the envelopes. A store that copies the genesis with its signature claims to
+    its own and re-sign it. `snap` holds the envelopes, and only the store's own records name it: a source read beside
+    them (Snapshot.own) would else give a store its name, or take it away with a second genesis. A store that copies the genesis with its signature claims to
     continue those rules, as a minds chain that copies a genesis does."""
-    roots = sorted(L for L, lin in rep["lineages"].items() if lin["schema"] == RULES)
+    own = snap.lines if snap.own is None else snap.own
+    roots = sorted(L for L, lin in rep["lineages"].items() if lin["schema"] == RULES and L in own)
     if len(roots) != 1:
         return {"identity": None, "why": f"{len(roots)} {RULES} lineages: the store names its rules by none" if roots
                 else f"no {RULES} genesis: the store is named only by where it is read"}

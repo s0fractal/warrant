@@ -44,6 +44,7 @@ function storeBlock(entry, k) {
     markOne(k).catch((e) => say(`Failed: ${e?.message ?? e}`, true)).finally(() => { mark.disabled = false; });
   });
   return el("article", { class: "desk-store", id: `store-${k}` }, head,
+    b.ruled ? el("p", { class: "status bad", role: "alert", text: `Do not rely on this block: ${b.ruled}.` }) : null,
     el("p", { class: "row-meta", text: `${b.repository ?? "no name"} · the publisher's rules · ${b.records} records · rejected ${b.rejected} · ${b.lineages} lineages` }),
     el("p", { class: "small", text: `reliance: ${counts(b.reliance)}` }),
     el("p", { class: "small", text: `standing counted challenges: on ${b.challenged} lineage(s)` }),

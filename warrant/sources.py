@@ -186,7 +186,9 @@ def with_sources(root, snap, doc, *, trust=None, profile=None):
         lines |= set(got)
         blobs.update(b)
         info.append({"name": s["name"], "ref": s["ref"], "commit": commit, "records": len(got), "left_out": left})
-    return Snapshot(lines, blobs, sort=True), info
+    out = Snapshot(lines, blobs, sort=True)
+    out.own = set(snap.lines)
+    return out, info
 
 
 def config_doc(root):
