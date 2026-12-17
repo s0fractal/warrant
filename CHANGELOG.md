@@ -17,6 +17,9 @@ New:
   The browser reader warns above what it shows; `status`, `across`, `resolve` and Home name a checkout whose file differs.
 
 Fixed:
+- **A repository's address is read with the sources its signed records name.** `remote`, `rely` and the browser reader read
+  only `.warrant/sources.json`; a counted challenge in a source named by a signed `store@1` was left out unsaid.
+- **`warrant roadmap reconcile` lists a met or withdrawn goal whose accepted bytes changed,** as it lists a done obligation.
 - **The gate's revert of a vetoed merge** takes the merge's lines out of a file only where the merge put them. An equal line
   that a later change wrote elsewhere was taken for the merge's and removed; such a file is now named as a conflict.
 - **`warrant roadmap reconcile`** lists as IDLE an open obligation whose pull requests are all merged before its last version,

@@ -1018,7 +1018,7 @@ def main():
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
     if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
-        return run_sections([vectors_check_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_envelope_cases])
+        return run_sections([vectors_check_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -1042,6 +1042,7 @@ def main():
     js_pins_vector_cases()
     browser_identity_cases()
     browser_rules_file_cases()
+    browser_signed_sources_cases()
     frame_parity_cases()
     if a.limits:
         limit_cases(tally)
@@ -2016,6 +2017,34 @@ def js_pins_vector_cases():
 
 
 # ---------------------------------------------------------------- J24: a store's identity (obligation ec6d1ebe)
+def browser_signed_sources_cases():
+    """The browser's reader follows a store's own signed store@1 records to the sources they name, as a clone and the remote reader do."""
+    from world import signed_sources_store
+    r, side, o, d, ch = signed_sources_store()
+    srv, base = _serve(r.root)
+    srv2, base2 = _serve(side.root)
+    read = ("const s2 = await R.fetchStore(%s, b, { sourceBase: (at) => %s }); const q = await R.read(s2, R.receiver(s2.doc, null), b, src);"
+            " const lin = q.rep.lineages[%s];"
+            " return { reliance: lin.reliance, ch: q.rep.challenges[%s]?.stands ?? null, seen: [...q.recs.values()]"
+            ".filter((x) => x.body.verdict === 'seen').map((x) => x.actor), sources: R.summary(q).sources };")
+    try:
+        got = _js_eval(base, read % (json.dumps(base), "at.endsWith('stores/side/') || at === 'refs/heads/stores/side' ? " + json.dumps(base2) + " : null",
+                                     json.dumps(o), json.dumps(ch)))
+        gone = _js_eval(base, read % (json.dumps(base), "null", json.dumps(o), json.dumps(ch)))
+    finally:
+        srv.shutdown()
+        srv2.shutdown()
+    src = got.get("sources") or []
+    from warrant import sources as SRC
+    py = SRC.all_declared(r.store.snapshot(), {}, r.trust, r.profile)
+    check("JR5 a counted challenge in a source that only a signed store@1 names stands in the browser's reader; a source it cannot find is "
+          "named, and the names and order are warrant/sources.py's (Codex 0920af2e)",
+          got.get("reliance") == "CHALLENGED" and got.get("ch") is True and [x["name"] for x in src] == [x["name"] for x in py] and len(py) == 3
+          and [x["base"] for x in gone.get("sources") or [0]] == [None] * 3 and gone.get("reliance") == "ELIGIBLE", (got, gone, py))
+    check("JR6 one that names an identity is read only from that store, and another one says why",
+          got.get("seen") == ["carol"] and sorted("abababababab is named" in (x.get("why") or "") for x in src) == [False, False, True], (got,))
+
+
 def browser_rules_file_cases():
     """The browser's reader holds the rules file it is served to the store's signed rules@1 records as warrant/rules.py does."""
     from warrant import gate as GT

@@ -719,6 +719,7 @@ if (first.base) start();
 
 // What one source of the store gave the reader (site/reader.mjs fetchStore).
 function sourceLine(x) {
+  if (x.why) return `not read: ${x.why}`;
   if (x.base === null) return "not served where this reader can find it";
   const left = x.left_out ? `, ${x.left_out} by others left out` : "";
   const at = x.commit ? `, read at commit ${x.commit.slice(0, 12)}` : ", read at the ref as it was: no commit resolved";

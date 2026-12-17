@@ -792,6 +792,45 @@ def work_cases():
           [u["workspace"] for u in ok(box).get("unavailable", [])] == ["gone"] if "ok" in box else box.get("error") is not None, box)
 
 
+def remote_signed_sources_cases():
+    """The sources a store names by its own signed store@1 records are read by its address as a clone of it reads them."""
+    import functools
+    import http.server
+    from warrant_agent import remote as RMT
+    from world import signed_sources_store
+    r, side, o, d, ch = signed_sources_store()
+    import shutil
+    shutil.copytree(side.dot, r.root / "src" / ".warrant")
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(r.root)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    cfg = Config({"agent_api": "warrant-agent/3", "remote": {"allow_hosts": ["127.0.0.1"]}, "workspaces": {"me": {"repo": str(r.root)}}})
+
+    def ask(op, **more):
+        return api.call(cfg, "remote", dict({"url": url, "op": op}, **more)).get("ok", {})
+    try:
+        unread = ask("status")
+        with mock.patch.object(RMT, "source_commit", lambda u, ref, get=None: "ab" * 20 if ref == "refs/heads/stores/side" else None), \
+                mock.patch.object(RMT, "source_base", lambda u, c: u + "src/"):
+            st, ctx, found = ask("status"), ask("context", targets=[d]), ask("find", where={"verdict": "seen"})
+    finally:
+        srv.shutdown()
+    lin = ((ctx.get("targets") or {}).get(d) or {}).get("lineage") or {}
+    check("RE10 a store's own signed store@1 records name sources as its sources.json does: a counted challenge there is read and stands "
+          "by address as in a clone, and a source that cannot be resolved is named, never left out unsaid (Codex 0920af2e)",
+          st.get("challenges_standing") == 1 and lin.get("reliance") == "CHALLENGED" and len(unread.get("sources_not_read", [])) == 3
+          and unread.get("challenges_standing") == 0, (st, lin, unread.get("sources_not_read")))
+    check("RE11 a store@1 that names an identity is read only from the store of that identity; another one is named with the reason; one "
+          "dropped, and a place that is no ref, add nothing",
+          [x["actor"] for x in found.get("records", [])] == ["carol"] and len(st.get("sources", [])) == 2
+          and len(st.get("sources_not_read", [])) == 1 and "abababababab is named" in st["sources_not_read"][0],
+          (found, st.get("sources"), st.get("sources_not_read")))
+
+
 def rules_cases():
     """The rules a store is read under are the ones its signed records name, whatever file its server gives (docs/V3.md §14)."""
     import functools
@@ -3271,7 +3310,7 @@ if __name__ == "__main__":
         roadmap_parity_cases,
         work_cases,
         find_exact_cases,
-        remote_cases, rules_cases, rely_cases, persuasion_cases, scar_cases,
+        remote_cases, remote_signed_sources_cases, rules_cases, rely_cases, persuasion_cases, scar_cases,
         agent_whatif_cases,
         mcp_cases,
         home_cases,

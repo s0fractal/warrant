@@ -1988,6 +1988,27 @@ def reconcile_cases():
     wide = [x["id"] for x in RM.reconcile(RP.Repo(r.root).report(), now, days=40) if x["kind"] in ("UNPLANNED", "IDLE")]
     check("P06c a done obligation whose acceptance went stale is listed STALE; a wider window takes in the older merge and "
           "lets the older obligation count as recent", stale == [done] and wide == [old, unplanned], (stale, wide))
+    # P06m (Codex 53abccf2, 2026-12-17): a met goal accepted at bytes since changed was not listed, the done obligation beside it was
+    q = Repo(git_init=True)
+    (q.root / "kept.txt").write_text("one\n")
+    q.commit("the bytes")
+    at = git(q.root, "rev-parse", "HEAD")
+    blob = git(q.root, "rev-parse", "HEAD:kept.txt")
+    ends = {}
+    for schema, first, last in (("goal@1", {"state": "open", "key": "G1", "text": "held"}, {"state": "met"}),
+                                ("goal@1", {"state": "open", "key": "G2", "text": "given up"}, {"state": "withdrawn"}),
+                                ("obligation@1", {"state": "open", "statement": "owed", "serves": []}, {"state": "done", "evidence": []})):
+        root = q.entity("alice", schema, first)
+        q.attest("bob", q.entity("alice", schema, dict(first, **last), lineage=root), commit=at, files={"kept.txt": blob})
+        ends[root] = schema
+    listed = lambda: {x["id"]: x["goal"] for x in json.loads(cli(q.root, "roadmap", "--root", str(q.root), "reconcile", "--json")[1])["reconcile"]  # noqa: E731
+                      if x["kind"] == "STALE"}
+    held = listed()
+    (q.root / "kept.txt").write_text("two\n")
+    q.commit("other bytes")
+    moved = listed()
+    check("P06m a goal met or withdrawn whose acceptance names bytes since changed is listed STALE with its key, as a done obligation is",
+          held == {} and set(moved) == set(ends) and sorted(x or "" for x in moved.values()) == ["", "G1", "G2"], (held, moved, ends))
     # P06j (Codex 57d2f813, 2026-12-17): a closure nobody accepted read as completion, and hid what is still open
     p = Repo()
     p.put("alice", "schema", RM.OBLIGATION2_SCHEMA)

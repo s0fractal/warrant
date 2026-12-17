@@ -61,8 +61,9 @@ def _valid_entry(root, lin, rec):
 
 def subscriptions(snap, trust, profile):
     """Sorted ELIGIBLE `store@1` subscriptions in state `read`, read solely from `snap` under `(trust, profile)`."""
-    if snap is None or trust is None or profile is None:
-        return []
+    if snap is None or trust is None or profile is None or not any(
+            (envs[0].get("record") or {}).get("schema") == SCHEMA for envs in snap.lines.values()):
+        return []                                           # nothing to assess for: most stores subscribe to none
     view = E.View(snap, trust, profile)
     rep = view.report()
     out = []
