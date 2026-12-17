@@ -1,0 +1,44 @@
+"""Run from the reviewed checkout: python3 /path/to/family_release.py"""
+import contextlib
+import io
+import json
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path.cwd() / 'tests'))
+from world import Repo
+from warrant import roadmap as RM, repo as RP
+from warrant.gate import actor_family
+
+base = Path(__file__).resolve().parent
+r = Repo(base=base)
+r.profile['roles']['roadmap/owner'] = ['alice']
+r.profile['roles']['roadmap/acceptor'] = ['alice', 'bob', 'carol']
+r.write_config()
+r.put('alice', 'schema', RM.OBLIGATION2_SCHEMA)
+families = {'actor_families': {'alice': 'openai', 'bob': 'openai', 'carol': 'anthropic'}}
+(r.dot / 'merge.json').write_text(json.dumps(families))
+r.entity('alice', 'goal@1', {'state': 'open', 'key': 'G1', 'text': 'goal'})
+tool = lambda *args: RP.main(RM.run, ['--root', str(r.root), *args])
+with contextlib.redirect_stdout(io.StringIO()):
+    assert tool('oblige', '--goal', 'G1', '--statement', 'family guard', '--actor', 'alice', '--key', str(r.seed('alice'))) == 0
+rep = RP.Repo(r.root).report()
+o = next(L for L, v in rep['lineages'].items() if v['schema'] == 'obligation@2')
+with contextlib.redirect_stdout(io.StringIO()):
+    assert tool('release', '--obligation', o, '--reason', 'test', '--actor', 'alice', '--key', str(r.seed('alice'))) == 0
+leaf = RP.Repo(r.root).report()['lineages'][o]['leaf']
+def state():
+    p = RP.Repo(r.root).report()
+    return p['lineages'][o]['state'], p['versions'][leaf]['guard'], p['versions'][leaf]['accepted_by']
+print('no acceptance:', state())
+r.attest('alice', leaf)
+print('self acceptance:', state())
+assert state()[:2] == ('open', 'PENDING')
+assert actor_family(families, 'alice') == actor_family(families, 'bob')
+r.attest('bob', leaf)
+print('same-family acceptance:', state())
+blocked = state()[:2] == ('open', 'PENDING')
+print(('ok   ' if blocked else 'FAIL ') + 'F1 same-family acceptor must not release obligation@2')
+r.attest('carol', leaf)
+print('different-family acceptance:', state())
+assert state()[:2] == ('released', 'MET')
+sys.exit(0 if blocked else 1)
