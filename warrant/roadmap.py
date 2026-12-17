@@ -4,7 +4,8 @@ tool shows them, lists what waits for an acceptor, and files obligations and the
 
     python3 -m warrant.roadmap [--root DIR] view [--out FILE]        # Markdown, a build artifact (build/views/)
     python3 -m warrant.roadmap [--root DIR] due --actor A [--json]   # versions waiting for A's verdict (the waker's)
-    python3 -m warrant.roadmap [--root DIR] check                    # every obligation answers a goal; none forks
+    python3 -m warrant.roadmap [--root DIR] check                    # every obligation answers a goal; none forks;
+                                                                       # a release has another family's consent
     python3 -m warrant.roadmap [--root DIR] reconcile [--days N] [--json]   # where the plan and the merged work parted
     python3 -m warrant.roadmap oblige --goal G --statement S [--serves ID ...] --actor A --key SEED
     python3 -m warrant.roadmap close --obligation ID [--evidence ID ...] [--ref TEXT ...] [--established TEXT ...]
@@ -25,7 +26,7 @@ from . import bootstrap as B
 from . import drift as D
 from . import jcs as C
 from . import records as R
-from .gate import due_for, first_parent, git, schemas_due
+from .gate import ACTOR_FAMILIES, actor_families_problem, due_for, first_parent, git, schemas_due
 from .repo import Failed, Repo, dump, emit, env_root, load_key, main
 from .sources import RECORDS
 
@@ -65,7 +66,36 @@ def due(rep, profile, actor):
     return out
 
 
-def check(rep):
+def families(root):
+    """{actor: model family} as the checkout's .warrant/merge.json declares it; {} when it declares none. A file that
+    cannot be read is refused: a check that rests on it would pass unmade."""
+    p = root / ".warrant" / "merge.json"
+    if not p.is_file():
+        return {}
+    try:
+        doc = C.parse(p.read_bytes())
+    except (OSError, ValueError) as x:
+        raise Failed("FAMILIES", f".warrant/merge.json cannot be read: {x}") from None
+    af = doc.get(ACTOR_FAMILIES, {}) if isinstance(doc, dict) else None
+    if actor_families_problem(af):
+        raise Failed("FAMILIES", f".warrant/merge.json: {actor_families_problem(af)}")
+    return af
+
+
+def _one_family(rep, v, fam):
+    """Why the release `v` (obligation@2) rests on one model family, or None. The schema asks for an acceptor other than
+    the releasing actor, which a second account of one model is (Codex 10bb8dab); the families are the gate's."""
+    by = rep["_recs"][v]["actor"]
+    mine = fam.get(by)
+    accepted = sorted(rep["versions"][v]["accepted_by"])         # holders of the guard's role, never its own actor
+    if mine is not None and any(fam.get(a) not in (None, mine) for a in accepted):
+        return None
+    return (f"release {v[:12]} by {by} ({mine or 'no family declared'}) has no acceptance of another declared family: "
+            + (", ".join(f"{a} ({fam.get(a) or 'no family declared'})" for a in accepted) or "none"))
+
+
+def check(rep, fam=None):
+    """The problems of the roadmap; with `fam` (`families`), also each release in force that one model family made alone."""
     recs, keys, out = rep["_recs"], goals(rep), []
     for L, lin in sorted(rep["lineages"].items()):
         if lin["schema"] not in SCHEMAS:
@@ -76,6 +106,10 @@ def check(rep):
             a = recs[v]["body"].get("answers")
             if lin["schema"] in OBLIGATIONS and a is not None and a not in keys:
                 out.append(f"obligation version {v[:12]} answers {a[:12]}, which is no goal version")
+        if fam and lin["schema"] == OBLIGATION2 and lin["state"] == "released":
+            why = _one_family(rep, lin["effective"], fam)
+            if why:
+                out.append(why)
     return out
 
 
@@ -297,7 +331,7 @@ def run(argv=None):
         _print_due(due(rep, profile, a.actor), a.json)
         return 0
     if a.cmd == "check":
-        bad = check(rep)
+        bad = check(rep, families(repo.root))
         for x in bad:
             print(f"PROBLEM {x}")
         print(f"roadmap: {sum(1 for x in rep['lineages'].values() if x['schema'] in SCHEMAS)} lineages, {len(bad)} problem(s)")

@@ -1789,6 +1789,28 @@ def roadmap_cases():
           and rep["lineages"][old]["state"] == "released" and own["state"] == "open" and leaf in due_bob
           and done["state"] == "released" and done["effective"] == leaf,
           (rep["lineages"].get(old, {}).get("state"), own.get("state"), due_bob, done.get("state")))
+
+    def checked(text):
+        """`roadmap check` with .warrant/merge.json as `text`: (status, whether it names the release)."""
+        (r.dot / "merge.json").write_text(text)
+        code, out = cli(r.root, "roadmap", "--root", str(r.root), "check")
+        return code, f"PROBLEM release {leaf[:12]} by dave" in out
+    fam = lambda **af: checked(json.dumps({"actor_families": af}))      # noqa: E731
+    got = {"another family": fam(dave="anthropic", bob="openai"), "the same family": fam(dave="anthropic", bob="anthropic"),
+           "the acceptor's not declared": fam(dave="anthropic"), "the releaser's not declared": fam(bob="openai"),
+           "a holder of no role is another's": fam(dave="anthropic", bob="anthropic", alice="openai"),
+           "none declared": checked("{}")}
+    r.attest("alice", leaf)
+    got["and accepts it"] = fam(dave="anthropic", bob="anthropic", alice="openai")
+    broken = [checked(x)[0] for x in ("{", "[]", '{"actor_families": {"bob": 1}}')]
+    (r.dot / "merge.json").unlink()
+    bare = cli(r.root, "roadmap", "--root", str(r.root), "check")[0]
+    check("P05b `roadmap check`, which CI requires, names a release in force that no roadmap/acceptor of another family than the "
+          "releasing actor's accepted, by the families merge.json declares (one not declared is not known to be another); with "
+          "none declared it checks nothing, and a file it cannot read is refused (Codex 10bb8dab)",
+          got == {"another family": (0, False), "the same family": (1, True), "the acceptor's not declared": (1, True),
+                  "the releaser's not declared": (1, True), "a holder of no role is another's": (1, True), "none declared": (0, False),
+                  "and accepts it": (1, True)} and broken == [2, 2, 2] and bare == 0, (got, broken, bare))
     reconcile_cases()
 
 

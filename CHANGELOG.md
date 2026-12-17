@@ -15,6 +15,8 @@ Fixed:
   that a later change wrote elsewhere was taken for the merge's and removed; such a file is now named as a conflict.
 - **`warrant roadmap reconcile`** lists as IDLE an open obligation whose pull requests are all merged before its last version,
   or left untouched as long as it. Any pull request that ever served it kept it off the list.
+- **`warrant roadmap check`** fails on a release of an `obligation@2` that no actor of another model family accepted, when
+  `.warrant/merge.json` declares `actor_families`. The schema alone asks only for another actor.
 
 ## 3.0.0a11 — an agent's action is held to its reader's own rule
 
