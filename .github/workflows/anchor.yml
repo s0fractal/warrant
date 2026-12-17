@@ -7,6 +7,10 @@
 # finds one gone fails (ANCHOR_REWRITTEN) and files nothing: the alarm is the red run. It then anchors minds' and
 # interdict-mesh's stores the same way, in the same branch, since each has a rules@1 identity (2026-12-17). A refusal
 # of one does not stop the others' anchors, and the run is red all the same.
+# Last it stamps its own store's records root in OpenTimestamps (public-anchor@1, in the same branch): a stamp of the
+# anchors is of every store they name, and once a Bitcoin block holds it, no account here can date a rewrite before that
+# block. A reader: `python -m warrant_agent.public_anchor --root <a clone of stores/anchors> confirm`. The anchors are
+# pushed before the stamp is asked for, so a calendar that is down costs the stamp alone, and the run is red.
 #
 # While the branch and master live in one account, whoever can rewrite both can rewrite both: an anchor here guards
 # against a rewrite of master alone (a force-push, a hand-edited records.jsonl), and its word is the runner key's,
@@ -93,8 +97,35 @@ jobs:
           if git diff --cached --quiet; then echo "nothing filed"; exit 0; fi
           git commit -q -m "anchor-witness: master's store at ${TIP:0:12}${REFUSED:+, not$REFUSED}"
           git push -q origin HEAD:refs/heads/stores/anchors      # a fast-forward, or refused
-      - name: Each store was anchored
+      - name: Stamp the witness's store in a public log
+        id: stamp
+        env:
+          SEED: ${{ secrets.WARRANT_ANCHOR_SEED }}
+        run: |
+          set -euo pipefail
+          # One stamp of this store is of every anchor in it, so of each store it names. The log (OpenTimestamps, then a
+          # Bitcoin block) is in nobody's account here; what leaves is one SHA-256. A stamp gets its block hours later, so
+          # each run first asks for the blocks of the earlier ones. public-anchor@1 needs no second author in this store.
+          at=build/stores/anchors
+          stamps() { printf '%s\n' "$SEED" | PYTHONPATH="$GITHUB_WORKSPACE" python -m warrant_agent.public_anchor --root "$at" \
+            "$@" --actor anchor-witness --key - | tee -a "$GITHUB_STEP_SUMMARY"; }
+          keep() { git -C "$at" add .warrant; git -C "$at" diff --cached --quiet || git -C "$at" commit -q -m "anchor-witness: $1"; }
+          missed=""
+          if ! grep -q '"name":"public-anchor@1"' "$at/.warrant/records.jsonl"; then
+            printf '%s\n' "$SEED" | PYTHONPATH="$GITHUB_WORKSPACE" python -m warrant.public_anchor \
+              --root "$at" schema --actor anchor-witness --key -
+            keep "the schema of a stamp"
+          fi
+          stamps upgrade || missed=" blocks"
+          keep "the blocks of earlier stamps"
+          if stamps stamp; then keep "stamped"; else missed="$missed stamp"; fi
+          git -C "$at" push -q origin HEAD:refs/heads/stores/anchors
+          echo "missed=$missed" >> "$GITHUB_OUTPUT"
+      - name: Each store was anchored and the witness's stamped
         env:
           REFUSED: ${{ steps.anchor.outputs.refused }}
+          MISSED: ${{ steps.stamp.outputs.missed }}
         run: |
-          if [ -n "$REFUSED" ]; then echo "::error::not anchored:$REFUSED (the step above says why)"; exit 1; fi
+          if [ -n "$REFUSED$MISSED" ]; then
+            echo "::error::not anchored:${REFUSED:- none}; not stamped:${MISSED:- none} (the steps above say why)"; exit 1
+          fi

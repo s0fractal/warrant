@@ -15,6 +15,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **The merge gate carries verdicts filed before the base recorded its rules.** A pull request of verdicts only, opened before the
   base gained its first `rules@1` record or the next one, was refused for good, and the review waker holds a repository's other
   verdicts while one is open. The gate now opens a new one with the base merged in, as it does for a conflict (E110).
+- **The anchor witness stamps its own store in a public log each day** (`anchor.yml`, branch `stores/anchors`), beside its anchors of
+  this store, minds' and interdict-mesh's. Once a Bitcoin block holds a stamp, history older than that block can be rewritten only in
+  sight, whoever holds the GitHub account. `python -m warrant_agent.public_anchor --root CLONE confirm` reads the stamps.
 
 ## 3.0.0a12 — what an address serves is held to what its publisher signed
 
