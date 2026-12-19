@@ -564,9 +564,10 @@ def _pins(view, v, accepted, checkout):
         return {"verdict": "NOT_CHECKED", "acceptances": rows}
     if extra and not fresh:           # drift.gate: a covered lineage is stale unless some pinned acceptance is unchanged
         return {"verdict": "STALE", "acceptances": rows}
-    still = fresh | ({a["actor"] for a in accepted} - pinning)
+    # only an actor the guard counts fills a place in its quorum: not the claims checker, named above beside them
     g = view.recs[v]["guard"]
-    return {"verdict": "FRESH" if len(still) >= (g["quorum"] if g else 1) else "STALE", "acceptances": rows}
+    holds = P.still({a["actor"] for a in accepted}, pinning, fresh)
+    return {"verdict": "FRESH" if len(holds) >= (g["quorum"] if g else 0) else "STALE", "acceptances": rows}
 
 
 def _root(snap, view, rep, nodes, out, i, checkout):

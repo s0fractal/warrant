@@ -468,6 +468,28 @@ def pin_cases():
     check("U26", got[2] == (1, "STALE", ["STALE"], ["bob", "carol"], 1),
           "a stale pin beside an acceptance that names no files, quorum 2: the guard is no longer met by two, exit 1", got[2])
 
+    q, qx, qblob, qd = pinned(roles=both, quorum=2)
+    (q.root / "lib" / "other.py").write_text("Y = 1\n")
+    qy = q.commit("another file")
+    other = git(q.root, "rev-parse", f"{qy}:lib/other.py")
+    q.attest("bob", qd, commit=qx, files={"lib/code.py": qblob})
+    q.attest("carol", qd, commit=qy, files={"lib/other.py": other})
+    from warrant import claims as CL
+    import tools_test as TT
+    q.trust["keys"][CL.CHECKER] = [TT.CHECKER_KEY.public]
+    q.write_config()
+    TT.put_as(q, CL.CHECKER, {"target": qd, "verdict": "accept", "commit": qy, "closure": CL.CLOSURE,
+                              "files": {"lib/other.py": other}}, [qd])
+    (q.root / "lib" / "code.py").write_text("X = 4\n")
+    q.commit("bob's file changes")
+    whole = {"warrant": V.PACKAGE, "roots": [qd], "blobs": {}, "lines": [b.decode().strip() for b in q.store.snapshot().raw]}
+    code, ans = ask(whole, q, "--checkout", at(q))       # every line: an export leaves the checker's word out
+    check("U48", code == 1 and pins_of(ans, qd).get("verdict") == "STALE" and root(ans, qd).get("why_not") == ["STALE"]
+          and {x["actor"]: x["verdict"] for x in pins_of(ans, qd).get("acceptances", [])}
+          == {"bob": "CHANGED", "carol": "UNCHANGED", CL.CHECKER: "UNCHANGED"},
+          "a guard of two, one of its acceptances stale, beside a fresh one by the claims checker, which holds none of its "
+          "roles: the checker's word is listed and fills no place in the quorum, exit 1", (code, ans))
+
     e, ex, _, ed = pinned()
     ea = e.attest("bob", ed, commit=ex, files={})
     epkg = export(e, ed).get("package", {})

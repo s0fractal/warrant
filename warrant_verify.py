@@ -35,12 +35,12 @@ DIGESTS = {
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "2864fb67dfb255ce59df7805b99d0e8f7ea85bf5833a366606d1bcf72eb90fa3",
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
-    "warrant/pins.py": "84e49ab00a5959abccaefd100b6ea63421141915830ebb52915d7fdfe7f538b6",
+    "warrant/pins.py": "e00bc6f5510baabd6227c32d7df4445f188433f9ffa37862826027d7c0fa48c3",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
     "warrant/graph.py": "a745be1630adc060b973b876a875725564a8697909492c16d02a567713affa9f",
     "warrant/store.py": "4bea2a3dd46310d66b80f85e022dae5412e45f09587735cdbeb047ffc1896064",
-    "warrant/engine.py": "955df6cfaee275464f2e62cccb6af9daa8950743e2d5b02c88c14a249647f047",
-    "warrant/verify.py": "3d3588e5f7d9a3eb5fb4880e49e610798b40451a0bc0fb868794068ed7388b95",
+    "warrant/engine.py": "7ae7b7bf54ea88c8f4893b97a0b7d4dada94fe6a9e2b331fb31f0f1c17669710",
+    "warrant/verify.py": "213540f076421fa1ba32e2f51357512106a6ddafda84d820fdfae0549915784a",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -1007,6 +1007,12 @@ def verdict(rows):
     if words <= set(FRESH):
         return "UNCHANGED"
     return "UNKNOWN" if words == {"UNKNOWN"} else "CHANGED"
+
+
+def still(accepted, pinning, fresh):
+    """The actors of `accepted`, those a guard counts, whose word holds in the tree compared: each pinned nothing (is not
+    among `pinning`) or has an acceptance whose every file is those bytes (is among `fresh`)."""
+    return set(accepted) - (set(pinning) - set(fresh))
 '''
 
 SOURCES["records"] = r'''"""The Warrant 3 record (docs/V3.md §2): one envelope, four kinds, the guard's shape and the
@@ -2245,10 +2251,11 @@ class View:
             pin = root["body"].get(s["pinned"])
             if pin is not None and not isinstance(pin, dict):
                 bad[i] = f"the root's {s['pinned']} is not an object"
-            elif pin and r["body"].get("state") in s["closed"] \
-                    and any((r["guard"] or {"match": {}})["match"].get(k, object()) != v for k, v in pin.items()):
+            elif pin is None or r["body"].get("state") not in s["closed"]:      # by presence: {} is a pin, of no member
+                continue
+            elif any((r["guard"] or {"match": {}})["match"].get(k, object()) != v for k, v in pin.items()):
                 bad[i] = f"its guard matches less than its root's {s['pinned']}"
-            elif pin and r["body"].get("state") in s["closed"] and r["guard"]["quorum"] < 1:
+            elif not r["guard"] or r["guard"]["quorum"] < 1:
                 bad[i] = f"its guard needs no attest under its root's {s['pinned']}"
         for i, why in bad.items():
             self.problem("INVALID", i, why)
@@ -3172,9 +3179,10 @@ def _pins(view, v, accepted, checkout):
         return {"verdict": "NOT_CHECKED", "acceptances": rows}
     if extra and not fresh:           # drift.gate: a covered lineage is stale unless some pinned acceptance is unchanged
         return {"verdict": "STALE", "acceptances": rows}
-    still = fresh | ({a["actor"] for a in accepted} - pinning)
+    # only an actor the guard counts fills a place in its quorum: not the claims checker, named above beside them
     g = view.recs[v]["guard"]
-    return {"verdict": "FRESH" if len(still) >= (g["quorum"] if g else 1) else "STALE", "acceptances": rows}
+    holds = P.still({a["actor"] for a in accepted}, pinning, fresh)
+    return {"verdict": "FRESH" if len(holds) >= (g["quorum"] if g else 0) else "STALE", "acceptances": rows}
 
 
 def _root(snap, view, rep, nodes, out, i, checkout):
