@@ -1,0 +1,50 @@
+"""G15 counterexample at 9a6b3366c60252a9005162fde871e76fc15ce715.
+Run from checkout: python3 /path/to/this.py
+Expected per docs/V3.md section 4: every closing version under a present pin
+has a guard with quorum >= 1; empty objects are admitted pin values too.
+Observed: empty pin permits null and quorum-zero guards, with no attest.
+Controls: nonempty pin rejects these guards; quorum-one closure waits then
+closes after bob attests. No real identity is used: tests.world fixture keys.
+Core suite passes; V90-V96, V99, V103 all killed at this base.
+"""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path.cwd() / 'tests'))
+from world import Repo
+
+base = Path('/Users/s0fractal/.warrant/work/codex/a514f94e5a1e')
+base.mkdir(parents=True, exist_ok=True)
+failures = 0
+for pin in ({'code': 'D'}, {}):
+    for quorum in (None, 0, 1):
+        r = Repo(base=base)
+        r.put('alice', 'schema', {'name': 'prediction@9',
+            'fields': {'state': 'str', 'closes_by': 'obj?'},
+            'states': {'open': None, 'decided': None},
+            'closed': ['decided'], 'successors': {}, 'pinned': 'closes_by'})
+        root = r.put('alice', 'entity', {'state': 'open', 'closes_by': pin}, 'prediction@9')
+        guard = None if quorum is None else {'quorum': quorum,
+            'roles': ['roadmap/acceptor'], 'match': pin, 'requires': []}
+        end = r.put('alice', 'entity', {'state': 'decided'}, 'prediction@9', root, guard=guard)
+        def status():
+            p = subprocess.run([sys.executable, '-m', 'warrant', 'status', '--store', str(r.dot), '--json', '--as-of', '1800001000'],
+                text=True, capture_output=True, cwd=r.root, env=dict(os.environ, PYTHONPATH=str(Path.cwd())))
+            assert p.stdout.strip(), (p.returncode, p.stderr)
+            return json.loads(p.stdout)
+        rep = status()
+        state = next(iter(rep['lineages']['prediction@9']))
+        if quorum == 1:
+            assert state == 'open'
+            r.attest('bob', end, **pin)
+            assert status()['lineages']['prediction@9'] == {'decided': 1}
+            print('ok quorum-one waits then closes, pin=' + repr(pin))
+        else:
+            rejected = next((p for p in rep['problems'] if p[1] == end), None)
+            ok = state == 'open' and rejected and 'INVALID' in rejected
+            failures += not ok
+            print(('ok ' if ok else 'FAIL ') + f'pin={pin!r}, quorum={quorum!r}, state={state}, rejected={rejected!r}')
+assert failures == 2, failures
+print('Confirmed two empty-pin violations through python -m warrant status; four controls pass.')
