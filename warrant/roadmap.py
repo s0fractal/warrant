@@ -245,7 +245,7 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
                    if n != L and (x["schema"] == GOAL) == (lin["schema"] == GOAL) and x["schema"] in plan)
 
     left = {L for L, lin in rep["lineages"].items() if lin["schema"] in plan and lin["forks"] and gone_on(L, lin)}
-    waited_on = {keys.get(in_force(O, x).get("answers")) for O, x in rep["lineages"].items()      # the goals with something open under them
+    waited_on = {version_of.get(in_force(O, x).get("answers")) for O, x in rep["lineages"].items()      # the goals with something open under them
                  if x["schema"] in OBLIGATIONS and O not in left and in_force(O, x).get("state") == "open"}
     for L, lin in rep["lineages"].items():
         if lin["schema"] not in plan:
@@ -262,7 +262,7 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
         if b.get("state") != "open" and lin.get("reliance") == "STALE":
             item("STALE", L, goal, text, at)
         if lin["schema"] == GOAL:
-            if b.get("state") == "open" and goal not in waited_on:
+            if b.get("state") == "open" and L not in waited_on:
                 item("GOAL", L, goal, text, at, **waits)
             continue
         prs = sorted({p for v in lin["versions"] for p in served.get(v, []) if lin["leaf"] not in (filed or {}).get(p, ())})
@@ -293,20 +293,20 @@ def _goal_order(key):
     return (0, int(m.group(1)), "") if m else (1, 0, str(key))
 
 def view(rep):
-    recs, keys = rep["_recs"], goals(rep)
+    recs, goal_of = rep["_recs"], {v: L for L, lin in rep["lineages"].items() if lin["schema"] == GOAL for v in lin["versions"]}
     lines = ["# Roadmap", "", f"Generated from `.warrant/records.jsonl` (snapshot `{rep['snapshot'][:12]}`, assessment "
              f"`{rep['assessment'][:12]}`); a build artifact, never committed. Completeness: {rep['completeness']}.", ""]
     by_goal = {}
     for L, lin in rep["lineages"].items():
         if lin["schema"] in OBLIGATIONS:
             leaf = recs[lin["leaf"]]["body"] if lin["leaf"] else recs[L]["body"]
-            by_goal.setdefault(keys.get(leaf.get("answers")), []).append((L, lin, leaf))
+            by_goal.setdefault(goal_of.get(leaf.get("answers")), []).append((L, lin, leaf))
     for L, lin in sorted(((L, lin) for L, lin in rep["lineages"].items() if lin["schema"] == GOAL),
                          key=lambda x: _goal_order(recs[x[0]]["body"].get("key"))):
         g = recs[lin["effective"] or L]["body"]
         lines += [f"## {g['key']} ({lin['state']}): {g['text']}", ""]
         lines += [_obligation_view(rep, O, olin, b)
-                  for O, olin, b in sorted(by_goal.get(g["key"], []), key=lambda x: (x[1]["state"] or "", recs[x[0]]["at"]))]
+                  for O, olin, b in sorted(by_goal.get(L, []), key=lambda x: (x[1]["state"] or "", recs[x[0]]["at"]))]
         lines.append("")
     loose = by_goal.get(None, [])
     if loose:
@@ -344,7 +344,7 @@ def run(argv=None):
     rc.add_argument("--now", type=int, help=argparse.SUPPRESS)
     rc.add_argument("--json", action="store_true")
     o = sub.add_parser("oblige")
-    o.add_argument("--goal", required=True)
+    o.add_argument("--goal", required=True, help="the goal's key, or its id where two goals carry one key")
     o.add_argument("--statement", required=True)
     o.add_argument("--serves", action="append", default=[])
     c = sub.add_parser("close")
@@ -413,10 +413,13 @@ def _print_due(got, as_json):
 
 def _obligation(rep, a):
     """The obligation `oblige` files: the root of a lineage answering the goal's leaf."""
-    g = next((rep["lineages"][L]["leaf"] for L, lin in rep["lineages"].items()
-              if lin["schema"] == GOAL and rep["_recs"][L]["body"]["key"] == a.goal), None)
+    named = [L for L, lin in rep["lineages"].items() if lin["schema"] == GOAL
+             and (a.goal in (rep["_recs"][v]["body"]["key"] for v in lin["versions"]) or len(a.goal) >= 8 and L.startswith(a.goal))]
+    if len(named) > 1:                                       # a key is a name its author chose: two goals may carry one
+        raise Failed("GOAL", f"{a.goal} names {len(named)} goals; give the id of one: {', '.join(L[:12] for L in sorted(named))}")
+    g = rep["lineages"][named[0]]["leaf"] if named else None
     if g is None:
-        raise Failed("GOAL", f"no goal {a.goal}")
+        raise Failed("GOAL", f"{a.goal} is forked: no version of it is the last" if named else f"no goal {a.goal}")
     schema = OBLIGATION2 if OBLIGATION2 in rep["schemas"] else OBLIGATION
     return R.record("entity", a.actor, 0, {"state": "open", "statement": a.statement, "answers": g, "serves": sorted(a.serves)},
                     schema, refs=[g, *a.serves])

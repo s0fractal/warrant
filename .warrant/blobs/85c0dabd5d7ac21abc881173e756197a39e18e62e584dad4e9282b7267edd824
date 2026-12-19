@@ -1,0 +1,128 @@
+G14 roadmap verdict evidence, actor codex
+Base M: e37838da86b836dccddceaaddd7a67f9805d433e
+Duty D: 2efbe5604ad72eccd34370c0660c2f3d427ab272243a2717eada4a47ed51c143
+Version T: 86a5aa5d843113d60d49788cbc10de6f61a1c74eccb93bc5ada3d090a59e7035
+
+P2: the checkout freshness gate permits a stale acceptance to supply a missing quorum vote.
+A goal version requires two roadmap acceptors. Bob pins a.txt and Carol pins b.txt at C1.
+Both files initially match. Change only b.txt at the receiver's HEAD. Bob's acceptance is current;
+Carol's names other bytes. Agent context nevertheless reports ELIGIBLE and drift UNCHANGED.
+Portable verification of the same exported version against the same checkout reports STALE.
+
+Cause: warrant/drift.py:127-134 chooses the single freshest acceptance and discards other verdicts;
+warrant/drift.py:188-202 applies only that aggregate without testing the guard's current quorum.
+warrant/verify.py:525-569 already checks that quorum, consistent with docs/V3.md's portable rule.
+T says a stale acceptance does not count (duty 055751e2); this counterexample still needs it to
+reach two votes, and the reliance answer hides the changed bytes. G14 is not complete for guards
+requiring multiple acceptors. Reopen closure when the checkout gate enforces the freshness quorum
+and the public context regression below reports STALE; keep the still-fresh control ELIGIBLE.
+This is a roadmap challenge, not a finding@1 on a PR. No production fix or new mutant was added.
+
+Verification at M:
+- roadmap due --actor codex --json matched D/T/M, empty evidence/subject/requires and four refs.
+  Those four refs resolve to obligation roots, rather than Git commit IDs.
+- MCP context showed T's roadmap/acceptor guard PENDING with no challenges.
+- tests/tools_test.py sections drift_cases,pinned_cases,freshness_cases,drift_merge_cases,
+  drift_impact_cases,files_blob_cases passed.
+- Existing mutants T96,T97,T98,T103,T194,T195,FB03: 7/7 KILLED.
+- roadmap check: 148 lineages, 0 problems; claims check: 148 live, 0 problems.
+- No claim is made about every suite, every mutant, or every reader.
+
+Reproduction: save the Python below anywhere outside the checkout, run at M with
+TMPDIR set to a writable review directory. Uses repository test fixture actors and keys only.
+Expected exit 0 after correction; observed exit 1 at M.
+
+```python
+import json
+import sys
+from pathlib import Path
+
+sys.path[:0] = [str(Path.cwd()), str(Path.cwd() / 'tests')]
+from world import Repo, ROLES, git
+from warrant import drift as D
+from warrant.repo import Repo as Reader
+from warrant_agent import api
+from warrant_agent.config import Config
+from warrant import verify as V
+
+r = Repo(roles=dict(ROLES, **{'roadmap/acceptor': ['bob', 'carol']}), git_init=True)
+for p in ['a.txt', 'b.txt']:
+    (r.root / p).write_text('old\n')
+c = r.commit('two files')
+L = r.entity('alice', 'goal@1', {'state': 'open', 'key': 'G1', 'text': 'test freshness'})
+T = r.entity('alice', 'goal@1', {'state': 'met', 'key': 'G1', 'text': 'test freshness', 'established': ['held']},
+             lineage=L, guard={'roles': ['roadmap/acceptor'], 'quorum': 2, 'match': {'verdict': 'accept'}, 'requires': []})
+for actor, p in [('bob', 'a.txt'), ('carol', 'b.txt')]:
+    r.attest(actor, T, commit=c, files={p: git(r.root, 'rev-parse', f'{c}:{p}')})
+r.commit('both acceptances')
+cfg = Config({'agent_api': 'warrant-agent/3', 'workspaces': {'w': {'repo': str(r.root), 'operations': ['context']}}})
+before = api.call(cfg, 'context', {'workspace': 'w', 'targets': [T]})['ok']['targets'][T]
+(r.root / 'b.txt').write_text('changed\n')
+r.commit('carol acceptance is stale; bob remains fresh')
+rep = Reader(r.root).report()
+drift = D.gate(rep, r.root)[L]
+after = api.call(cfg, 'context', {'workspace': 'w', 'targets': [T]})['ok']['targets'][T]
+export_cfg = Config({'agent_api': 'warrant-agent/3', 'workspaces': {'w': {'repo': str(r.root)}}})
+pkg = api.call(export_cfg, 'handoff', {'workspace': 'w', 'op': 'export', 'targets': [T]})['ok']['package']
+verified = V.verify(json.dumps(pkg).encode(), r.trust, r.profile, checkout=V.read_checkout(r.root))
+print(json.dumps({'before': before['lineage']['reliance'], 'after': after['lineage']['reliance'],
+                  'drift': drift, 'guard': after['guard'], 'pinned_acceptances': D.pinned(rep)[T]}, indent=2))
+print('portable verification:', verified['roots'][T]['lineage']['reliance'], verified['roots'][T]['pins']['verdict'])
+ok = before['lineage']['reliance'] == 'ELIGIBLE' and after['lineage']['reliance'] == 'STALE'
+print(('ok   ' if ok else 'FAIL ') + 'F1 a quorum of two requires two current acceptances after one pinned file changes')
+sys.exit(0 if ok else 1)
+
+```
+
+Observed stdout:
+```text
+{
+  "before": "ELIGIBLE",
+  "after": "ELIGIBLE",
+  "drift": {
+    "id": "G1",
+    "version": "ef048e3af87ce347d3a5f4252c0ccac1a40dcdac6af4574ff44a402c31730850",
+    "verdict": "UNCHANGED",
+    "commit": "d83334160e8f0915ddf8ae0be46053bec94529c3",
+    "files": [
+      {
+        "verdict": "UNCHANGED",
+        "path": "a.txt",
+        "detail": ""
+      }
+    ]
+  },
+  "guard": {
+    "guard": "MET",
+    "waiting": [],
+    "accepted_by": [
+      "bob",
+      "carol"
+    ],
+    "roles": [
+      "roadmap/acceptor"
+    ],
+    "short": 0,
+    "open": [],
+    "challenged_by": []
+  },
+  "pinned_acceptances": [
+    [
+      "d83334160e8f0915ddf8ae0be46053bec94529c3",
+      {
+        "b.txt": "3367afdbbf91e638efe983616377c60477cc6612"
+      },
+      "imports/1"
+    ],
+    [
+      "d83334160e8f0915ddf8ae0be46053bec94529c3",
+      {
+        "a.txt": "3367afdbbf91e638efe983616377c60477cc6612"
+      },
+      "imports/1"
+    ]
+  ]
+}
+portable verification: STALE STALE
+FAIL F1 a quorum of two requires two current acceptances after one pinned file changes
+```
