@@ -346,7 +346,7 @@ Another repository runs the same loop on its own records with the installed pack
 exact version (and hashes), from a checkout of that repository. `warrant init` in it starts the store and leaves
 what the next agent reads (`warrant/entry.py`): `.warrant/v3.json` with an empty trust and profile, the block of
 `warrant/entry.py` in `AGENTS.md` between `<!-- warrant:begin -->` and `<!-- warrant:end -->` (a file of the
-repository's own keeps every byte outside them), `@AGENTS.md` in `CLAUDE.md`, a read-only `.warrant/agent.json` and
+repository's own keeps every byte outside them), `@AGENTS.md` in `CLAUDE.md`, a `.warrant/README.md` for whoever opens the directory, a read-only `.warrant/agent.json` and
 the server `warrant` in `.mcp.json` (Claude Code asks the user to approve a project's server the first time it opens it:
 that is its behaviour, not a defect). `--no-entry` leaves the two markdown files alone, `--no-mcp` the server. The
 block and the server are what the adoption experiment measured, together (experiments/adoption, #385: 0 of 18 agents

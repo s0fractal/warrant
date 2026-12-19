@@ -11,6 +11,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   a clone was needed to tell them apart. It now fetches the files that the acceptances pin, of the answered record and of what it rests
   on, from the same address: `RELY` when they are the same bytes, `DO NOT RELY` with the changed files named when they are not, and
   `RELY ON RECORDS` only when some could not be fetched. "NOT grounded" says whether something does not stand or was not compared.
+- **`.warrant/README.md`: whoever opens the directory finds the command.** `warrant init` writes it when there is none (not with
+  `--no-entry`), and the package's summary and `warrant --help` name `warrant-agent rely` too. Cold agents who installed the package
+  searched `records.jsonl` for the id, found the records that mention it and took one of them for the answer (experiments/cold-claim).
 - **A `.warrant/v3.json` nobody signed for decides nothing.** When the base's file is not what its own signed `rules@1` records lead
   to (a key added with no version, an old file back after a key was rotated), the merge gate and `warrant review due` refuse every
   pull request (`BASE_RULES`) but the one that repairs it, and `warrant roadmap due` refuses the checkout (`RULES`). Before, a branch

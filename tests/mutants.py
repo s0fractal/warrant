@@ -622,6 +622,8 @@ MUTANTS = [
     ("T189", "warrant/entry.py", '        elif found.group(0) != marked().rstrip("\\n"):', '        elif False:', TOOLS, ["IN2"]),
     ("T190", "warrant/entry.py", '    if "warrant" not in doc.get("mcpServers", {}):', '    if True:', TOOLS, ["IN3"]),
     ("T191", "warrant/entry.py", '    if f.exists() or f.is_symlink():\n        return []\n', '', TOOLS, ["IN1"]),
+    ("IN05", "warrant/entry.py", '    if f.is_symlink() or f.exists():\n        return []\n    name =', '    name =', TOOLS, ["IN5"]),
+    ("IN06", "warrant/entry.py", 'if "/" in name else "ADDRESS"', 'if name else "ADDRESS"', TOOLS, ["IN5"]),
     ("T192", "warrant/entry.py", '        if not any(line.strip() == IMPORT for line in text.splitlines()):', '        if True:', TOOLS, ["IN1"]),
     ("IN01", "warrant/cli.py", '            if Path(store).name == ".warrant" and not a.no_mcp:', '            if False:', TOOLS, ["IN4"]),
     ("IN02", "warrant/cli.py", '            if Path(store).name == ".warrant" and not a.no_mcp:', '            if Path(store).name == ".warrant":', TOOLS, ["IN4"]),

@@ -309,7 +309,8 @@ def _parser():
     p = argparse.ArgumentParser(prog="warrant", description=(
         "Warrant keeps work as signed records: what a thing is, who accepted it, who objected. Each reader judges "
         "the same bytes under its own trust and profile and gets one answer: what may be relied on now, and what "
-        "still waits, for whom. Start: `warrant init`, then QUICKSTART.md."))
+        "still waits, for whom. May I rely on a record of someone else's store? `warrant-agent rely ADDRESS ID`. "
+        "Start: `warrant init`, then QUICKSTART.md."))
     sub = p.add_subparsers(dest="cmd", required=True)
     cmds = {n: sub.add_parser(n, help=h) for n, h in HELP.items()}
     for n in LOOP:
@@ -327,7 +328,7 @@ def _parser():
             g.add_argument("--repo", help="a repository registered in Home (warrant home)")
     cmds["init"].add_argument("--store")
     cmds["init"].add_argument("--no-entry", action="store_true",
-                              help="a repository's store without the AGENTS.md block and CLAUDE.md import (warrant.entry)")
+                              help="a repository's store without .warrant/README.md, the AGENTS.md block and CLAUDE.md import (warrant.entry)")
     cmds["init"].add_argument("--no-mcp", action="store_true",
                               help="a repository's store without .warrant/agent.json and the MCP server `warrant` in .mcp.json")
     cmds["init"].add_argument("--voices", action="store_true",
@@ -691,7 +692,7 @@ def main(argv=None):
             out = {"store": a.store if a.store is not None else store}     # as named, else where it went
             if Path(store).name == ".warrant":                             # a repository's store: what the next agent reads
                 root = Path(store).parent
-                wrote = EN.receiver(root) + ([] if a.no_entry else EN.agents(root)) + ([] if a.no_mcp else EN.mcp(root))
+                wrote = EN.receiver(root) + ([] if a.no_entry else EN.readme(root) + EN.agents(root)) + ([] if a.no_mcp else EN.mcp(root))
                 out["wrote"] = wrote
         elif a.cmd == "key":
             k = K.Key.generate()

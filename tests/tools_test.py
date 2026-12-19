@@ -4120,7 +4120,7 @@ def entry_cases():
           rc == 0 and blk is not None and hashlib.sha256(blk.encode()).hexdigest() == ENTRY_BLOCK_SHA
           and (not exp.exists() or exp.read_text() == blk) and claude == "@AGENTS.md\n"
           and v3.get("repository") == "acme/widget" and v3.get("trust", {}).get("keys") == {} and st.get("repository") == "acme/widget"
-          and first.get("wrote") == [".warrant/v3.json", "AGENTS.md", "CLAUDE.md", ".warrant/agent.json", ".mcp.json"]
+          and first.get("wrote") == [".warrant/v3.json", ".warrant/README.md", "AGENTS.md", "CLAUDE.md", ".warrant/agent.json", ".mcp.json"]
           and bool(st) and "no actor holds a role" in CLI.render(st) and second.get("wrote") == [] and before == after,
           (rc, first, second, blk and hashlib.sha256(blk.encode()).hexdigest(), claude, v3))
     r = fresh()
@@ -4158,9 +4158,21 @@ def entry_cases():
           and cfg["workspaces"]["repo"] == {"repo": ".", "operations": ["context", "read", "graph"]} and "signer" not in cfg["workspaces"]["repo"]
           and not (r / "AGENTS.md").exists() and m1.get("wrote") == [".warrant/v3.json", ".warrant/agent.json", ".mcp.json"]
           and kept == {"warrant": {"command": "mine"}} and m2.get("wrote") == [] and q == {"store": "store"}
-          and m5.get("wrote") == [".warrant/v3.json", "AGENTS.md", "CLAUDE.md"] and not (r5 / ".mcp.json").exists()
+          and m5.get("wrote") == [".warrant/v3.json", ".warrant/README.md", "AGENTS.md", "CLAUDE.md"] and not (r5 / ".mcp.json").exists()
           and sorted(p.name for p in plain.iterdir()) == ["store"],
           (m1, m2, servers, kept, q))
+    r, bare = fresh(), fresh()
+    git(bare, "remote", "remove", "origin")
+    _init(r)
+    _init(bare)
+    note, own = r / ".warrant" / "README.md", "Ours.\n"
+    named, unnamed = _text(note), _text(bare / ".warrant" / "README.md")
+    note.write_text(own)
+    _, m7 = _init(r)
+    check("IN5 whoever opens `.warrant/` finds the one command that answers, with this repository's address (ADDRESS when it "
+          "has none on GitHub); a README.md already there is left as it is",
+          "warrant-agent rely github.com/acme/widget ID" in named and "warrant-agent rely ADDRESS ID" in unnamed
+          and m7.get("wrote") == [] and _text(note) == own, (named[:80], unnamed[:80], m7))
     said, left = [], []
     for bad in ("{oops", "[1]", '{"mcpServers": []}'):
         r = fresh()
@@ -4174,7 +4186,7 @@ def entry_cases():
     check("IN4 an .mcp.json the server cannot be added to (no JSON, no object, servers that are no object) refuses init by "
           "name before it writes anything; with --no-mcp init leaves that file alone and goes on",
           said == [(2, True, True)] * 3 and left == [True] * 3 and rc == 0
-          and m6.get("wrote") == [".warrant/v3.json", "AGENTS.md", "CLAUDE.md"] and (r / ".mcp.json").read_text() == bad, (said, left, m6))
+          and m6.get("wrote") == [".warrant/v3.json", ".warrant/README.md", "AGENTS.md", "CLAUDE.md"] and (r / ".mcp.json").read_text() == bad, (said, left, m6))
 
 
 FAKE_TEST = """import sys
