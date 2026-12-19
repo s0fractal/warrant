@@ -13,7 +13,8 @@ root on raw.githubusercontent.com), by its declared actors only, as warrant/sour
 cannot resolve is named under `sources_not_read`, never read as empty. `status` gives its identity (the root of its
 rules@1 lineage), the lineages by schema and state, the challenges standing and each source with its commit; `find` and `context` answer as warrant_find and warrant_context do for a local workspace. No checkout is
 read beside it, so a pinned lineage reads PINS_NOT_CHECKED, never ELIGIBLE (docs/V3.md section 10), and blobs are not
-fetched: a cited blob reads unavailable, never absent.
+fetched: a cited blob reads unavailable, never absent. `rely` alone fetches the files that the acceptances of what it
+answers pin, and what that rests on, and compares them (warrant.drift.served).
 
 `rely` {text, action?} answers as `warrant-agent rely` does (docs/AGENT.md): the verdict on what `text` names, under the
 publisher's rules, and with `action` whether it may rest on that under the operator's own policy (warrant_agent.gate).
@@ -24,6 +25,7 @@ host that resolves to a loopback, private, link-local or reserved address unless
 (`remote.allow_hosts`), so an agent cannot point this server at the network it runs in. The address connected to is the
 one found public, whatever the name says by then; through a proxy the operator sets, the proxy looks the name up.
 Nothing is written."""
+import concurrent.futures
 import hashlib
 import http.client
 import ipaddress
@@ -96,6 +98,21 @@ def source_base(url, commit):
     """Where a source is served at `commit` beside the root `url`: the same repository at that commit."""
     m = RAW.match(url)
     return f"https://raw.githubusercontent.com/{m[1]}/{m[2]}/{commit}/" if m else None
+
+
+MAX_FILES, WORKERS = 2048, 16
+
+
+def tree_url(root, path):
+    """Where `root` serves the file at `path` of its tree, or None for a string no Git tree holds as a path (site/reader.mjs
+    treeUrl): an empty, `.`, `..` or `.git` segment, a NUL, what is not UTF-8. `path` comes from a record."""
+    segs = path.split("/")
+    if "\0" in path or any(s in ("", ".", "..") or s.lower() == ".git" for s in segs):
+        return None
+    try:
+        return root + "/".join(urllib.parse.quote(s, safe="") for s in segs)
+    except UnicodeEncodeError:
+        return None
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -205,6 +222,9 @@ class Remote:
         except ValueError as e:                  # store.Refused included
             raise AgentError("RESOURCE_LIMIT" if "limit" in str(e) else "REFUSED", str(e)) from None
         self._receiver = under.receiver() if under is not None else (self.doc["trust"], self.doc["profile"])
+        # what acceptances pin, fetched from the address (the maps {path: blob} kept as blobs, the files), and what
+        # warrant.drift.served made of them; `tree` is None until a comparison is asked for (fetch_files)
+        self.pin_maps, self.tree, self.compared = {}, None, {}
         self.own = set(self.snap.lines)          # the ids of its own records.jsonl, before any source's (an anchor's ground)
         self.sources, self.sources_not_read = [], []
         extra, bases, read = set(), [url], []
@@ -212,6 +232,7 @@ class Remote:
             got, base = self._source(x)
             if base:
                 extra, bases, read = extra | got, [*bases, base], [*read, (x["name"], _maps(got))]
+        self.bases = bases                       # the roots that hold this store's records: a blob of theirs is at one of them
         want = {h for hs in [_maps(lines), *(hs for _, hs in read)] for h in hs} - set(self.snap.blobs)
         maps = self._fetched(sorted(want), bases)     # in a clone the blobs of a store and its sources are one set
         gone = [h for h in _maps(lines) if h not in self.snap.blobs and h not in maps]
@@ -326,15 +347,54 @@ class Remote:
 
     def blob(self, h):
         """The bytes of blob `h` of this store, fetched within its budget; None when it is not served or not those bytes."""
-        if h in self.snap.blobs:
-            return self.snap.blobs[h]
+        return self.snap.blobs[h] if h in self.snap.blobs else self._blob_at(self.url, h)
+
+    def _blob_at(self, base, h):
         try:
-            data = self._read(f"{self.url}.warrant/blobs/{h}", "its blobs")
+            data = self._read(f"{base}.warrant/blobs/{h}", "its blobs")
         except AgentError as e:
             if e.code == "RESOURCE_LIMIT":
                 raise
             return None
         return data if hashlib.sha256(data).hexdigest() == h else None
+
+    def fetch_maps(self, names):
+        """The {path: blob} maps that acceptances keep as blobs (`files` names one), from the store or the source that holds
+        them, into `pin_maps`; one that is not served stays out, and what it pins is not compared."""
+        for h in sorted(set(names) - set(self.pin_maps)):
+            try:
+                data = next((d for d in (self._blob_at(base, h) for base in self.bases) if d is not None), None)
+            except AgentError:                   # the budget is spent
+                return
+            if data is not None:
+                self.pin_maps[h] = data
+
+    def fetch_files(self, paths):
+        """The files at `paths` under the store's address into `tree`, each as the id Git gives its bytes, None for one the
+        address does not serve: what an acceptance's pins are compared with. At most MAX_FILES, WORKERS at a time, each
+        batch within what is left of the budget; one that fails or does not fit has no entry, which decides nothing."""
+        self.tree = {} if self.tree is None else self.tree
+        asked = [p for p in sorted(paths) if p not in self.tree][:MAX_FILES]
+
+        def one(path, limit):
+            where = tree_url(self.url, path)
+            if where is None:
+                return None, 0                     # no Git tree holds such a path
+            try:
+                data = _get(where, limit, allow=self.allow)
+            except AgentError as e:
+                return (None, 0) if e.code == "NOT_FOUND" else (e, limit if e.code == "RESOURCE_LIMIT" else 0)
+            return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest(), len(data)
+        with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
+            for k in range(0, len(asked), WORKERS):
+                batch = asked[k:k + WORKERS]
+                limit = self.budget // len(batch)
+                if limit < 1:
+                    return
+                for path, (got, size) in zip(batch, pool.map(one, batch, [limit] * len(batch))):
+                    self.budget -= size
+                    if not isinstance(got, AgentError):
+                        self.tree[path] = got
 
     def permit(self, _op):                   # every read is permitted: the operator allowed the address
         return None

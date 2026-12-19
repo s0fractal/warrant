@@ -92,11 +92,16 @@ def _assess(ws, snap=None):
 def _report(ws, view):
     """The view's report; in a repository's checkout, a claim whose claims checker acceptances all name other bytes
     than its head's reads STALE, not ELIGIBLE (warrant.drift, G14). A workspace of a store alone has no tree to compare
-    the pins with: a lineage the gate covers reads PINS_NOT_CHECKED, never ELIGIBLE (docs/V3.md §10)."""
+    the pins with: a lineage the gate covers reads PINS_NOT_CHECKED, never ELIGIBLE (docs/V3.md §10), unless it is read by
+    its address and the files were fetched from there (Remote.fetch_files): then those are compared."""
     rep = view.report()
-    rep["_blobs"] = view.snap.blobs
+    rep["_blobs"] = {**view.snap.blobs, **getattr(ws, "pin_maps", {})}
     rep["_recs"], rep["_basis"] = view.recs, view.basis
-    D.reading(rep, ws.repo)
+    if getattr(ws, "tree", None) is not None:
+        rep["checkout"] = None
+        ws.compared = D.served(rep, ws.tree)
+    else:
+        D.reading(rep, ws.repo)
     del rep["_recs"]
     del rep["_basis"], rep["_blobs"]
     return rep

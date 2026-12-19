@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant-agent rely` compares the files itself.** A claim whose acceptance still names the files' bytes and one whose files have
+  changed since got the same words from the address, `RELY ON RECORDS` with "NOT grounded: something it rests on does not stand", and
+  a clone was needed to tell them apart. It now fetches the files that the acceptances pin, of the answered record and of what it rests
+  on, from the same address: `RELY` when they are the same bytes, `DO NOT RELY` with the changed files named when they are not, and
+  `RELY ON RECORDS` only when some could not be fetched. "NOT grounded" says whether something does not stand or was not compared.
 - **A `.warrant/v3.json` nobody signed for decides nothing.** When the base's file is not what its own signed `rules@1` records lead
   to (a key added with no version, an old file back after a key was rotated), the merge gate and `warrant review due` refuse every
   pull request (`BASE_RULES`) but the one that repairs it, and `warrant roadmap due` refuses the checkout (`RULES`). Before, a branch

@@ -52,7 +52,7 @@ from pathlib import Path
 
 from . import claims as C
 from . import graph as G
-from .pins import FRESH, blobs, compare, paths_of, resolve_files, still
+from .pins import FRESH, blobs, compare, paths_of, resolve_files, still, unreadable
 from .pins import verdict as _verdict
 from . import shapes as S
 from .repo import Failed, Repo, dump, env_root, git, main
@@ -166,6 +166,51 @@ def not_checked(rep):
     out = sorted(L for L in covered(rep) if rep["lineages"][L]["reliance"] == "ELIGIBLE")
     for L in out:
         rep["lineages"][L]["reliance"] = PINS_NOT_CHECKED
+    return out
+
+
+def pins_of(rep, versions):
+    """What a reader at a distance has to fetch before `served` can decide `versions`: ({path} of the files their pinned
+    acceptances name, {id} of the blobs that hold such a map and are not in `rep`'s `_blobs`)."""
+    done = pinned(rep)
+    maps = [files for v in versions for _, files, rule, _ in done.get(v, ()) if rule == C.CLOSURE]
+    return ({p for files in maps if not unreadable(files) for p, blob in files.items() if S.hex_of(blob, 40)},
+            {h for h in maps if S.hex64(h)} - set(rep.get("_blobs") or {}))
+
+
+def _served(files, rule, tree):
+    """(verdict, the paths not fresh) of one acceptance against `tree`: UNCHANGED when every file is those bytes,
+    NOT_COMPARED when none is known not to be and one was not fetched, else STALE."""
+    if rule == C.CLOSURE and S.hex64(files):
+        return "NOT_COMPARED", []                  # the map itself was not fetched
+    if rule != C.CLOSURE or unreadable(files):
+        return STALE, []
+    other = sorted(p for p, b in files.items() if not S.hex_of(b, 40) or (p in tree and tree[p] != b))
+    if other:
+        return STALE, other
+    return ("UNCHANGED" if all(p in tree for p in files) else "NOT_COMPARED"), []
+
+
+def served(rep, tree):
+    """The gate where a store is read by its address (docs/VERIFY.md, the rule of site/reader.mjs comparePins): `tree` is
+    {path: git blob} of the files fetched from that address, None for one it does not serve, and no entry for one not
+    fetched. Each lineage the gate covers that the engine reads ELIGIBLE stays so when its guard holds by acceptances whose
+    every file is those bytes, reads PINS_NOT_CHECKED when a file not fetched could still make it so, else STALE. HTTP
+    lists no tree and serves no link as one: a file moved with its bytes, and a symlink's entry, are not fresh here.
+    Returns {lineage: (verdict, the paths that differ, of the acceptance with the fewest)}."""
+    done, out = pinned(rep), {}
+    for L in sorted(covered(rep, done)):
+        eff = rep["lineages"][L]["effective"]
+        actors = [a[3] for a in done[eff]]
+        seen = [_served(files, rule, tree) for _, files, rule, _ in done[eff]]
+
+        def holds(*words):
+            fresh = {a for a, (w, _) in zip(actors, seen) if w in words}
+            return bool(fresh) and held(rep, eff, actors, fresh)
+        word = "UNCHANGED" if holds("UNCHANGED") else "NOT_COMPARED" if holds("UNCHANGED", "NOT_COMPARED") else STALE
+        out[L] = (word, min((p for _, p in seen if p), key=len, default=[]) if word == STALE else [])
+        if rep["lineages"][L]["reliance"] == "ELIGIBLE" and word != "UNCHANGED":
+            rep["lineages"][L]["reliance"] = STALE if word == STALE else PINS_NOT_CHECKED
     return out
 
 
