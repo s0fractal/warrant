@@ -39,7 +39,7 @@ DIGESTS = {
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
     "warrant/graph.py": "a745be1630adc060b973b876a875725564a8697909492c16d02a567713affa9f",
     "warrant/store.py": "4bea2a3dd46310d66b80f85e022dae5412e45f09587735cdbeb047ffc1896064",
-    "warrant/engine.py": "955df6cfaee275464f2e62cccb6af9daa8950743e2d5b02c88c14a249647f047",
+    "warrant/engine.py": "7ae7b7bf54ea88c8f4893b97a0b7d4dada94fe6a9e2b331fb31f0f1c17669710",
     "warrant/verify.py": "213540f076421fa1ba32e2f51357512106a6ddafda84d820fdfae0549915784a",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
@@ -2251,10 +2251,11 @@ class View:
             pin = root["body"].get(s["pinned"])
             if pin is not None and not isinstance(pin, dict):
                 bad[i] = f"the root's {s['pinned']} is not an object"
-            elif pin and r["body"].get("state") in s["closed"] \
-                    and any((r["guard"] or {"match": {}})["match"].get(k, object()) != v for k, v in pin.items()):
+            elif pin is None or r["body"].get("state") not in s["closed"]:      # by presence: {} is a pin, of no member
+                continue
+            elif any((r["guard"] or {"match": {}})["match"].get(k, object()) != v for k, v in pin.items()):
                 bad[i] = f"its guard matches less than its root's {s['pinned']}"
-            elif pin and r["body"].get("state") in s["closed"] and r["guard"]["quorum"] < 1:
+            elif not r["guard"] or r["guard"]["quorum"] < 1:
                 bad[i] = f"its guard needs no attest under its root's {s['pinned']}"
         for i, why in bad.items():
             self.problem("INVALID", i, why)

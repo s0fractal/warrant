@@ -166,6 +166,23 @@ def pin_cases():
     names = w.report()["schemas"]
     check("P4 pinned names a member of type obj or obj?; a schema with anything else is not counted",
           not {"p@2", "p@3", "p@4", "p@5"} & set(names) and "prediction@9" in names)
+    # Codex challenge 2c1ebd61: an empty pin was read by its truth, so a closure beside it needed no attest.
+    w = World()
+    w.put("alice", "schema", dict(sch, name="prediction@7", states={"open": None, "decided": None}))
+    empty = w.put("alice", "entity", {"state": "open", "closes_by": {}}, "prediction@7")
+    unguarded = w.put("alice", "entity", {"state": "decided"}, "prediction@7", empty)
+    nobody = w.put("alice", "entity", {"state": "decided"}, "prediction@7", empty, guard=dict(guard, quorum=0, match={}))
+    second = w.put("alice", "entity", {"state": "open", "closes_by": {}}, "prediction@7")
+    asks = w.put("alice", "entity", {"state": "decided"}, "prediction@7", second, guard=dict(guard, match={}))
+    still = w.put("alice", "entity", {"state": "open", "closes_by": {}}, "prediction@7")
+    plain = w.put("alice", "entity", {"state": "open"}, "prediction@7")
+    unpinned = w.put("alice", "entity", {"state": "decided"}, "prediction@7", plain)
+    rep = w.report()
+    check("P8 an empty object is a pin too: a closing version whose guard is absent or asks for no attest is INVALID under it, "
+          "one whose guard asks for an attest of any match waits, an open version and a root that pins nothing are as before",
+          all("needs no attest" in rep["rejected"].get(x, "") for x in (unguarded, nobody))
+          and not {asks, still, plain, unpinned} & set(rep["rejected"])
+          and rep["versions"][asks]["guard"] == "PENDING" and rep["lineages"][plain]["state"] == "decided", rep["rejected"])
     # Codex challenge of 360a77d7 (observed at 8eed7191): the empty string is a member name a schema may pin, and the
     # pin was read by its truth, so `pinned: ""` was admitted and then never enforced.
     w = World()

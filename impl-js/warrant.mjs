@@ -839,10 +839,10 @@ class View {
       const pin = getOr(root.body, s.pinned, null);
       const match = (r.guard || { match: dict() }).match;
       if (pin !== null && !isObj(pin)) bad.set(i, `the root's ${s.pinned} is not an object`);
-      else if (pin !== null && Object.keys(pin).length && s.closed.includes(getOr(r.body, "state", null))
-        && keysOf(pin).some((k) => getOr(match, k, NOWHERE) === NOWHERE || !pyEq(match[k], pin[k])))
+      else if (pin === null || !s.closed.includes(getOr(r.body, "state", null))) continue;      // by presence: {} is a pin, of no member
+      else if (keysOf(pin).some((k) => getOr(match, k, NOWHERE) === NOWHERE || !pyEq(match[k], pin[k])))
         bad.set(i, `its guard matches less than its root's ${s.pinned}`);
-      else if (pin !== null && Object.keys(pin).length && s.closed.includes(getOr(r.body, "state", null)) && r.guard.quorum < 1)
+      else if (!r.guard || r.guard.quorum < 1)
         bad.set(i, `its guard needs no attest under its root's ${s.pinned}`);
     }
     for (const [i, why] of bad) { this.problem("INVALID", i, why); this.drop(i, `INVALID: ${why}`); }
