@@ -6,7 +6,8 @@ whether the file beside the records is that store's own. Data only: nothing is e
 import json
 from pathlib import Path
 
-from .graph import RULES, rules  # noqa: F401  (the rule itself: the merge gate reads it too, from a watched path)
+# `rules` itself is in graph.py, a watched path: the merge gate reads it too
+from .graph import RULES, rules  # noqa: F401
 from .store import read_inside
 
 

@@ -2156,7 +2156,7 @@ def rules_cases():
             pulls = staticmethod(lambda _base: [dict(turned.assess(head=head).pr)])
             checks = staticmethod(green)
         out = io.StringIO()
-        with mock.patch.object(GT, "fetch", lambda *_a, **_k: head), contextlib.redirect_stdout(out):
+        with mock.patch.object(GT, "fetch", return_value=head), contextlib.redirect_stdout(out):
             GT.cmd_due(turned.r.root, turned.base, True, gh=One)
         got = json.loads(out.getvalue())
         return [x.get("pr") for x in got["due"]], json.dumps(got["not_due"])

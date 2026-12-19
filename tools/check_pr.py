@@ -15,6 +15,7 @@ Exits 0 when every check passes, 1 when any check fails (with exact commands to 
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -39,12 +40,20 @@ def _git_paths(root: Path, *args: str) -> list[str]:
     return [os.fsdecode(x) for x in r.stdout.split(b"\0") if x]
 
 
+def _commit(root: Path, ref: str) -> str:
+    """The commit `ref` names. Git reads the name from its input: on a command line one that begins with '-' is an option."""
+    r = subprocess.run(["git", "-C", str(root), "cat-file", "--batch-check=%(objecttype) %(objectname)"],
+                       input=f"{ref}^{{commit}}\n", capture_output=True, text=True)
+    got = re.fullmatch(r"commit ([0-9a-f]{40,64})\n", r.stdout)
+    if not got:
+        raise ValueError(f"base ref names no commit: {ref!r}")
+    return got[1]
+
+
 def changed_files(root: Path, base: str = "master") -> list[str]:
     """Sorted unique repo-relative paths changed vs `base`, including staged, unstaged and untracked files."""
-    if base.startswith("-"):
-        raise ValueError(f"base ref must not start with '-': {base!r}")
     found = set()
-    found.update(_git_paths(root, "diff", "--name-only", f"{base}...HEAD"))
+    found.update(_git_paths(root, "diff", "--name-only", f"{_commit(root, base)}...HEAD"))
     found.update(_git_paths(root, "diff", "--name-only"))
     found.update(_git_paths(root, "diff", "--cached", "--name-only"))
     found.update(_git_paths(root, "ls-files", "--others", "--exclude-standard"))  # new files before `git add`

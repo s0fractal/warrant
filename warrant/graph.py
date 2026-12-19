@@ -700,18 +700,9 @@ def rules(snap, doc, ids=None, void=frozenset()):
         return out("UNRECORDED")
     if len(roots) > 1:
         return out("TWO", why=f"the store holds {len(roots)} {RULES} geneses: its rules are one lineage")
-    path = [roots[0]]
-    while True:
-        last = rec[next(i for i in reversed(path) if i not in void)]["body"]
-        roles = last["profile"].get("roles") if isinstance(last.get("profile"), dict) else None
-        held = roles.get("pr/acceptor") if isinstance(roles, dict) else None
-        after = sorted(i for i in vs if rec[i].get("lineage") == path[-1] and isinstance(held, list) and rec[i].get("actor") in held
-                       and any(_signed_under(last, i, env) for env in vs[i]))
-        if len(after) > 1:
-            return out("FORK", path, f"{len(after)} versions of the publisher's rules follow {path[-1][:12]}")
-        if not after:
-            break
-        path += after
+    path, after = _followed(vs, rec, roots[0], void)
+    if after:
+        return out("FORK", path, f"{len(after)} versions of the publisher's rules follow {path[-1][:12]}")
     path = [i for i in path if i not in void]
     try:
         file = C.canon(doc)
@@ -725,6 +716,21 @@ def rules(snap, doc, ids=None, void=frozenset()):
                                   f"own, whose records name version {len(path)}, {path[-1][:12]}")
     return out("OTHER", path, "the rules served (.warrant/v3.json) are not the ones the publisher's signed records name "
                               f"(version {len(path)}, {path[-1][:12]}): the file was changed by someone who did not sign")
+
+
+def _followed(vs, rec, root, void):
+    """(the versions from genesis `root` on, each signed under the rules before it; those after the last, when more than
+    one claims its place)."""
+    path = [root]
+    while True:
+        last = rec[next(i for i in reversed(path) if i not in void)]["body"]
+        roles = last["profile"].get("roles") if isinstance(last.get("profile"), dict) else None
+        held = roles.get("pr/acceptor") if isinstance(roles, dict) else None
+        after = sorted(i for i in vs if rec[i].get("lineage") == path[-1] and isinstance(held, list) and rec[i].get("actor") in held
+                       and any(_signed_under(last, i, env) for env in vs[i]))
+        if len(after) != 1:
+            return path, after
+        path += after
 
 
 def _is_rules(r):

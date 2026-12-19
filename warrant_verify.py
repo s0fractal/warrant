@@ -37,7 +37,7 @@ DIGESTS = {
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "e00bc6f5510baabd6227c32d7df4445f188433f9ffa37862826027d7c0fa48c3",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
-    "warrant/graph.py": "c38be692e7ec97cec6c1f81941b372d84e58d5dd73537dc2f509ddfa1eb7e13f",
+    "warrant/graph.py": "144bc382f1c167f132b706b5d4bb01bd03d6500591e0fa48c624b0614ff53b39",
     "warrant/store.py": "4bea2a3dd46310d66b80f85e022dae5412e45f09587735cdbeb047ffc1896064",
     "warrant/engine.py": "7ae7b7bf54ea88c8f4893b97a0b7d4dada94fe6a9e2b331fb31f0f1c17669710",
     "warrant/verify.py": "213540f076421fa1ba32e2f51357512106a6ddafda84d820fdfae0549915784a",
@@ -1840,18 +1840,9 @@ def rules(snap, doc, ids=None, void=frozenset()):
         return out("UNRECORDED")
     if len(roots) > 1:
         return out("TWO", why=f"the store holds {len(roots)} {RULES} geneses: its rules are one lineage")
-    path = [roots[0]]
-    while True:
-        last = rec[next(i for i in reversed(path) if i not in void)]["body"]
-        roles = last["profile"].get("roles") if isinstance(last.get("profile"), dict) else None
-        held = roles.get("pr/acceptor") if isinstance(roles, dict) else None
-        after = sorted(i for i in vs if rec[i].get("lineage") == path[-1] and isinstance(held, list) and rec[i].get("actor") in held
-                       and any(_signed_under(last, i, env) for env in vs[i]))
-        if len(after) > 1:
-            return out("FORK", path, f"{len(after)} versions of the publisher's rules follow {path[-1][:12]}")
-        if not after:
-            break
-        path += after
+    path, after = _followed(vs, rec, roots[0], void)
+    if after:
+        return out("FORK", path, f"{len(after)} versions of the publisher's rules follow {path[-1][:12]}")
     path = [i for i in path if i not in void]
     try:
         file = C.canon(doc)
@@ -1865,6 +1856,21 @@ def rules(snap, doc, ids=None, void=frozenset()):
                                   f"own, whose records name version {len(path)}, {path[-1][:12]}")
     return out("OTHER", path, "the rules served (.warrant/v3.json) are not the ones the publisher's signed records name "
                               f"(version {len(path)}, {path[-1][:12]}): the file was changed by someone who did not sign")
+
+
+def _followed(vs, rec, root, void):
+    """(the versions from genesis `root` on, each signed under the rules before it; those after the last, when more than
+    one claims its place)."""
+    path = [root]
+    while True:
+        last = rec[next(i for i in reversed(path) if i not in void)]["body"]
+        roles = last["profile"].get("roles") if isinstance(last.get("profile"), dict) else None
+        held = roles.get("pr/acceptor") if isinstance(roles, dict) else None
+        after = sorted(i for i in vs if rec[i].get("lineage") == path[-1] and isinstance(held, list) and rec[i].get("actor") in held
+                       and any(_signed_under(last, i, env) for env in vs[i]))
+        if len(after) != 1:
+            return path, after
+        path += after
 
 
 def _is_rules(r):

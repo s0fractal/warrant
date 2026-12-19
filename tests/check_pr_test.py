@@ -119,12 +119,12 @@ def check_pr_cases():
     check("CP07 changed_files includes untracked, not ignored, files",
           found == [".gitignore", "warrant/new.py"], found)
 
-    # CP08: a base ref that git would read as an option is refused before git runs (exit 2)
+    # CP08: a base ref that git would read as an option on a command line names no commit (exit 2)
     out_opt, err_opt = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out_opt), contextlib.redirect_stderr(err_opt):
         rc_opt = CP.main(["--base=--output=/dev/null"])
     check("CP08 CLI check_pr.py refuses a base ref starting with '-'",
-          rc_opt == 2 and "must not start with" in err_opt.getvalue(),
+          rc_opt == 2 and "names no commit" in err_opt.getvalue(),
           {"rc": rc_opt, "err": err_opt.getvalue()})
 
     # CP09: CI's lint over the changed files; without ruff it reads NOT RUN, never ok
