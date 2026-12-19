@@ -142,3 +142,9 @@ def verdict(rows):
     if words <= set(FRESH):
         return "UNCHANGED"
     return "UNKNOWN" if words == {"UNKNOWN"} else "CHANGED"
+
+
+def still(accepted, pinning, fresh):
+    """The actors of `accepted`, those a guard counts, whose word holds in the tree compared: each pinned nothing (is not
+    among `pinning`) or has an acceptance whose every file is those bytes (is among `fresh`)."""
+    return set(accepted) - (set(pinning) - set(fresh))

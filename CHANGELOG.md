@@ -12,6 +12,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   older than such a change could merge under the key it added. A store that records no rules is read under its file, as ever.
 - **`tools/check_pr.py` reads Git's paths as they are.** A changed file whose name is not plain ASCII was listed quoted, so no check
   knew it and the preflight passed (Codex 1e41bb80).
+- **A stale acceptance fills no place in a guard's quorum.** With two acceptances asked for, each on a file of its own, one changed
+  file left `status`, `context`, `assess`, `drift` and the browser reader at ELIGIBLE: they read the freshest acceptance alone, while
+  `warrant verify --checkout` said STALE. All of them now ask whether the guard is met without the stale ones, and show the stale
+  one's files (Codex 4eecd99e). `warrant verify` no longer counts the claims checker's word as a place in a guard it has no role in.
+- **An empty pin is a pin.** Under a schema with `pinned`, a root whose pinned object is `{}` let a closing version through with no
+  guard, or one of quorum 0. Such a version is INVALID, as docs/V3.md section 4 says, in the engine and in `impl-js` (Codex 2c1ebd61).
 - **`warrant roadmap due --json`** gives each version's `state`. The review waker tells its reviewer when a version puts its duty off
   (`released`, `withdrawn`): what is judged then is its reasons and its condition for taking the work up again, not whether it is done.
 - **`warrant roadmap reconcile` lists a fork until it is decided.** An obligation that cited a goal before two versions of it parted

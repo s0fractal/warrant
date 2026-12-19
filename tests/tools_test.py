@@ -676,6 +676,62 @@ def pinned_cases():
           (stale3, after3, d4, rel4))
 
 
+def quorum_pin_cases():
+    """A guard of two, each acceptance on a file of its own, and one file changes (Codex 4eecd99e)."""
+    both = dict(ROLES, **{"roadmap/acceptor": ["bob", "carol", "dave"]})
+
+    def closed(quorum, **pins):
+        """A goal met under a guard of `quorum`; each actor accepts it on the file named, or on none."""
+        r = Repo(roles=both, git_init=True)
+        for p in ("a.txt", "b.txt"):
+            (r.root / p).write_text("old\n")
+        x = r.commit("two files")
+        L = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "a question"})
+        met = r.entity("alice", "goal@1", {"state": "met", "key": "G1", "text": "a question", "established": ["held"]}, lineage=L,
+                       guard={"roles": ["roadmap/acceptor"], "quorum": quorum, "match": {"verdict": "accept"}, "requires": []})
+        for actor, p in pins.items():
+            r.attest(actor, met, **({"commit": x, "files": {p: git(r.root, "rev-parse", f"{x}:{p}")}} if p else {}))
+        r.commit("accepted")
+        return r, L, met
+
+    def change(r, p):
+        (r.root / p).write_text("changed\n")
+        return r.commit(f"{p} changes")
+
+    r, L, met = closed(2, bob="a.txt", carol="b.txt")
+    before = assessed(r, L)
+    x = change(r, "b.txt")
+    after, (d, _) = assessed(r, L), gated(r, L)
+    from warrant import envelope as EN
+    rep = RP.Repo(r.root).report()
+    D.gate(rep, r.root)
+    card = EN.envelope_of(rep, met, root=r.root)["drift"]
+    r.attest("carol", met, commit=x, files={"b.txt": git(r.root, "rev-parse", f"{x}:b.txt")})
+    r.commit("carol accepts the new bytes")
+    again = assessed(r, L)
+    check("DR50 a guard of two whose acceptances name a file each: once one file changes the lineage reads STALE in drift, "
+          "status and assess, the answer and the card name that file, not the one still fresh, and it is ELIGIBLE again when "
+          "the second actor accepts the new bytes (Codex 4eecd99e: the freshest acceptance alone was read)",
+          before[:2] == again[:2] == ("UNCHANGED", "ELIGIBLE") and after[:2] == ("CHANGED", D.STALE) and after[3] == D.STALE
+          and [f["path"] for f in d["files"]] == ["b.txt"] and card["changed_files"] == ["b.txt"] and card["status"] == "CHANGED",
+          (before, after, d, card, again))
+    got = {}
+    for name, quorum, pins in (("a third fills the place", 2, {"bob": "a.txt", "carol": "b.txt", "dave": "a.txt"}),
+                               ("one who pinned nothing fills it", 2, {"bob": "a.txt", "carol": "b.txt", "dave": None}),
+                               ("one is enough", 1, {"bob": "a.txt", "carol": "b.txt"}),
+                               ("three are asked for", 3, {"bob": "a.txt", "carol": "b.txt", "dave": None}),
+                               ("the only pin is stale", 1, {"carol": "b.txt", "dave": None})):
+        r, L, _ = closed(quorum, **pins)
+        change(r, "b.txt")
+        got[name] = assessed(r, L)[:2]
+    fresh, stale = ("UNCHANGED", "ELIGIBLE"), ("CHANGED", D.STALE)
+    check("DR51 a stale acceptance lowers a lineage only where its guard needs it: a third acceptor, or one who pinned "
+          "nothing, fills the place and the lineage stays ELIGIBLE, as it does where one is enough; not where all three are "
+          "asked for, nor where no pin is fresh at all", got == {
+              "a third fills the place": fresh, "one who pinned nothing fills it": fresh, "one is enough": fresh,
+              "three are asked for": stale, "the only pin is stale": stale}, got)
+
+
 def drift_cases():
     from warrant_agent import api
     from warrant_agent.config import Config
@@ -4890,7 +4946,7 @@ def files_blob_cases():
           and verified_ok == 2
           and lead_acc in RP.Repo(r.root).report()["_recs"]
           and inline_acc in RP.Repo(r.root).report()["_recs"]
-          and any(f == resolved_map for _, f, _ in pinned_map.get(g_met, []))
+          and any(f == resolved_map for _, f, *_ in pinned_map.get(g_met, []))
           and missing_failed
           and d_stale_1.get("verdict") == "CHANGED" == d_stale_2.get("verdict") == d_goal_stale.get("verdict")
           and rel_stale_1 == D.STALE == rel_stale_2 == rel_goal_stale,
@@ -5028,6 +5084,7 @@ if __name__ == "__main__":
         preflight_cases,
         drift_cases,
         pinned_cases,
+        quorum_pin_cases,
         entry_cases,
         freshness_cases,
         drift_merge_cases,
