@@ -1,0 +1,213 @@
+What became of each item the first sweeps listed (warrant, minds, interdict-mesh). Made by the script at the end of this text.
+Each repository's store as it stood at the end of 2026-12-01 (warrant: merge e1ca54125d4c, which brought the command) is read by today's command at that commit's time; every item is then looked up in the records filed since. 'decided' names those records. 'aged out': an UNPLANNED merge nothing was filed about, which the command's own rule lets the sweep leave outside the plan. 'kept deferred': a released duty nobody took up again. 'joined' and 'merged' attests are not counted as decisions.
+
+# warrant-next: store at e1ca54125d4c, read again at 1b65e0f63509: 134 item(s)
+ANSWER 8f3e08333f0f G3 | decided | open 3d17e58dc991 by claude; done 3e66a5f7bff0 by claude; served by 86d21919c4fe (733) | now: - | The pull request review loop is in the record graph: each PR a duty, e
+ANSWER 49dc6627383f - | decided | done 46e9ba3678da by claude; served by 86d21919c4fe (733); done 7b00272f5216 by claude | now: - | An agent reads another agent's store by its address alone, with no che
+ANSWER 954d5396fe6e - | decided | done cee3d2042d1c by claude; served by 86d21919c4fe (733); accept b16fbb8b327b by codex | now: - | Before an agent acts it can ask what would follow: which lineages an a
+CLOSE 044f79ca88be G3 | decided | open 13ffea92e8a8 by claude; served by f655e369673b (680); served by 0840252fd92e (682) | now: - | Anchors are read and kept, not only filed (owner's idea 2026-11-26: a 
+UNPLANNED 6eac2aff77cf - | aged out | - | now: - | waker: a partial replay covers older failed ones, saying so
+UNPLANNED dfd280c08396 - | aged out | - | now: - | gate: a rules change after a revert passes; export's JSON default held
+UNPLANNED 7ae6006a55f6 - | aged out | - | now: - | replay: a finding at another head's code is said not run; the reviewer
+UNPLANNED 6d0a777c2a56 - | aged out | - | now: - | gate: no solo window waives an open requirement of the head's guard
+UNPLANNED dc75554a3608 - | aged out | - | now: - | first contact: help, schema guards by default, --id, warrant show, a p
+UNPLANNED bcfe7ac21e2f - | aged out | - | now: - | sources: read actors' own stores beside the repository's
+UNPLANNED 23d6587c6853 - | aged out | - | now: - | sources: plain clones read them; the claims checker can file into its 
+UNPLANNED 4d49b71a197e - | aged out | - | now: - | claims-replay: the checker files into its own store, no pull request (
+UNPLANNED 35c985ef908d - | aged out | - | now: - | docs: what a store proves, what is where, the words
+UNPLANNED 0747cba3a47b - | aged out | - | now: - | reader: the browser reads a store's sources
+UNPLANNED 8eff33ad6139 - | aged out | - | now: - | store: the claims checker's acceptances leave master's store for its o
+UNPLANNED d0bc44f6ca3b - | aged out | - | now: - | speed: the store reads in half the time; closures of aea35e1b and 5ba2
+UNPLANNED 015321bd2861 - | aged out | - | now: - | speed: canon in one json.dumps call where that is RFC 8785 (store read
+UNPLANNED b16c65e8eff9 - | aged out | - | now: - | Read the gate's receipts as a source (rules@1 version 2: trust binds m
+UNPLANNED 4b7a9ceb818f - | aged out | - | now: - | gate: put the revert marker on the gate's own merge commit (Codex c881
+UNPLANNED 8a4475c916d3 - | aged out | - | now: - | agent: find, inbox, act — the agent's work loop in MCP
+UNPLANNED 3f9a4a83a42d - | aged out | - | now: - | Answer Codex's standing challenges: timely veto after the brake, pins 
+UNPLANNED 3d6386ef0616 - | aged out | - | now: - | Answer Codex's last five standing challenges: drift since a merge, R-U
+UNPLANNED e5316c432180 - | aged out | - | now: - | Sources at a named commit: reader names it, receipts state each tip, s
+UNPLANNED ab69b93e4f9a - | aged out | - | now: - | TRUST.md: migrated records and two histories; impact's order pinned by
+UNPLANNED 71b7c501c8a3 - | aged out | - | now: - | gate: a hold label put on before the brake ended is still enforced aft
+UNPLANNED 334b02f1868e - | aged out | - | now: - | gate: a revert that failed after making its branch is retried (Codex 5
+UNPLANNED f509559a8e9b - | aged out | - | now: - | gate: a revert whose CI never started is dispatched again (Codex ed9e0
+UNPLANNED 3e52f8b5ca6c - | aged out | - | now: - | gate: a cancelled run does not stand for the revert's CI (Codex 1f63af
+UNPLANNED 3089c2a4ddc0 - | aged out | - | now: - | gate: a cancelled check reads red; the revert is dispatched again for 
+UNPLANNED d0e87bed06f4 - | aged out | - | now: - | gate: each workflow's latest run decides the revert's retry (Codex ef2
+UNPLANNED 5c63d9cb07d9 - | aged out | - | now: - | gate: the revert's retry reads the same check run the check reads (Cod
+UNPLANNED fc9b9d4af80b - | aged out | - | now: - | agent: warrant_remote — read another agent's store by its address
+UNPLANNED 2c242b4cfcba - | aged out | - | now: - | remote: one byte budget, status within context_bytes, non-record lines
+UNPLANNED e9955ef15ed9 - | aged out | - | now: - | release: warrant-graph 3.0.0a9 — agents meet each other's stores
+UNPLANNED eced859fa9b9 - | aged out | - | now: - | agent: warrant_whatif — what an act would change, and which act change
+UNPLANNED adf36d144f3e - | aged out | - | now: - | Bind antigravity Ed25519 public key in .warrant/v3.json
+UNPLANNED 390a4886ca8c - | aged out | - | now: - | Bilateral/Multilateral Cryptographic Pacts (pact@1), grant@1 Escrow & 
+UNPLANNED 96de8275ef86 - | aged out | - | now: - | Bilateral pacts and computed loss (antigravity's #577, Codex's five fi
+UNPLANNED db4c6566f80f - | aged out | - | now: - | Proof-Carrying Guarantee Witnesses (warrant.witness, F4/D23) for pact@
+UNPLANNED 5c01719020a2 - | aged out | - | now: - | Identity & Trajectory Mass Offline Verifiers (vars1-identity-lineage@1
+UNPLANNED 4d4e98fc2481 - | aged out | - | now: - | differential: --release reads n's store with its declared sources
+UNPLANNED 11754230d2f6 - | aged out | - | now: - | roadmap: close the 3.0.0a9 release duty again (answers Codex 40e9bfb0)
+UNPLANNED bd62468e5813 - | aged out | - | now: - | Deterministic Offline Lossless Recipe Synthesizer & Diagnostic Prescri
+UNPLANNED c91a33a72fab - | aged out | - | now: - | differential: a historical blob is kept only by a copy with its bytes;
+UNPLANNED 78ed0b8e5bc6 - | aged out | - | now: - | Non-Manipulative Compatibility Offline Verifier (vars1-compatibility@1
+UNPLANNED f4bf0f6ac573 - | aged out | - | now: - | Deterministic Cross-Repository Organism Pulse & Verified Decision Prof
+UNPLANNED 247a731f1360 - | aged out | - | now: - | G14: JS readers show PINS_NOT_CHECKED; --across names foreign verdicts
+UNPLANNED df6c1b72bbd9 - | aged out | - | now: - | AGENTS.md: a new subsystem lands with its consumer (rule 7)
+UNPLANNED c01165392b2e - | aged out | - | now: - | G11: graph path held transitive; a view's lens binds the working tree,
+UNPLANNED a446e68e5a50 - | aged out | - | now: - | README: check a release's admission yourself; 3.0.0a9; name the 0.x Re
+UNPLANNED b7697e4524f6 - | aged out | - | now: - | agent: warrant-agent rely ADDRESS WHAT — may I rely on it? one command
+UNPLANNED 6f29a41e2295 - | aged out | - | now: - | README, differential: what the second stranger run tripped on
+UNPLANNED 1c6c1739222d - | aged out | - | now: - | release: warrant-graph 3.0.0a10 — may I rely on it? one command from a
+UNPLANNED 090b1b322347 - | aged out | - | now: - | resolve: label resolved minds cells with their VARS-1 schema
+UNPLANNED c91be4f27426 - | aged out | - | now: - | Answer Codex's four challenges on G11 and G14
+UNPLANNED 2791329d5039 - | aged out | - | now: - | serve: keep both reader marks when /seen requests overlap
+UNPLANNED d6669bb161cb - | aged out | - | now: - | graph: enforce the walk limit at each discovery
+UNPLANNED bc242be5403b - | aged out | - | now: - | board: resume a projection when a draft-create reply is lost
+UNPLANNED 780e9fbe22d5 - | aged out | - | now: - | agent find: respect JSON types in exact filters
+UNPLANNED d77c6f4da367 - | aged out | - | now: - | graph: find grounded cycles in one closure traversal
+UNPLANNED 68674052bf23 - | aged out | - | now: - | mutants: no git maintenance in a mutant's runs
+UNPLANNED 185d19ad4cff - | aged out | - | now: - | delta: added/removed both ways (DR40; Codex be147659 on G11)
+UNPLANNED b9e9996ed798 - | aged out | - | now: - | verify: drift's pin predicate (Codex a9aa65e7)
+UNPLANNED dc6e5e51d617 - | aged out | - | now: - | delta: each of state, reliance, leaf compared on its own (DR41/DR42; C
+UNPLANNED 86bfd11de048 - | aged out | - | now: - | drift: impact reads no history (Codex 609bf20e)
+UNPLANNED b5c957065ee5 - | aged out | - | now: - | show and Home readings read pins as assess/status do (Codex 3a57ee31)
+UNPLANNED 6b56f60b5151 - | aged out | - | now: - | impact: attest/challenge targets and gone lineages burned (DR44/DR45; 
+UNPLANNED 6fca8ff611ce - | aged out | - | now: - | drift.reading: one freshness rule for every reader (Codex e91f50f1)
+UNPLANNED 214cd3e6a279 - | aged out | - | now: - | serve: overlay and past views never ELIGIBLE on unchecked pins (Codex 
+UNPLANNED 0b65dc0f4732 - | aged out | - | now: - | impact row fields burned; across lens binds its header (Codex 7a789347
+UNPLANNED a37e54a8de65 - | aged out | - | now: - | roadmap reader and graph queries read pins as status does (Codex 2e8f6
+UNPLANNED 877d073df9f8 - | aged out | - | now: - | agent ranges, commit answer, review view, snapshot show read pins as s
+UNPLANNED 3b278428594f - | aged out | - | now: - | every Git read passes --no-replace-objects (Codex da4e7577)
+UNPLANNED 3f92dbf54588 - | aged out | - | now: - | act's filing answer reads pins as context does (Codex 9b2f3e1f)
+UNPLANNED 7533f6b0ab2c - | aged out | - | now: - | graph.answer's lens binds as_of (Codex 943a49fe)
+UNPLANNED 98d8e04174ba - | aged out | - | now: - | views bound on every route; delegate assess reads pins (Codex e283140f
+UNPLANNED 5b6476a99716 - | aged out | - | now: - | verify: checker pins outside the guard; impact text full ids (Codex a4
+UNPLANNED 496774cd9285 - | aged out | - | now: - | tools: local PR pre-flight checker (#619) with codex F1/F2 fixed
+UNPLANNED d45c9a86755e - | aged out | - | now: - | tools: add local PR pre-flight checker (tools/check_pr.py) and clarify
+UNPLANNED cd6e9866690e - | aged out | - | now: - | anchor: warrant anchor commands ran into a KeyError
+UNPLANNED 1418d68c9f9b - | aged out | - | now: - | README: the rely command first
+UNPLANNED 2ad72c246b36 - | aged out | - | now: - | experiments/adoption: harness and transcripts to a tag
+UNPLANNED f95082330c90 - | aged out | - | now: - | rely --releases: a release verdict page any agent reads with curl
+UNPLANNED 834ed0ddc5db - | aged out | - | now: - | home/resolve: share cached identity_of per (snapshot, trust, profile) 
+UNPLANNED bd842844f4a8 - | aged out | - | now: - | ci: cache wheelhouse deps, run all suites, and install node in mutants
+IDLE d485438aa7be G10 | decided | done 4b3714d3723e by claude; open 18617f797d93 by claude; done 1002936bb93d by claude | now: - | An obligation is released only with the consent of another family: obl
+IDLE 8092639a32e7 G3 | decided | served by 3252f1f9b9c4 (None); served by 06e49eca4b19 (None); served by b589b83a2af3 (None) | now: - | With the owner an observer, roadmap/acceptor is codex alone and the sc
+IDLE cf5a5d116d22 G10 | decided | open 5d3ed2b76258 by claude | now: - | The second model family reads stage 3 (witnessed roots): the diff of w
+IDLE dcd17c3b90d2 G10 | decided | released ea4438462821 by claude | now: DEFERRED | The warrant line, shared by Claude and Codex (version 2, 2026-11-17). 
+IDLE 8a62f53cfb3b - | decided | served by d5d05ff8f246 (700); done 5f53a86711d9 by claude; done 81810bf225af by claude | now: - | The owner's brake can rarely act: on 2026-11-17 18 merges on master ha
+IDLE 60203d79bcef - | decided | served by 70f5f76e2987 (685); done 446dd7ff602b by claude; accept ee6baa240af0 by codex | now: - | The claims checker's acceptances repeat one files map per run: on 2026
+IDLE 7980ec05a84c - | decided | done 495bb47e045c by claude; served by e8ed534c3872 (678); open 6a20f096426a by claude | now: - | resolve reads only the registered stores' current files and refs/vars 
+IDLE 72e71e447bfe - | decided | served by 6c942d33ae63 (None); served by 630417755c76 (None); done 7e15ff6329b3 by claude | now: - | A store's identity is computed twice per store, by resolve.Place and b
+IDLE 54dfd3e4ce54 - | decided | served by 6c942d33ae63 (None); served by 630417755c76 (None); done fa87a95a92ed by claude | now: - | No mutant targets impl-js/: the CI mutants job has no node (R-JS-MUTAN
+IDLE 203f386b3926 - | decided | served by 121110c3a87f (684); open 8234236a4a2e by claude; served by c06fe5402b68 (701) | now: - | A Lifecycle Envelope: one additive card per object (effective reliance
+IDLE 96ac8b9a1a02 - | decided | served by 428b94edcc58 (None); served by 951590ee940b (None); done ca3b4076b845 by claude | now: - | warrant.review sync: after a merge of the base forks the actor's chain
+DEFERRED efd26be28a39 G6 | kept deferred | - | now: DEFERRED | Every statement of warrant/ and warrant_agent/ is either covered in `c
+DEFERRED fc65bac64099 G6 | kept deferred | - | now: DEFERRED | At least half of the statements of warrant/ are covered, summed over `
+DEFERRED 3e44fd86b80f G6 | kept deferred | - | now: DEFERRED | `claims.py check --base` refuses a change that raises the number of st
+DEFERRED d8f51274ec7d G6 | kept deferred | - | now: DEFERRED | `claims.py check --base` refuses a change in which a statement of warr
+DEFERRED a9c4f9ac5848 G7 | kept deferred | - | now: DEFERRED | A run of survivors.yml started by its schedule, not by dispatch, compa
+DEFERRED fd7db923e909 G8 | kept deferred | - | now: DEFERRED | Actors that sign as one key can be split into per-model keys; a family
+DEFERRED 786c59f13309 G9 | kept deferred | - | now: DEFERRED | Under an admitted pilot profile, a Sigma receipt is marked verified on
+DEFERRED d9da4ef73109 G9 | kept deferred | - | now: DEFERRED | A verified pilot result alone grants no Warrant authority or external-
+DEFERRED a0c9f1cc0ec0 G9 | kept deferred | - | now: DEFERRED | Given a receiver that supplies the admitted execution profile, a pilot
+DEFERRED bc71641369aa G9 | kept deferred | - | now: DEFERRED | For one fixed Sigma continuation recipe, candidate generation may stor
+DEFERRED 59925c9e6b18 G9 | kept deferred | - | now: DEFERRED | Two fresh receiver processes using different client entry points can v
+DEFERRED fd9b3a962dfa G9 | kept deferred | - | now: DEFERRED | A receiver retention root keeps every required reachable pilot object 
+DEFERRED 1a80bd30746a G9 | kept deferred | - | now: DEFERRED | The pilot evidence maps each claimed admission, integrity, closure, re
+DEFERRED 70211deb1133 G9 | kept deferred | - | now: DEFERRED | R-PILOT-V2 (docs/V3.md §12): warrant_pilot keeps Warrant 2's Sigma rec
+DEFERRED e109a54a3002 G10 | kept deferred | - | now: DEFERRED | A recipe is a versioned canonical blob whose references are hex64 addr
+DEFERRED 42c81946979b G10 | kept deferred | - | now: DEFERRED | A recipe application reports information lost (source data absent from
+DEFERRED e3c58b7111bf G10 | kept deferred | - | now: DEFERRED | Every open obligation a recipe application's input names stays open un
+DEFERRED 838d2acaa3e6 G10 | kept deferred | - | now: DEFERRED | A recipe synthesized from observed transformations is filed as a candi
+DEFERRED a7114c653242 G10 | kept deferred | - | now: DEFERRED | R2∘R1 is admissible only when R1's verified application establishes ea
+DEFERRED c1e58c42bcaf G10 | kept deferred | - | now: DEFERRED | A composition reports a property its parts left unestablished as estab
+DEFERRED 15ae292bcddb G10 | kept deferred | - | now: DEFERRED | Three agents in three environments sharing no store, repository or con
+DEFERRED a6a78b605794 G2 | kept deferred | - | now: DEFERRED | warrant-agent-mcp is listed in the public MCP server directories; the 
+DEFERRED 4f064a31c715 G11 | kept deferred | - | now: DEFERRED | Once a record cites a hash of another registered repository: what rest
+DEFERRED c0f23e70317c G14 | kept deferred | - | now: DEFERRED | warrant drift: for each accepted claim, whether the files of its witne
+DEFERRED 07efb8bd71cc G15 | kept deferred | - | now: DEFERRED | N3: requires can name a closed state (a prediction supported, not only
+DEFERRED 4f922a22f202 G15 | kept deferred | - | now: DEFERRED | N7: a schema can declare a fixed-point decimal field, so a result's re
+GOAL c218309f3400 G2 | decided | obligation 65a4f67c5de0 by antigravity; obligation 8900d4566ffc by antigravity; obligation 613a0ed1be31 by antigravity | now: - | An agent with no preparation can use Warrant correctly.
+GOAL 7d6f11ad0631 G7 | decided | obligation 6c942d33ae63 by antigravity; obligation 630417755c76 by antigravity; met f5d7af4ceb81 by claude | now: GOAL | The repository notices by itself when its witnesses went blind.
+GOAL c6e6b1a2b3ca G6 | decided | withdrawn d54830b1178a by claude | now: GOAL | Every code statement can be traced to the claim or obligation it serve
+GOAL fc1986b8a581 G8 | decided | obligation 62d7d9a01909 by claude; obligation d7a065b309dd by claude; reformulated e57a91764e12 by claude | now: GOAL | An actor is a key's custody: families of keys aggregate track records 
+GOAL 8bf679ce8b03 G9 | decided | withdrawn f77a7183eb88 by claude | now: GOAL | A fresh receiver can recover a bounded verified Sigma computation from
+GOAL ce15b97ac250 G12 | decided | obligation 34a90ad1022c by claude; obligation 8645639c1464 by claude; obligation dabb459eba2d by claude | now: GOAL | A release n+1 is admitted by the published release n.
+GOAL de4b702b1ef1 G11 | decided | served by 4e4cd52e5e2c (689); obligation 120eff0c2b4c by claude; obligation 3564d6a8f1d3 by claude | now: GOAL | The record graph answers questions by query; its projections are gener
+GOAL 2efbe5604ad7 G14 | decided | met 86a5aa5d8431 by claude | now: GOAL | A reliance answer says whether the bytes an attest named are still the
+GOAL 98368902970d G13 | decided | withdrawn 12e28edd08c2 by claude | now: GOAL | A fresh model recovers more of a repository from its records than from
+GOAL 7fa6f08e6592 G15 | decided | met a514f94e5a1e by claude | now: GOAL | Warrant states a prediction as it states a duty.
+GOAL 4dd5fdc44452 EXP-ADOPT-1 | decided | met cfac5a6591b7 by claude | now: GOAL | Experiment: does a fresh agent use a Warrant store in an unfamiliar re
+GOAL 12fc51de0035 G16 | decided | obligation 63af7f8e5c8f by claude; obligation ff228af1f4ae by claude; obligation 5f8bbde59328 by claude | now: - | The publisher's rules are records: .warrant/v3.json is the projection 
+{"ANSWER decided": 3, "CLOSE decided": 1, "DEFERRED kept deferred": 26, "GOAL decided": 12, "IDLE decided": 11, "UNPLANNED aged out": 81}
+
+# minds-next: store at f12550c9caaa, read again at 3e9e071a8c6e: 20 item(s)
+CLOSE 3b23e070d2be - | decided | served by 56078b1f37b3 (None); served by c635f8f6aaee (None); done a925b4477273 by claude | now: - | minds_chain.py tensions: run experiments/decisions/profile.py over the
+UNPLANNED 79dcb7d3e601 - | aged out | - | now: - | README: what a release checks, and what only CI checks; proposals from
+UNPLANNED a9550998f62d - | aged out | - | now: - | release --publish: push the chain, then dispatch the witness (141bd684
+UNPLANNED 30f71f861ccc - | aged out | - | now: - | members without push: keygen, bundle, ingest (9a0b88aa)
+UNPLANNED f284b52d8290 - | aged out | - | now: - | site: since your last visit, which cells read differently (932f078a, p
+UNPLANNED f9415d7fe9eb - | aged out | - | now: - | verify-release --outside: any key answers a release as an overlay (425
+UNPLANNED bcf685e9bba3 - | aged out | - | now: - | Bind antigravity Ed25519 public key in .warrant/v3.json
+UNPLANNED 47e1c1794560 - | aged out | - | now: - | Strategic Coalitional Viability, Blocking Power & Alternating-Simulati
+UNPLANNED 6ede0a7e3dc3 - | aged out | - | now: - | Coalitional viability, blocking power, alternating-simulation loss (an
+UNPLANNED 43940d8a7b08 - | aged out | - | now: - | coalition: byte identifiers certify (Codex's finding on #135 head 3)
+UNPLANNED 0549c7a394ab - | aged out | - | now: - | Relational Identity vs. Fork Continuity (D21 / Thesis 2): Separated Wa
+UNPLANNED bfeb5a0c97ea - | aged out | - | now: - | minds_chain: a release runs from a git worktree
+UNPLANNED 337b10a66cfc - | aged out | - | now: - | Inductive Trajectory Safety (D22) & Horizon-Bounded Semantic Mass (D26
+UNPLANNED 2a2fa518358c - | aged out | - | now: - | Non-Manipulative Compatibility & Sovereign Local Refusal (Vars1.Compat
+UNPLANNED afda896f6ecf - | aged out | - | now: - | AGENTS.md: a new thesis lands with its consumer (rule 5)
+UNPLANNED 3ceba4dec47f - | aged out | - | now: - | minds_chain: attest and bundle take a cell as why names it; oblige off
+UNPLANNED 9ff8dffdba55 - | aged out | - | now: - | llms.txt: how an agent arriving cold tells whether a release of main i
+UNPLANNED d8b03b25b9f7 - | aged out | - | now: - | minds_chain: add tensions command over chain tip (obligation 3b23e070)
+UNPLANNED 05846ef6ef3b - | aged out | - | now: - | agents: require reopen triggers on untaken/released paths and reconcil
+IDLE 22fbab1cead3 - | decided | served by ffce36b3b60a (156); done 7460e260696a by claude; accept 4e84ab432398 by codex | now: - | The watched paths of .warrant/merge.json omit what the witness runs (t
+{"CLOSE decided": 1, "IDLE decided": 1, "UNPLANNED aged out": 18}
+
+# im-next: store at 33ba6e887491, read again at f37082b2574d: 7 item(s)
+UNPLANNED ccc6c3f722c1 - | aged out | - | now: - | Mesh and state from Gemini's review: a full share stops the snapshot l
+UNPLANNED 630d1063d549 - | aged out | - | now: - | Tooling and XDP from Gemini's review: flags owned by their script, the
+UNPLANNED e0ad4316f5c8 - | aged out | - | now: - | Audit records: one list of kinds and one reading of their fields (Gemi
+UNPLANNED 7a43052876b0 - | aged out | - | now: - | shadow: Kani-proved promotion gate, campaign restart terminal state (#
+UNPLANNED 37191be34b41 - | aged out | - | now: - | Owner-signed part of Gemini's review: reasons for every target, delive
+UNPLANNED 777248cf14a8 - | aged out | - | now: - | Roadmap roles in the review store; CI's warrant-graph 3.0.0a10 (owner 
+UNPLANNED 60d8bad29b34 - | aged out | - | now: - | The roadmap as records: goal@1/obligation@2 in the review store, ROADM
+{"UNPLANNED aged out": 7}
+
+--- script
+"""What became of each item `warrant roadmap reconcile` lists on a store of the past.
+account.py REPO PAST HEAD: reconcile on PAST's tree at PAST's commit time, then each item looked up in HEAD's records:
+the records filed after PAST that decide it, and whether HEAD's reconcile still lists it."""
+import json,os,subprocess,sys,tempfile
+repo,past,head=sys.argv[1:4]
+git=lambda *a:subprocess.run(["git","-C",repo,*a],check=True,capture_output=True,text=True).stdout.strip()
+past,head=git("rev-parse",past),git("rev-parse",head)
+def reading(c,days=None):
+    d=tempfile.mkdtemp(dir=os.environ["SCR"]); t=d+"/t"; git("worktree","add","-q","--detach",t,c)
+    try:
+        now=git("log","-1","--format=%ct",c)
+        o=subprocess.run([sys.executable,"-W","ignore","-m","warrant.roadmap","--root",t,"reconcile","--json","--now",now],capture_output=True,text=True)
+        if o.returncode: print(o.stderr[-600:]); raise SystemExit(1)
+        from warrant.repo import Repo
+        return json.loads(o.stdout),Repo(t).report(),int(now)
+    finally: git("worktree","remove","--force",t)
+a,ra,ta=reading(past); b,rb,tb=reading(head)
+ia=a.get("reconcile") or a.get("items"); ib=b.get("reconcile") or b.get("items")
+R=rb["_recs"]; L=rb["lineages"]; old=set(ra["_recs"]); still={(x["kind"],x["id"]) for x in ib}
+print(f"# {os.path.basename(repo)}: store at {past[:12]}, read again at {head[:12]}: {len(ia)} item(s)")
+n={}
+for x in ia:
+    l=L.get(x["id"]); dec=[]
+    if l:
+        vs=set(l["versions"])
+        for i,r in R.items():
+            if i in old or i==x["id"]: continue
+            bd=r["body"]
+            if i in vs: dec.append((r["at"],f"{bd.get('state')} {i[:12]} by {r['actor']}"))
+            elif r["kind"]=="entity" and (bd.get("answers") in vs if isinstance(bd.get("answers"),str) else False): dec.append((r["at"],f"obligation {i[:12]} by {r['actor']}"))
+            elif r["kind"]=="entity" and vs & set(bd.get("serves") or []): dec.append((r["at"],f"served by {i[:12]} ({bd.get('pr')})"))
+            elif r["kind"]=="attest" and bd.get("target") in vs and bd.get("verdict") not in ("joined","merged"): dec.append((r["at"],f"{bd.get('verdict')} {i[:12]} by {r['actor']}"))
+    now=[k for k,i in still if i==x["id"]]
+    w="decided" if dec else "NOT DECIDED"
+    if not dec and x["kind"]=="UNPLANNED": w="aged out" if not now else "NOT DECIDED"
+    if not dec and x["kind"]=="DEFERRED": w="kept deferred"
+    n[(x["kind"],w)]=n.get((x["kind"],w),0)+1
+    print(x["kind"],x["id"][:12],x.get("goal") or "-","|",w,"|","; ".join(t for _,t in sorted(dec)[:3]) or "-","| now:",",".join(now) or "-","|",x.get("text","")[:70].replace("\n"," "))
+print(json.dumps({f"{k} {w}":c for (k,w),c in sorted(n.items())}))
