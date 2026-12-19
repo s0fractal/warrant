@@ -26,7 +26,8 @@ from . import bootstrap as B
 from . import drift as D
 from . import jcs as C
 from . import records as R
-from .gate import ACTOR_FAMILIES, actor_families_problem, due_for, first_parent, git, schemas_due
+from . import rules as RU
+from .gate import ACTOR_FAMILIES, Refused, actor_families_problem, due_for, first_parent, git, reverted_rules, schemas_due
 from .repo import Failed, Repo, dump, emit, env_root, load_key, main
 from .sources import RECORDS
 
@@ -65,6 +66,21 @@ def due(rep, profile, actor):
                                  "it (an attest without a schema, verdict accept, targeting it) or challenge it",
                     "evidence": [], "refs": list(s.get("refs") or []), "subject": None, "requires": [], "asked": True})
     return out
+
+
+def own_rules(repo):
+    """Refuse (RULES) a checkout whose .warrant/v3.json is not what its store's own signed rules@1 records lead to: a
+    verdict asked for under it would rest on keys and roles nobody signed for. A store that records no rules is read
+    under its file, as ever; a version the gate reverted is not in force (docs/V3.md section 14)."""
+    snap = repo.store.snapshot()
+    got = RU.of(repo.dot, snap)
+    if got and got["why"]:
+        try:
+            got = RU.of(repo.dot, snap, reverted_rules(repo.root, "HEAD"))
+        except (Refused, subprocess.CalledProcessError):        # no history here: no merge was reverted
+            pass
+    if got and got["why"]:
+        raise Failed("RULES", f"{got['why']}. What waits for a verdict is not answered under it")
 
 
 def families(root):
@@ -366,6 +382,7 @@ def run(argv=None):
     D.reading(rep, repo.root)        # reliance as status reads it: the gate beside a checkout, else PINS_NOT_CHECKED (Codex 2e8f6421)
     _, profile, _ = repo.config()
     if a.cmd == "due":
+        own_rules(repo)
         _print_due(due(rep, profile, a.actor), a.json)
         return 0
     if a.cmd == "check":

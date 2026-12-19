@@ -6,6 +6,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A `.warrant/v3.json` nobody signed for decides nothing.** When the base's file is not what its own signed `rules@1` records lead
+  to (a key added with no version, an old file back after a key was rotated), the merge gate and `warrant review due` refuse every
+  pull request (`BASE_RULES`) but the one that repairs it, and `warrant roadmap due` refuses the checkout (`RULES`). Before, a branch
+  older than such a change could merge under the key it added. A store that records no rules is read under its file, as ever.
+- **`tools/check_pr.py` reads Git's paths as they are.** A changed file whose name is not plain ASCII was listed quoted, so no check
+  knew it and the preflight passed (Codex 1e41bb80).
 - **A stale acceptance fills no place in a guard's quorum.** With two acceptances asked for, each on a file of its own, one changed
   file left `status`, `context`, `assess`, `drift` and the browser reader at ELIGIBLE: they read the freshest acceptance alone, while
   `warrant verify --checkout` said STALE. All of them now ask whether the guard is met without the stale ones, and show the stale

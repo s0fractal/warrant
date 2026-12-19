@@ -14,6 +14,7 @@ Exits 0 when every check passes, 1 when any check fails (with exact commands to 
 """
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -25,26 +26,37 @@ if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
 import build_verify as BV  # noqa: E402
+from warrant.shapes import hex64, hex_of  # noqa: E402
 
 LINTED = ("warrant/", "warrant_agent/", "tools/", "tests/", "integrations/warrant-review/")      # ci.yml's lint step
 
 
-def _git_lines(root: Path, *args: str) -> list[str]:
-    r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+def _git_paths(root: Path, *args: str) -> list[str]:
+    """The paths a Git command lists, as they are: without -z Git quotes a name that is not plain ASCII, and no check knows
+    the file by such a name (Codex 1e41bb80)."""
+    r = subprocess.run(["git", "-C", str(root), args[0], "-z", *args[1:]], capture_output=True)
     if r.returncode != 0:
-        raise ValueError(f"git {' '.join(args)} failed: {r.stderr.strip() or r.stdout.strip()}")
-    return [line.strip() for line in r.stdout.splitlines() if line.strip()]
+        raise ValueError(f"git {' '.join(args)} failed: {(r.stderr or r.stdout).decode(errors='replace').strip()}")
+    return [os.fsdecode(x) for x in r.stdout.split(b"\0") if x]
+
+
+def _commit(root: Path, ref: str) -> str:
+    """The commit `ref` names. Git reads the name from its input: on a command line one that begins with '-' is an option."""
+    r = subprocess.run(["git", "-C", str(root), "cat-file", "--batch-check=%(objecttype) %(objectname)"],
+                       input=f"{ref}^{{commit}}\n", capture_output=True, text=True)
+    kind, _, oid = r.stdout.removesuffix("\n").partition(" ")
+    if kind != "commit" or not (hex_of(oid, 40) or hex64(oid)):     # SHA-1 or SHA-256, the two Git has
+        raise ValueError(f"base ref names no commit: {ref!r}")
+    return oid
 
 
 def changed_files(root: Path, base: str = "master") -> list[str]:
     """Sorted unique repo-relative paths changed vs `base`, including staged, unstaged and untracked files."""
-    if base.startswith("-"):
-        raise ValueError(f"base ref must not start with '-': {base!r}")
     found = set()
-    found.update(_git_lines(root, "diff", "--name-only", f"{base}...HEAD"))
-    found.update(_git_lines(root, "diff", "--name-only"))
-    found.update(_git_lines(root, "diff", "--cached", "--name-only"))
-    found.update(_git_lines(root, "ls-files", "--others", "--exclude-standard"))  # new files before `git add`
+    found.update(_git_paths(root, "diff", "--name-only", f"{_commit(root, base)}...HEAD"))
+    found.update(_git_paths(root, "diff", "--name-only"))
+    found.update(_git_paths(root, "diff", "--cached", "--name-only"))
+    found.update(_git_paths(root, "ls-files", "--others", "--exclude-standard"))  # new files before `git add`
     return sorted(found)
 
 
