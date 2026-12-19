@@ -3016,6 +3016,54 @@ def identity_cases():
           (got, head.get("identity"), rep["problems"]))
 
 
+def own_rules_cases():
+    """`warrant roadmap due` under a file its own records do not lead to (G16, stage 2b)."""
+    from warrant import gate as GT
+
+    def store(recorded=True):
+        r = Repo(git_init=True)
+        g = None
+        if recorded:
+            r.put("alice", "schema", GT.RULES_SCHEMA)
+            g = r.put("bob", "entity", dict(json.loads((r.dot / "v3.json").read_text()), state="in force"), GT.RULES)
+        o = r.entity("alice", "obligation@1", {"state": "open", "statement": "owed", "serves": []})
+        r.entity("alice", "obligation@1", {"state": "done", "statement": "owed", "serves": []}, lineage=o)
+        r.commit("a closure waits for bob")
+        return r, g
+
+    def due(r):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = RM.main(RM.run, ["--root", str(r.root), "due", "--actor", "bob", "--json"])
+        return code, err.getvalue()
+
+    def version(r, after):
+        return r.put("bob", "entity", dict(json.loads((r.dot / "v3.json").read_text()), state="in force"), GT.RULES, lineage=after)
+    stranger = "ab" * 32
+    r, g = store()
+    sound = due(r)
+    r.trust["keys"]["mallory"] = [stranger]
+    r.write_config()
+    added = due(r)
+    n1 = version(r, g)
+    recorded = due(r)
+    was = (r.dot / "v3.json").read_bytes()
+    r.trust["keys"]["alice"] = [stranger]                       # a key rotated, and its version
+    r.write_config()
+    version(r, n1)
+    rotated = due(r)
+    (r.dot / "v3.json").write_bytes(was)                        # the old key put back
+    back = due(r)
+    bare, _ = store(recorded=False)
+    bare.trust["keys"]["mallory"] = [stranger]
+    bare.write_config()
+    check("OR1 `warrant roadmap due` refuses (RULES) a checkout whose v3.json gained a key with no version of the rules, and "
+          "one whose file is an earlier version after a key was rotated; with the version filed it answers, and a store that "
+          "records no rules is read under its file",
+          [x[0] for x in (sound, added, recorded, rotated, back, due(bare))] == [0, 2, 0, 0, 2, 0]
+          and all("REFUSED RULES" in x[1] for x in (added, back)), (sound, added, recorded, rotated, back))
+
+
 def grounded_cases():
     """warrant.graph.grounded: minds' Grounded over a report. A lineage is ELIGIBLE on a ground that is not: only the
     transitive answer says so."""
@@ -5004,6 +5052,7 @@ if __name__ == "__main__":
         foreign_json_cases,
         grounded_cases,
         identity_cases,
+        own_rules_cases,
         observer_cases,
         merged_cases,
         voices_cases,

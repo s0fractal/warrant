@@ -101,6 +101,21 @@ def check_pr_cases():
         (tmp / ".gitignore").write_text("ignored.py\n", encoding="utf-8")
         (tmp / "ignored.py").write_text("", encoding="utf-8")
         found = CP.changed_files(tmp, "master")
+        odd = ["warrant/\u00e9.py", "warrant/tab\tname.py", "warrant/trailing.py "]
+        named = {}
+        for name in odd:
+            (tmp / name).write_text("z = 3\n", encoding="utf-8")
+        for state, args in (("untracked", []), ("staged", [["add", "--", *odd]]),
+                            ("committed", [["checkout", "-q", "-b", "topic"], ["commit", "-qm", "odd names"]])):
+            for x in args:
+                subprocess.run(["git", "-C", str(tmp), *x], env=env, check=True, capture_output=True)
+            named[state] = sorted(set(CP.changed_files(tmp, "master")) - set(found))
+        (tmp / odd[0]).write_text("z = 4\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(tmp), "branch", "-f", "master", "topic"], env=env, check=True, capture_output=True)
+        named["unstaged"] = [x for x in CP.changed_files(tmp, "topic") if x not in found]
+    check("CP10 a changed file keeps its own name, whatever is in it (a letter beyond ASCII, a tab, a space at its end), "
+          "untracked, staged, committed or unstaged (Codex 1e41bb80: Git's quoted form named no file a check knows)",
+          all(named[s] == sorted(odd) for s in ("untracked", "staged", "committed")) and named["unstaged"] == odd[:1], named)
     check("CP07 changed_files includes untracked, not ignored, files",
           found == [".gitignore", "warrant/new.py"], found)
 

@@ -1668,6 +1668,14 @@ def rules_revert_cases():
     check("RC13 after the revert a legitimate rules change, its version continuing the lineage's tip (the void one), "
           "raises no rules reason: it succeeds, past the void version, the version in force (Codex 00865508)",
           nrules == set(), (sorted(nrules), nxt.reasons))
+    check("RC33 a base the gate reverted a rules change on is read by the version its file went back to, not refused as one "
+          "changed past the gate (BASE_RULES)", "BASE_RULES" not in codes(later) | codes(nxt), (later.reasons, nxt.reasons))
+    git(r.root, "checkout", "-q", "-f", after)
+    from warrant import roadmap as RM
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+        due = RM.main(RM.run, ["--root", str(r.root), "due", "--actor", "bob", "--json"])
+    check("RC34 `warrant roadmap due` reads it so too, and answers", due == 0, said.getvalue()[-300:])
     check("RC12 the gate's exact revert of a merge that brought a rules@1 version raises no rules reason (the version is "
           "void in the gate's reading, the one it succeeded in force again), and a later pull request that leaves the "
           "rules alone raises none either", rules == set() and lrules == set() and a.facts.get("revert") == merge,
@@ -2101,6 +2109,34 @@ def rules_cases():
           (codes(off), codes(moved), codes(fine)))
     check("RC10 a challenge by the constitutional tier's veto role (pr/owner) on the new rules version stops it "
           "(RULES_VETO), as one on the head version stops the pull request", "RULES_VETO" in rcodes(veto), codes(veto))
+    def tampered(p, keep=lambda p: None):
+        """The base's file changed past the gate, with no version of the rules; `keep` after it, on the base."""
+        git(p.r.root, "checkout", "-q", "master")
+        was = (p.r.dot / "v3.json").read_bytes()
+        p.r.trust["keys"]["mallory"] = [K.Key.from_seed_hex("ab" * 32).public]
+        p.r.profile["roles"]["pr/acceptor"] = sorted(set(p.r.profile["roles"]["pr/acceptor"]) | {"mallory"})
+        p.r.write_config()
+        p.base = p.r.commit("the rules changed past the gate")
+        git(p.r.root, "checkout", "-q", "feature")
+        return was
+    behind = PR(before_base=genesis)
+    sound = behind.assess()
+    was = tampered(behind)
+    hidden = behind.assess()                    # the head's own file and records are sound: only the base's are not
+    git(behind.r.root, "merge", "-q", "--no-edit", "master")
+    holds = behind.assess()
+    (behind.r.dot / "v3.json").write_bytes(was)
+    behind.r.commit("the file put back")
+    repaired = behind.assess()
+    plain = PR()                                # a base that records no rules: its file is governed as before
+    tampered(plain)
+    check("RC32 a base whose .warrant/v3.json is not what its own signed rules records lead to (a key and a role added past "
+          "the gate) judges nobody: a head behind it, whose own file is sound, is refused (BASE_RULES; it merged under the "
+          "added key), and so is one that holds it; a head that holds the base and puts the file back raises no rules "
+          "reason; a base that records no rules is read as before",
+          sound.eligible and "BASE_RULES" in codes(hidden) and not hidden.due and "BASE_RULES" in codes(holds)
+          and not {c for c in codes(repaired) if "RULES" in c} and "BASE_RULES" not in codes(plain.assess()),
+          (codes(sound), codes(hidden), codes(holds), repaired.reasons, codes(plain.assess())))
     check("RC9 a head whose rules in force are not the base's nor their successor (the base's version gone): refused "
           "(RULES_CHAIN)", "RULES_CHAIN" in rcodes(gap), codes(gap))
 

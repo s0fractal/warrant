@@ -6,6 +6,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A `.warrant/v3.json` nobody signed for decides nothing.** When the base's file is not what its own signed `rules@1` records lead
+  to (a key added with no version, an old file back after a key was rotated), the merge gate and `warrant review due` refuse every
+  pull request (`BASE_RULES`) but the one that repairs it, and `warrant roadmap due` refuses the checkout (`RULES`). Before, a branch
+  older than such a change could merge under the key it added. A store that records no rules is read under its file, as ever.
+- **`tools/check_pr.py` reads Git's paths as they are.** A changed file whose name is not plain ASCII was listed quoted, so no check
+  knew it and the preflight passed (Codex 1e41bb80).
 - **`warrant roadmap due --json`** gives each version's `state`. The review waker tells its reviewer when a version puts its duty off
   (`released`, `withdrawn`): what is judged then is its reasons and its condition for taking the work up again, not whether it is done.
 - **`warrant roadmap reconcile` lists a fork until it is decided.** An obligation that cited a goal before two versions of it parted

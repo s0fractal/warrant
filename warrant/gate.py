@@ -60,6 +60,7 @@ import unicodedata
 from pathlib import PurePosixPath
 
 from . import engine as E
+from . import graph as G
 from . import jcs as C
 from . import shapes as S
 from .store import Snapshot, _line_id
@@ -822,6 +823,16 @@ def reverted_rules(root, commit, also=()):
     return frozenset(out)
 
 
+def rules_at(root, commit, also=()):
+    """warrant.graph.rules of the store and the file at `commit`: whether .warrant/v3.json there is what the store's own signed
+    rules@1 records lead to, read under no rules but theirs. {"state": "OTHER"} for a file that cannot be read."""
+    try:
+        doc = C.parse(files_at(root, commit, [RULES_FILE])[RULES_FILE])
+    except (KeyError, ValueError):
+        return {"state": "OTHER", "why": f"{RULES_FILE} cannot be read as canonical JSON"}
+    return G.rules(store_at(root, commit)[0], doc, void=reverted_rules(root, commit, also))
+
+
 def _genesis(root, b, head, rep, now, why):
     """[(code, detail)] of a head that brings the first rules@1 version to a base that records none: it must record the
     base's file, and the head's file must be the base's, canonically: the genesis records the rules and changes none."""
@@ -843,8 +854,13 @@ def rules_reasons(root, b, head, rep, revert=()):
     replace, so N+1 never admits itself) must be the head's .warrant/v3.json, canonically, and be the base's version or
     the one that succeeds it. A change of bytes that changes no canonical byte (spacing, key order) needs no version."""
     if not hasattr(b, "_rules"):                    # once per base: every pull request is judged against it
+        b._unled = rules_at(root, b.commit)["why"]
         b._void = reverted_rules(root, b.commit)
         b._rules = rules_in_force(assess_snapshot(b, store_at(root, b.commit)[0]), b._void)
+    if b._unled and not (is_ancestor(root, b.commit, head) and rules_at(root, head, revert)["state"] == "CURRENT"):
+        # whoever put the file there gave the keys and roles this head would be judged by (G16)
+        return [("BASE_RULES", f"nothing is judged under the base's {RULES_FILE}: {b._unled}. A head that holds the base and "
+                 "brings the file and its records together again can be")]
     _, before, why = b._rules
     if why:
         return [why]
