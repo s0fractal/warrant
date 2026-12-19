@@ -1213,7 +1213,7 @@ MUTANTS = [
     ("T132", DR, '        head = "impact: 0 affected"', '        head = "impact: 0 stale claim(s)"', TOOLS, ["DR18"]),
     ("T133", DR, [('    gate(rep, root, head)\n    # no history read', '    gate(rep, root)\n    # no history read'),
                   ('    now = drift(rep, root, head, since=False)', '    now = drift(rep, root, since=False)')], None, TOOLS, ["DR24"]),
-    ("T110", DR, "    done = pinned(rep)\n", "    done = pinned(rep)\n    if (Path(root) / '.warrant' / 'claims.json').is_file():\n        C.harness(root)\n", TOOLS, ["DR5"]),
+    ("T110", DR, "    done = pinned(rep)\n    if not done:\n", "    done = pinned(rep)\n    if (Path(root) / '.warrant' / 'claims.json').is_file():\n        C.harness(root)\n    if not done:\n", TOOLS, ["DR5"]),
     ("T111", "warrant/claims.py", "        starts.update(known.get(m, [])[:2])", "        pass", TOOLS, ["DR1"]),
     ("T114", "warrant/claims.py", "    while (base / chain[-1]).is_symlink():", "    while False:", TOOLS, ["DR11"]),
     ("T115", "warrant/claims.py", "        ok = held(b, ran, killed) and files is not None", "        ok = held(b, ran, killed)", TOOLS, ["DR12"]),
