@@ -2137,6 +2137,39 @@ def rules_cases():
           sound.eligible and "BASE_RULES" in codes(hidden) and not hidden.due and "BASE_RULES" in codes(holds)
           and not {c for c in codes(repaired) if "RULES" in c} and "BASE_RULES" not in codes(plain.assess()),
           (codes(sound), codes(hidden), codes(holds), repaired.reasons, codes(plain.assess())))
+    old = {}
+
+    def rotated(p):                             # eve's key changed, by a version of the rules, before the base
+        genesis(p)
+        old["file"] = (p.r.dot / "v3.json").read_bytes()
+        p.r.trust["keys"]["eve"] = [K.Key.from_seed_hex("ab" * 32).public]
+        p.r.write_config()
+        p.r.put("bob", "entity", dict(doc_of(p.r), state="in force"), RULES, lineage=p.g)
+    turned = PR(before_base=rotated, accept=False)
+
+    def listed():
+        """`warrant review due` over this one pull request: [(number, whether it is due)], and the reasons it is not."""
+        head = git(turned.r.root, "rev-parse", "feature")
+
+        class One:
+            tip = staticmethod(lambda _base: turned.base)
+            pulls = staticmethod(lambda _base: [dict(turned.assess(head=head).pr)])
+            checks = staticmethod(green)
+        out = io.StringIO()
+        with mock.patch.object(GT, "fetch", lambda *_a, **_k: head), contextlib.redirect_stdout(out):
+            GT.cmd_due(turned.r.root, turned.base, True, gh=One)
+        got = json.loads(out.getvalue())
+        return [x.get("pr") for x in got["due"]], json.dumps(got["not_due"])
+    before = listed()
+    git(turned.r.root, "checkout", "-q", "master")
+    (turned.r.dot / "v3.json").write_bytes(old["file"])
+    turned.base = turned.r.commit("the old key put back past the gate")
+    git(turned.r.root, "checkout", "-q", "feature")
+    after = listed()
+    check("RC35 after a key was rotated, a base whose file holds the old key again judges nobody: the gate refuses a pull "
+          "request (BASE_RULES) and `warrant review due`, which listed it before, lists it no more and says why",
+          len(before[0]) == 1 and after[0] == [] and "BASE_RULES" in after[1] and "BASE_RULES" in codes(turned.assess()),
+          (before, after))
     check("RC9 a head whose rules in force are not the base's nor their successor (the base's version gone): refused "
           "(RULES_CHAIN)", "RULES_CHAIN" in rcodes(gap), codes(gap))
 
