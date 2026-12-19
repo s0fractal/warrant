@@ -1561,6 +1561,28 @@ def browser_pins_cases():
           and d1.get(L) == "CHANGED" and py1[L] == js1.get(L) == "STALE",
           (d0.get(L), py0.get(L), js0.get(L), off0.get(L), d1.get(L), py1.get(L), js1.get(L)))
 
+    # (h) a guard of two, each acceptance on a file of its own (Codex 4eecd99e)
+    both = dict(ROLES, **{"roadmap/acceptor": ["bob", "carol"]})
+    r = Repo(roles=both, git_init=True)
+    for p in ("a.txt", "b.txt"):
+        (r.root / p).write_text("old\n")
+    x = r.commit("two files")
+    L = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "a question"})
+    met = r.entity("alice", "goal@1", {"state": "met", "key": "G1", "text": "a question", "established": ["held"]}, lineage=L,
+                   guard={"roles": ["roadmap/acceptor"], "quorum": 2, "match": {"verdict": "accept"}, "requires": []})
+    for actor, p in (("bob", "a.txt"), ("carol", "b.txt")):
+        r.attest(actor, met, commit=x, files={p: wgit(r.root, "rev-parse", f"{x}:{p}")})
+    r.commit("both accept")
+    two = [(_gate(r.root)[0][L], _read_served(r.root, "--pins")[0].get(L))]
+    (r.root / "b.txt").write_text("changed\n")
+    r.commit("carol's file changes")
+    two.append((_gate(r.root)[0][L], _read_served(r.root, "--pins")[0].get(L)))
+    half = [_read_served(r.root, "--pins", failing=p)[0].get(L) for p in ("a.txt", "b.txt")]
+    check("J11 a guard of two whose acceptances name a file each: ELIGIBLE in the reader as in the gate while both hold, "
+          "STALE in both once one file changes; with the changed file not fetched the reader says so and does not guess, with the "
+          "other one not fetched the change decides", two == [("ELIGIBLE", "ELIGIBLE"), ("STALE", "STALE")]
+          and half == ["STALE", "PINS_NOT_CHECKED"], (two, half))
+
     # (b) a file changed after acceptance
     with quiet:
         r, L = TT.drift_repo()

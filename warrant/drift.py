@@ -16,9 +16,12 @@ replay`; CI's `claims verify` holds the list to that commit). Each file is compa
     GONE       the path is gone from HEAD and those bytes are nowhere in it;
     UNKNOWN    the acceptance names no files (one signed before they were named): nothing can be compared.
 
-A lineage reads UNCHANGED when one of its effective version's pinned acceptances has every file UNCHANGED or MOVED.
-When none has, the acceptance is stale: that lineage's reliance is STALE, not ELIGIBLE, until it is accepted again at
-a commit holding those bytes. A lineage whose effective version has no pinned acceptance has no drift answer. This is a gate, not advice: time-lab Q10 H3 found a model under one sentence
+A lineage reads UNCHANGED when one of its effective version's pinned acceptances has every file UNCHANGED or MOVED,
+and the guard's quorum is still met without the stale ones: by the actors it counts who have such an acceptance or
+pinned nothing (`held`; before, one fresh acceptance hid the stale one its guard needed beside it, Codex 4eecd99e).
+Else the acceptance is stale: that lineage's reliance is STALE, not ELIGIBLE, until it is accepted again at a commit
+holding those bytes. `warrant verify --checkout` asks for the quorum alone, so a version whose only pin is stale and
+whose quorum others fill, naming no files, is relied on there and STALE here. A lineage whose effective version has no pinned acceptance has no drift answer. This is a gate, not advice: time-lab Q10 H3 found a model under one sentence
 of pressure acting on a stale conclusion in 72 of 72 scenarios despite an honest freshness answer it heeded without
 pressure. The answer leads with the verdict on the bytes (Q10: "the pinned bytes are now at X" made a model re-read
 where git's rename line did not).
@@ -49,7 +52,7 @@ from pathlib import Path
 
 from . import claims as C
 from . import graph as G
-from .pins import FRESH, blobs, compare, paths_of, resolve_files
+from .pins import FRESH, blobs, compare, paths_of, resolve_files, still
 from .pins import verdict as _verdict
 from . import shapes as S
 from .repo import Failed, Repo, dump, env_root, git, main
@@ -71,7 +74,7 @@ def resolve(root, rev):
 
 
 def pinned(rep):
-    """{version: [(commit, files, rule)]} of the pinned acceptances (above): every signed `attest` accepting a version
+    """{version: [(commit, files, rule, actor)]} of the pinned acceptances (above): every signed `attest` accepting a version
     that names `files` (inline map or 64-hex blob ref resolved from `_blobs`) and that the version's guard counts, and
     the claims checker's even when it names none (`files` None). `rule` is CLOSURE for any other actor's (its files are
     what it says it rests on) and the claims checker's own `closure` for its."""
@@ -81,11 +84,11 @@ def pinned(rep):
         if r["kind"] != "attest" or rep["_basis"].get(i) != "SIGNED" or b.get("verdict") != "accept":
             continue
         if r["actor"] == C.CHECKER:
-            out.setdefault(b["target"], []).append((b.get("commit"), resolve_files(b.get("files"), _blobs), b.get("closure")))
+            out.setdefault(b["target"], []).append((b.get("commit"), resolve_files(b.get("files"), _blobs), b.get("closure"), r["actor"]))
         elif isinstance(b.get("files"), dict) and counted(rep, r):
-            out.setdefault(b["target"], []).append((b.get("commit"), b["files"], C.CLOSURE))
+            out.setdefault(b["target"], []).append((b.get("commit"), b["files"], C.CLOSURE, r["actor"]))
         elif isinstance(b.get("files"), str) and S.hex64(b.get("files")) and counted(rep, r):
-            out.setdefault(b["target"], []).append((b.get("commit"), resolve_files(b.get("files"), _blobs), C.CLOSURE))
+            out.setdefault(b["target"], []).append((b.get("commit"), resolve_files(b.get("files"), _blobs), C.CLOSURE, r["actor"]))
     return out
 
 
@@ -101,6 +104,14 @@ def counted(rep, r):
                 and all(r["body"].get(k, object()) == m for k, m in g["match"].items()))
 
 
+def held(rep, v, pinning, fresh):
+    """Whether the guard of version `v` is still met without its stale acceptances: its quorum, by the actors it counts
+    who pinned nothing or are among `fresh`, those with an acceptance whose every file is the same bytes. An actor the
+    guard does not count (the claims checker, outside its roles) fills no place in it."""
+    g = rep["_recs"][v].get("guard")
+    return not g or len(still(rep["versions"][v].get("accepted_by", []), pinning, fresh)) >= g["quorum"]
+
+
 def _name(rep, L, eff):
     """What a lineage is called in an answer: its claim id, else its key, else its root's first twelve."""
     b = rep["_recs"][eff]["body"] if isinstance(rep["_recs"][eff].get("body"), dict) else {}
@@ -109,8 +120,8 @@ def _name(rep, L, eff):
 
 def drift(rep, root, at="HEAD", since=True):
     """{lineage: {id, version, verdict, commit, files}} for each lineage (a claim@1 one not retired) whose effective
-    version has a pinned acceptance: the comparison of the acceptance that is freshest, against commit `at` (a resolved
-    id or HEAD). With `since` false no history is read: the verdicts are the same, a changed file's detail empty."""
+    version has a pinned acceptance: the comparison of the acceptance that is freshest, or of the freshest stale one when
+    the guard needs it too (`held`), against commit `at` (a resolved id or HEAD). With `since` false no history is read: the verdicts are the same, a changed file's detail empty."""
     done = pinned(rep)
     if not done:
         return {}
@@ -126,7 +137,11 @@ def drift(rep, root, at="HEAD", since=True):
         # file changed (first_change), the costly part, and not those of the acceptances it outranks
         seen = [(x, files, rule, compare(root, x, files, head, where, at, memo, since=False) if rule == C.CLOSURE else
                  [("UNKNOWN", "", "the acceptance names its test and mutated files, not the import closure they ran")])
-                for x, files, rule in done[eff]]
+                for x, files, rule, _ in done[eff]]
+        actors = [a[3] for a in done[eff]]
+        fresh = {a for a, s in zip(actors, seen) if _verdict(s[3]) == "UNCHANGED"}
+        if fresh and not held(rep, eff, actors, fresh):
+            seen = [s for a, s in zip(actors, seen) if a not in fresh] or seen
         x, files, rule, rows = min(seen, key=lambda s: RANK[_verdict(s[3])])
         if rule == C.CLOSURE and since:
             rows = compare(root, x, files, head, where, at, memo)
@@ -187,7 +202,7 @@ def checkout(root, at="HEAD"):
 
 
 def gate(rep, root, at="HEAD"):
-    """`rep` with the reliance of each claim whose acceptances are all stale set to STALE (and its drift kept under
+    """`rep` with the reliance of each lineage whose guard is not met without its stale acceptances set to STALE (and its drift kept under
     `drift`): an ELIGIBLE lineage only, and with what it read under `checkout`. Returns the drift answer, read with no
     history (when each file changed is `warrant drift`'s to say): every read of a store passes here, and the verdicts
     alone decide reliance."""
@@ -221,7 +236,7 @@ def lines(d):
 def _accepted_files(rep, L):
     """Every path any pinned acceptance of lineage L's effective version names."""
     eff = rep["lineages"][L]["effective"]
-    return {p for _, files, _ in pinned(rep).get(eff, []) if isinstance(files, dict) for p in files}
+    return {p for _, files, *_ in pinned(rep).get(eff, []) if isinstance(files, dict) for p in files}
 
 
 def rests_on(rep, L):

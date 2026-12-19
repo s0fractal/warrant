@@ -33,7 +33,8 @@
 // Unless it is asked to compare (`--pins`, comparePins): the address of a repository's store is the root of a tree
 // too, so each file a claims checker's acceptance names, {path: git blob}, can be fetched at that path and hashed as
 // Git hashes a blob. The freshness gate's rule (warrant/drift.py drift, gate) then decides each claim it covers:
-// ELIGIBLE when one acceptance's every file holds its bytes, STALE when none does, and PINS_NOT_CHECKED when a file
+// ELIGIBLE when one acceptance's every file holds its bytes and the guard's quorum holds without the stale ones,
+// STALE when not, and PINS_NOT_CHECKED when a file
 // that could decide it was not fetched. What the gate reads and HTTP does not, the reader does not guess: a file moved
 // with its bytes (the gate lists the whole tree) and a symlink's entry read STALE here, where the gate says ELIGIBLE.
 //
@@ -481,7 +482,7 @@ function acceptances(r) {
     const files = resolveFiles(rec.body.files, blobs);
     if (!own && !((isMap(files) || (typeof rec.body.files === "string" && hex64(rec.body.files))) && counted(r, rec))) continue;
     if (!out.has(rec.body.target)) out.set(rec.body.target, []);
-    out.get(rec.body.target).push({ id, commit: rec.body.commit ?? null, files, closure: own ? rec.body.closure : CLOSURE });
+    out.get(rec.body.target).push({ id, actor: rec.actor, commit: rec.body.commit ?? null, files, closure: own ? rec.body.closure : CLOSURE });
   }
   return out;
 }
@@ -546,6 +547,13 @@ function judged(rows) {
   return rows.every((x) => x[1] === "UNCHANGED" || x[1] === "NOT_FETCHED") ? "NOT_COMPARED" : STALE;
 }
 
+// warrant/drift.py held, and one fresh acceptance at least: the guard's quorum met by the actors it counts who pinned
+// nothing or are among `fresh`.
+function held(r, v, pinning, fresh) {
+  const g = r.recs.get(v)?.guard, accepted = r.rep.versions?.[v]?.accepted_by || [];
+  return fresh.size > 0 && (!g || new Set(accepted.filter((a) => !pinning.includes(a) || fresh.has(a))).size >= g.quorum);
+}
+
 // Compare the pins of every claim the gate covers with the tree at `base`, the store's own address: sets r.compared.
 // Each distinct path is fetched once, 16 at a time. A transport that fails refuses no read here and answers nothing:
 // the claims it could decide read PINS_NOT_CHECKED and the failure is named (summary().pins.refused). No
@@ -584,10 +592,13 @@ export async function comparePins(r, base, { fetcher = globalThis.fetch, digest 
         : "the acceptance names its test and mutated files, not the import closure they ran";
       const rows = why ? [["", "UNKNOWN", why]] : Object.keys(a.files).sort(utf16).map((p) => row(p, a.files[p], got.get(p)));
       out.compared += rows.filter((x) => x[1] === "UNCHANGED" || x[1] === "CHANGED").length;
-      return { attest: a.id, commit: a.commit, verdict: judged(rows), files: rows.map(([path, verdict, detail]) => ({ path, verdict, detail })) };
+      return { attest: a.id, actor: a.actor, commit: a.commit, verdict: judged(rows), files: rows.map(([path, verdict, detail]) => ({ path, verdict, detail })) };
     });
-    // drift: fresh when ANY acceptance is; else not compared when one could still be; else stale
-    const verdict = seen.some((s) => s.verdict === "UNCHANGED") ? "UNCHANGED" : seen.some((s) => s.verdict === "NOT_COMPARED") ? "NOT_COMPARED" : STALE;
+    // drift: fresh when an acceptance is and the guard's quorum holds without the stale ones; not compared when the
+    // files that were not fetched could still make it so; else stale
+    const actors = done.get(eff).map((a) => a.actor);
+    const holds = (...words) => held(r, eff, actors, new Set(actors.filter((_, i) => words.includes(seen[i].verdict))));
+    const verdict = holds("UNCHANGED") ? "UNCHANGED" : holds("UNCHANGED", "NOT_COMPARED") ? "NOT_COMPARED" : STALE;
     out.lineages.set(lroot, { verdict, acceptances: seen });
   }
   out.refused.sort(utf16);
@@ -1955,7 +1966,8 @@ function driftCard(r, root) {
   const c = r.compared?.lineages.get(root);
   if (!c || c.verdict === "NOT_COMPARED") return none(shown(r, root) === PINS_NOT_CHECKED ? PINS_NOT_CHECKED : "UNPINNED");
   if (c.verdict === "UNCHANGED") return none("UNCHANGED");
-  const read = c.acceptances.find((a) => a.files.some((f) => f.verdict !== "UNKNOWN"));
+  const fresh = new Set(c.acceptances.filter((a) => a.verdict === "UNCHANGED").map((a) => a.actor));
+  const read = c.acceptances.find((a) => !fresh.has(a.actor) && a.files.some((f) => f.verdict !== "UNKNOWN"));
   return { ...none(read ? "CHANGED" : "UNKNOWN"),
            changed_files: [...new Set((read?.files ?? []).filter((f) => ["CHANGED", "ABSENT"].includes(f.verdict)).map((f) => f.path))].sort(cmp) };
 }
