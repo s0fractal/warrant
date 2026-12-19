@@ -4898,7 +4898,7 @@ def files_blob_cases():
           and verified_ok == 2
           and lead_acc in RP.Repo(r.root).report()["_recs"]
           and inline_acc in RP.Repo(r.root).report()["_recs"]
-          and any(f == resolved_map for _, f, _ in pinned_map.get(g_met, []))
+          and any(f == resolved_map for _, f, *_ in pinned_map.get(g_met, []))
           and missing_failed
           and d_stale_1.get("verdict") == "CHANGED" == d_stale_2.get("verdict") == d_goal_stale.get("verdict")
           and rel_stale_1 == D.STALE == rel_stale_2 == rel_goal_stale,

@@ -1018,7 +1018,7 @@ def main():
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
     if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
-        return run_sections([vectors_check_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases])
+        return run_sections([vectors_check_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -2783,6 +2783,12 @@ def browser_envelope_cases():
     ids["two of one family"] = work("two of one family", "bob", "dave")
     ids["pinned"] = work("pinned", "bob", files={"lib.py": blob("lib.py")}, **pins)
     ids["pin changed"] = work("pin changed", "bob", files={"lib.py": blob("lib.py"), "gone.py": blob("gone.py")}, **pins)
+    for n, (one, two) in enumerate((("lib.py", "gone.py"), ("gone.py", "lib.py")) * 2):      # the fresh one read first, and second
+        half = ids[f"half a quorum {n}"] = f.entity(
+            "alice", "obligation@1", {"state": "done", "statement": f"two asked, one stale {n}", "serves": []},
+            guard={"roles": ["roadmap/acceptor"], "quorum": 2, "match": {"verdict": "accept"}, "requires": []})
+        for who, p in (("bob", one), ("dave", two)):
+            f.attest(who, half, files={p: blob(p)}, **pins)
     root = f.entity("alice", "obligation@1", {"state": "open", "statement": "a ring", "serves": []})
     ring = f.entity("alice", "obligation@1", {"state": "open", "statement": "half", "serves": []}, refs=[root])
     ids["a cycle"] = f.entity("alice", "obligation@1", {"state": "open", "statement": "the ring closed", "serves": []}, lineage=root, refs=[ring])
