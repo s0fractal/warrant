@@ -13,8 +13,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   `RELY ON RECORDS` only when some could not be fetched. "NOT grounded" says whether something does not stand or was not compared.
 - **An answer says what it was given without.** In a clone that lacks a declared source's branch (`git clone --depth` takes one branch),
   a claim whose acceptance is only there read `PENDING` in `warrant show` and `warrant envelope`, and an objection only there was not
-  mentioned. Both now name the source not read and the `git fetch` that brings it, as `warrant status` does (`sources_not_read` in
-  their JSON).
+  mentioned. Both now name the source not read and the `git fetch` that brings it, as `warrant status` does, and so do the agent's
+  workspace, context and envelope (`sources_not_read`).
 - **`.warrant/README.md`: whoever opens the directory finds the command.** `warrant init` writes it when there is none (not with
   `--no-entry`), and the package's summary and `warrant --help` name `warrant-agent rely` too. Cold agents who installed the package
   searched `records.jsonl` for the id, found the records that mention it and took one of them for the answer (experiments/cold-claim). They also tried the

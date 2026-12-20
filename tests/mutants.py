@@ -624,6 +624,7 @@ MUTANTS = [
     ("T191", "warrant/entry.py", '    if f.exists() or f.is_symlink():\n        return []\n', '', TOOLS, ["IN1"]),
     ("SRU1", "warrant/sources.py", '            for x in info if x.get("why") or not x["commit"]]', '            for x in info if x.get("why")]', TOOLS, ["SR13"]),
     ("SRU2", "warrant/sources.py", '    return f"git fetch origin +{ref}:{to}"', '    return f"git fetch origin {ref}"', TOOLS, ["SR13"]),
+    ("SRU4", "warrant_agent/api.py", '                missed = SRC.unread(read)', '                missed = []', TOOLS, ["SR13"]),
     ("SRU3", "warrant/cli.py", 'else EV.render_envelope(x) + _unread_text(x))', 'else EV.render_envelope(x))', TOOLS, ["SR13"]),
     ("IN05", "warrant/entry.py", '    if f.is_symlink() or f.exists():\n        return []\n    name =', '    name =', TOOLS, ["IN5"]),
     ("IN06", "warrant/entry.py", 'if "/" in name else "ADDRESS"', 'if name else "ADDRESS"', TOOLS, ["IN5"]),

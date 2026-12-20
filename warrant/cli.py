@@ -231,8 +231,8 @@ def show(a):
     out["challenges"] = [{"id": c, "actor": view.recs[c]["actor"], "counted": x["counted"],
                           "statement": str((view.recs[c].get("body") or {}).get("statement", ""))[:200]}
                          for c, x in sorted(rep["challenges"].items()) if x["target"] == i and c in view.recs]
-    out["envelope"] = EV.envelope_of(rep, i, view.recs, profile, root_dir, view.basis)
-    return dict(out, sources_not_read=SRC.unread(read))
+    out["envelope"] = dict(EV.envelope_of(rep, i, view.recs, profile, root_dir, view.basis), sources_not_read=SRC.unread(read))
+    return out
 
 
 def _action_rule(a):
@@ -302,13 +302,13 @@ def show_text(x):
         rows.append(f"  grounded: {'yes' if x['grounded'] else 'no: it, or something it rests on, is not yet effective and ELIGIBLE'}")
     for c in x["challenges"]:
         rows.append(f"  challenged by {c['actor']} ({'counted' if c['counted'] else 'not counted here'}): {c['statement']}")
-    return "\n".join(rows) + "\n" + _unread_text(x)
+    return "\n".join(rows) + "\n" + _unread_text(x["envelope"])
 
 
 def _unread_text(x):
     """What `show` and `envelope` were answered without: PENDING may be an acceptance, ELIGIBLE an objection, only there
     (experiments/cold-claim: a shallow clone lacks the checker's branch, and its claims read PENDING with no word of it)."""
-    return "".join(f"  answered without the records of the source {s['name']}, which may accept it or object: {s['why']}\n"
+    return "".join(f"  answered without the records of a declared source, which may accept it or object: {s}\n"
                    for s in x["sources_not_read"])
 
 

@@ -77,12 +77,16 @@ def _closed(req, required, optional=()):
 
 def _assess(ws, snap=None):
     trust, profile = ws.receiver()
+    missed = list(getattr(ws, "sources_not_read", ()))       # a remote store names those itself (remote.py)
     try:
         if snap is None:            # a repository's store with the sources its v3.json and store@1 records name beside it
             snap = ws.open().snapshot()
             if ws.repo is not None:
-                snap, _ = SRC.with_sources(ws.repo, snap, SRC.config_doc(ws.repo), trust=trust, profile=profile)
-        return snap, E.View(snap, trust, profile), trust, profile
+                snap, read = SRC.with_sources(ws.repo, snap, SRC.config_doc(ws.repo), trust=trust, profile=profile)
+                missed = SRC.unread(read)
+        view = E.View(snap, trust, profile)
+        view.sources_not_read = missed
+        return snap, view, trust, profile
     except Refused as e:
         raise AgentError("RESOURCE_LIMIT" if "limit" in str(e) else "REFUSED", str(e)) from None
     except R.Invalid as e:
@@ -152,7 +156,8 @@ def workspace(cfg, req):
         out.append({"workspace": n, "signer": ws.signer[0] if ws.signer else None,
                     "operations": sorted(set(ws.operations) | {"workspace", "explain"}),
                     "roles": sorted(r for r, a in profile["roles"].items() if ws.signer and ws.signer[0] in a),
-                    "schemas": rep["schemas"], "lineages": dict(sorted(counts.items())), **_header(rep)})
+                    "schemas": rep["schemas"], "lineages": dict(sorted(counts.items())),
+                    "sources_not_read": view.sources_not_read, **_header(rep)})
     gate = getattr(cfg, "gate", None)
     return {"workspaces": out, "actions": GT.rules(gate)[0] if gate else None}
 
@@ -186,7 +191,8 @@ def context(cfg, req):
         caps[i] = cap
     actor = req.get("actor") or (ws.signer[0] if ws.signer else None)
     need(actor is None or S.is_actor(actor), "BAD_REQUEST", "actor is an actor id")
-    out = {**_header(rep), "targets": caps, "frontier": G.frontier(rep, profile, actor, view.recs) if actor else None}
+    out = {**_header(rep), "sources_not_read": view.sources_not_read, "targets": caps,
+           "frontier": G.frontier(rep, profile, actor, view.recs) if actor else None}
     return _budget(out, ws.limits["context_bytes"])
 
 
@@ -251,7 +257,7 @@ def graph(cfg, req):
         if min_fam is not None:
             need(isinstance(min_fam, int) and not isinstance(min_fam, bool) and min_fam >= 1,
                  "BAD_REQUEST", "min_families is an integer >= 1")
-        data = EV.envelope_of(rep, i, view.recs, profile, ws.repo, view.basis, snap.blobs)
+        data = dict(EV.envelope_of(rep, i, view.recs, profile, ws.repo, view.basis, snap.blobs), sources_not_read=view.sources_not_read)
         query = {"op": op, "target": i}
         if rule is not None:
             EV.hold(data, rep, i, view.recs, operators, trust["keys"], *rule, profile, own_history(cfg, rule))

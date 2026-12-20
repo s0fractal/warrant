@@ -186,9 +186,9 @@ def fetch(ref):
 
 
 def unread(info):
-    """Of `with_sources`' rows, [{name, why}] of those whose records are not in the snapshot: what is assessed without them
+    """Of `with_sources`' rows, "name (why)" of those whose records are not in the snapshot: what is assessed without them
     may wait for an acceptance, or stand against an objection, that is only there."""
-    return [{"name": x["name"], "why": x.get("why") or f"not in this clone: `{fetch(x['ref'])}`"}
+    return [f"{x['name']} ({x.get('why') or 'not in this clone: `' + fetch(x['ref']) + '`'})"
             for x in info if x.get("why") or not x["commit"]]
 
 
