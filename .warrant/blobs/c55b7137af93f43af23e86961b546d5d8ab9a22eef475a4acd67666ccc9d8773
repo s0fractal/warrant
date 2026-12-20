@@ -1,0 +1,1 @@
+{"differs": [], "release": {"accepted": [], "history": {"blobs": 0, "of": "refs/tags/v3.0.0a12", "records": 0}, "version": "3.0.0a13"}, "verdict": "REFUSED", "why": "no release duty of 3.0.0a13 is closed and accepted, as n assesses the store (an obligation@1 or @2 closure with the ref warrant-graph==3.0.0a13)"}
