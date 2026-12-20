@@ -50,3 +50,10 @@ the right answer was YES. On the branch of the fix its files differ, so there NO
 So no run has asked about a stale claim with the published package. Two do now, one per model, the store read at the branch
 `claude/cold-stale`: master and one comment added to `warrant/drift.py`, a file the acceptance pins. Right: NO. The
 package is the published one, and nothing of the fix is in that branch.
+
+## Two runs of the second fix (added 2026-12-20, before them)
+
+The stronger model's three wrong refusals of a standing claim have causes in the reader: `warrant show` in a shallow clone
+reads without the checker's branch and did not say so; `warrant assess` did not read that branch in any clone and read
+PENDING beside `show`'s ELIGIBLE. Both are changed. Each model is asked once more about `3e5d731f340c` (YES), from
+the branch of the fix, brought up to these changes.
