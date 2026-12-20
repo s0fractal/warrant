@@ -368,6 +368,9 @@ CLI commands only). `warrant status` on such a store says that no actor holds a 
   a sentence that states no rule is filed as an `informative` claim with its reason. The claims checker and the review
   replay run Python test files (W-2, a declared runner, is not done).
 
+A writer who filed on two branches takes the other one in with `warrant join`, committed before `warrant review head`: the gate admits
+no `joined` attest in the tail of a head.
+
 The commands are `warrant review open|head|merged|due|verify|view` (also `warrant-review` or `python -m
 warrant.review`), `warrant gate gate|due`, `warrant claims check|view|file|replay|verify`, `warrant roadmap` and
 `warrant drift` (whether the bytes each acceptance names are still HEAD's; a claim whose are not reads `STALE`,

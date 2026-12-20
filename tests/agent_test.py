@@ -784,6 +784,18 @@ def work_cases():
           "NOT_PERMITTED, and records that are not one chain in order write no line",
           "ok" in stale and again.get("error") == "CHAIN_MOVED" and forged.get("error") == "NOT_PERMITTED"
           and broken.get("error") == "INVALID_RECORD" and len(repo.store.lines()) == lines, (stale, again, forged, broken))
+    top, many = E.head(repo.store.snapshot(), repo.trust, "carol")["id"], []
+    for k in range(18):                                 # carol filed on eighteen branches, all merged here: 17 loose tips
+        many.append(R.line(R.record("entity", "carol", repo.t + 10 + k, {"state": "open", "statement": f"branch {k}", "serves": []},
+                                    "obligation@1", prev=top), KEYS["carol"])[1])
+    repo.store.write_lines(repo.store.lines() + many)
+    seen = []
+    for req in ({"act": "review-head", "pr": 7}, {"act": "review-open", "pr": 8, "title": "two"}, {"act": "review-open", "pr": 9, "title": "three"}):
+        one, filed = both(**req)
+        seen.append((one.get("joined"), one.get("loose"), len(filed.get("filed") or [])))
+    check("WK6 of a chain with many branches an act takes in the oldest it can file with its own record and says how many are left, "
+          "the next act the rest; a review-head takes in none, as the gate admits no `joined` attest in a head's tail",
+          seen == [(0, 17, 1), (15, 2, 16), (2, 0, 3)], seen)
     cfg2 = Config({"agent_api": "warrant-agent/3", "workspaces": {
         "w": {"repo": str(repo.root), "signer": {"actor": "carol", "key": str(repo.seed("carol"))}},
         "gone": {"store": str(repo.home / "nowhere"), "trust": str(repo.home / "t.json"), "profile": str(repo.home / "p.json")}}})

@@ -339,9 +339,16 @@ def run(argv=None):
     _, _, name = repo.config()
     # a merge of the base after this actor filed there too forks its chain (CHAIN_FORK): its `joined` attests take
     # the loose tips in first, nothing re-signed, so the record lands on one chain (antigravity's ISM-W6, the form
-    # that keeps every record as it was signed)
+    # that keeps every record as it was signed). Not with a head: what is filed after the commit it names is its tail,
+    # where the gate admits no record of another lineage (TAIL_RECORD_UNREVIEWED), a `joined` attest no more than any
     joins = CH.join_records(repo.view(), a.actor)
-    dump({"filed": repo.file(a.actor, key, [*joins, _pr_record(repo, rep, a, name)]), "joined": len(joins)})
+    left = len(joins) if a.cmd == "head" else 0
+    if left:
+        joins = []
+        print(f"{left} branch(es) of {a.actor}'s chain are not taken in, and a head's tail may not hold their `joined` "
+              "attests. This head is filed without them. To take them in: `warrant join`, commit, then a new head",
+              file=sys.stderr)
+    dump({"filed": repo.file(a.actor, key, [*joins, _pr_record(repo, rep, a, name)]), "joined": len(joins), "loose": left})
     return 0
 
 

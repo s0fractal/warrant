@@ -1619,11 +1619,19 @@ def review_join_cases():
     r.store.write_lines(base)
     r.entity("alice", "obligation@1", {"state": "open", "statement": "the other", "serves": []})
     r.store.add_lines(one)
-    forked = len(CH.loose(rp.view(), "alice"))
-    RV.run(["--root", str(r.root), "head", "--pr", "3", "--actor", "alice", "--key", str(r.seed("alice"))])
-    check("R01c `head` after a merge that forked its signer's chain takes the loose tip in with a `joined` attest first, "
-          "re-signing nothing: the fork is closed and the head version lands on one chain",
-          forked == 1 and CH.loose(rp.view(), "alice") == [] and not CH.forks(rp.view())["open"], (forked, CH.forks(rp.view())))
+    forked, had, said, me = len(CH.loose(rp.view(), "alice")), r.store.lines(), io.StringIO(), ["--actor", "alice", "--key", str(r.seed("alice"))]
+    with contextlib.redirect_stderr(said):
+        RV.run(["--root", str(r.root), "head", "--pr", "3", *me])
+    new = [json.loads(x)["record"] for x in r.store.lines() if x not in had]
+    check("R01g `head` after a merge that forked its signer's chain files the head version alone, as the gate admits no "
+          "`joined` attest of another lineage in a head's tail, and says how to take the branch in",
+          forked == 1 and [(x["kind"], x["schema"]) for x in new] == [("entity", "pr-head@1")]
+          and len(CH.loose(rp.view(), "alice")) == 1 and said.getvalue().startswith("1 branch(es) of alice's chain")
+          and "`warrant join`, commit" in said.getvalue(), (forked, new, said.getvalue()))
+    RV.run(["--root", str(r.root), "open", "--pr", "4", "--title", "t", *me])
+    check("R01c `open` after a merge that forked its signer's chain takes the loose tip in with a `joined` attest first, "
+          "re-signing nothing: the fork is closed and the version lands on one chain",
+          CH.loose(rp.view(), "alice") == [] and not CH.forks(rp.view())["open"], CH.forks(rp.view()))
 
 
 def carried_head_case():
