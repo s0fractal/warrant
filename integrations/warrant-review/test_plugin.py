@@ -163,6 +163,38 @@ def dry_install():
           "(Codex finding 41141d15bbaf on f2a95e5)", calls)
 
 
+def waits_for_the_old_waker():
+    """install() over a launchd that still holds the old waker for three looks, and over one that never lets it go."""
+    from unittest.mock import patch
+    got = {}
+    for name, looks in (("goes", 3), ("stays", 10 ** 6)):
+        calls, left = [], [looks]
+
+        def fake(cmd, **kw):
+            cmd = [str(c) for c in cmd]
+            calls.append(" ".join(cmd[:2]) if cmd[0] == "launchctl" else cmd[0])
+            if cmd[:2] == ["launchctl", "print"]:
+                left[0] -= 1
+                return subprocess.CompletedProcess(cmd, 0 if left[0] >= 0 else 113, stdout="", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        home = Path(tempfile.mkdtemp(prefix="codex-install-wait-"))
+        with patch.object(INSTALL, "HOME", home / "waker"), patch.object(INSTALL, "PLIST", home / "LaunchAgents" / "x.plist"), \
+                patch.object(INSTALL, "head", return_value="a" * 40), patch.object(INSTALL, "marketplace"), \
+                patch.object(INSTALL, "config_without_server"), patch.object(INSTALL, "package"), \
+                patch.object(INSTALL, "repositories"), patch.object(INSTALL.time, "sleep"), \
+                patch.object(INSTALL.subprocess, "run", side_effect=fake):
+            try:
+                INSTALL.install(False)
+                end = "installed"
+            except SystemExit as e:
+                end = str(e)
+        got[name] = ([c for c in calls if c.startswith("launchctl")], end)
+    looks = ["launchctl print"]
+    check("C16", got["goes"] == (["launchctl bootout", *looks * 4, "launchctl bootstrap"], "installed")
+          and "launchctl bootstrap" not in got["stays"][0] and "launchctl bootstrap gui/" in got["stays"][1],
+          "install starts the new waker only once launchd has let the old one go, and says the command when it does not", got)
+
+
 def fixture_mirror():
     """A Waker over a scratch home whose mirror is a bare repository with two commits (heads to wake for)."""
     base = Path(tempfile.mkdtemp(prefix="codex-waker-"))
@@ -901,6 +933,7 @@ if __name__ == "__main__":
     launcher()
     config_edit()
     dry_install()
+    waits_for_the_old_waker()
     wakes()
     mcp_call()
     store_rules()
