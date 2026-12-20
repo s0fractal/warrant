@@ -480,7 +480,7 @@ function acceptances(r) {
     if (rec.kind !== "attest" || basis.get(id) !== "SIGNED" || !isMap(rec.body) || rec.body.verdict !== "accept") continue;
     const own = rec.actor === CHECKER;
     const files = resolveFiles(rec.body.files, blobs);
-    if (!own && !((isMap(files) || (typeof rec.body.files === "string" && hex64(rec.body.files))) && counted(r, rec))) continue;
+    if (!own && !((rec.body.files ?? null) !== null && counted(r, rec))) continue;
     if (!out.has(rec.body.target)) out.set(rec.body.target, []);
     out.get(rec.body.target).push({ id, actor: rec.actor, commit: rec.body.commit ?? null, files, closure: own ? rec.body.closure : CLOSURE });
   }

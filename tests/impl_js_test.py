@@ -1018,7 +1018,7 @@ def main():
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
     if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
-        return run_sections([vectors_check_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases])
+        return run_sections([vectors_check_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, readers_agree_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -1026,6 +1026,7 @@ def main():
     browser_reader_cases()
     browser_sources_cases()
     browser_pins_cases()
+    readers_agree_cases()
     browser_files_blob_cases()
     browser_others_cases()
     browser_changes_cases()
@@ -1470,6 +1471,101 @@ def _gate(root):
     rep = RP.Repo(root).report()
     d = D.gate(rep, root)
     return {L: x["reliance"] for L, x in rep["lineages"].items()}, {L: x["verdict"] for L, x in d.items()}
+
+
+def random_acceptances(seed, n):
+    """(repository, {lineage: its version's acceptances}) of `n` lineages made from `seed`: goals and claims under guards of
+    one to three, acceptances by actors the guard counts and does not, the claims checker among them or not, naming files
+    inline, by a blob, in no readable form or not at all; then half of the files change and one may go."""
+    import tools_test as TT
+    from warrant import claims as CL
+    from world import git as wgit
+    rnd = random.Random(seed)
+    pick = rnd.choice
+    r = TT.checker_repo()
+    people = ["bob", "carol", "dave"]
+    r.profile["roles"]["roadmap/acceptor"] = people
+    r.profile["roles"]["claim/verifier"] = pick([["carol"], ["carol", CL.CHECKER], [CL.CHECKER], ["bob", "carol"]])
+    r.write_config()
+    (r.root / "d").mkdir()
+    names = [f"d/f{i}.txt" for i in range(8)]
+    for p in names:
+        (r.root / p).write_text(f"old {p}\n")
+    x = r.commit("files")
+    oid = {p: wgit(r.root, "rev-parse", f"{x}:{p}") for p in names}
+    odd = [[], {}, "nope", 7, True, "", {names[0]: 5}, {names[0]: None}, {names[0]: "zz"}, {"": oid[names[0]]}, {"../x": oid[names[0]]},
+           {"d//f0.txt": oid[names[0]]}, {"d/none.txt": "a" * 40}, {names[1]: oid[names[1]].upper()}]
+
+    def files():
+        if rnd.random() < .15:
+            return pick(odd)
+        m = {p: oid[p] for p in rnd.sample(names, pick([1, 1, 2, 3]))}
+        return r.store.put_blob(C.canon(m)) if rnd.random() < .2 else m
+    made = {}
+    for i in range(n):
+        if rnd.random() < .6:
+            L = r.entity("alice", "goal@1", {"state": "open", "key": f"K{i}", "text": "q"})
+            guard = {"roles": ["roadmap/acceptor"], "quorum": pick([1, 1, 2, 3]), "requires": [],
+                     "match": pick([{"verdict": "accept"}, {"verdict": "accept"}, {"verdict": "accept", "ok": True}])}
+            v = r.entity("alice", "goal@1", {"state": "met", "key": f"K{i}", "text": "q", "established": ["e"]}, lineage=L, guard=guard)
+        else:
+            L = v = TT.claim(r, id=f"V3-{i}-1")
+        made[L] = []
+        for _ in range(pick([0, 1, 1, 2, 2, 3, 4, 5])):
+            who = pick(people + [CL.CHECKER, "eve"])
+            b = {"target": v, "verdict": pick(["accept"] * 9 + ["reject"])}
+            if rnd.random() < .7:
+                b.update(files=files(), commit=pick([x] * 6 + ["ab" * 20, "HEAD"]))
+            if rnd.random() < .3:
+                b["ok"] = True
+            if rnd.random() < (.8 if who == CL.CHECKER else .2):
+                b["closure"] = pick([CL.CLOSURE] * 5 + ["old"])
+            TT.put_as(r, who, b, [v]) if who == CL.CHECKER else r.put(who, "attest", b, refs=[v])
+            made[L].append((who, b))
+    for p in names[::2]:
+        (r.root / p).write_text("new\n")
+    if rnd.random() < .5:
+        (r.root / names[1]).unlink()
+    r.commit("some files change")
+    return r, made
+
+
+def readers_agree_cases():
+    """The five readers of what an acceptance's files are worth, on stores no one chose: each rule of them was once
+    changed in one reader and not in another (Codex a9aa65e7, eb81cfd8, a41c55aa, 4eecd99e, 3e1efe67)."""
+    from warrant import drift as D
+    from warrant import pins as P
+    from warrant import repo as RP
+    from warrant import verify as VF
+    other, seen = [], set()
+    for seed in range(6):
+        with contextlib.redirect_stdout(io.StringIO()):
+            r, made = random_acceptances(seed, 40)
+        rep = RP.Repo(r.root).report()
+        eff = {L: x["effective"] for L, x in rep["lineages"].items()}
+        rows = lambda x: {L: y["reliance"] for L, y in x["lineages"].items()}  # noqa: E731
+        far, alone = copy.deepcopy(rep), copy.deepcopy(rep)
+        tree = P.blobs(r.root, "HEAD")
+        D.served(far, {p: tree.get(p) for p in D.pins_of(far, list(eff.values()))[0]})
+        D.not_checked(alone)
+        blobs = {p.name: base64.b64encode(p.read_bytes()).decode() for p in (r.dot / "blobs").glob("*")}
+        raw = json.dumps({"warrant": VF.PACKAGE, "roots": sorted({eff[L] for L in made if eff[L]}), "blobs": blobs,
+                          "lines": [b.decode().strip() for b in r.store.snapshot().raw]}).encode()
+
+        def package(checkout):
+            got = VF.verify(raw, r.trust, r.profile, checkout=checkout)["roots"]
+            return {L: got[eff[L]]["lineage"]["reliance"] for L in made if eff[L]}
+        beside = {"gate": _gate(r.root)[0], "served": rows(far), "js": _read_served(r.root, "--pins")[0], "verify": package(VF.read_checkout(r.root))}
+        without = {"not_checked": rows(alone), "js": _read_served(r.root)[0], "verify": package(None)}
+        for L in (x for x in made if eff[x]):
+            for group in (beside, without):
+                said = {k: x.get(L) for k, x in group.items()}
+                seen |= set(said.values())
+                if len(set(said.values())) > 1:
+                    other.append((seed, said, made[L]))
+    check("J41 the gate beside a checkout, rely's rule at an address, the browser's reader and warrant_verify give one reliance for every "
+          "lineage of six random stores of 40, with the files compared and without", not other and {"ELIGIBLE", "STALE",
+          "PINS_NOT_CHECKED"} <= seen, (len(other), other[:2], sorted(map(str, seen))))
 
 
 def browser_pins_cases():

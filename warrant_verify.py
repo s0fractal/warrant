@@ -40,7 +40,7 @@ DIGESTS = {
     "warrant/graph.py": "144bc382f1c167f132b706b5d4bb01bd03d6500591e0fa48c624b0614ff53b39",
     "warrant/store.py": "4bea2a3dd46310d66b80f85e022dae5412e45f09587735cdbeb047ffc1896064",
     "warrant/engine.py": "7ae7b7bf54ea88c8f4893b97a0b7d4dada94fe6a9e2b331fb31f0f1c17669710",
-    "warrant/verify.py": "213540f076421fa1ba32e2f51357512106a6ddafda84d820fdfae0549915784a",
+    "warrant/verify.py": "edc907399bbff95688d5771adb3e86ba7d050989c5bd2f2d215a92f4d40d0a45",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -3207,7 +3207,8 @@ def _rests(out, starts):
 
 def _pins(view, v, accepted, checkout):
     """The files the acceptances behind version v name, each compared with the checkout's tree (warrant.pins):
-    {verdict, acceptances}. NONE: no acceptance names files. NOT_CHECKED: some do and no tree was read. Else FRESH when
+    {verdict, acceptances}. NONE: no acceptance names files, or no checkout was given and those that name none meet the
+    guard alone (warrant.drift.unpinned). NOT_CHECKED: some do and no tree was read. Else FRESH when
     the guard's quorum is still met by the actors that name no files or have an acceptance whose every file is those
     bytes (unchanged or moved), and STALE when it is not."""
     rows, fresh, pinning = [], set(), set()
@@ -3243,14 +3244,15 @@ def _pins(view, v, accepted, checkout):
         rows.append({"attest": a["attest"], "actor": a["actor"], "commit": commit, "verdict": word, "files": listed})
     if not rows:
         return {"verdict": "NONE", "acceptances": []}
+    # only an actor the guard counts fills a place in its quorum: not the claims checker, named among `extra`
+    g = view.recs[v]["guard"]
+    holds = lambda fresh: len(P.still({a["actor"] for a in accepted}, pinning, fresh)) >= (g["quorum"] if g else 0)  # noqa: E731
     if not read:
-        return {"verdict": "NOT_CHECKED", "acceptances": rows}
+        alone = checkout is None and bool(g) and not extra and holds(())
+        return {"verdict": "NONE" if alone else "NOT_CHECKED", "acceptances": rows}
     if extra and not fresh:           # drift.gate: a covered lineage is stale unless some pinned acceptance is unchanged
         return {"verdict": "STALE", "acceptances": rows}
-    # only an actor the guard counts fills a place in its quorum: not the claims checker, named above beside them
-    g = view.recs[v]["guard"]
-    holds = P.still({a["actor"] for a in accepted}, pinning, fresh)
-    return {"verdict": "FRESH" if len(holds) >= (g["quorum"] if g else 0) else "STALE", "acceptances": rows}
+    return {"verdict": "FRESH" if holds(fresh) else "STALE", "acceptances": rows}
 
 
 def _root(snap, view, rep, nodes, out, i, checkout):
