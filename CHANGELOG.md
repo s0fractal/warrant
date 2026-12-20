@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- A lineage whose guard is met by acceptances that name no files alone has no drift: a stale pin beside them took its reliance
+  in a checkout, in `warrant-agent rely` and in the browser's reader, where `warrant_verify` kept it (Codex on #785). The
+  claims checker's acceptance still has to hold where the guard does not count it.
 - **`warrant-agent rely` compares the files itself.** A claim whose acceptance still names the files' bytes and one whose files have
   changed since got the same words from the address, `RELY ON RECORDS` with "NOT grounded: something it rests on does not stand", and
   a clone was needed to tell them apart. It now fetches the files that the acceptances pin, of the answered record and of what it rests

@@ -562,6 +562,22 @@ def drift_repo():
     return r, L
 
 
+def outside_checker_repo():
+    """drift_repo's claim, its guard held by carol, who accepts it naming no files; the claims checker accepts beside it."""
+    r = checker_repo()
+    r.profile["roles"]["claim/verifier"] = ["carol"]
+    r.write_config()
+    (r.root / "lib").mkdir()
+    (r.root / "lib" / "code.py").write_text("X = 1\n")
+    L = claim(r)
+    x = r.commit("a claim")
+    r.attest("carol", L)
+    put_as(r, CL.CHECKER, {"target": L, "verdict": "accept", "commit": x, "closure": CL.CLOSURE,
+                           "files": {"lib/code.py": git(r.root, "rev-parse", f"{x}:lib/code.py")}}, [L])
+    r.commit("its acceptances")
+    return r, L
+
+
 def gated(r, L):
     """(drift answer, reliance) of claim lineage L at r's head: the reliance the gate sets, which reads no history, and
     the answer `warrant drift` gives, which does; their verdicts are one (DR33)."""
@@ -720,16 +736,26 @@ def quorum_pin_cases():
                                ("one who pinned nothing fills it", 2, {"bob": "a.txt", "carol": "b.txt", "dave": None}),
                                ("one is enough", 1, {"bob": "a.txt", "carol": "b.txt"}),
                                ("three are asked for", 3, {"bob": "a.txt", "carol": "b.txt", "dave": None}),
-                               ("the only pin is stale", 1, {"carol": "b.txt", "dave": None})):
+                               ("no pin is fresh", 1, {"bob": "b.txt", "carol": "b.txt"}),
+                               ("one who pinned nothing is enough", 1, {"carol": "b.txt", "dave": None})):
         r, L, _ = closed(quorum, **pins)
         change(r, "b.txt")
         got[name] = assessed(r, L)[:2]
     fresh, stale = ("UNCHANGED", "ELIGIBLE"), ("CHANGED", D.STALE)
     check("DR51 a stale acceptance lowers a lineage only where its guard needs it: a third acceptor, or one who pinned "
           "nothing, fills the place and the lineage stays ELIGIBLE, as it does where one is enough; not where all three are "
-          "asked for, nor where no pin is fresh at all", got == {
+          "asked for, nor where every one pinned and none is fresh; and one who pinned nothing is enough alone (Codex 3e1efe67), no "
+          "drift to tell", got == {
               "a third fills the place": fresh, "one who pinned nothing fills it": fresh, "one is enough": fresh,
-              "three are asked for": stale, "the only pin is stale": stale}, got)
+              "three are asked for": stale, "no pin is fresh": stale, "one who pinned nothing is enough": (None, "ELIGIBLE")}, got)
+    r, L = outside_checker_repo()
+    before = gated(r, L)
+    (r.root / "lib" / "code.py").write_text("X = 2\n")
+    r.commit("the mutated file changes")
+    d, rel = gated(r, L)
+    check("DR52 a claim accepted by a verifier who named no files, with the claims checker outside its guard: the checker's "
+          "acceptance still has to hold, so the claim reads STALE once its file changes, as `warrant_verify` reads it (VP8)",
+          (before[0].get("verdict"), before[1]) == ("UNCHANGED", "ELIGIBLE") and (d.get("verdict"), rel) == ("CHANGED", D.STALE), (before, d, rel))
 
 
 def drift_cases():

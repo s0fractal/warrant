@@ -1252,12 +1252,12 @@ def rely_pins_cases():
     oid = lambda p: wgit(r.root, "rev-parse", f"{x}:{p}")  # noqa: E731
     guard = {"roles": ["roadmap/acceptor"], "quorum": 2, "match": {"verdict": "accept"}, "requires": []}
 
-    def goal(key, files, refs=(), **kw):
+    def goal(key, files, refs=(), one=2, **kw):
         root = r.entity("alice", "goal@1", {"state": "open", "key": key, "text": key})
         met = r.entity("alice", "goal@1", {"state": "met", "key": key, "text": key, "established": ["held"], **kw}, lineage=root,
-                       guard=guard, refs=list(refs))
+                       guard=dict(guard, quorum=one), refs=list(refs))
         for who, f in zip(("bob", "carol"), files):
-            r.attest(who, met, commit=x, files=f)
+            r.attest(who, met, **({} if f is None else {"commit": x, "files": f}))
         return root, met
     two, met = goal("TWO", ({"a b/a.txt": oid("a b/a.txt")}, {"b.txt": oid("b.txt")}))
     goal("ON", ({"c.txt": oid("c.txt")},) * 2, refs=[met])
@@ -1266,6 +1266,7 @@ def rely_pins_cases():
     goal("OUT", ({"../b.txt": oid("b.txt")},) * 2)
     goal("LINK", ({"b.txt": "link:" + oid("b.txt")},) * 2)
     goal("BARE", ({}, {}))
+    goal("SPARE", ({"c.txt": "a" * 40}, None), one=1)      # Codex 3e1efe67: carol alone meets it, naming no files
     r.commit("accepted")
     asked, failing = [], set()
 
@@ -1303,6 +1304,10 @@ def rely_pins_cases():
               "leaves RELY ON RECORDS, not grounded because nothing was compared, never because something does not stand",
               on["verdict"] == "RELY" and on["grounded"] is True and mapped["verdict"] == "RELY" and unserved["verdict"] == "RELY ON RECORDS"
               and unserved["ground"].startswith("not established"), (on, mapped, unserved))
+        spare = read("SPARE")
+        check("RP2b an acceptance that names no files and meets the guard alone is not undone by a stale pin beside it: RELY, as the "
+              "gate in a clone reads ELIGIBLE, and no file is asked for (Codex 3e1efe67)", spare["verdict"] == "RELY"
+              and gate(spare["lineage"]) == "ELIGIBLE" and not [p for p in asked if ".warrant" not in p], (spare, gate(spare["lineage"]), asked))
         lost = read("TWO", fails=["b.txt"])
         out = read("OUT")
         outside = [p for p in asked if ".warrant" not in p]

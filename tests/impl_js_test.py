@@ -1582,6 +1582,22 @@ def browser_pins_cases():
           "STALE in both once one file changes; with the changed file not fetched the reader says so and does not guess, with the "
           "other one not fetched the change decides", two == [("ELIGIBLE", "ELIGIBLE"), ("STALE", "STALE")]
           and half == ["STALE", "PINS_NOT_CHECKED"], (two, half))
+    one = r.entity("alice", "goal@1", {"state": "met", "key": "G2", "text": "another", "established": ["held"]},
+                   guard={"roles": ["roadmap/acceptor"], "quorum": 1, "match": {"verdict": "accept"}, "requires": []})
+    r.attest("bob", one, commit=x, files={"b.txt": wgit(r.root, "rev-parse", f"{x}:b.txt")})
+    r.commit("accepted on a file that changed")
+    alone = (_gate(r.root)[0][one], _read_served(r.root, "--pins")[0].get(one))
+    r.attest("carol", one)
+    r.commit("and by one who names no files")
+    beside = (_gate(r.root)[0][one], _read_served(r.root, "--pins")[0].get(one), _read_served(r.root)[0].get(one))
+    with quiet:
+        r, L = TT.outside_checker_repo()
+    (r.root / "lib" / "code.py").write_text("X = 2\n")
+    r.commit("the checker's file changes")
+    outside = (_gate(r.root)[0][L], _read_served(r.root, "--pins")[0].get(L), _read_served(r.root)[0].get(L))
+    check("J11 an acceptance that names no files and meets the guard alone: no file bears on the lineage, ELIGIBLE in the reader "
+          "as in the gate, beside a stale pin too (Codex 3e1efe67); but the claims checker's pin, outside the guard, has to hold",
+          alone == ("STALE", "STALE") and beside == ("ELIGIBLE",) * 3 and outside == ("STALE", "STALE", "PINS_NOT_CHECKED"), (alone, beside, outside))
 
     # (b) a file changed after acceptance
     with quiet:

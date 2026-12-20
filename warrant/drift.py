@@ -151,12 +151,20 @@ def drift(rep, root, at="HEAD", since=True):
 
 
 def covered(rep, done=None):
-    """The lineages the freshness gate covers: each whose effective version has a pinned acceptance (`pinned`), a claim
-    only while it is not retired. One predicate with site/reader.mjs covered()."""
+    """The lineages the freshness gate covers: each whose effective version has a pinned acceptance (`pinned`) and does
+    not stand without any (`unpinned`), a claim only while it is not retired. One predicate with site/reader.mjs covered()."""
     done = pinned(rep) if done is None else done
     live = C.live(rep)
     return {L for L, lin in rep["lineages"].items()
-            if done.get(lin["effective"]) and not (lin["schema"] == C.CLAIM and L not in live)}
+            if done.get(lin["effective"]) and not (lin["schema"] == C.CLAIM and L not in live)
+            and not unpinned(rep, lin["effective"], {a[3] for a in done[lin["effective"]]})}
+
+
+def unpinned(rep, v, pinning):
+    """Whether the guard of version `v` is met by acceptances that name no files alone: no file then bears on it, and a
+    pin more, fresh or stale, takes nothing from it (Codex 3e1efe67; `warrant_verify` always read it so). Not where an
+    actor the guard does not count pinned it: the claims checker's own acceptance has to hold."""
+    return bool(rep["_recs"][v].get("guard")) and pinning <= set(rep["versions"][v].get("accepted_by", [])) and held(rep, v, pinning, ())
 
 
 def not_checked(rep):
@@ -173,7 +181,8 @@ def pins_of(rep, versions):
     """What a reader at a distance has to fetch before `served` can decide `versions`: ({path} of the files their pinned
     acceptances name, {id} of the blobs that hold such a map and are not in `rep`'s `_blobs`)."""
     done = pinned(rep)
-    maps = [files for v in versions for _, files, rule, _ in done.get(v, ()) if rule == C.CLOSURE]
+    asked = {rep["lineages"][L]["effective"] for L in covered(rep, done)} & set(versions)
+    maps = [files for v in sorted(asked) for _, files, rule, _ in done[v] if rule == C.CLOSURE]
     return ({p for files in maps if not unreadable(files) for p, blob in files.items() if S.hex_of(blob, 40)},
             {h for h in maps if S.hex64(h)} - set(rep.get("_blobs") or {}))
 
