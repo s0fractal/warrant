@@ -401,7 +401,7 @@ def run(argv=None):
         if a.json:
             dump({"reconcile": got, "merges": {"git": len(merges), "newest": last}})
         for x in [] if a.json else got:
-            reason = f" — {x['reason'][:120]}" if x.get("reason") else ""
+            reason = " — " + " ".join(x["reason"].split()) if x.get("reason") else ""
             waits = [*x.get("pending", [])[:1], *(v[:12] for v in x.get("pending", [])[1:]),
                      *(["challenged by " + ", ".join(c[:12] for c in x["challenges"])] if x.get("challenges") else
                        ["waits for an acceptance"] if x.get("pending") else []),

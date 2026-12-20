@@ -66,5 +66,9 @@ def loose(view, actor):
 
 
 def join_records(view, actor):
-    """One `joined` attest per loose tip of the actor (records.record dicts, dated and chained by the filer)."""
-    return [R.record("attest", actor, 0, {"verdict": JOINED, "target": i}, refs=[i]) for i in loose(view, actor)]
+    """One `joined` attest per loose tip of the actor (records.record dicts, chained by the filer), dated a second
+    after its latest tip at least. The filer may date them later, never earlier: of tips of one second the head is
+    the one with the greatest id, so a join of that second could leave a branch as head, and be filed for ever again."""
+    names = loose(view, actor)
+    after = tips(view, actor)[-1][0] + 1 if names else 0
+    return [R.record("attest", actor, after, {"verdict": JOINED, "target": i}, refs=[i]) for i in names]

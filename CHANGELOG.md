@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **One join is enough.** When a writer's branches and its clock shared one second, `warrant join`, `warrant review join` and an
+  agent's act could leave one of the branches as the writer's head: the fork stayed open and every next run filed the same
+  attests again (Codex 9cf2b51a). A join is dated a second after the latest branch at least.
+- `warrant roadmap reconcile` prints the whole reason of a deferred obligation. It cut it at 120 characters, and the condition to
+  take the work up again stands at the end (Codex e460115c).
 - A lineage whose guard is met by acceptances that name no files alone has no drift: a stale pin beside them took its reliance
   in a checkout, in `warrant-agent rely` and in the browser's reader, where `warrant_verify` kept it (Codex on #785). The
   claims checker's acceptance still has to hold where the guard does not count it. With no checkout, `warrant_verify` reads such

@@ -75,7 +75,8 @@ class Repo:
 
     def file(self, actor, key, records, into=None):
         """Append `records` (dicts as records.record makes them, actor and prev filled here) signed by `key` as
-        `actor`, each dated now or at the actor's head; the ids. `into`: the .warrant directory of another store (a
+        `actor`, each dated now, or at the actor's head or the latest date they bring (chains.join_records) when
+        that is later; the ids. `into`: the .warrant directory of another store (a
         checkout of a source's ref, warrant/sources.py) to file there instead, the actor's chain read across both."""
         trust, _, _ = self.config()
         if key.public not in trust["keys"].get(actor, []):
@@ -86,7 +87,7 @@ class Repo:
         here = self.store.snapshot()
         both = here if into is None else Snapshot(sorted(set(here.raw) | set(dest.snapshot().raw), key=_line_id), {})
         h = E.head(both, trust, actor)
-        at = max(int(time.time()), h["at"] or 0)
+        at = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records))
         return dest.extend([dict(r, actor=actor, at=at, prev=None) for r in records], key, trust, expect_head=h["id"] or "",
                            beside=None if into is None else here)
 

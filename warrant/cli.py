@@ -113,8 +113,8 @@ def join(a):
     recs = CH.join_records(view, a.actor)
     if not recs:
         return []
-    at, h = CH.tips(view, a.actor)[-1]
-    at = a.at if a.at is not None else max(int(time.time()), at)
+    h = CH.tips(view, a.actor)[-1][1]
+    at = a.at if a.at is not None else max(int(time.time()), recs[0]["at"])
     return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h)
 
 
