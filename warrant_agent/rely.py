@@ -10,9 +10,10 @@ ADDRESS is a GitHub repository (`github.com/OWNER/NAME`, optionally `/tree/BRANC
 sources it declares (warrant_agent/remote.py), assessed in process under the PUBLISHER's own rules (its v3.json: a name
 means what that file binds it to), and each matching lineage is answered:
 
-    RELY            its version in force is accepted as its guard requires, and nothing counted stands against it
-    RELY ON RECORDS the same, but its acceptances pin file bytes no one compared here (PINS_NOT_CHECKED): clone it and
-                    run `warrant status` to compare them
+    RELY            its version in force is accepted as its guard requires, and nothing counted stands against it; the
+                    files its acceptances pin, if any, are the same bytes at this address
+    RELY ON RECORDS the same, but a file its acceptances pin could not be fetched here to compare (PINS_NOT_CHECKED):
+                    clone it and run `warrant status`
     WAITING         its version waits for the attests its guard names
     NOT DONE        accepted, but in a state its schema does not close (an obligation `open`, a goal `open`): the
                     record stands; what it promises is not yet so
@@ -71,6 +72,7 @@ from . import gate as GT
 from . import remote as RM
 from .config import DEFAULT_LIMITS
 from warrant import anchor as AN
+from warrant import drift as D
 from warrant import envelope as EV
 from warrant import graph as G
 from warrant import rules as RU
@@ -306,8 +308,9 @@ def _not_in_force(cap, lin, standing):
 
 
 WHY = {"RELY": "accepted as its guard requires; nothing counted stands against it",
-       "RELY ON RECORDS": "accepted as its guard requires, but the file bytes its acceptances pin were not compared "
+       "RELY ON RECORDS": "accepted as its guard requires, but the file bytes its acceptances pin were not all compared "
                           "here (PINS_NOT_CHECKED): clone it and run `warrant status`"}
+SHOWN = 4                                                   # the paths a stale answer names; the rest are counted
 
 
 def verdict(cap, closed=()):
@@ -319,6 +322,8 @@ def verdict(cap, closed=()):
         return _not_in_force(cap, lin, standing)
     if rel == "CHALLENGED" or standing:
         return "DO NOT RELY", "challenged: " + ", ".join(c[:12] for c in standing or ["a counted challenge"])
+    if rel == D.STALE:
+        return "DO NOT RELY", "what its acceptance read is not what this address serves now (STALE): it stands again when accepted on these bytes"
     if rel not in WORDS:
         return "DO NOT RELY", f"its lineage reads {rel}"
     word = WORDS[rel]
@@ -354,6 +359,46 @@ def _targets(rep, ids, roots, by_id):
     return targets
 
 
+def _ground(g):
+    """Why what `g` (context's `grounded`) describes is not GROUNDED, in words, or None."""
+    if g.get("grounded") in (None, True):
+        return None
+    if g["failing_count"] == len(g["failing"]) and all(why == f"RELIANCE {D.PINS_NOT_CHECKED}" for _, why in g["failing"]):
+        return "not established: pins of it or of what it rests on were not compared"
+    return "it, or something it rests on, does not stand"
+
+
+def _pins(x, ws):
+    """`x` with the comparison its verdict rests on: the files compared, and those that differ."""
+    got = ws.compared.get(x["lineage"])
+    if got is None or x["verdict"] not in ("RELY", "RELY ON RECORDS", "DO NOT RELY"):
+        return x
+    word, other = got
+    x = dict(x, pins={"verdict": word, "changed": other})
+    if x["verdict"] == "RELY":
+        x["why"] += "; the files its acceptance pins are the same bytes at this address"
+    elif x["reliance"] == D.STALE and not other:
+        x["why"] = "its acceptance names no file bytes that can be compared with this address (STALE)"
+    elif x["reliance"] == D.STALE:
+        x["why"] += ": " + ", ".join(other[:SHOWN]) + (f" and {len(other) - SHOWN} more" if len(other) > SHOWN else "")
+    return x
+
+
+def _compare(o, targets):
+    """Fetch, from the address, the files that the acceptances of `targets`, and of what they rest on, pin, when their
+    reliance waits for that comparison: the next assessment of this store reads them (api._report)."""
+    rep, recs, snap = o["rep"], o["view"].recs, o["snap"]
+    versions = {v for t in targets if t in rep["versions"] for v, why in G.grounded(rep, t, recs)["failing"]
+                if why == f"RELIANCE {D.PINS_NOT_CHECKED}"}
+    if versions:
+        ws = o["ws"]
+        full = dict(rep, _recs=recs, _basis=o["view"].basis, _blobs={**snap.blobs, **ws.pin_maps})
+        _, maps = D.pins_of(full, versions)
+        ws.fetch_maps(maps)
+        paths, _ = D.pins_of(dict(full, _blobs={**snap.blobs, **ws.pin_maps}), versions)
+        ws.fetch_files(paths)
+
+
 def _row(t, cap, closed, as_actor=None):
     lin = cap.get("lineage") or {}
     word, why = (verdict(cap, closed.get(cap.get("schema"), ())) if lin
@@ -365,7 +410,8 @@ def _row(t, cap, closed, as_actor=None):
             "state": lin.get("state"), "accepted_by": accepted_by,
             "reliance_basis": reliance_basis(word, rec.get("actor"), accepted_by, as_actor),
             "statement": str(b.get("statement") or b.get("text") or b.get("title") or "")[:240],
-            "challenges": sorted(cap.get("challenges") or {}), "grounded": (cap.get("grounded") or {}).get("grounded")}
+            "challenges": sorted(cap.get("challenges") or {}), "grounded": (cap.get("grounded") or {}).get("grounded"),
+            "ground": _ground(cap.get("grounded") or {}), "reliance": lin.get("reliance")}
 
 
 def declared_anchors(doc):
@@ -452,8 +498,9 @@ def _ask(o, what, as_actor=None):
     ids = matches(view.recs, what)
     roots = _roots(rep, ids)
     targets = _targets(rep, ids, roots, is_id(what.strip().lower()))
+    _compare(o, targets)
     caps = api.context(RM._Cfg(ws), {"workspace": "remote", "targets": sorted(set(targets))[:64]})["targets"] if targets else {}
-    answered = [_row(t, caps.get(t) or {}, o["closed"], as_actor=as_actor) for t in targets]
+    answered = [_pins(_row(t, caps.get(t) or {}, o["closed"], as_actor=as_actor), ws) for t in targets]
     if o.get("operators") is not None:
         answered = [dict(x, behind=G.behind(rep, x["version"], o["operators"], ws.doc["trust"]["keys"], by_key=True)
                          if x["version"] in rep["versions"] else None) for x in answered]
@@ -577,7 +624,7 @@ def _lines(x):
         out.append(f"  {x['schema']} {x['state']}; version {x['version'][:12]} of lineage {x['lineage'][:12]}"
                    + (f"; accepted by {', '.join(x['accepted_by'])}" if x["accepted_by"] else "")
                    + (f"; basis: {x['reliance_basis']}" if x.get("reliance_basis") else "")
-                   + ("" if x["grounded"] in (None, True) else "; NOT grounded: something it rests on does not stand"))
+                   + (f"; NOT grounded: {x['ground']}" if x["ground"] else ""))
     if x.get("behind"):
         out += [f"  {line}" for said in G.behind_text(x["behind"]) for line in said]
     if x["challenges"]:

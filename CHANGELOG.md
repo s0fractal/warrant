@@ -6,6 +6,25 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- A lineage whose guard is met by acceptances that name no files alone has no drift: a stale pin beside them took its reliance
+  in a checkout, in `warrant-agent rely` and in the browser's reader, where `warrant_verify` kept it (Codex on #785). The
+  claims checker's acceptance still has to hold where the guard does not count it.
+- **`warrant-agent rely` compares the files itself.** A claim whose acceptance still names the files' bytes and one whose files have
+  changed since got the same words from the address, `RELY ON RECORDS` with "NOT grounded: something it rests on does not stand", and
+  a clone was needed to tell them apart. It now fetches the files that the acceptances pin, of the answered record and of what it rests
+  on, from the same address: `RELY` when they are the same bytes, `DO NOT RELY` with the changed files named when they are not, and
+  `RELY ON RECORDS` only when some could not be fetched. "NOT grounded" says whether something does not stand or was not compared.
+- **`warrant assess` reads a repository's sources, as `show` and `status` do.** It read the store alone, so a claim accepted by the
+  checker (whose records are a source) was `PENDING` there and `ELIGIBLE` in `show`; a local model that asked both believed `assess`
+  (`experiments/cold-claim`). Its answer names the sources read under `sources`; `canonical` stays the store's own file's.
+- **An answer says what it was given without.** In a clone that lacks a declared source's branch (`git clone --depth` takes one branch),
+  a claim whose acceptance is only there read `PENDING` in `warrant show` and `warrant envelope`, and an objection only there was not
+  mentioned. Both now name the source not read and the `git fetch` that brings it, as `warrant status` does, and so do the agent's
+  workspace, context and envelope (`sources_not_read`).
+- **`.warrant/README.md`: whoever opens the directory finds the command.** `warrant init` writes it when there is none (not with
+  `--no-entry`), and the package's summary and `warrant --help` name `warrant-agent rely` too. Cold agents who installed the package
+  searched `records.jsonl` for the id, found the records that mention it and took one of them for the answer (experiments/cold-claim). They also tried the
+  distribution's own name: `python3 -m warrant_graph` is now the command `warrant-agent`, and `import warrant_graph` says so.
 - **A `.warrant/v3.json` nobody signed for decides nothing.** When the base's file is not what its own signed `rules@1` records lead
   to (a key added with no version, an old file back after a key was rotated), the merge gate and `warrant review due` refuse every
   pull request (`BASE_RULES`) but the one that repairs it, and `warrant roadmap due` refuses the checkout (`RULES`). Before, a branch

@@ -1233,6 +1233,126 @@ def rely_cases():
           (sel, sel_txt, rc_sel, cli_sel))
 
 
+def rely_pins_cases():
+    """`rely` at an address compares the files the acceptances pin with the ones the address serves (warrant.drift.served),
+    and says what the gate says in a clone: experiments/cold-claim, where a fresh and a stale claim got the same words."""
+    import functools
+    import http.server
+    from warrant import drift as DRF
+    from warrant.jcs import canon as JCS_canon
+    from warrant_agent import rely as RL
+    from warrant_agent import remote as RMT
+    from world import git as wgit
+    both = dict(ROLES, **{"roadmap/acceptor": ["bob", "carol"]})
+    r = Repo(roles=both, git_init=True)
+    (r.root / "a b").mkdir()
+    for p in ("a b/a.txt", "b.txt", "c.txt"):
+        (r.root / p).write_text("old\n")
+    x = r.commit("three files")
+    oid = lambda p: wgit(r.root, "rev-parse", f"{x}:{p}")  # noqa: E731
+    guard = {"roles": ["roadmap/acceptor"], "quorum": 2, "match": {"verdict": "accept"}, "requires": []}
+
+    def goal(key, files, refs=(), one=2, **kw):
+        root = r.entity("alice", "goal@1", {"state": "open", "key": key, "text": key})
+        met = r.entity("alice", "goal@1", {"state": "met", "key": key, "text": key, "established": ["held"], **kw}, lineage=root,
+                       guard=dict(guard, quorum=one), refs=list(refs))
+        for who, f in zip(("bob", "carol"), files):
+            r.attest(who, met, **({} if f is None else {"commit": x, "files": f}))
+        return root, met
+    two, met = goal("TWO", ({"a b/a.txt": oid("a b/a.txt")}, {"b.txt": oid("b.txt")}))
+    goal("ON", ({"c.txt": oid("c.txt")},) * 2, refs=[met])
+    held = r.store.put_blob(JCS_canon({"c.txt": oid("c.txt")}))
+    goal("MAP", (held, held))
+    goal("OUT", ({"../b.txt": oid("b.txt")},) * 2)
+    goal("LINK", ({"b.txt": "link:" + oid("b.txt")},) * 2)
+    goal("BARE", ({}, {}))
+    goal("SPARE", ({"c.txt": "a" * 40}, None), one=1)      # Codex 3e1efe67: carol alone meets it, naming no files
+    r.commit("accepted")
+    asked, failing = [], set()
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            asked.append(self.path)
+            if self.path.lstrip("/") in failing:
+                return self.send_error(500)
+            return super().do_GET()
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(r.root)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+
+    def read(key, fails=(), **kw):
+        failing.clear()
+        failing.update(fails)
+        del asked[:]
+        return RL.answer(url, key, allow={"127.0.0.1"}, **kw)["answered"][0]
+
+    def gate(root=two):
+        rep = RP.Repo(r.root).report()
+        DRF.gate(rep, r.root)
+        return rep["lineages"][root]["reliance"]
+    try:
+        fresh, g0 = read("TWO"), gate()
+        files = sorted(p for p in asked if ".warrant" not in p)
+        check("RP1 each acceptance's file is fetched once from the address and is the same bytes: RELY, grounded, as the gate in "
+              "a clone reads ELIGIBLE, and the answer says the files were compared", fresh["verdict"] == "RELY" and g0 == "ELIGIBLE"
+              and fresh["grounded"] is True and "same bytes at this address" in fresh["why"] and files == ["/a%20b/a.txt", "/b.txt"], (fresh, g0, files))
+        on, mapped, unserved = read("ON"), read("MAP"), read("MAP", fails=[f".warrant/blobs/{held}"])
+        check("RP2 the files of what it rests on are compared too; a map of files kept as a blob is fetched, and one not served "
+              "leaves RELY ON RECORDS, not grounded because nothing was compared, never because something does not stand",
+              on["verdict"] == "RELY" and on["grounded"] is True and mapped["verdict"] == "RELY" and unserved["verdict"] == "RELY ON RECORDS"
+              and unserved["ground"].startswith("not established"), (on, mapped, unserved))
+        spare = read("SPARE")
+        check("RP2b an acceptance that names no files and meets the guard alone is not undone by a stale pin beside it: RELY, as the "
+              "gate in a clone reads ELIGIBLE, and no file is asked for (Codex 3e1efe67)", spare["verdict"] == "RELY"
+              and gate(spare["lineage"]) == "ELIGIBLE" and not [p for p in asked if ".warrant" not in p], (spare, gate(spare["lineage"]), asked))
+        lost = read("TWO", fails=["b.txt"])
+        out = read("OUT")
+        outside = [p for p in asked if ".warrant" not in p]
+        link, bare = read("LINK"), read("BARE")
+        check("RP3 a file that could not be fetched decides nothing (RELY ON RECORDS); a path outside the tree is never asked for, "
+              "and it and a link's entry are not fresh: DO NOT RELY; so is an acceptance naming an empty map, as the gate reads it STALE",
+              lost["verdict"] == "RELY ON RECORDS" and [z["verdict"] for z in (out, link)] == ["DO NOT RELY"] * 2 and not outside
+              and [bare["verdict"], gate(bare["lineage"])] == ["DO NOT RELY", "STALE"] and "names no file bytes" in bare["why"], (lost, out, outside, link, bare, gate(bare["lineage"])))
+        was, RMT.MAX_FILES = RMT.MAX_FILES, 1
+        try:
+            capped = read("TWO")
+        finally:
+            RMT.MAX_FILES = was
+        size = sum((r.dot / n).stat().st_size for n in ("v3.json", "records.jsonl"))
+        spent = read("TWO", limits=dict(RL.DEFAULT_LIMITS, store_bytes=size + 7))      # 3 bytes for each file of 4
+        check("RP4 past the number of files one answer fetches, or past its byte budget, nothing is guessed: RELY ON RECORDS",
+              capped["verdict"] == spent["verdict"] == "RELY ON RECORDS", (capped, spent))
+        (r.root / "b.txt").write_text("new\n")
+        r.commit("carol's file changes")
+        stale, g1, half = read("TWO"), gate(), read("TWO", fails=["a b/a.txt"])
+        ground = read("ON")
+        check("RP5 once a file the guard needs holds other bytes: DO NOT RELY, the file named, as the gate reads STALE, also when the "
+              "other one was not fetched; what rests on it is RELY by its own files and not grounded",
+              stale["verdict"] == half["verdict"] == "DO NOT RELY" and g1 == "STALE" and stale["why"].endswith("(STALE): it stands again when "
+              "accepted on these bytes: b.txt") and stale["reliance_basis"] == "none"
+              and ground["verdict"] == "RELY" and ground["ground"].startswith("it, or something"), (stale, g1, half, ground))
+        (r.root / "b.txt").unlink()
+        gone = read("TWO")
+        r.put("bob", "challenge", {"statement": "no", "target": met}, refs=[met])
+        disputed = read("TWO")
+        check("RP6 a file the address does not serve is not those bytes: DO NOT RELY; a standing challenge is named before any file",
+              gone["verdict"] == "DO NOT RELY" and "b.txt" in gone["why"] and disputed["verdict"] == "DO NOT RELY"
+              and "challenge" in disputed["why"] and "STALE" not in disputed["why"], (gone, disputed))
+        import warrant_graph
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(x for x in sys.path if x))
+        run = lambda *a: subprocess.run([sys.executable, "-W", "ignore", "-m", *a], capture_output=True, text=True, cwd=r.home, env=env)  # noqa: E731
+        ran, helped = [run(m, "rely", url, "TWO") for m in ("warrant_graph", "warrant_agent")], run("warrant_graph", "--help")
+        check("RP7 the distribution's own name and the package run as modules are the command `warrant-agent`, and say which question it "
+              "answers", ran[0].returncode == ran[1].returncode == 2 and ran[0].stdout == ran[1].stdout and "HTTPS" in ran[0].stdout
+              and "rely ADDRESS WHAT" in helped.stdout and "rely github.com/OWNER/NAME ID" in warrant_graph.__doc__,
+              (ran[0].returncode, ran[0].stdout[-300:], ran[0].stderr[-300:], helped.returncode))
+    finally:
+        srv.shutdown()
+
+
 def scar_cases():
     """What the reader's own stores saw refuted (roadmap WAR-5, 69607c65ef37): two readers with one policy and one operators
     file ask about one store, and answer by what each has seen itself."""
@@ -3377,7 +3497,7 @@ if __name__ == "__main__":
         roadmap_parity_cases,
         work_cases,
         find_exact_cases,
-        remote_cases, remote_signed_sources_cases, remote_maps_cases, rules_cases, rely_cases, persuasion_cases, scar_cases,
+        remote_cases, remote_signed_sources_cases, remote_maps_cases, rules_cases, rely_cases, rely_pins_cases, persuasion_cases, scar_cases,
         agent_whatif_cases,
         mcp_cases,
         home_cases,

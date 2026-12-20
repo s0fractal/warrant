@@ -204,7 +204,7 @@ def show(a):
     """`show ID`: one record as this receiver reads it, in plain words (--json: the same as data)."""
     store = store_dir(a)
     trust, profile = receiver(a, store)[:2]
-    snap, _, root_dir = _sourced(store, Store(store).snapshot(), trust, profile)
+    snap, read, root_dir = _sourced(store, Store(store).snapshot(), trust, profile)
     view = E.View(snap, trust, profile)
     rep = view.report()
     # reliance as `assess` and `status` read it (G14, docs/V3.md §10): a repository's store beside its checkout through
@@ -231,7 +231,7 @@ def show(a):
     out["challenges"] = [{"id": c, "actor": view.recs[c]["actor"], "counted": x["counted"],
                           "statement": str((view.recs[c].get("body") or {}).get("statement", ""))[:200]}
                          for c, x in sorted(rep["challenges"].items()) if x["target"] == i and c in view.recs]
-    out["envelope"] = EV.envelope_of(rep, i, view.recs, profile, root_dir, view.basis)
+    out["envelope"] = dict(EV.envelope_of(rep, i, view.recs, profile, root_dir, view.basis), sources_not_read=SRC.unread(read))
     return out
 
 
@@ -267,7 +267,7 @@ def envelope_cmd(a):
         raise Refused("--policy says what --min-provenance and --min-families would: name one or the other")
     store = store_dir(a)
     trust, profile = receiver(a, store)[:2]
-    snap, _, root_dir = _sourced(store, Store(store).snapshot(), trust, profile)
+    snap, read, root_dir = _sourced(store, Store(store).snapshot(), trust, profile)
     view = E.View(snap, trust, profile)
     rep = view.report()
     from . import drift as D
@@ -276,7 +276,7 @@ def envelope_cmd(a):
     ids = [i for i in list(snap.lines) + list(snap.blobs) if i.startswith(a.id)]
     if len(set(ids)) != 1:
         raise Refused(f"{a.id[:64]!r} names {len(set(ids))} records or blobs in this store")
-    card = EV.envelope_of(rep, ids[0], view.recs, profile, root_dir, view.basis)
+    card = dict(EV.envelope_of(rep, ids[0], view.recs, profile, root_dir, view.basis), sources_not_read=SRC.unread(read))
     min_prov = getattr(a, "min_provenance", None)
     if rule is not None:
         EV.hold(card, rep, ids[0], view.recs, operators, trust["keys"], a.action, rule, profile, G.refuted_keys(rep, trust["keys"], view.recs, snap.blobs))
@@ -302,14 +302,22 @@ def show_text(x):
         rows.append(f"  grounded: {'yes' if x['grounded'] else 'no: it, or something it rests on, is not yet effective and ELIGIBLE'}")
     for c in x["challenges"]:
         rows.append(f"  challenged by {c['actor']} ({'counted' if c['counted'] else 'not counted here'}): {c['statement']}")
-    return "\n".join(rows) + "\n"
+    return "\n".join(rows) + "\n" + _unread_text(x["envelope"])
+
+
+def _unread_text(x):
+    """What `show` and `envelope` were answered without: PENDING may be an acceptance, ELIGIBLE an objection, only there
+    (experiments/cold-claim: a shallow clone lacks the checker's branch, and its claims read PENDING with no word of it)."""
+    return "".join(f"  answered without the records of a declared source, which may accept it or object: {s}\n"
+                   for s in x["sources_not_read"])
 
 
 def _parser():
     p = argparse.ArgumentParser(prog="warrant", description=(
         "Warrant keeps work as signed records: what a thing is, who accepted it, who objected. Each reader judges "
         "the same bytes under its own trust and profile and gets one answer: what may be relied on now, and what "
-        "still waits, for whom. Start: `warrant init`, then QUICKSTART.md."))
+        "still waits, for whom. May I rely on a record of someone else's store? `warrant-agent rely ADDRESS ID`. "
+        "Start: `warrant init`, then QUICKSTART.md."))
     sub = p.add_subparsers(dest="cmd", required=True)
     cmds = {n: sub.add_parser(n, help=h) for n, h in HELP.items()}
     for n in LOOP:
@@ -327,7 +335,7 @@ def _parser():
             g.add_argument("--repo", help="a repository registered in Home (warrant home)")
     cmds["init"].add_argument("--store")
     cmds["init"].add_argument("--no-entry", action="store_true",
-                              help="a repository's store without the AGENTS.md block and CLAUDE.md import (warrant.entry)")
+                              help="a repository's store without .warrant/README.md, the AGENTS.md block and CLAUDE.md import (warrant.entry)")
     cmds["init"].add_argument("--no-mcp", action="store_true",
                               help="a repository's store without .warrant/agent.json and the MCP server `warrant` in .mcp.json")
     cmds["init"].add_argument("--voices", action="store_true",
@@ -427,12 +435,17 @@ def _trust(a):
 def _assess(a):
     """The engine's report; for a repository's store read now, with the freshness gate applied as `status`, `drift`
     and the agent's `context` apply it (G14): `assess` alone once printed ELIGIBLE for a lineage they read STALE (the
-    analysis session, 2026-11-13). What the gate read is under `checkout`, and `assessment` stays the engine's."""
+    analysis session, 2026-11-13). What the gate read is under `checkout`, and `assessment` stays the engine's. A
+    repository's store is read with its sources (`sources`, as `status` names them): without them a claim its checker
+    accepted read PENDING here beside ELIGIBLE in `show`, and a reader who compared the two believed this one
+    (experiments/cold-claim). `canonical` is of the store's own file."""
     store = store_dir(a)
     trust, profile, _ = receiver(a, store)
+    own = Store(store).snapshot()
+    snap, srcs, _ = _sourced(store, own, trust, profile)
     if a.as_of is None and Path(store).name == ".warrant":
         from . import drift as D
-        view = E.View(Store(store).snapshot(), trust, profile, None)
+        view = E.View(snap, trust, profile, None)
         rep = view.report()
         rep["_blobs"] = view.snap.blobs
         rep["_recs"], rep["_basis"] = view.recs, view.basis
@@ -440,15 +453,15 @@ def _assess(a):
         del rep["_recs"], rep["_basis"], rep["_blobs"]
     else:                         # no checkout read beside it: a pinned lineage reads PINS_NOT_CHECKED (§10)
         from . import drift as D
-        view = E.View(Store(store).snapshot(), trust, profile, a.as_of)
+        view = E.View(snap, trust, profile, a.as_of)
         rep = view.report()
         rep["_blobs"] = view.snap.blobs
         rep["_recs"], rep["_basis"] = view.recs, view.basis
         D.not_checked(rep)
         del rep["_recs"], rep["_basis"]
     if not a.lineage:
-        return {k: v for k, v in rep.items() if k != "_blobs"}
-    return {"lineage": rep["lineages"].get(a.lineage),
+        return {k: v for k, v in dict(rep, canonical=own.canonical, sources=srcs).items() if k != "_blobs"}
+    return {"lineage": rep["lineages"].get(a.lineage), "sources": srcs,
             "versions": {v: rep["versions"][v] for v in rep["lineages"].get(a.lineage, {}).get("versions", [])}}
 
 
@@ -536,7 +549,7 @@ def render(st):
         if not x["ref"]:
             what = f"not read: {x['why']}"
         elif not x["commit"]:
-            what = "not in this clone (fetch the ref)"
+            what = f"not in this clone: {SRC.fetch(x['ref'])}"
         elif x.get("why"):
             what = f"not read: {x['why']}"
         else:
@@ -691,7 +704,7 @@ def main(argv=None):
             out = {"store": a.store if a.store is not None else store}     # as named, else where it went
             if Path(store).name == ".warrant":                             # a repository's store: what the next agent reads
                 root = Path(store).parent
-                wrote = EN.receiver(root) + ([] if a.no_entry else EN.agents(root)) + ([] if a.no_mcp else EN.mcp(root))
+                wrote = EN.receiver(root) + ([] if a.no_entry else EN.readme(root) + EN.agents(root)) + ([] if a.no_mcp else EN.mcp(root))
                 out["wrote"] = wrote
         elif a.cmd == "key":
             k = K.Key.generate()
@@ -717,7 +730,7 @@ def main(argv=None):
             return 0
         elif a.cmd == "envelope":
             x = envelope_cmd(a)
-            sys.stdout.write(json.dumps(x, indent=1, sort_keys=True) + "\n" if a.json else EV.render_envelope(x))
+            sys.stdout.write(json.dumps(x, indent=1, sort_keys=True) + "\n" if a.json else EV.render_envelope(x) + _unread_text(x))
             gate = x.get("policy_gate")
             return 1 if gate and not gate["allowed"] else 0
         elif a.cmd == "fmt":

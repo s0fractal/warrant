@@ -14,7 +14,7 @@ and any .import_module, .exec_module, .load_module or .__import__ (re.compile is
 W1-W4 and S1 read a wheel and an sdist: the ones named on the command line (release.yml
 passes the artifacts it publishes), or ones built here from a copy of this tree with
 setuptools' own PEP 517 hooks (no network, no build isolation; the running interpreter
-needs setuptools>=61). The copy takes pyproject.toml, warrant/ and warrant_agent/ from
+needs setuptools>=61). The copy takes pyproject.toml and the packages from
 WARRANT_IMPL where it has them, so a mutant of pyproject.toml is built.
 
     python3 tests/boundary_test.py
@@ -37,7 +37,7 @@ from world import ROOT, check, finish
 
 # The public surface. Changing it is a release decision, made here and in pyproject.toml.
 DIST = "warrant-graph"
-PUBLIC = ("warrant", "warrant_agent")
+PUBLIC = ("warrant", "warrant_agent", "warrant_graph")
 SCRIPTS = {"warrant": "warrant.cli:main", "warrant-agent": "warrant_agent.cli:main",
            "warrant-agent-mcp": "warrant_agent.mcp_server:main", "warrant-review": "warrant.review:entry",
            "warrant-gate": "warrant.gate:main", "warrant-claims": "warrant.claims:entry", "warrant-roadmap": "warrant.roadmap:entry"}
@@ -49,7 +49,7 @@ CORE_DEPS = {"cryptography"}
 INTERNAL = {"tools", "tests", ".warrant", ".github", "examples", "integrations", "work",
             "third_party", "trust", "scratchpad", "impl-js"}
 SDIST_TOP = {"PKG-INFO", "README.md", "LICENSE", "pyproject.toml", "setup.cfg", "warrant", "warrant_agent",
-             "warrant_graph.egg-info"}
+             "warrant_graph", "warrant_graph.egg-info"}
 # Builtins called by name, and loader methods called on anything (re.compile is neither).
 DYNAMIC_NAMES = {"__import__", "exec", "eval", "compile"}
 DYNAMIC_ATTRS = {"__import__", "import_module", "exec_module", "load_module"}

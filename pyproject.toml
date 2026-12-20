@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 # `warrant-verify` (<= 0.12.0) is the retired 0.x generation.
 name = "warrant-graph"
 version = "3.0.0a12"
-description = "Signed records of work with native lineage and schemas as records; each receiver judges them under its own trust and profile."
+description = "Signed records of work with native lineage and schemas as records; each receiver judges them under its own trust and profile. May I rely on a record? `warrant-agent rely github.com/OWNER/NAME ID`"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -34,4 +34,4 @@ warrant-claims = "warrant.claims:entry"
 warrant-roadmap = "warrant.roadmap:entry"
 
 [tool.setuptools]
-packages = ["warrant", "warrant_agent"]
+packages = ["warrant", "warrant_agent", "warrant_graph"]

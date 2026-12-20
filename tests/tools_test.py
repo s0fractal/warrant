@@ -562,6 +562,22 @@ def drift_repo():
     return r, L
 
 
+def outside_checker_repo():
+    """drift_repo's claim, its guard held by carol, who accepts it naming no files; the claims checker accepts beside it."""
+    r = checker_repo()
+    r.profile["roles"]["claim/verifier"] = ["carol"]
+    r.write_config()
+    (r.root / "lib").mkdir()
+    (r.root / "lib" / "code.py").write_text("X = 1\n")
+    L = claim(r)
+    x = r.commit("a claim")
+    r.attest("carol", L)
+    put_as(r, CL.CHECKER, {"target": L, "verdict": "accept", "commit": x, "closure": CL.CLOSURE,
+                           "files": {"lib/code.py": git(r.root, "rev-parse", f"{x}:lib/code.py")}}, [L])
+    r.commit("its acceptances")
+    return r, L
+
+
 def gated(r, L):
     """(drift answer, reliance) of claim lineage L at r's head: the reliance the gate sets, which reads no history, and
     the answer `warrant drift` gives, which does; their verdicts are one (DR33)."""
@@ -720,16 +736,26 @@ def quorum_pin_cases():
                                ("one who pinned nothing fills it", 2, {"bob": "a.txt", "carol": "b.txt", "dave": None}),
                                ("one is enough", 1, {"bob": "a.txt", "carol": "b.txt"}),
                                ("three are asked for", 3, {"bob": "a.txt", "carol": "b.txt", "dave": None}),
-                               ("the only pin is stale", 1, {"carol": "b.txt", "dave": None})):
+                               ("no pin is fresh", 1, {"bob": "b.txt", "carol": "b.txt"}),
+                               ("one who pinned nothing is enough", 1, {"carol": "b.txt", "dave": None})):
         r, L, _ = closed(quorum, **pins)
         change(r, "b.txt")
         got[name] = assessed(r, L)[:2]
     fresh, stale = ("UNCHANGED", "ELIGIBLE"), ("CHANGED", D.STALE)
     check("DR51 a stale acceptance lowers a lineage only where its guard needs it: a third acceptor, or one who pinned "
           "nothing, fills the place and the lineage stays ELIGIBLE, as it does where one is enough; not where all three are "
-          "asked for, nor where no pin is fresh at all", got == {
+          "asked for, nor where every one pinned and none is fresh; and one who pinned nothing is enough alone (Codex 3e1efe67), no "
+          "drift to tell", got == {
               "a third fills the place": fresh, "one who pinned nothing fills it": fresh, "one is enough": fresh,
-              "three are asked for": stale, "the only pin is stale": stale}, got)
+              "three are asked for": stale, "no pin is fresh": stale, "one who pinned nothing is enough": (None, "ELIGIBLE")}, got)
+    r, L = outside_checker_repo()
+    before = gated(r, L)
+    (r.root / "lib" / "code.py").write_text("X = 2\n")
+    r.commit("the mutated file changes")
+    d, rel = gated(r, L)
+    check("DR52 a claim accepted by a verifier who named no files, with the claims checker outside its guard: the checker's "
+          "acceptance still has to hold, so the claim reads STALE once its file changes, as `warrant_verify` reads it (VP8)",
+          (before[0].get("verdict"), before[1]) == ("UNCHANGED", "ELIGIBLE") and (d.get("verdict"), rel) == ("CHANGED", D.STALE), (before, d, rel))
 
 
 def drift_cases():
@@ -4120,7 +4146,7 @@ def entry_cases():
           rc == 0 and blk is not None and hashlib.sha256(blk.encode()).hexdigest() == ENTRY_BLOCK_SHA
           and (not exp.exists() or exp.read_text() == blk) and claude == "@AGENTS.md\n"
           and v3.get("repository") == "acme/widget" and v3.get("trust", {}).get("keys") == {} and st.get("repository") == "acme/widget"
-          and first.get("wrote") == [".warrant/v3.json", "AGENTS.md", "CLAUDE.md", ".warrant/agent.json", ".mcp.json"]
+          and first.get("wrote") == [".warrant/v3.json", ".warrant/README.md", "AGENTS.md", "CLAUDE.md", ".warrant/agent.json", ".mcp.json"]
           and bool(st) and "no actor holds a role" in CLI.render(st) and second.get("wrote") == [] and before == after,
           (rc, first, second, blk and hashlib.sha256(blk.encode()).hexdigest(), claude, v3))
     r = fresh()
@@ -4158,9 +4184,21 @@ def entry_cases():
           and cfg["workspaces"]["repo"] == {"repo": ".", "operations": ["context", "read", "graph"]} and "signer" not in cfg["workspaces"]["repo"]
           and not (r / "AGENTS.md").exists() and m1.get("wrote") == [".warrant/v3.json", ".warrant/agent.json", ".mcp.json"]
           and kept == {"warrant": {"command": "mine"}} and m2.get("wrote") == [] and q == {"store": "store"}
-          and m5.get("wrote") == [".warrant/v3.json", "AGENTS.md", "CLAUDE.md"] and not (r5 / ".mcp.json").exists()
+          and m5.get("wrote") == [".warrant/v3.json", ".warrant/README.md", "AGENTS.md", "CLAUDE.md"] and not (r5 / ".mcp.json").exists()
           and sorted(p.name for p in plain.iterdir()) == ["store"],
           (m1, m2, servers, kept, q))
+    r, bare = fresh(), fresh()
+    git(bare, "remote", "remove", "origin")
+    _init(r)
+    _init(bare)
+    note, own = r / ".warrant" / "README.md", "Ours.\n"
+    named, unnamed = _text(note), _text(bare / ".warrant" / "README.md")
+    note.write_text(own)
+    _, m7 = _init(r)
+    check("IN5 whoever opens `.warrant/` finds the one command that answers, with this repository's address (ADDRESS when it "
+          "has none on GitHub); a README.md already there is left as it is",
+          "warrant-agent rely github.com/acme/widget ID" in named and "warrant-agent rely ADDRESS ID" in unnamed
+          and m7.get("wrote") == [] and _text(note) == own, (named[:80], unnamed[:80], m7))
     said, left = [], []
     for bad in ("{oops", "[1]", '{"mcpServers": []}'):
         r = fresh()
@@ -4174,7 +4212,7 @@ def entry_cases():
     check("IN4 an .mcp.json the server cannot be added to (no JSON, no object, servers that are no object) refuses init by "
           "name before it writes anything; with --no-mcp init leaves that file alone and goes on",
           said == [(2, True, True)] * 3 and left == [True] * 3 and rc == 0
-          and m6.get("wrote") == [".warrant/v3.json", "AGENTS.md", "CLAUDE.md"] and (r / ".mcp.json").read_text() == bad, (said, left, m6))
+          and m6.get("wrote") == [".warrant/v3.json", ".warrant/README.md", "AGENTS.md", "CLAUDE.md"] and (r / ".mcp.json").read_text() == bad, (said, left, m6))
 
 
 FAKE_TEST = """import sys
@@ -4453,6 +4491,35 @@ def sources_cases():
     (r.dot / "sources.json").write_text(json.dumps(dict(decl, sources=[dict(decl["sources"][0], ref="refs/heads/stores/nobody")])))
     _, out2 = cli(r.root, "status", "--json")
     gone = (json.loads(out2 or "{}").get("sources") or [{}])[0]
+    (r.dot / "sources.json").write_text(json.dumps(decl))
+    r.commit("the declaration")
+    plain = Path(tempfile.mkdtemp()) / "shallow"             # what `git clone --depth 1` holds: one branch
+    git(r.root, "clone", "-q", "--depth", "1", f"file://{r.root}", str(plain))
+    told = {c: cli(plain, c, d)[1] for c in ("show", "envelope")}
+    data = {c: json.loads(cli(plain, c, d, "--json")[1]) for c in ("show", "envelope")}
+    data = {"show": data["show"]["envelope"].get("sources_not_read"), "envelope": data["envelope"].get("sources_not_read")}
+    from warrant_agent import api as AG, config as CF
+    cfg = CF.Config({"agent_api": "warrant-agent/3", "workspaces": {"w": {"repo": str(plain), "operations": ["context", "graph"]}}})
+    agent = [AG.call(cfg, "workspace", {"workspace": "w"})["ok"]["workspaces"][0], AG.call(cfg, "context", {"workspace": "w", "targets": [d]})["ok"],
+             AG.call(cfg, "graph", {"workspace": "w", "op": "envelope", "target": d})["ok"]["data"]]
+    bring = data["show"][0].split("`")[1].split() if data["show"] else ["git", "version"]
+    stat = cli(plain, "status")[1]
+    part = json.loads(cli(plain, "assess")[1])
+    git(plain, *bring[1:])
+    then = cli(plain, "show", d)[1]
+    full = {c: json.loads(cli(r.root, c, *a)[1]) for c, a in (("show", (d, "--json")), ("assess", ()))}
+    one = json.loads(cli(r.root, "assess", "--lineage", o)[1])
+    check("SR14 `assess` reads a repository's store with its sources, as `show` and `status` do, and names them: a claim accepted in one "
+          "is no PENDING there (a cold agent believed `assess` against `show`)",
+          full["assess"]["lineages"][o]["reliance"] == full["show"]["lineage"]["reliance"] == "ELIGIBLE" and full["assess"]["lineages"][o]["state"] == "done"
+          and full["assess"]["versions"][d]["accepted_by"] == ["bob"] and one["versions"][d]["accepted_by"] == ["bob"]
+          and [x["name"] for x in full["assess"]["sources"]] == [x["name"] for x in one["sources"]] == ["bob"] and full["assess"]["canonical"] is True
+          and part["sources"] == [dict(full["assess"]["sources"][0], commit=None, records=0, left_out=0)], (full["assess"]["sources"], part["sources"]))
+    check("SR13 a clone without a source's branch says so beside its answer, in `show`, `envelope` and `status` and the agent's workspace, context and envelope, with the command "
+          "that fetches it; once fetched the source is read and nothing is said (cold agents read such PENDING as the last word)",
+          "PENDING" in told["show"] and all("answered without the records of a declared source" in x and data["show"][0] in x for x in told.values())
+          and all(x["sources_not_read"] == data["show"] == data["envelope"] for x in agent) and [x.split(" (")[0] for x in data["show"]] == ["bob"] and " ".join(bring) in stat
+          and "accepted by bob" in then and "answered without" not in then, (told, data, stat[-300:], then))
     check("SR1 a declared source's records by its actors count beside the repository's own: bob's acceptance there "
           "closes alice's obligation here, under this repository's receiver; with no declaration it does not",
           before["lineages"][o]["state"] == "open" and after["lineages"][o]["state"] == "done" and acc in after["_recs"], 

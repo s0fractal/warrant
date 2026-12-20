@@ -23,6 +23,7 @@ this repository's records, its `tools/`, the waker and the tests do not (`tests/
 | `warrant/merkle.py`, `warrant/snapshot.py` | the store's two Merkle roots (record ids; the reverse index, target → attest and challenge) and proofs checked against a root alone; `snapshot@1`, a witness's lineage of what it saw, refusing a store that lost a witnessed record; `warrant snapshot schema / witness / prove / show` (docs/V3.md §16) |
 | `warrant/across.py` | one read over every registered store, each assessed alone (docs/HOME.md, `warrant across`, the agent's `across`) |
 | `warrant_agent/` | the agent interface: Python API, CLI, stdio MCP (docs/AGENT.md, docs/V3.md §13) |
+| `warrant_graph/` | the distribution's own name: `python3 -m warrant_graph` is the command `warrant-agent` |
 | `.warrant/records.jsonl`, `.warrant/blobs/` | the repository's records; `merge=union -text` (`.gitattributes`) |
 | `.warrant/v3.json` | trust and profile (constitutional path) |
 | `.warrant/merge.json` | the merge gate's configuration: owner paths, tiers, solo rule (owner path) |
@@ -346,7 +347,7 @@ Another repository runs the same loop on its own records with the installed pack
 exact version (and hashes), from a checkout of that repository. `warrant init` in it starts the store and leaves
 what the next agent reads (`warrant/entry.py`): `.warrant/v3.json` with an empty trust and profile, the block of
 `warrant/entry.py` in `AGENTS.md` between `<!-- warrant:begin -->` and `<!-- warrant:end -->` (a file of the
-repository's own keeps every byte outside them), `@AGENTS.md` in `CLAUDE.md`, a read-only `.warrant/agent.json` and
+repository's own keeps every byte outside them), `@AGENTS.md` in `CLAUDE.md`, a `.warrant/README.md` for whoever opens the directory, a read-only `.warrant/agent.json` and
 the server `warrant` in `.mcp.json` (Claude Code asks the user to approve a project's server the first time it opens it:
 that is its behaviour, not a defect). `--no-entry` leaves the two markdown files alone, `--no-mcp` the server. The
 block and the server are what the adoption experiment measured, together (experiments/adoption, #385: 0 of 18 agents

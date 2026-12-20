@@ -1582,6 +1582,22 @@ def browser_pins_cases():
           "STALE in both once one file changes; with the changed file not fetched the reader says so and does not guess, with the "
           "other one not fetched the change decides", two == [("ELIGIBLE", "ELIGIBLE"), ("STALE", "STALE")]
           and half == ["STALE", "PINS_NOT_CHECKED"], (two, half))
+    one = r.entity("alice", "goal@1", {"state": "met", "key": "G2", "text": "another", "established": ["held"]},
+                   guard={"roles": ["roadmap/acceptor"], "quorum": 1, "match": {"verdict": "accept"}, "requires": []})
+    r.attest("bob", one, commit=x, files={"b.txt": wgit(r.root, "rev-parse", f"{x}:b.txt")})
+    r.commit("accepted on a file that changed")
+    alone = (_gate(r.root)[0][one], _read_served(r.root, "--pins")[0].get(one))
+    r.attest("carol", one)
+    r.commit("and by one who names no files")
+    beside = (_gate(r.root)[0][one], _read_served(r.root, "--pins")[0].get(one), _read_served(r.root)[0].get(one))
+    with quiet:
+        r, L = TT.outside_checker_repo()
+    (r.root / "lib" / "code.py").write_text("X = 2\n")
+    r.commit("the checker's file changes")
+    outside = (_gate(r.root)[0][L], _read_served(r.root, "--pins")[0].get(L), _read_served(r.root)[0].get(L))
+    check("J11 an acceptance that names no files and meets the guard alone: no file bears on the lineage, ELIGIBLE in the reader "
+          "as in the gate, beside a stale pin too (Codex 3e1efe67); but the claims checker's pin, outside the guard, has to hold",
+          alone == ("STALE", "STALE") and beside == ("ELIGIBLE",) * 3 and outside == ("STALE", "STALE", "PINS_NOT_CHECKED"), (alone, beside, outside))
 
     # (b) a file changed after acceptance
     with quiet:
@@ -2842,12 +2858,13 @@ console.log(JSON.stringify(Object.fromEntries(Object.keys(r.rep.lineages).map((L
     shutil.rmtree(bare, ignore_errors=True)
 
     def same(js, want, skip=()):
-        """The records whose cards differ, apart from what the reader says it has not read."""
+        """The records whose cards differ, apart from what each says it has not read, in words of its own."""
         out = {}
         for i, w in want.items():
             j = dict(js.get(i) or {})
             j.pop("not_checked", None)
             w = dict(w, timers=dict(w["timers"], brake_open=None))
+            w.pop("sources_not_read")
             diff = {m: (w[m], j.get(m)) for m in w if m not in skip and w[m] != j.get(m)}
             if diff or set(j) != set(w):
                 out[i[:10]] = diff or sorted(set(j) ^ set(w))
@@ -2905,9 +2922,11 @@ console.log(JSON.stringify(Object.fromEntries(Object.keys(r.rep.lineages).map((L
     diff = same(read, want)
     check("J28 an acceptance of the claims checker that names no import closure decides nothing: UNKNOWN in both cards",
           read and not diff and want[bare_claim]["drift"]["status"] == "UNKNOWN", (diff, want[bare_claim]["drift"]))
-    check("J28 a source the store declares and this reader could not read is named in the card's not_checked, and only then",
+    check("J28 a source the store declares and this reader could not read is named in the card's not_checked, and only then, as the command names it",
           all(len(c["not_checked"]) == 2 and "source elsewhere" in c["not_checked"][1] for c in read.values())
-          and all(len(c["not_checked"]) == 1 for c in compared.values()), [c["not_checked"] for c in read.values()])
+          and all([x.split(" (")[0] for x in c["sources_not_read"]] == ["elsewhere"] for c in want.values())
+          and all(len(c["not_checked"]) == 1 for c in compared.values()) and not any(c["sources_not_read"] for c in py.values()),
+          [c["not_checked"] for c in read.values()])
     check("J28 what the reader has not read it does not say: brake_open is null with its reason, a record not in the store "
           "has no card, and without --envelope the answer is as it was",
           all(c["timers"]["brake_open"] is None and "brake_open" in c["not_checked"][0] for c in compared.values())

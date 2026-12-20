@@ -246,6 +246,8 @@ ours serves or computes any of it; `?base=URL` makes a page a link, `&l=ID` one 
   known to differ still decides it), and the summary names the failure (`pins.refused`); a failure to fetch
   `claims.json` compares nothing. A lineage the gate does not cover keeps the rule above. impl_js_test J11 holds this
   to `warrant.drift.gate` at HEAD on claims repositories accepted by the checker's replay.
+  `warrant-agent rely` applies the same rule, always, to what it answers and what that rests on (`warrant/drift.py served`;
+  agent_test RP1-RP6), at most 2048 files and within its byte budget.
 - **Where the comparison differs from the gate.** The reader says `STALE` where the gate says `ELIGIBLE`, in these
   cases, by design: a file moved with its bytes unchanged (the gate lists the whole tree and reads it MOVED; HTTP lists
   none, so 404 at the named path is not fresh); a symlink's entry (`link:<blob>`: HTTP serves a link as its target's

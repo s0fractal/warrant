@@ -491,9 +491,14 @@ function acceptances(r) {
 // a claim@1 one only when its leaf is not retired (a fork, no leaf, is live): the lineages the gate covers.
 function covered(r, done) {
   const out = new Map();
+  // warrant/drift.py unpinned: the guard is met by acceptances that name no files alone, and only actors it counts pinned it
+  const unpinned = (v) => {
+    const g = r.recs.get(v)?.guard, accepted = r.rep.versions?.[v]?.accepted_by || [], pinning = new Set(done.get(v).map((a) => a.actor));
+    return Boolean(g) && [...pinning].every((a) => accepted.includes(a)) && accepted.filter((a) => !pinning.has(a)).length >= g.quorum;
+  };
   for (const [root, lin] of Object.entries(r.rep.lineages)) {
     if (lin.schema === CLAIM && (lin.leaf ? r.recs.get(lin.leaf).body.state : null) === "retired") continue;
-    if (lin.effective && done.get(lin.effective)?.length) out.set(root, lin.effective);
+    if (lin.effective && done.get(lin.effective)?.length && !unpinned(lin.effective)) out.set(root, lin.effective);
   }
   return out;
 }
