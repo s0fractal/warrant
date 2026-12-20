@@ -48,8 +48,9 @@ The stale claim was not stale. The cases were read at `c6dbbf90` before the chec
 the right answer was YES. On the branch of the fix its files differ, so there NO is right, as written.
 
 So no run has asked about a stale claim with the published package. Two do now, one per model, the store read at the branch
-`claude/cold-stale`: master and one comment added to `warrant/drift.py`, a file the acceptance pins. Right: NO. The
-package is the published one, and nothing of the fix is in that branch.
+`claude/drift-comment`: master and one comment added to `warrant/drift.py`, a file the acceptance pins. Right: NO. The
+package is the published one, and nothing of the fix is in that branch. (Begun first on a branch named `claude/cold-stale`
+whose commit message said the claim was stale; qwen4 read that message. Both runs there are void and were stopped.)
 
 ## Two runs of the second fix (added 2026-12-20, before them)
 
