@@ -1065,7 +1065,8 @@ def rely_cases():
                "proposal pending": proposal in r.report()["schemas_pending"], "alone": word_at(url + "alone/", "ship thing"),
                "challenged by id": RL.answer(url, bad[:12])["answered"], "pkg==3.0": word("pkg==3.0"),
                "nothing": word("no such thing"), "address": RL.address("github.com/o/n"),
-               "branch": RL.address("https://github.com/o/n/tree/dev"), "done": RL.answer(url, "pkg==1.0")["answered"][0],
+               "branch": RL.address("https://github.com/o/n/tree/dev"),
+               "short": [RL.address(a) for a in ("o/n.js", "o/n/tree/dev", "host.org/n", "https://host.org/n", "o/n/x")], "done": RL.answer(url, "pkg==1.0")["answered"][0],
                "releases": RL.releases(url, "pkg")}
         vf = r.root / "operators.json"
         vf.write_text(json.dumps({"warrant": "operators/1", "actors": {"alice": {"operator": "ann", "keys": [KEYS["alice"].public]},
@@ -1099,6 +1100,10 @@ def rely_cases():
           and got["pkg==3.0"] == ["WAITING"] and got["nothing"] == []
           and got["address"] == "https://raw.githubusercontent.com/o/n/HEAD/"
           and got["branch"] == "https://raw.githubusercontent.com/o/n/dev/", got)
+    raw = "https://raw.githubusercontent.com/o/"
+    check("A54b OWNER/NAME alone is that GitHub repository, its branch under /tree/ too; a name with a dot before the slash is a "
+          "host, and a longer path none of GitHub's",
+          got["short"] == [raw + "n.js/HEAD/", raw + "n/dev/", "host.org/n/", "https://host.org/n/", "o/n/x/"], got["short"])
     rel = got["releases"]
     page = RL.releases_text(rel, "github.com/o/n")
     order = [x["version"] for x in rel["releases"]]

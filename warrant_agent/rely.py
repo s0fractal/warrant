@@ -5,7 +5,7 @@
     warrant-agent rely github.com/OWNER/NAME G12 --json                   # a goal by its key; the whole answer as JSON
     warrant-agent rely github.com/OWNER/NAME --releases warrant-graph     # every release the store names, newest first
 
-ADDRESS is a GitHub repository (`github.com/OWNER/NAME`, optionally `/tree/BRANCH`) or any HTTPS root that serves
+ADDRESS is a GitHub repository (`github.com/OWNER/NAME` or `OWNER/NAME`, optionally `/tree/BRANCH`) or any HTTPS root that serves
 `.warrant/v3.json` and `.warrant/records.jsonl`. Nothing is cloned or written: the store is read over HTTPS with the
 sources it declares (warrant_agent/remote.py), assessed in process under the PUBLISHER's own rules (its v3.json: a name
 means what that file binds it to), and each matching lineage is answered:
@@ -80,7 +80,8 @@ from warrant import shapes as S
 
 from .errors import AgentError
 
-GITHUB = re.compile(r"(?:https?://)?(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?"
+# OWNER/NAME alone is GitHub's too: an owner there has no dot, as a host has one.
+GITHUB = re.compile(r"(?:(?:https?://)?(?:www\.)?github\.com/|(?=[A-Za-z0-9-]+/))([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?"
                     r"(?:/tree/([A-Za-z0-9_./-]+?))?/?\Z")
 CHECKER_PREFIX = "checker sha256:"
 STANDING_VERDICTS = frozenset(("RELY", "RELY ON RECORDS", "NOT DONE"))
