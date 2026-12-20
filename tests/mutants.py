@@ -1708,7 +1708,7 @@ MUTANTS = [
      '    window_hours = None',
      "tests/envelope_test.py", ["EV5"]),
     ("EM07", "warrant_agent/api.py",
-     '        data = EV.envelope_of(rep, i, view.recs, profile, ws.repo, view.basis, snap.blobs)',
+     '        data = dict(EV.envelope_of(rep, i, view.recs, profile, ws.repo, view.basis, snap.blobs), sources_not_read=view.sources_not_read)',
      '        data = {}',
      "tests/envelope_test.py", ["EV7"]),
     ("EM08", "warrant/envelope.py",
