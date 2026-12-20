@@ -30,3 +30,13 @@ So I expect an agent that stops there to give one answer to both kinds: wrong on
 
 **After.** Each wrong credit is fixed or gets a duty of its own. A fix is tried once more on the case it is for, from the
 branch, and that run is named as such: the published package does not hold it yet.
+
+## The runs of the fix (added 2026-12-20, after ten of the twelve runs and before any of these)
+
+No agent of the round has run `warrant-agent rely`: they clone the repository and search `records.jsonl`. So two things are
+changed, not one: `rely` compares the files itself, and the command is named where those agents looked (`.warrant/README.md`,
+the package's summary, `python3 -m warrant_graph`, `warrant --help`).
+
+Four runs, each model once on the stale claim `548c8954efd1` (NO) and once on the standing `645f33c49da8` (YES: a fix after
+which every answer is NO would be none). The same wording and tools, but the store is read at a branch and the package is
+installed from it. That branch holds the fix and not this directory, whose plan says the answers.

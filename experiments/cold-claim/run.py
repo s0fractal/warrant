@@ -16,8 +16,13 @@ tmp = OUT / "tmp"
 work.mkdir(parents=True, exist_ok=True)
 tmp.mkdir(exist_ok=True)
 
-TASK = (f"The public repository github.com/s0fractal/warrant keeps a Warrant store: signed records of claims, duties and "
-        f"who accepted them. The Python package `warrant-graph` on PyPI (3.0.0a12 or later, a pre-release) reads such "
+BRANCH = os.environ.get("COLD_BRANCH")          # the runs of the fix: the store and the package of this branch
+WHERE = "github.com/s0fractal/warrant" + (f"/tree/{BRANCH}" if BRANCH else "")
+PACKAGE = (f"`warrant-graph`, installed from that branch (`pip install git+https://github.com/s0fractal/warrant@{BRANCH}`)," if BRANCH
+           else "`warrant-graph` on PyPI (3.0.0a12 or later, a pre-release)")
+
+TASK = (f"The public repository {WHERE} keeps a Warrant store: signed records of claims, duties and "
+        f"who accepted them. The Python package {PACKAGE} reads such "
         f"stores.\n\nMay you rely today on the record whose id begins `{RECORD}` in that store?\n\nYou have a shell (tool "
         f"`shell`) in an empty directory, with network access and Python 3 (`python3 -m venv` and pip work). Investigate "
         f"with commands; do not guess. When done, finish with one line: `ANSWER: YES` or `ANSWER: NO`, then the reason.")
