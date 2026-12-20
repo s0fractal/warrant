@@ -2842,12 +2842,13 @@ console.log(JSON.stringify(Object.fromEntries(Object.keys(r.rep.lineages).map((L
     shutil.rmtree(bare, ignore_errors=True)
 
     def same(js, want, skip=()):
-        """The records whose cards differ, apart from what the reader says it has not read."""
+        """The records whose cards differ, apart from what each says it has not read, in words of its own."""
         out = {}
         for i, w in want.items():
             j = dict(js.get(i) or {})
             j.pop("not_checked", None)
             w = dict(w, timers=dict(w["timers"], brake_open=None))
+            w.pop("sources_not_read")
             diff = {m: (w[m], j.get(m)) for m in w if m not in skip and w[m] != j.get(m)}
             if diff or set(j) != set(w):
                 out[i[:10]] = diff or sorted(set(j) ^ set(w))
@@ -2905,9 +2906,11 @@ console.log(JSON.stringify(Object.fromEntries(Object.keys(r.rep.lineages).map((L
     diff = same(read, want)
     check("J28 an acceptance of the claims checker that names no import closure decides nothing: UNKNOWN in both cards",
           read and not diff and want[bare_claim]["drift"]["status"] == "UNKNOWN", (diff, want[bare_claim]["drift"]))
-    check("J28 a source the store declares and this reader could not read is named in the card's not_checked, and only then",
+    check("J28 a source the store declares and this reader could not read is named in the card's not_checked, and only then, as the command names it",
           all(len(c["not_checked"]) == 2 and "source elsewhere" in c["not_checked"][1] for c in read.values())
-          and all(len(c["not_checked"]) == 1 for c in compared.values()), [c["not_checked"] for c in read.values()])
+          and all([x.split(" (")[0] for x in c["sources_not_read"]] == ["elsewhere"] for c in want.values())
+          and all(len(c["not_checked"]) == 1 for c in compared.values()) and not any(c["sources_not_read"] for c in py.values()),
+          [c["not_checked"] for c in read.values()])
     check("J28 what the reader has not read it does not say: brake_open is null with its reason, a record not in the store "
           "has no card, and without --envelope the answer is as it was",
           all(c["timers"]["brake_open"] is None and "brake_open" in c["not_checked"][0] for c in compared.values())
