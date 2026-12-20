@@ -1563,7 +1563,7 @@ MUTANTS = [
      '    tail = ""',
      TOOLS, ["P07"]),
     ("T411", "warrant/roadmap.py",
-     '            reason = f" — {x[\'reason\'][:120]}" if x.get("reason") else ""',
+     '            reason = " — " + " ".join(x["reason"].split()) if x.get("reason") else ""',
      '            reason = ""',
      TOOLS, ["P07"]),
     ("T412", "warrant/roadmap.py",
