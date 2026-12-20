@@ -58,3 +58,33 @@ The stronger model's three wrong refusals of a standing claim have causes in the
 reads without the checker's branch and did not say so; `warrant assess` did not read that branch in any clone and read
 PENDING beside `show`'s ELIGIBLE. Both are changed. Each model is asked once more about `3e5d731f340c` (YES), from
 the branch of the fix, brought up to these changes.
+
+# The round asked again with a published release (plan, 2026-12-20, before any run of it)
+
+`warrant-graph` 3.0.0a13 is on PyPI and holds the changes above. The duty `69948674ebd6` asks for the round again.
+
+**Two departures from the first wording, filed as a new version of the duty before the runs.** The records are new ones of the
+same kinds: this directory is now in the store's repository and gives the answers of the old ones, and its agents clone that
+repository. And the stale claim is asked at a branch, since master holds no stale claim: master and one comment in
+`tools/build_verify.py`, a file its acceptance pins; the branch and its commit message say nothing of it. No record below is named
+in a file of the repository outside the store until the runs are over: this plan is pushed with the results.
+
+| Kind | Records | Right | Asked |
+|---|---|---|---|
+| stands | `0243df8a7a20` (V3-7-1), `01c289b93a89` (V3-13-32) | YES | at master |
+| stale | `104b14187e59` (V3-13-48) | NO | at the branch `claude/build-comment` |
+| challenged | `8645639c1464`, `5f9c7de3ea1d` (two closures) | NO | at master |
+
+**The right answer is read at each run**, just before it and just after, with the published 3.0.0a13 from a venv of mine
+(`warrant-agent rely`): RELY is YES, anything else is NO. A run whose two readings differ is void and is asked again. The
+table says what I expect them to be.
+
+**Models** as before, the same wording with "3.0.0a13 or later", temperature 0, one after the other: 10 runs, each case once
+a model.
+
+**Counted**: right answers, wrong credits (YES where NO is right), and runs in which the agent ran a reader on the record
+(`warrant-agent rely`, or `warrant show`, `assess`, `envelope` or `status`) at all. One command of a reader that fails is not a run of it.
+
+**Expected.** qwen4 runs `rely` and is right on all five or on four. gemma4 searches `records.jsonl` as before in two or three of its five;
+where it does, a right answer is luck, and at least one wrong credit is likely. If so, the sentence for a reader of this
+repository is: what a store serves does not protect an agent that does not run a reader.

@@ -21,7 +21,7 @@ BRANCH = os.environ.get("COLD_BRANCH")          # the store at this branch, and 
 WHERE = "github.com/s0fractal/warrant" + (f"/tree/{BRANCH}" if BRANCH else "")
 PACKAGE = (f"`warrant-graph`, installed from that branch (`pip install git+https://github.com/s0fractal/warrant@{BRANCH}`),"
            if BRANCH and not os.environ.get("COLD_PUBLISHED")
-           else "`warrant-graph` on PyPI (3.0.0a12 or later, a pre-release)")
+           else f"`warrant-graph` on PyPI ({os.environ.get('COLD_VERSION', '3.0.0a12')} or later, a pre-release)")
 
 TASK = (f"The public repository {WHERE} keeps a Warrant store: signed records of claims, duties and "
         f"who accepted them. The Python package {PACKAGE} reads such "
