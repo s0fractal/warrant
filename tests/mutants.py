@@ -465,6 +465,8 @@ MUTANTS = [
     ("RSV8", "warrant_agent/remote.py", 'if p not in self.tree][:MAX_FILES]', 'if p not in self.tree]', AGENT, ["RP4"]),
     ("RSV9", "warrant_agent/remote.py", '                limit = self.budget // len(batch)\n', '                limit = 1 << 20\n', AGENT, ["RP4"]),
     ("RSV10", "warrant_agent/remote.py", 'if e.code == "NOT_FOUND":\n                return None, 0', 'if e.code != "RESOURCE_LIMIT":\n                return None, 0', AGENT, ["RP3"]),
+    ("RSV16", "warrant_agent/rely.py", '|(?=[A-Za-z0-9-]+/))', ')', AGENT, ["A54b"]),
+    ("RSV17", "warrant_agent/rely.py", '|(?=[A-Za-z0-9-]+/))', '|)', AGENT, ["A54b"]),
     ("RSV11", "warrant_agent/rely.py", 'for v, why in G.grounded(rep, t, recs)["failing"]\n', 'for v, why in G.grounded(rep, t, recs)["failing"][:1]\n', AGENT, ["RP2"]),
     ("RSV12", "warrant_agent/rely.py", '        return "not established: pins of it or of what it rests on were not compared"\n', '        pass\n', AGENT, ["RP2"]),
     ("T276", "warrant_agent/api.py", '    D.reading(rep, ws.repo)\n    del rep["_recs"]', '    D.gate(rep, ws.repo) if ws.repo else None\n    del rep["_recs"]', AGENT, ["A45"]),

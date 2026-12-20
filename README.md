@@ -7,8 +7,8 @@ what counterexample. Each reader judges the same bytes under its own trust
 what may be relied on now, what still waits, and for whom.
 
 **Depending on `warrant-graph`?** Its releases are pre-releases: `pip index versions warrant-graph` shows
-nothing and `pip install warrant-graph` finds nothing without `--pre`. Ask the release's own records whether it
-was admitted:
+nothing without `--pre`, and `pip install warrant-graph` takes one only while there is no other release. Ask
+the release's own records whether it was admitted:
 
 ```bash
 pip install --pre "warrant-graph>=3.0.0a13"

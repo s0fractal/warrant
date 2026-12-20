@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant-agent rely OWNER/NAME ID` reads that GitHub repository.** A cold agent typed `s0fractal/warrant` and was refused: the
+  address had to begin with `github.com/` or `https://` (experiments/cold-claim).
+- README said that `pip install warrant-graph` finds nothing without `--pre`. It installs the newest pre-release, as there is no
+  other release yet.
+
 ## 3.0.0a13 — one answer from every reader, and what it was given without
 
 Read first. Upgrade if you rely on acceptances that pin files, or ask `warrant-agent rely` about a store by its address: up to

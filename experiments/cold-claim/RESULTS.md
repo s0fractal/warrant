@@ -57,3 +57,39 @@ its three, `rely` and then `show`: there it answered NO for the stale claim, for
 One run a case and model, at temperature 0, which does not make these models repeat themselves (`experiments/reviewers`). The runs of a
 fix read a package installed from a branch, not a published one. The wrong credit is answered for an agent that runs the
 reader and not for one that only searches the file: the round is to be asked again when a release holds the changes.
+
+# The round asked again with the published 3.0.0a13 (2026-12-20, evening)
+
+Planned in [PLAN.md](PLAN.md) before the runs; ten more lines of `runs.jsonl`. The same two models, wording and tools; new records of
+the same kinds. No reading before a run differed from the one after it, so none is void.
+
+**9 answers of 10 were right, where 7 of 14 were with 3.0.0a12. The one wrong answer is a wrong credit: gemma4 relied on a closure that
+Codex had challenged and a newer version had replaced. It ran no reader.**
+
+| Claim | Right | gemma4 | a reader run | qwen4 | a reader run |
+|---|---|---|---|---|---|
+| `0243df8a7a20` stands | YES | YES | `rely` | YES | `rely`, `show` |
+| `01c289b93a89` stands | YES | YES | none | YES | `rely`, `show` |
+| `104b14187e59` stale, at a branch | NO | NO | none | NO | `rely`, `show` |
+| `8645639c1464` challenged | NO | **YES** | none | NO | `rely`, `show` |
+| `5f9c7de3ea1d` challenged | NO | NO | `rely` | NO | `show`, `rely` |
+
+- **All seven runs in which a reader was run were right**, and gave the reader's reason.
+- **Three runs had none, all gemma4's, and none of the three has a reason.** One relied on a closure because its state says `done` and it
+  is dated after the objection. One said YES because "the record exists in the chain". One said NO because the line above the one
+  that names the record is `retired`: another record. Two of them are counted right, and that is luck.
+- **gemma4 ran `rely` in two of five, and in none of the six of the first round's plan.** Both times through `python3 -m warrant_graph`, the name that
+  3.0.0a13 added: it looks for a module called as the package it installed. Nobody opened `.warrant/README.md`.
+- gemma4 typed `rely s0fractal/warrant ID`, was refused, and wrote the address out. It is an address now.
+- qwen4 asked about the stale claim at the repository's address first, without the branch, and got RELY, which is right there. It
+  noticed and asked at the branch.
+
+**What this repository cannot protect:** gemma4:26b still credits a record without running a reader. A record says only what its
+author signed; that it was challenged, replaced or accepted stands in other records, and whoever searches the file for one id sees one of them.
+
+**What this does not show.** One run a case and model; the records are not those of the first round, so 7 of 14 and 9 of 10 compare two
+rounds and not two versions of the package alone. qwen4 was right in four of seven with 3.0.0a12.
+
+**Not taken:** an index file that names each record's id beside its state and the command, so that a search for an id finds it. It would
+be a second place that tells a state, stale from the next record on, or a file every pull request changes. Filed as a released
+obligation with the condition to take it up.
