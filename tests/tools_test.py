@@ -4478,8 +4478,17 @@ def sources_cases():
              AG.call(cfg, "graph", {"workspace": "w", "op": "envelope", "target": d})["ok"]["data"]]
     bring = data["show"][0].split("`")[1].split() if data["show"] else ["git", "version"]
     stat = cli(plain, "status")[1]
+    part = json.loads(cli(plain, "assess")[1])
     git(plain, *bring[1:])
     then = cli(plain, "show", d)[1]
+    full = {c: json.loads(cli(r.root, c, *a)[1]) for c, a in (("show", (d, "--json")), ("assess", ()))}
+    one = json.loads(cli(r.root, "assess", "--lineage", o)[1])
+    check("SR14 `assess` reads a repository's store with its sources, as `show` and `status` do, and names them: a claim accepted in one "
+          "is no PENDING there (a cold agent believed `assess` against `show`)",
+          full["assess"]["lineages"][o]["reliance"] == full["show"]["lineage"]["reliance"] == "ELIGIBLE" and full["assess"]["lineages"][o]["state"] == "done"
+          and full["assess"]["versions"][d]["accepted_by"] == ["bob"] and one["versions"][d]["accepted_by"] == ["bob"]
+          and [x["name"] for x in full["assess"]["sources"]] == [x["name"] for x in one["sources"]] == ["bob"] and full["assess"]["canonical"] is True
+          and part["sources"] == [dict(full["assess"]["sources"][0], commit=None, records=0, left_out=0)], (full["assess"]["sources"], part["sources"]))
     check("SR13 a clone without a source's branch says so beside its answer, in `show`, `envelope` and `status` and the agent's workspace, context and envelope, with the command "
           "that fetches it; once fetched the source is read and nothing is said (cold agents read such PENDING as the last word)",
           "PENDING" in told["show"] and all("answered without the records of a declared source" in x and data["show"][0] in x for x in told.values())

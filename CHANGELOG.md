@@ -11,6 +11,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   a clone was needed to tell them apart. It now fetches the files that the acceptances pin, of the answered record and of what it rests
   on, from the same address: `RELY` when they are the same bytes, `DO NOT RELY` with the changed files named when they are not, and
   `RELY ON RECORDS` only when some could not be fetched. "NOT grounded" says whether something does not stand or was not compared.
+- **`warrant assess` reads a repository's sources, as `show` and `status` do.** It read the store alone, so a claim accepted by the
+  checker (whose records are a source) was `PENDING` there and `ELIGIBLE` in `show`; a local model that asked both believed `assess`
+  (`experiments/cold-claim`). Its answer names the sources read under `sources`; `canonical` stays the store's own file's.
 - **An answer says what it was given without.** In a clone that lacks a declared source's branch (`git clone --depth` takes one branch),
   a claim whose acceptance is only there read `PENDING` in `warrant show` and `warrant envelope`, and an objection only there was not
   mentioned. Both now name the source not read and the `git fetch` that brings it, as `warrant status` does, and so do the agent's
