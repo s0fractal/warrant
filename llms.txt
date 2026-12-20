@@ -14,7 +14,7 @@
    - Standalone zero-dependency verifier: `warrant_verify.py` (`python3 -m warrant.verify` or `warrant verify`)
 
 ## Quick Verification Commands
-- **Zero-clone remote reliance:** `pip install --pre "warrant-graph>=3.0.0a11" && warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a11"`
+- **Zero-clone remote reliance:** `pip install --pre "warrant-graph>=3.0.0a12" && warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a12"`
 - **Without installing anything:** `curl -s https://s0fractal.github.io/warrant/releases.txt`
 - **Unified Lifecycle Envelope + Provenance Gate (fail-closed belief firewall):**
   `warrant envelope <id> --min-provenance replayed --min-families 2 --json`

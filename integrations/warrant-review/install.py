@@ -36,6 +36,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import tarfile
 from pathlib import Path
 
@@ -187,8 +188,21 @@ def install(dry):
     print(f"+ launchctl bootout {domain()}/{LABEL} (if loaded)")
     if not dry:            # a dry run stops nothing: an installed waker keeps running
         subprocess.run(["launchctl", "bootout", f"{domain()}/{LABEL}"], capture_output=True)
+        if not stopped():
+            sys.exit(f"the old waker has not stopped yet; everything else is installed. When `launchctl print {domain()}/{LABEL}`"
+                     f" finds no service, start the new one:\n  launchctl bootstrap {domain()} {PLIST}")
     run("launchctl", "bootstrap", domain(), PLIST, dry=dry)
     print(f"installed {PLUGIN} from {commit[:12]}; waker {LABEL} every 300 s; logs {HOME / 'logs'}")
+
+
+def stopped(tries=120, pause=0.5):
+    """Whether launchd has let the waker go. `bootout` answers while a run still ends, and a `bootstrap` before it has
+    fails with "5: Input/output error": the old waker stopped and no new one started (2026-12-20)."""
+    for _ in range(tries):
+        if subprocess.run(["launchctl", "print", f"{domain()}/{LABEL}"], capture_output=True).returncode:
+            return True
+        time.sleep(pause)
+    return False
 
 
 def uninstall(dry):

@@ -105,9 +105,9 @@ and finds a release duty of `n+1` closed and accepted. In a clone (the checkout'
 runs from a venv of its own):
 
 ```bash
-python3 -m venv /tmp/n && /tmp/n/bin/pip install --pre "warrant-graph==3.0.0a11"      # n: the published release
+python3 -m venv /tmp/n && /tmp/n/bin/pip install --pre "warrant-graph==3.0.0a12"      # n: the published release
 python3 -m venv /tmp/h && /tmp/h/bin/pip install cryptography                       # the checkout's interpreter
-PYTHONPATH=. /tmp/h/bin/python -P -m warrant.differential --python /tmp/n/bin/python --root . --release 3.0.0a12
+PYTHONPATH=. /tmp/h/bin/python -P -m warrant.differential --python /tmp/n/bin/python --root . --release 3.0.0a13
 ```
 
 The verdict is `SAME` with `accepted: [ID]`, the closure of the release duty. Then
@@ -158,7 +158,7 @@ it authorizes nothing: roles are the reader's profile.
 
 ## Status
 
-**3.0.0a12 (alpha).** Warrant 3 replaced Warrant 2 in this repository on
+**3.0.0a13 (alpha).** Warrant 3 replaced Warrant 2 in this repository on
 2026-10-27 (3.0.0a1); 3.0.0a2 added the review loop to the package; 3.0.0a3
 was the first release the published one admitted (roadmap G12), and added the
 operator's Home and a review loop that names no agent; 3.0.0a4 lets a
@@ -178,7 +178,8 @@ reader say PINS_NOT_CHECKED for pins it did not compare; 3.0.0a10 adds `warrant-
 repository's address to a verdict an agent can act on; 3.0.0a11 holds an agent's action to its reader's own rule
 (`--policy`, `--operators`, `--history`), says how many operators and model families stand behind an answer, and keeps
 other stores' ids as anchors; 3.0.0a12 holds what an address serves to what its publisher signed: the rules file, the
-migration maps and the sources.
+migration maps and the sources; 3.0.0a13 gives one answer on an acceptance's files in every reader, and `rely` compares them from the
+address itself.
 
 - **What is backed.** Normative sentences of docs/V3.md are `claim@1`
   records (not yet every MUST in its prose, docs/V3.md §15), each with the test cases that witness it and the mutants of

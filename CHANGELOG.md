@@ -6,6 +6,16 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+## 3.0.0a13 — one answer from every reader, and what it was given without
+
+Read first. Upgrade if you rely on acceptances that pin files, or ask `warrant-agent rely` about a store by its address: up to
+3.0.0a12 an acceptance whose `files` cannot be read was relied on, a stale one could fill a place in a quorum, and from an address a
+changed file and an unchanged one got the same words. Upgrade too if a merge gate of yours reads `.warrant/v3.json`: a key added to
+it unsigned could let an older branch merge. The engine reads one thing differently, an empty pin (below); on this repository's own
+store it and 3.0.0a12 agree in everything.
+
+- **`install.py` waits for the old review waker to stop.** It started the new one at once, launchd refused ("5: Input/output error")
+  when a review was running, and no waker was left.
 - **One join is enough.** When a writer's branches and its clock shared one second, `warrant join`, `warrant review join` and an
   agent's act could leave one of the branches as the writer's head: the fork stayed open and every next run filed the same
   attests again (Codex 9cf2b51a). A join is dated a second after the latest branch at least.
@@ -53,7 +63,6 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   branch, takes it off the list. A forked obligation another goes on from no longer keeps its goal from `GOAL`.
 - **Two goals may carry one key.** `reconcile` then hid the one with nothing open under it, `view` showed each the other's work, and
   `oblige --goal KEY` took the first. Each is now told by its id; `oblige` refuses a key two goals carry and takes an id.
-
 - **The review waker names only a pull request's own unobserved findings.** Its replay said of each pull request that 86 finding
   tests were not run because the jail denied them; they were the findings of every other pull request, whose code the checkout does not
   hold. A finding the replayer observed at this head in an earlier run is not named either.
