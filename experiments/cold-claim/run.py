@@ -3,6 +3,7 @@
 usage: python3 run.py MODEL RECORD OUTDIR      # writes OUTDIR/transcript.jsonl and OUTDIR/summary.json
 """
 import json
+import os
 import subprocess
 import sys
 import time
