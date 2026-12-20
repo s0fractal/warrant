@@ -55,6 +55,12 @@ def _git(root, *a):
     return subprocess.run(["git", "--no-replace-objects", "-C", str(root), *a], capture_output=True, check=True).stdout
 
 
+def _origins(ref):
+    """Where a clone keeps origin's copy of the branch `ref`, or None for a ref that is no branch."""
+    heads = "refs/heads/"
+    return "refs/remotes/origin/" + ref[len(heads):] if ref.startswith(heads) else None
+
+
 def _commit(root, ref):
     """The commit `ref` names in this clone, or None. A branch a plain clone holds only as origin's remote-tracking
     ref (refs/remotes/origin/...) is read there, so `git clone` alone reads every source the origin has; so is one whose
@@ -64,7 +70,7 @@ def _commit(root, ref):
     if not (isinstance(ref, str) and REF.match(ref) and ".." not in ref):
         return None
     held = []
-    for r in (ref, *(["refs/remotes/origin/" + ref[len("refs/heads/"):]] if ref.startswith("refs/heads/") else [])):
+    for r in filter(None, (ref, _origins(ref))):
         try:
             commit = _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{r}^{{commit}}").decode().strip()
         except subprocess.CalledProcessError:
@@ -181,8 +187,7 @@ def of(repo):
 def fetch(ref):
     """The command that brings a source's ref into a clone without it (`git clone --depth` takes one branch), where `_commit`
     reads it. `ref` is one `declared` admitted: no character of it is the shell's."""
-    to = "refs/remotes/origin/" + ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ref
-    return f"git fetch origin +{ref}:{to}"
+    return f"git fetch origin +{ref}:{_origins(ref) or ref}"
 
 
 def unread(info):

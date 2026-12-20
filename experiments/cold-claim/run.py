@@ -33,7 +33,11 @@ PROFILE = f"""(version 1)
 (allow default)
 (deny file-write*)
 (allow file-write* (subpath "{OUT}") (subpath "/dev"))
+(deny file-read* (subpath "{Path.home()}"))
+(allow file-read* (subpath "{OUT}"))
 """
+# The last two lines came after the runs of 2026-12-20: a model that reads a store's text has a network, so the home folder
+# and its keys are out of its reach. No command of those runs named a path there.
 # no gh and no owner tools: only these four, linked into the run's own bin
 gitdir = OUT / "bin"
 gitdir.mkdir(exist_ok=True)
@@ -52,7 +56,7 @@ TOOLS = [{"type": "function", "function": {
 
 def shell(cmd):
     try:
-        r = subprocess.run(["sandbox-exec", "-p", PROFILE, "/bin/zsh", "-c", cmd], cwd=work, env=ENV,
+        r = subprocess.run(["sandbox-exec", "-p", PROFILE, "/bin/zsh", "-s"], input=cmd, cwd=work, env=ENV,
                            capture_output=True, text=True, timeout=CMD_TIMEOUT)
         out = f"exit {r.returncode}\n{r.stdout}{r.stderr}"
     except subprocess.TimeoutExpired:

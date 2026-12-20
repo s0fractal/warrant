@@ -369,29 +369,33 @@ class Remote:
             if data is not None:
                 self.pin_maps[h] = data
 
+    def _git_id(self, path, limit):
+        """(the id Git gives the bytes of the file at `path`, how many there were) within `limit` bytes; (None, 0) where the
+        address serves none; (the AgentError, what it cost) where that was not learned."""
+        where = tree_url(self.url, path)
+        if where is None:
+            return None, 0                         # no Git tree holds such a path
+        try:
+            data = _get(where, limit, allow=self.allow)
+        except AgentError as e:
+            if e.code == "NOT_FOUND":
+                return None, 0
+            return e, limit if e.code == "RESOURCE_LIMIT" else 0
+        return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest(), len(data)
+
     def fetch_files(self, paths):
         """The files at `paths` under the store's address into `tree`, each as the id Git gives its bytes, None for one the
         address does not serve: what an acceptance's pins are compared with. At most MAX_FILES, WORKERS at a time, each
         batch within what is left of the budget; one that fails or does not fit has no entry, which decides nothing."""
         self.tree = {} if self.tree is None else self.tree
         asked = [p for p in sorted(paths) if p not in self.tree][:MAX_FILES]
-
-        def one(path, limit):
-            where = tree_url(self.url, path)
-            if where is None:
-                return None, 0                     # no Git tree holds such a path
-            try:
-                data = _get(where, limit, allow=self.allow)
-            except AgentError as e:
-                return (None, 0) if e.code == "NOT_FOUND" else (e, limit if e.code == "RESOURCE_LIMIT" else 0)
-            return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest(), len(data)
         with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
             for k in range(0, len(asked), WORKERS):
                 batch = asked[k:k + WORKERS]
                 limit = self.budget // len(batch)
                 if limit < 1:
                     return
-                for path, (got, size) in zip(batch, pool.map(one, batch, [limit] * len(batch))):
+                for path, (got, size) in zip(batch, pool.map(self._git_id, batch, [limit] * len(batch))):
                     self.budget -= size
                     if not isinstance(got, AgentError):
                         self.tree[path] = got

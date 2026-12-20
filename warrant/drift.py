@@ -207,7 +207,10 @@ def served(rep, tree):
         def holds(*words):
             fresh = {a for a, (w, _) in zip(actors, seen) if w in words}
             return bool(fresh) and held(rep, eff, actors, fresh)
-        word = "UNCHANGED" if holds("UNCHANGED") else "NOT_COMPARED" if holds("UNCHANGED", "NOT_COMPARED") else STALE
+        if holds("UNCHANGED"):
+            word = "UNCHANGED"
+        else:
+            word = "NOT_COMPARED" if holds("UNCHANGED", "NOT_COMPARED") else STALE
         out[L] = (word, min((p for _, p in seen if p), key=len, default=[]) if word == STALE else [])
         if rep["lineages"][L]["reliance"] == "ELIGIBLE" and word != "UNCHANGED":
             rep["lineages"][L]["reliance"] = STALE if word == STALE else PINS_NOT_CHECKED
