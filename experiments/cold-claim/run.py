@@ -17,9 +17,10 @@ tmp = OUT / "tmp"
 work.mkdir(parents=True, exist_ok=True)
 tmp.mkdir(exist_ok=True)
 
-BRANCH = os.environ.get("COLD_BRANCH")          # the runs of the fix: the store and the package of this branch
+BRANCH = os.environ.get("COLD_BRANCH")          # the store at this branch, and the package too unless COLD_PUBLISHED
 WHERE = "github.com/s0fractal/warrant" + (f"/tree/{BRANCH}" if BRANCH else "")
-PACKAGE = (f"`warrant-graph`, installed from that branch (`pip install git+https://github.com/s0fractal/warrant@{BRANCH}`)," if BRANCH
+PACKAGE = (f"`warrant-graph`, installed from that branch (`pip install git+https://github.com/s0fractal/warrant@{BRANCH}`),"
+           if BRANCH and not os.environ.get("COLD_PUBLISHED")
            else "`warrant-graph` on PyPI (3.0.0a12 or later, a pre-release)")
 
 TASK = (f"The public repository {WHERE} keeps a Warrant store: signed records of claims, duties and "

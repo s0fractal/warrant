@@ -40,3 +40,13 @@ the package's summary, `python3 -m warrant_graph`, `warrant --help`).
 Four runs, each model once on the stale claim `548c8954efd1` (NO) and once on the standing `645f33c49da8` (YES: a fix after
 which every answer is NO would be none). The same wording and tools, but the store is read at a branch and the package is
 installed from it. That branch holds the fix and not this directory, whose plan says the answers.
+
+## A mistake in the cases, and two more runs (added 2026-12-20, after the runs above and before these)
+
+The stale claim was not stale. The cases were read at `c6dbbf90` before the checker had replayed it; the checker accepted
+`548c8954efd1` on those bytes at 23:21 UTC, seven minutes before the first run that asked about it. For all four of those runs
+the right answer was YES. On the branch of the fix its files differ, so there NO is right, as written.
+
+So no run has asked about a stale claim with the published package. Two do now, one per model, the store read at the branch
+`claude/cold-stale`: master and one comment added to `warrant/drift.py`, a file the acceptance pins. Right: NO. The
+package is the published one, and nothing of the fix is in that branch.
