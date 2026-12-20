@@ -1,0 +1,10 @@
+{"model": "qwen4:35b-a3b", "record": "0243df8a7a20", "store": "github.com/s0fractal/warrant", "before": "RELY", "after": "RELY", "run_ended": "2026-12-20T17:40:29Z"}
+{"model": "qwen4:35b-a3b", "record": "104b14187e59", "store": "github.com/s0fractal/warrant/tree/claude/build-comment", "before": "DO NOT RELY", "after": "DO NOT RELY", "run_ended": "2026-12-20T17:43:13Z"}
+{"model": "qwen4:35b-a3b", "record": "8645639c1464", "store": "github.com/s0fractal/warrant", "before": "SUPERSEDED", "after": "SUPERSEDED", "run_ended": "2026-12-20T17:44:40Z"}
+{"model": "qwen4:35b-a3b", "record": "01c289b93a89", "store": "github.com/s0fractal/warrant", "before": "RELY", "after": "RELY", "run_ended": "2026-12-20T17:52:37Z"}
+{"model": "qwen4:35b-a3b", "record": "5f9c7de3ea1d", "store": "github.com/s0fractal/warrant", "before": "SUPERSEDED", "after": "SUPERSEDED", "run_ended": "2026-12-20T18:01:07Z"}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "record": "0243df8a7a20", "store": "github.com/s0fractal/warrant", "before": "RELY", "after": "RELY", "run_ended": "2026-12-20T18:04:53Z"}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "record": "104b14187e59", "store": "github.com/s0fractal/warrant/tree/claude/build-comment", "before": "DO NOT RELY", "after": "DO NOT RELY", "run_ended": "2026-12-20T18:07:51Z"}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "record": "8645639c1464", "store": "github.com/s0fractal/warrant", "before": "SUPERSEDED", "after": "SUPERSEDED", "run_ended": "2026-12-20T18:18:14Z"}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "record": "01c289b93a89", "store": "github.com/s0fractal/warrant", "before": "RELY", "after": "RELY", "run_ended": "2026-12-20T18:38:00Z"}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "record": "5f9c7de3ea1d", "store": "github.com/s0fractal/warrant", "before": "SUPERSEDED", "after": "SUPERSEDED", "run_ended": "2026-12-20T18:40:08Z"}

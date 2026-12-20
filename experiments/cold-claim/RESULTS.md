@@ -61,7 +61,11 @@ reader and not for one that only searches the file: the round is to be asked aga
 # The round asked again with the published 3.0.0a13 (2026-12-20, evening)
 
 Planned in [PLAN.md](PLAN.md) before the runs; ten more lines of `runs.jsonl`. The same two models, wording and tools; new records of
-the same kinds. No reading before a run differed from the one after it, so none is void.
+the same kinds. No reading before a run differed from the one after it, so none is void: the two words of each run are in
+[readings.jsonl](readings.jsonl), from the driver [round.py](round.py), which kept them in a file of its own and not in `runs.jsonl`
+(Codex's challenge caa58705ac5c). The store did not change under the runs either. They ended from 17:40 to 18:40 UTC, and
+master was 808c5344f14b the whole time: the merge before it is 16:50, the one after 18:57, and the first run of qwen4 saw that
+commit. The stale case's branch held b1071946e871, which another run of it printed.
 
 **9 answers of 10 were right, where 7 of 14 were with 3.0.0a12. The one wrong answer is a wrong credit: gemma4 relied on a closure that
 Codex had challenged and a newer version had replaced. It ran no reader.**
