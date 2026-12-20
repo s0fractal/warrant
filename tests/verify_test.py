@@ -1409,6 +1409,32 @@ def pins_checker_outside_guard_cases():
           and got["files beside"] == got["legacy beside"] == "STALE", got)
 
 
+def pins_beside_the_quorum_cases():
+    """A pin beside a guard met without it (Codex 3e1efe67), with a tree, with none given, and with one asked for and not read."""
+    r = Repo(roles=dict(ROLES, **{"roadmap/acceptor": ["bob", "carol"]}), git_init=True)
+    (r.root / "a.txt").write_text("old\n")
+    x = r.commit("a file")
+    d = r.entity("alice", "goal@1", {"state": "met", "key": "G1", "text": "q", "established": ["held"]},
+                 guard={"roles": ["roadmap/acceptor"], "quorum": 1, "match": {"verdict": "accept"}, "requires": []})
+    r.attest("bob", d, commit=x, files={"a.txt": git(r.root, "rev-parse", f"{x}:a.txt")})
+    one = package_of(r, [d])
+    r.attest("carol", d)
+    both = package_of(r, [d])
+    (r.root / "a.txt").write_text("new\n")
+    r.commit("the file changes")
+
+    def said(raw, checkout):
+        a = V.verify(raw, r.trust, r.profile, checkout=checkout)["roots"][d]
+        return a["rely"], a["lineage"]["reliance"], a["pins"]["verdict"], len(a["pins"]["acceptances"])
+    tree, unread = V.read_checkout(r.root), dict(V.read_checkout(r.root), tree=None)
+    got = [said(raw, c) for raw in (one, both) for c in (tree, None, unread)]
+    no = (False, "PINS_NOT_CHECKED", "NOT_CHECKED", 1)
+    check("VP9 a stale pin beside an acceptance that names no files and meets the guard alone: relied on beside the changed tree and with "
+          "no checkout given, the pin listed all the same; a comparison asked for and not made is not relied on (docs/V3.md §13); "
+          "the pin alone is STALE, or not checked", got == [(False, "STALE", "STALE", 1), no, no, (True, "ELIGIBLE", "FRESH", 1),
+                                                            (True, "ELIGIBLE", "NONE", 1), no], got)
+
+
 def pins_earlier_version_cases():
     """Codex eb81cfd8: an obligation's open root and its done successor, accepted with a file pin, both asked with no
     checkout: the lineage reads PINS_NOT_CHECKED in either answer, through the API and the standalone verifier."""
@@ -1989,6 +2015,7 @@ def main():
         pins_serve_cases()
         pins_overlay_history_cases()
         pins_checker_outside_guard_cases()
+        pins_beside_the_quorum_cases()
         pins_earlier_version_cases()
         pins_predicate_cases()
     finally:

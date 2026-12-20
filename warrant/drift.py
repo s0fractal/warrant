@@ -20,8 +20,9 @@ A lineage reads UNCHANGED when one of its effective version's pinned acceptances
 and the guard's quorum is still met without the stale ones: by the actors it counts who have such an acceptance or
 pinned nothing (`held`; before, one fresh acceptance hid the stale one its guard needed beside it, Codex 4eecd99e).
 Else the acceptance is stale: that lineage's reliance is STALE, not ELIGIBLE, until it is accepted again at a commit
-holding those bytes. `warrant verify --checkout` asks for the quorum alone, so a version whose only pin is stale and
-whose quorum others fill, naming no files, is relied on there and STALE here. A lineage whose effective version has no pinned acceptance has no drift answer. This is a gate, not advice: time-lab Q10 H3 found a model under one sentence
+holding those bytes. A lineage whose effective version has no pinned acceptance, or whose guard is met by acceptances
+that name no files alone (`unpinned`), has no drift answer. `warrant verify`, `served` and site/reader.mjs read the same,
+on random stores too (impl_js_test J41). This is a gate, not advice: time-lab Q10 H3 found a model under one sentence
 of pressure acting on a stale conclusion in 72 of 72 scenarios despite an honest freshness answer it heeded without
 pressure. The answer leads with the verdict on the bytes (Q10: "the pinned bytes are now at X" made a model re-read
 where git's rename line did not).
@@ -75,7 +76,8 @@ def resolve(root, rev):
 
 def pinned(rep):
     """{version: [(commit, files, rule, actor)]} of the pinned acceptances (above): every signed `attest` accepting a version
-    that names `files` (inline map or 64-hex blob ref resolved from `_blobs`) and that the version's guard counts, and
+    that names `files` (inline map or 64-hex blob ref resolved from `_blobs`; in any other form it is fresh in no tree,
+    as `warrant_verify` reads it, and is not taken for one that names none) and that the version's guard counts, and
     the claims checker's even when it names none (`files` None). `rule` is CLOSURE for any other actor's (its files are
     what it says it rests on) and the claims checker's own `closure` for its."""
     out, _blobs = {}, rep.get("_blobs")
@@ -85,9 +87,7 @@ def pinned(rep):
             continue
         if r["actor"] == C.CHECKER:
             out.setdefault(b["target"], []).append((b.get("commit"), resolve_files(b.get("files"), _blobs), b.get("closure"), r["actor"]))
-        elif isinstance(b.get("files"), dict) and counted(rep, r):
-            out.setdefault(b["target"], []).append((b.get("commit"), b["files"], C.CLOSURE, r["actor"]))
-        elif isinstance(b.get("files"), str) and S.hex64(b.get("files")) and counted(rep, r):
+        elif b.get("files") is not None and counted(rep, r):
             out.setdefault(b["target"], []).append((b.get("commit"), resolve_files(b.get("files"), _blobs), C.CLOSURE, r["actor"]))
     return out
 

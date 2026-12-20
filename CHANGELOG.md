@@ -6,9 +6,18 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **One join is enough.** When a writer's branches and its clock shared one second, `warrant join`, `warrant review join` and an
+  agent's act could leave one of the branches as the writer's head: the fork stayed open and every next run filed the same
+  attests again (Codex 9cf2b51a). A join is dated a second after the latest branch at least.
+- `warrant roadmap reconcile` prints the whole reason of a deferred obligation. It cut it at 120 characters, and the condition to
+  take the work up again stands at the end (Codex e460115c).
 - A lineage whose guard is met by acceptances that name no files alone has no drift: a stale pin beside them took its reliance
   in a checkout, in `warrant-agent rely` and in the browser's reader, where `warrant_verify` kept it (Codex on #785). The
-  claims checker's acceptance still has to hold where the guard does not count it.
+  claims checker's acceptance still has to hold where the guard does not count it. With no checkout, `warrant_verify` reads such
+  a lineage `ELIGIBLE` as the other readers do, not `PINS_NOT_CHECKED`.
+- An acceptance whose `files` cannot be read (a list, a number, a word) was taken for one that names none by the gate, `rely` and
+  the browser's reader, so it was relied on where `warrant_verify` said `STALE`. It is fresh in no tree for all of them now. Both
+  were found by reading random stores with every reader; the test stays (J41).
 - **`warrant-agent rely` compares the files itself.** A claim whose acceptance still names the files' bytes and one whose files have
   changed since got the same words from the address, `RELY ON RECORDS` with "NOT grounded: something it rests on does not stand", and
   a clone was needed to tell them apart. It now fetches the files that the acceptances pin, of the answered record and of what it rests

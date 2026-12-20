@@ -1353,6 +1353,80 @@ def rely_pins_cases():
         srv.shutdown()
 
 
+def entangled(r, rnd, n):
+    """`n` more acts on `r`, each on a version picked at random: a challenge by anyone, a word on a challenge, a version of it
+    (a fork, when it is no leaf) or a goal resting on others by reference and by requirement, acceptances."""
+    people = ["bob", "carol", "dave"]
+    anyone = ["alice", "eve", *people]
+    said = []
+    for i in range(n):
+        lineages = r.report()["lineages"]
+        root_of = {v: L for L, x in lineages.items() for v in x["versions"]}
+        versions = sorted(root_of)
+        v, act = rnd.choice(versions), rnd.random()
+        if act < .35:
+            said.append(r.put(rnd.choice(anyone), "challenge", {"target": v, "statement": "a counterexample"}, refs=[v]))
+        elif act < .45 and said:
+            c = rnd.choice(said)
+            r.put(rnd.choice(anyone), "attest", {"target": c, "verdict": rnd.choice(["accept", "reject", "withdraw"])}, refs=[c])
+        elif act < .75:
+            needs = sorted({root_of[x] for x in rnd.sample(versions, rnd.choice([0, 0, 1]))})
+            guard = {"roles": ["roadmap/acceptor"], "quorum": rnd.choice([1, 1, 2]), "match": {"verdict": "accept"}, "requires": needs}
+            body = {"state": rnd.choice(["met", "met", "open", "withdrawn"]), "key": f"Z{i}", "text": "q", "established": ["e"]}
+            new = r.entity(rnd.choice(["alice", "bob"]), "goal@1", body, lineage=None if rnd.random() < .6 else v,
+                           guard=rnd.choice([guard, guard, guard, None]), refs=rnd.sample(versions, rnd.choice([0, 1, 1, 2])))
+            for who in rnd.sample(people, rnd.choice([0, 1, 2, 3])):
+                r.attest(who, new)
+        else:
+            for who in rnd.sample(people, rnd.choice([1, 2])):
+                r.attest(who, v)
+    r.commit("more was said")
+
+
+def rely_verify_cases():
+    """What `rely` says of a store at its address, held to what `warrant verify` says of it as a package beside a checkout and
+    to what the gate's report grounds, for every version of stores no one chose."""
+    import base64
+    import functools
+    import http.server
+    import random
+    from impl_js_test import random_acceptances
+    from warrant import drift as DRF
+    from warrant import verify as VF
+    from warrant_agent import rely as RL
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+    other, seen = [], set()
+    for seed in range(5):
+        with contextlib.redirect_stdout(io.StringIO()):
+            r, _ = random_acceptances(seed, 15)
+        entangled(r, random.Random(seed), 40)
+        rep = RP.Repo(r.root).report()
+        DRF.gate(rep, r.root)
+        blobs = {p.name: base64.b64encode(p.read_bytes()).decode() for p in (r.dot / "blobs").glob("*")}
+        raw = json.dumps({"warrant": VF.PACKAGE, "roots": sorted(rep["versions"]), "blobs": blobs,
+                          "lines": [b.decode().strip() for b in r.store.snapshot().raw]}).encode()
+        package = VF.verify(raw, r.trust, r.profile, checkout=VF.read_checkout(r.root))["roots"]
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(r.root)))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            o = RL._open(f"http://127.0.0.1:{srv.server_address[1]}/", allow={"127.0.0.1"})
+            for v, root in package.items():
+                x = RL._ask(o, v)["answered"][0]
+                seen.add((x["verdict"], x["grounded"]))
+                if ((x["verdict"] in ("RELY", "NOT DONE")) != root["rely"]
+                        or x["grounded"] != G.grounded(rep, v, rep["_recs"])["grounded"]):
+                    other.append((seed, v[:12], x["verdict"], x["grounded"], root["why_not"]))
+        finally:
+            srv.shutdown()
+    words = {("RELY", True), ("RELY", False), ("NOT DONE", True), ("DO NOT RELY", False), ("WAITING", False), ("SUPERSEDED", False)}
+    check("RP8 rely lets a version be relied on, as it stands, exactly when `warrant verify` does, and calls it grounded exactly when "
+          "the report of a clone does: every version of five random stores, with forks, requirements, challenges and changed files",
+          not other and words <= seen, (len(other), other[:4], sorted(words - seen)))
+
+
 def scar_cases():
     """What the reader's own stores saw refuted (roadmap WAR-5, 69607c65ef37): two readers with one policy and one operators
     file ask about one store, and answer by what each has seen itself."""
@@ -3497,7 +3571,7 @@ if __name__ == "__main__":
         roadmap_parity_cases,
         work_cases,
         find_exact_cases,
-        remote_cases, remote_signed_sources_cases, remote_maps_cases, rules_cases, rely_cases, rely_pins_cases, persuasion_cases, scar_cases,
+        remote_cases, remote_signed_sources_cases, remote_maps_cases, rules_cases, rely_cases, rely_pins_cases, rely_verify_cases, persuasion_cases, scar_cases,
         agent_whatif_cases,
         mcp_cases,
         home_cases,

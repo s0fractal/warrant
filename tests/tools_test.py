@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from unittest import mock
 
 from world import KEYS, ROLES, ROOT, Repo, check, git, run_sections
 
@@ -2227,7 +2228,7 @@ def reconcile_cases():
                     if rp_rec.get("schema") == "obligation@2" and rp_rec.get("lineage") is None
                     and rp_rec["body"]["statement"] == "accepted then pending release")
     cli(r.root, "roadmap", "--root", str(r.root), "release", "--obligation", rel_both,
-        "--reason", "ACCEPTED: defer until pilot. Take up again when pilot starts.",
+        "--reason", "ACCEPTED: defer until pilot, " + "for a reason told at length, " * 5 + "and\nno other. Take up again when pilot starts.",
         "--actor", "dave", "--key", str(r.seed("dave")))
     rel_acc = RP.Repo(r.root).report()["lineages"][rel_both]["leaf"]
     r.attest("bob", rel_acc)
@@ -2245,7 +2246,7 @@ def reconcile_cases():
           v_code == 0 and t_code == 0
           and f"`{rel[:12]}` **released**" in v_out and "put off — not before the pilot" in v_out
           and "DEFERRED " in t_out and "put off — not before the pilot" in t_out
-          and "ACCEPTED: defer until pilot. Take up again when pilot starts." in t_out
+          and " — ACCEPTED: defer until pilot, " in t_out and "and no other. Take up again when pilot starts." in t_out
           and "UNACCEPTED: never reopen." not in t_out
           and "leaf released PENDING:" in v_out and "[Deferred: git carries store. Take up again when air-gapped.]" in v_out
           and "honest open statement" in v_out and "forged done statement" not in v_out
@@ -2360,6 +2361,31 @@ def chain_join_cases():
     check("CJ4 a branch whose record its schema refuses is still the writer's (§7 reads the signed chain): join takes it in",
           bad in after.bad and code == 0 and len((json.loads(out or "{}") or {}).get("joined", [])) == 1
           and not CH.forks(after)["open"], (code, out[-200:], CH.forks(after)))
+    # CJ5 (Codex 9cf2b51a): five branches and the clock share one second; among tips of one second the head is the one
+    # with the greatest id, so a join dated like them could leave a branch as head and be filed again, and again.
+    from warrant_agent import work as WK
+
+    def by_agent(x):
+        repo = RP.Repo(x.root)
+        new = WK._chained(x.store.snapshot(), x.trust, "alice", CH.join_records(repo.view(), "alice"))
+        x.store.add_lines([R.line(y, KEYS["alice"])[1] for y in new])
+        return len(new)
+
+    ways = {"join": lambda x: len(json.loads(cli(x.root, "join", "--actor", "alice")[1])["joined"]),
+            "review join": lambda x: json.loads(cli(x.root, "review", "--root", str(x.root), "join", "--actor", "alice",
+                                                    "--key", str(x.seed("alice")))[1])["joined"],
+            "an agent's act": by_agent}
+    got = {}
+    for way, go in ways.items():
+        x = Repo()
+        at, prev = x.t + 10, E.head(x.store.snapshot(), x.trust, "alice")["id"]
+        x.store.add_lines([R.line(R.record("entity", "alice", at, {"state": "open", "statement": f"branch {k}", "serves": []},
+                                           "obligation@1", prev=prev), KEYS["alice"])[1] for k in range(5)])
+        with mock.patch("time.time", return_value=at), mock.patch.dict(os.environ, WARRANT_KEY=KEYS["alice"].seed_hex()):
+            got[way] = [go(x), len(CH.forks(RP.Repo(x.root).view())["open"]), go(x)]
+    check("CJ5 one join takes in every branch when the branches and the clock share one second, and the next files "
+          "nothing: `warrant join`, `warrant review join` and an agent's act",
+          got == {w: [4, 0, 0] for w in ways}, got)
 
 
 def cli_cases():

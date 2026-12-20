@@ -232,8 +232,8 @@ ours serves or computes any of it; `?base=URL` makes a page a link, `&l=ID` one 
   prints. Measured once on 2026-11-13, master through raw.githubusercontent.com: quick 2.1 s, full 18 s for 485 blobs.
 - **No ELIGIBLE on pins it did not compare.** A browser reads no Git objects, so it cannot say whether an acceptance
   still names a checkout's bytes (`STALE`, docs/V3.md §15). A lineage whose effective version carries an attest naming
-  `files` or a `commit` reads `PINS_NOT_CHECKED` there, never `ELIGIBLE`: every lineage the freshness gate can read
-  `STALE` is among them.
+  `files` reads `PINS_NOT_CHECKED` there, never `ELIGIBLE`, unless acceptances that name no files meet its guard alone:
+  every lineage the freshness gate can read `STALE` is among them.
 - **Pins compared with the tree at the address (opt-in).** `--pins`, the page's checkbox or `&pins=1`: the store's
   address is a tree's root too, so each file a claims checker's acceptance names (`{path: git blob}`) is fetched at
   that path, once per path, and hashed as Git hashes a blob (SHA-1 of `blob <length>\0` and the bytes). The rule is

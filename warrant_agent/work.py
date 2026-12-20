@@ -234,9 +234,10 @@ def _built(api, ws, repo, rep, view, snap, actor, req):
 
 
 def _chained(snap, trust, actor, records):
-    """The records dated now (never before the actor's head) and chained on its head, as Repo.file files them."""
+    """The records dated now (never before the actor's head or a date they bring) and chained on its head, as
+    Repo.file files them."""
     h = E.head(snap, trust, actor)
-    at, prev, out = max(int(time.time()), h["at"] or 0), h["id"], []
+    at, prev, out = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records)), h["id"], []
     for r in records:
         r = dict(r, actor=actor, at=at, prev=prev)
         R.check(r)
