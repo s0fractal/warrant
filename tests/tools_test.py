@@ -4465,6 +4465,21 @@ def sources_cases():
     (r.dot / "sources.json").write_text(json.dumps(dict(decl, sources=[dict(decl["sources"][0], ref="refs/heads/stores/nobody")])))
     _, out2 = cli(r.root, "status", "--json")
     gone = (json.loads(out2 or "{}").get("sources") or [{}])[0]
+    (r.dot / "sources.json").write_text(json.dumps(decl))
+    r.commit("the declaration")
+    plain = Path(tempfile.mkdtemp()) / "shallow"             # what `git clone --depth 1` holds: one branch
+    git(r.root, "clone", "-q", "--depth", "1", f"file://{r.root}", str(plain))
+    told = {c: cli(plain, c, d)[1] for c in ("show", "envelope")}
+    data = {c: json.loads(cli(plain, c, d, "--json")[1]).get("sources_not_read") for c in ("show", "envelope")}
+    bring = data["show"][0]["why"].split("`")[1].split() if data["show"] else ["git", "version"]
+    stat = cli(plain, "status")[1]
+    git(plain, *bring[1:])
+    then = cli(plain, "show", d)[1]
+    check("SR13 a clone without a source's branch says so beside its answer, in `show`, `envelope` and `status`, with the command "
+          "that fetches it; once fetched the source is read and nothing is said (cold agents read such PENDING as the last word)",
+          "PENDING" in told["show"] and all("answered without the records of the source bob" in x and " ".join(bring) in x for x in told.values())
+          and data["show"] == data["envelope"] and [x["name"] for x in data["show"]] == ["bob"] and " ".join(bring) in stat
+          and "accepted by bob" in then and "answered without" not in then, (told, data, stat[-300:], then))
     check("SR1 a declared source's records by its actors count beside the repository's own: bob's acceptance there "
           "closes alice's obligation here, under this repository's receiver; with no declaration it does not",
           before["lineages"][o]["state"] == "open" and after["lineages"][o]["state"] == "done" and acc in after["_recs"], 

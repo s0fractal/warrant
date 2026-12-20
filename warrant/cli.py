@@ -204,7 +204,7 @@ def show(a):
     """`show ID`: one record as this receiver reads it, in plain words (--json: the same as data)."""
     store = store_dir(a)
     trust, profile = receiver(a, store)[:2]
-    snap, _, root_dir = _sourced(store, Store(store).snapshot(), trust, profile)
+    snap, read, root_dir = _sourced(store, Store(store).snapshot(), trust, profile)
     view = E.View(snap, trust, profile)
     rep = view.report()
     # reliance as `assess` and `status` read it (G14, docs/V3.md §10): a repository's store beside its checkout through
@@ -232,7 +232,7 @@ def show(a):
                           "statement": str((view.recs[c].get("body") or {}).get("statement", ""))[:200]}
                          for c, x in sorted(rep["challenges"].items()) if x["target"] == i and c in view.recs]
     out["envelope"] = EV.envelope_of(rep, i, view.recs, profile, root_dir, view.basis)
-    return out
+    return dict(out, sources_not_read=SRC.unread(read))
 
 
 def _action_rule(a):
@@ -267,7 +267,7 @@ def envelope_cmd(a):
         raise Refused("--policy says what --min-provenance and --min-families would: name one or the other")
     store = store_dir(a)
     trust, profile = receiver(a, store)[:2]
-    snap, _, root_dir = _sourced(store, Store(store).snapshot(), trust, profile)
+    snap, read, root_dir = _sourced(store, Store(store).snapshot(), trust, profile)
     view = E.View(snap, trust, profile)
     rep = view.report()
     from . import drift as D
@@ -276,7 +276,7 @@ def envelope_cmd(a):
     ids = [i for i in list(snap.lines) + list(snap.blobs) if i.startswith(a.id)]
     if len(set(ids)) != 1:
         raise Refused(f"{a.id[:64]!r} names {len(set(ids))} records or blobs in this store")
-    card = EV.envelope_of(rep, ids[0], view.recs, profile, root_dir, view.basis)
+    card = dict(EV.envelope_of(rep, ids[0], view.recs, profile, root_dir, view.basis), sources_not_read=SRC.unread(read))
     min_prov = getattr(a, "min_provenance", None)
     if rule is not None:
         EV.hold(card, rep, ids[0], view.recs, operators, trust["keys"], a.action, rule, profile, G.refuted_keys(rep, trust["keys"], view.recs, snap.blobs))
@@ -302,7 +302,14 @@ def show_text(x):
         rows.append(f"  grounded: {'yes' if x['grounded'] else 'no: it, or something it rests on, is not yet effective and ELIGIBLE'}")
     for c in x["challenges"]:
         rows.append(f"  challenged by {c['actor']} ({'counted' if c['counted'] else 'not counted here'}): {c['statement']}")
-    return "\n".join(rows) + "\n"
+    return "\n".join(rows) + "\n" + _unread_text(x)
+
+
+def _unread_text(x):
+    """What `show` and `envelope` were answered without: PENDING may be an acceptance, ELIGIBLE an objection, only there
+    (experiments/cold-claim: a shallow clone lacks the checker's branch, and its claims read PENDING with no word of it)."""
+    return "".join(f"  answered without the records of the source {s['name']}, which may accept it or object: {s['why']}\n"
+                   for s in x["sources_not_read"])
 
 
 def _parser():
@@ -537,7 +544,7 @@ def render(st):
         if not x["ref"]:
             what = f"not read: {x['why']}"
         elif not x["commit"]:
-            what = "not in this clone (fetch the ref)"
+            what = f"not in this clone: {SRC.fetch(x['ref'])}"
         elif x.get("why"):
             what = f"not read: {x['why']}"
         else:
@@ -718,7 +725,7 @@ def main(argv=None):
             return 0
         elif a.cmd == "envelope":
             x = envelope_cmd(a)
-            sys.stdout.write(json.dumps(x, indent=1, sort_keys=True) + "\n" if a.json else EV.render_envelope(x))
+            sys.stdout.write(json.dumps(x, indent=1, sort_keys=True) + "\n" if a.json else EV.render_envelope(x) + _unread_text(x))
             gate = x.get("policy_gate")
             return 1 if gate and not gate["allowed"] else 0
         elif a.cmd == "fmt":

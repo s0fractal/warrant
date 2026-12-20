@@ -178,6 +178,20 @@ def of(repo):
     return [s for s in all_declared(repo.store.snapshot(), config_doc(repo.root), trust, profile) if s["ref"]]
 
 
+def fetch(ref):
+    """The command that brings a source's ref into a clone without it (`git clone --depth` takes one branch), where `_commit`
+    reads it. `ref` is one `declared` admitted: no character of it is the shell's."""
+    to = "refs/remotes/origin/" + ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ref
+    return f"git fetch origin +{ref}:{to}"
+
+
+def unread(info):
+    """Of `with_sources`' rows, [{name, why}] of those whose records are not in the snapshot: what is assessed without them
+    may wait for an acceptance, or stand against an objection, that is only there."""
+    return [{"name": x["name"], "why": x.get("why") or f"not in this clone: `{fetch(x['ref'])}`"}
+            for x in info if x.get("why") or not x["commit"]]
+
+
 def with_sources(root, snap, doc, *, trust=None, profile=None):
     """(snapshot, sources read) of the repository at `root`: `snap` (its own store) with each declared source's
     records by its actors and its blobs, one snapshot in canonical order; and per source {name, ref, commit, records,
