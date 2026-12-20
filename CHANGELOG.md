@@ -13,7 +13,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   `RELY ON RECORDS` only when some could not be fetched. "NOT grounded" says whether something does not stand or was not compared.
 - **`.warrant/README.md`: whoever opens the directory finds the command.** `warrant init` writes it when there is none (not with
   `--no-entry`), and the package's summary and `warrant --help` name `warrant-agent rely` too. Cold agents who installed the package
-  searched `records.jsonl` for the id, found the records that mention it and took one of them for the answer (experiments/cold-claim).
+  searched `records.jsonl` for the id, found the records that mention it and took one of them for the answer (experiments/cold-claim). They also tried the
+  distribution's own name: `python3 -m warrant_graph` is now the command `warrant-agent`, and `import warrant_graph` says so.
 - **A `.warrant/v3.json` nobody signed for decides nothing.** When the base's file is not what its own signed `rules@1` records lead
   to (a key added with no version, an old file back after a key was rotated), the merge gate and `warrant review due` refuse every
   pull request (`BASE_RULES`) but the one that repairs it, and `warrant roadmap due` refuses the checkout (`RULES`). Before, a branch

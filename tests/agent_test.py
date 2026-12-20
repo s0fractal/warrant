@@ -1336,6 +1336,14 @@ def rely_pins_cases():
         check("RP6 a file the address does not serve is not those bytes: DO NOT RELY; a standing challenge is named before any file",
               gone["verdict"] == "DO NOT RELY" and "b.txt" in gone["why"] and disputed["verdict"] == "DO NOT RELY"
               and "challenge" in disputed["why"] and "STALE" not in disputed["why"], (gone, disputed))
+        import warrant_graph
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(x for x in sys.path if x))
+        run = lambda *a: subprocess.run([sys.executable, "-W", "ignore", "-m", *a], capture_output=True, text=True, cwd=r.home, env=env)  # noqa: E731
+        ran, helped = [run(m, "rely", url, "TWO") for m in ("warrant_graph", "warrant_agent")], run("warrant_graph", "--help")
+        check("RP7 the distribution's own name and the package run as modules are the command `warrant-agent`, and say which question it "
+              "answers", ran[0].returncode == ran[1].returncode == 2 and ran[0].stdout == ran[1].stdout and "HTTPS" in ran[0].stdout
+              and "rely ADDRESS WHAT" in helped.stdout and "rely github.com/OWNER/NAME ID" in warrant_graph.__doc__,
+              (ran[0].returncode, ran[0].stdout[-300:], ran[0].stderr[-300:], helped.returncode))
     finally:
         srv.shutdown()
 

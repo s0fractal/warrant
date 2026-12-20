@@ -34,4 +34,4 @@ warrant-claims = "warrant.claims:entry"
 warrant-roadmap = "warrant.roadmap:entry"
 
 [tool.setuptools]
-packages = ["warrant", "warrant_agent"]
+packages = ["warrant", "warrant_agent", "warrant_graph"]

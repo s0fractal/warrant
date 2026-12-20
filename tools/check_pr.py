@@ -28,7 +28,7 @@ if str(ROOT / "tools") not in sys.path:
 import build_verify as BV  # noqa: E402
 from warrant.shapes import hex64, hex_of  # noqa: E402
 
-LINTED = ("warrant/", "warrant_agent/", "tools/", "tests/", "integrations/warrant-review/")      # ci.yml's lint step
+LINTED = ("warrant/", "warrant_agent/", "warrant_graph/", "tools/", "tests/", "integrations/warrant-review/")      # ci.yml's lint step
 
 
 def _git_paths(root: Path, *args: str) -> list[str]:
