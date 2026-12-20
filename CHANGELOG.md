@@ -6,6 +6,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant review head` files no `joined` attests.** After a merge of the base that forked its writer's chain it filed them with the
+  head, and the merge gate refused the pull request for it (`TAIL_RECORD_UNREVIEWED`): what is filed after the commit a head names may
+  hold no record of another lineage. It now files the head alone and says how to take the branches in: `warrant join`, commit, then
+  a new head. `warrant review open` joins as before. The agent's `review-head` does the same.
+- An agent whose chain had sixteen branches or more could not `act`: the preview held more records than one act files. It takes in the
+  oldest that fit, the next act the rest; the answer says how many are left (`loose`).
 - **`warrant-agent rely OWNER/NAME ID` reads that GitHub repository.** A cold agent typed `s0fractal/warrant` and was refused: the
   address had to begin with `github.com/` or `https://` (experiments/cold-claim).
 - README said that `pip install warrant-graph` finds nothing without `--pre`. It installs the newest pre-release, as there is no

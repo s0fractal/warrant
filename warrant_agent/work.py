@@ -43,6 +43,7 @@ from .errors import AgentError, need
 ACTS = ("review-open", "review-head", "close", "accept")
 TITLE = ("title", "statement", "name", "text", "verdict")
 FIND_MAX = 500
+MAX_ACT = 16                    # the records one act files
 
 
 def title(r):
@@ -276,17 +277,20 @@ def act(api, cfg, req):
     if req.get("records") is not None:
         return _file(api, ws, own, snap, view, trust, profile, actor, req["records"])
     rep = repo.report()
-    joins = CH.join_records(repo.view(), actor)           # as the CLI does (warrant.review run)
-    records = _chained(own, trust, actor, [*joins, *_built(api, ws, repo, rep, view, snap, actor, req)])
+    loose, built = CH.join_records(repo.view(), actor), _built(api, ws, repo, rep, view, snap, actor, req)
+    # as the CLI does (warrant.review run): none with a head; of many, the oldest that one act can file with the rest
+    joins = [] if req["act"] == "review-head" else loose[:MAX_ACT - len(built)]
+    records = _chained(own, trust, actor, [*joins, *built])
     why = _refusals_all(snap, view, trust, profile, records)
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
     return {"act": req["act"], "records": records, "ids": [R.rid(r) for r in records], "joined": len(joins),
+            "loose": len(loose) - len(joins),             # branches of the signer's chain this act does not take in
             "next": "act again with these records, unchanged, to sign and file them all at once"}
 
 
 def _file(api, ws, own, snap, view, trust, profile, actor, records):
     ws.permit("commit")
-    need(isinstance(records, list) and 1 <= len(records) <= 16, "BAD_REQUEST", "records is the list a preview returned")
+    need(isinstance(records, list) and 1 <= len(records) <= MAX_ACT, "BAD_REQUEST", "records is the list a preview returned")
     for r in records:
         try:
             R.check(r)

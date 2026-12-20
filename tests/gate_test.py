@@ -195,6 +195,11 @@ def tail_cases():
     a = p.assess(recommit=True)
     check("E09 an attest by an actor who is no pr/acceptor, about another record, is no verdict",
           codes(a) == {"TAIL_RECORD_UNREVIEWED"} and len(a.reasons[0][1].split(": ")[1].split(", ")) == 2, a.reasons)
+    old = {}
+    p = PR(before_x=lambda s: old.update(o=s.r.entity("alice", "obligation@1", {"state": "open", "statement": "o", "serves": []})))
+    p.r.put("alice", "attest", {"verdict": "joined", "target": old["o"]}, refs=[old["o"]])
+    check("E09b nor is the author's own `joined` attest on a branch of its chain (why `warrant review head` files none)",
+          codes(p.assess(recommit=True)) == {"TAIL_RECORD_UNREVIEWED"})
 
 
 def lineage_cases():
