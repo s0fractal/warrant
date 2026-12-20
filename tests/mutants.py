@@ -848,6 +848,8 @@ MUTANTS = [
     ('V164', 'warrant/verify.py', 'alone = checkout is None and bool(g) and not extra and holds(())', 'alone = False', IMPL_JS, ['J41']),
     ('V165', 'warrant/verify.py', 'bool(g) and not extra and holds(())', 'bool(g) and holds(())', VERIFY, ['VP8']),
     ('V166', 'warrant/verify.py', 'alone = checkout is None and bool(g)', 'alone = bool(g)', VERIFY, ['VP9']),
+    ('RSV14', 'warrant_agent/rely.py', '    if lin.get("effective") not in (None, cap.get("id")):\n        return _not_in_force', '    if False:\n        return _not_in_force', AGENT, ['RP8']),
+    ('RSV15', 'warrant_agent/rely.py', '    if versions:\n        ws = o["ws"]', '    if len(versions) > 1:\n        ws = o["ws"]', AGENT, ['RP8']),
     ('T466', 'warrant/pins.py', 'return set(accepted) - (set(pinning) - set(fresh))', 'return set(accepted) - set(pinning)', TOOLS, ['DR50', 'DR51']),
     ('T467', 'warrant/pins.py', 'return set(accepted) - (set(pinning) - set(fresh))', 'return set(accepted)', TOOLS, ['DR50', 'DR51']),
     ('T468', 'warrant/drift.py', '            seen = [s for a, s in zip(actors, seen) if a not in fresh] or seen\n', '            pass\n', TOOLS, ['DR50']),
