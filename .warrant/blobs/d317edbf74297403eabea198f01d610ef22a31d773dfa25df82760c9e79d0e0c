@@ -1,0 +1,85 @@
+"""WAR-6. Run with python3 from the repository root. Only temporary test fixtures are written.
+At 3f7d0fcb and daca9531, each rejected-line case decodes twice inside one _parse.
+The source case parses the selected line twice in Snapshot, checks its signature
+twice with the same key, and starts two batch processes for the same blob.
+"""
+import json
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path.cwd() / "tests"))
+from world import Repo, git
+from agent_test import api, cfg_of
+from warrant import gate, records, store, subscriptions
+
+failures = []
+
+
+def measure(cfg, op, args, line, source_id=None):
+    with patch.object(json, "loads", wraps=json.loads) as loads, \
+         patch.object(store, "_parse", wraps=store._parse) as parse, \
+         patch.object(records, "verifies", wraps=records.verifies) as verifies, \
+         patch.object(subprocess, "run", wraps=subprocess.run) as run:
+        result = api.call(cfg, op, dict(workspace="w", **args))
+    assert "ok" in result, result
+    n = sum(c.args[0] == line for c in parse.call_args_list)
+    decoded = sum((x.encode() if isinstance(x, str) else x).rstrip(b"\n") == line.rstrip(b"\n")
+                  for x, *_ in (c.args for c in loads.call_args_list))
+    print(op, line[:16], "_parse", n, "json.loads", decoded)
+    if decoded > 1:
+        failures.append(op + " decoded one line repeatedly")
+    if source_id:
+        checks = Counter((sig["ed25519"], key) for i, sig, key in
+                         (c.args for c in verifies.call_args_list) if i == source_id)
+        batches = [c.kwargs["input"] for c in run.call_args_list if "--batch" in c.args[0]]
+        print("source checks per signature and key", list(checks.values()), "batch inputs", batches)
+        if max(checks.values(), default=0) > 1 or len(batches) > 1:
+            failures.append("repeated verification or blob read in one prepare")
+    return result["ok"]
+
+
+def request(target):
+    return dict(kind="attest", target=target, body={"verdict": "seen"})
+
+
+def rejected_line():
+    r = Repo()
+    cfg = cfg_of(r)
+    target = r.entity("alice", "goal@1", dict(key="G1", state="open", text="local"))
+    measure(cfg, "prepare", request(target), r.store.lines()[0])
+    bad = b'{"extra":0}\n'
+    with r.store.file.open("ab") as f:
+        f.write(bad)
+    p = measure(cfg, "prepare", request(target), bad)
+    measure(cfg, "commit", dict(record=p["record"]), bad)
+    preview = api.call(cfg, "act", dict(workspace="w", act="accept", target=target))
+    measure(cfg, "act", dict(act="accept", records=preview["ok"]["records"]), bad)
+
+
+def one_source():
+    r = Repo(git_init=True)
+    own = r.store.file.read_bytes()
+    r.put("alice", "schema", gate.RULES_SCHEMA)
+    rules = json.loads((r.dot / "v3.json").read_text())
+    identity = r.put("alice", "entity", dict(rules, state="in force"), gate.RULES)
+    target = r.entity("carol", "goal@1", dict(key="G2", state="open", text="side"))
+    line = next(x for x in r.store.lines() if b'"text":"side"' in x)
+    blob = r.blob(b"only source blob")
+    git(r.root, "branch", "side", r.commit("fixture"))
+    r.store.file.write_bytes(own)
+    (r.store.blobs / blob).unlink()
+    r.attest("alice", r.put("bob", "schema", subscriptions.STORE_SCHEMA))
+    r.put("alice", "entity", dict(state="read", where=["refs/heads/side"], name="side",
+                                  actors=["carol"], identity=identity), subscriptions.SCHEMA)
+    assert target not in r.store.snapshot().lines
+    measure(cfg_of(r), "prepare", request(target), line, target)
+
+
+rejected_line()
+one_source()
+for why in failures:
+    print("FAIL", why)
+sys.exit(int(bool(failures)))
