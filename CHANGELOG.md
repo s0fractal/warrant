@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **An agent's write reads the store's lines once.** `prepare`, `commit` and `act` parsed every record and checked every signature
+  up to seven times for one new record. Each line is now parsed once and each signature checked once per call; the store is still
+  read again under the writers' lock, and assessed again there when its bytes moved. One prepare and commit over 3747 records:
+  2.24 s before, 0.9 s now; eight agents at once: 1.2 records a second before, 5.4 now (M4 Pro). Answers and bytes are the same.
+- `warrant status` and every reader of a source start one git process for its blobs, not one for each: 5.3 s before, 2 s now here.
 - **`warrant review head` files no `joined` attests.** After a merge of the base that forked its writer's chain it filed them with the
   head, and the merge gate refused the pull request for it (`TAIL_RECORD_UNREVIEWED`): what is filed after the commit a head names may
   hold no record of another lineage. It now files the head alone and says how to take the branches in: `warrant join`, commit, then

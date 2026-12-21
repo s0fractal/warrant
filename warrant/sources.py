@@ -55,6 +55,22 @@ def _git(root, *a):
     return subprocess.run(["git", "--no-replace-objects", "-C", str(root), *a], capture_output=True, check=True).stdout
 
 
+def _objects(root, names):
+    """{name: bytes} of these blobs, all read by one git process: a source holds hundreds, and a process each took most
+    of the time of `warrant status` (453 blobs, 3.5 s; 0.04 s so)."""
+    raw = subprocess.run(["git", "--no-replace-objects", "-C", str(root), "cat-file", "--batch"], capture_output=True,
+                         check=True, input="".join(f"{n}\n" for n in names).encode()).stdout
+    out, at = {}, 0
+    for n in names:
+        end = raw.index(b"\n", at)
+        head = raw[at:end].split()
+        if len(head) != 3 or head[1] != b"blob":            # "missing": as `cat-file blob` failed on it
+            raise subprocess.CalledProcessError(128, ["git", "cat-file", "--batch", n], stderr=raw[at:end])
+        at = end + 1 + int(head[2]) + 1
+        out[n] = raw[end + 1:at - 1]
+    return out
+
+
 def _origins(ref):
     """Where a clone keeps origin's copy of the branch `ref`, or None for a ref that is no branch."""
     heads = "refs/heads/"
@@ -105,11 +121,13 @@ def _blobs(root, commit):
         rows = _git(root, "ls-tree", "-z", f"{commit}:{BLOBS.rstrip('/')}").decode().split("\0")
     except subprocess.CalledProcessError:
         return {}
-    out = {}
+    held = {}
     for meta, _, name in (row.partition("\t") for row in rows if "\t" in row):
         kind, obj = meta.split()[1:3]
         if S.hex64(name) and kind == "blob":
-            out[name] = _git(root, "cat-file", "blob", obj)
+            held[name] = obj
+    data = _objects(root, sorted(set(held.values()))) if held else {}
+    out = {name: data[obj] for name, obj in held.items()}
     bad = [h for h, b in out.items() if C.digest(b) != h]
     if bad:
         raise Refused(f"it holds blobs not named by their hash: {', '.join(h[:12] for h in sorted(bad)[:3])}")
@@ -222,7 +240,7 @@ def with_sources(root, snap, doc, *, trust=None, profile=None):
         lines |= set(got)
         blobs.update(b)
         info.append({"name": s["name"], "ref": s["ref"], "commit": commit, "records": len(got), "left_out": left})
-    out = Snapshot(lines, blobs, sort=True)
+    out = Snapshot(lines, blobs, sort=True, known=snap)
     out.own = set(snap.lines)
     return out, info
 

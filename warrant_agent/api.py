@@ -3,7 +3,8 @@
 Every operation that reads records reads the store once and assesses it in process (warrant.assess)
 under the workspace's trust and profile: the store is admitted by size first (the workspace's
 `store_bytes`), then by the engine's LIMITS, whose nesting bound keeps the assessment off the
-interpreter's stack limit. Nothing is cached and no view is kept between calls.
+interpreter's stack limit. Nothing is cached and no view is kept between calls; within one, a line read again (under
+the writers' lock, after the write) is not parsed again (warrant.store.Reading).
 
   workspace  {workspace?}                              the configuration by name and a summary of each store
   context    {workspace, targets?, actor?}             per target: its node, lineage, guard, challenges and the
@@ -75,12 +76,13 @@ def _closed(req, required, optional=()):
     need(not extra and not missing, "BAD_REQUEST", f"unknown members {sorted(extra)} or missing {sorted(missing)}")
 
 
-def _assess(ws, snap=None):
+def _assess(ws, snap=None, known=None):
+    """`known`: a snapshot this call took before; the store is read again, its lines parsed once (store.Reading)."""
     trust, profile = ws.receiver()
     missed = list(getattr(ws, "sources_not_read", ()))       # a remote store names those itself (remote.py)
     try:
         if snap is None:            # a repository's store with the sources its v3.json and store@1 records name beside it
-            snap = ws.open().snapshot()
+            snap = ws.open().snapshot(known)
             if ws.repo is not None:
                 snap, read = SRC.with_sources(ws.repo, snap, SRC.config_doc(ws.repo), trust=trust, profile=profile)
                 missed = SRC.unread(read)
@@ -457,7 +459,7 @@ def _refusals(snap, view, trust, profile, r):
     _, line = R.line(r, key)
     keys = dict(trust["keys"], **{r["actor"]: sorted(set(trust["keys"].get(r["actor"], [])) | {key.public})})
     try:
-        after = E.View(Snapshot(snap.raw + [line], snap.blobs), dict(trust, keys=keys), profile)       # every raw line, as the limits count
+        after = E.View(Snapshot(snap.raw + [line], snap.blobs, known=snap), dict(trust, keys=keys), profile)       # every raw line, as the limits count
     except (Refused, R.Invalid) as e:
         return [f"the store with it would be refused: {e}"]
     out = [f"{w}" for h, w in sorted(after.snap.rejected.items()) if h not in snap.rejected]
@@ -552,17 +554,19 @@ def commit(cfg, req):
     need(key.public in trust["keys"].get(actor, []), "SIGNER_NOT_TRUSTED",
          f"the signer's key {key.id[:12]} is not one this workspace's trust binds to {actor!r}")
     def admit(now, recs):        # under the writers' lock: no other writer moves the store between this and the write
+        if now.digest == snap.digest:      # the very bytes assessed above, sources and all: the same operands, the same answer
+            return []
         try:
             return _refusals(now, E.View(now, trust, profile), trust, profile, recs[0])
         except (Refused, R.Invalid) as e:
             return [f"the store cannot be assessed: {e}"]
     try:
-        i = ws.open().append(r, key, trust, expect_head=r["prev"] or "", admit=admit)
+        i = ws.open().append(r, key, trust, expect_head=r["prev"] or "", admit=admit, known=snap)
     except Inadmissible as e:
         raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
     except Refused as e:
         raise AgentError("CHAIN_MOVED" if "CHAIN_MOVED" in str(e) else "REFUSED", str(e)) from None
-    snap, view, _, _ = _assess(ws)
+    snap, view, _, _ = _assess(ws, known=snap)
     rep = _report(ws, view)          # the filed record's lineage reliance as context reads it (gate / PINS_NOT_CHECKED)
     nodes, _, _ = G.index(rep)
     return {"id": i, "filed": G.describe(rep, nodes, i), "rejected": rep["rejected"].get(i)}

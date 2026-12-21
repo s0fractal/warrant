@@ -38,8 +38,8 @@ DIGESTS = {
     "warrant/pins.py": "e00bc6f5510baabd6227c32d7df4445f188433f9ffa37862826027d7c0fa48c3",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
     "warrant/graph.py": "144bc382f1c167f132b706b5d4bb01bd03d6500591e0fa48c624b0614ff53b39",
-    "warrant/store.py": "4bea2a3dd46310d66b80f85e022dae5412e45f09587735cdbeb047ffc1896064",
-    "warrant/engine.py": "7ae7b7bf54ea88c8f4893b97a0b7d4dada94fe6a9e2b331fb31f0f1c17669710",
+    "warrant/store.py": "db1d3ab63914d8fc5d319888a69ce7f72a38e2366068490b32b3e9a9733bb9d3",
+    "warrant/engine.py": "47a674e51382efa377540081866483069a07f30a8b41b8f27ffc34da155ed5c6",
     "warrant/verify.py": "edc907399bbff95688d5771adb3e86ba7d050989c5bd2f2d215a92f4d40d0a45",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
@@ -1939,12 +1939,54 @@ def read_inside(path, base):
     return Path(confined(path, base)).read_bytes()
 
 
+class Reading:
+    """What one call has read so far, shared by the snapshots it takes one after another (a store before a write, the
+    candidate with the new record, the store after it): each distinct line parsed once, each signature checked once.
+    Both are functions of the bytes alone, never of a trust, a profile or a file: a line that changed is another line.
+    It lives as long as the snapshots that hold it, and no call hands one to the next."""
+
+    def __init__(self):
+        self.lines, self.signatures = {}, {}
+
+    def line(self, raw):
+        """(envelope, sort key, None) of a raw line, or (None, sort key, why no reader takes it for a record)."""
+        if raw not in self.lines:
+            self.lines[raw] = _parse(raw)
+        return self.lines[raw]
+
+    def key(self, raw):
+        return self.line(raw)[1]
+
+    def verifies(self, i, sig, public):
+        asked = (i, sig["key"], sig["ed25519"], public)
+        if asked not in self.signatures:
+            self.signatures[asked] = R.verifies(i, sig, public)
+        return self.signatures[asked]
+
+
+def _parse(raw):
+    try:
+        if len(raw) > R.LINE_MAX:
+            raise R.Invalid(f"line longer than {R.LINE_MAX} bytes")
+        env = C.loads(raw.rstrip(b"\n"))
+        R.need(isinstance(env, dict) and set(env) == {"record", "sig"}, "a line is {record, sig}")
+        R.check(env["record"])
+        sig = env["sig"]
+        R.need(sig is None or (isinstance(sig, dict) and set(sig) == {"key", "ed25519"} and S.hex64(sig["key"])
+                               and S.hex128(sig["ed25519"])), "sig is null or {key, ed25519}")
+    except UNREADABLE as e:
+        return None, _line_id(raw), f"line: {e}"            # a rejected line sorts by what its record would be
+    return env, (R.rid(env["record"]), raw), None
+
+
 class Snapshot:
     """The bytes of one read: {id: [distinct lines]}, {hash: bytes}, and what was wrong."""
 
-    def __init__(self, lines, blobs, sort=False):
+    def __init__(self, lines, blobs, sort=False, known=None):
         """`sort`: the lines are a union of stores (warrant/sources.py) to read in canonical order, each record's id
-        computed once here rather than once more for a sort beforehand."""
+        computed once here rather than once more for a sort beforehand. `known`: a snapshot the same call took before,
+        whose reading (Reading) this one goes on with."""
+        self.reading = Reading() if known is None else known.reading
         self.blobs = dict(blobs)
         self.own = None                     # the ids of the store's own records, set where others' were read beside them
         self.rejected, self.lines, seen = {}, {}, set()
@@ -1953,22 +1995,9 @@ class Snapshot:
         for raw in lines:
             if raw in envs:
                 continue
-            try:
-                if len(raw) > R.LINE_MAX:
-                    raise R.Invalid(f"line longer than {R.LINE_MAX} bytes")
-                env = C.loads(raw.rstrip(b"\n"))
-                R.need(isinstance(env, dict) and set(env) == {"record", "sig"}, "a line is {record, sig}")
-                R.check(env["record"])
-                sig = env["sig"]
-                R.need(sig is None or (isinstance(sig, dict) and set(sig) == {"key", "ed25519"} and S.hex64(sig["key"])
-                                       and S.hex128(sig["ed25519"])), "sig is null or {key, ed25519}")
-            except UNREADABLE as e:
-                envs[raw] = None
-                self.rejected[hashlib.sha256(raw).hexdigest()] = f"line: {e}"
-                keys[raw] = _line_id(raw)           # a rejected line sorts by what its record would be, as before
-                continue
-            envs[raw] = env
-            keys[raw] = (R.rid(env["record"]), raw)
+            envs[raw], keys[raw], why = self.reading.line(raw)
+            if why is not None:
+                self.rejected[hashlib.sha256(raw).hexdigest()] = why
         distinct = list(envs)
         if sort:
             distinct.sort(key=keys.__getitem__)
@@ -2025,13 +2054,13 @@ class Store:
             os.replace(tmp, p)
         return h
 
-    def snapshot(self):
+    def snapshot(self, known=None):
         lines = self.lines()
         blobs = {p.name: p.read_bytes() for p in sorted(self.blobs.iterdir())} if self.blobs.is_dir() else {}
         bad = [h for h, b in blobs.items() if hashlib.sha256(b).hexdigest() != h]
         if bad:
             raise Refused(f"blobs not named by their hash: {json.dumps(bad[:3], ensure_ascii=True, separators=(',', ':'))}")
-        return Snapshot(lines, blobs)
+        return Snapshot(lines, blobs, known=known)
 
     @contextlib.contextmanager
     def locked(self):
@@ -2048,24 +2077,25 @@ class Store:
         raw = self.file.read_bytes() if self.file.exists() else b""
         return [x + b"\n" for x in raw.split(b"\n") if x]
 
-    def append(self, r, key, trust, expect_head=None, admit=None):
+    def append(self, r, key, trust, expect_head=None, admit=None, known=None):
         """File `r` signed by `key` as the next record of its actor's chain (§7): prev is the actor's
         head under the writers' lock; with expect_head, refused unless the head is that id ("": the actor
         has no signed record yet). The file is rewritten in canonical order."""
-        return self.extend([r], key, trust, expect_head, admit)[0]
+        return self.extend([r], key, trust, expect_head, admit, known=known)[0]
 
-    def extend(self, records, key, trust, expect_head=None, admit=None, beside=None):
+    def extend(self, records, key, trust, expect_head=None, admit=None, beside=None, known=None):
         """append() for several records of one actor, chained in order, under one lock and one write. `admit(snapshot,
         records)`, called under the lock on the store as it is then, returns why the records may not be filed
         (Inadmissible), so no other writer changes the store between that decision and the write. `beside`, a
         snapshot read with this store (a repository whose source this store is, warrant/sources.py), joins it for the
-        actor's head only: a chain that began there goes on here, one chain across the two."""
+        actor's head only: a chain that began there goes on here, one chain across the two. `known`: a snapshot the
+        caller took before (Reading); the store is read again under the lock all the same."""
         from .engine import head
         out, data, chained = [], [], []
         with self.locked():
-            snap = self.snapshot()
+            snap = self.snapshot(known)
             actor = records[0]["actor"]
-            h = head(Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}) if beside else snap, trust, actor)
+            h = head(Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap, trust, actor)
             if expect_head is not None and (h["id"] or "") != expect_head:
                 raise Refused(f"CHAIN_MOVED: the head of {actor} is {h['id']}")
             prev, at = h["id"], h["at"]
@@ -2084,7 +2114,7 @@ class Store:
             why = admit(snap, chained) if admit else []
             if why:
                 raise Inadmissible(why)
-            self.write_lines(self.lines() + data)
+            self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out
 
     def add_lines(self, lines):
@@ -2092,9 +2122,9 @@ class Store:
         with self.locked():
             self.write_lines(self.lines() + list(lines))
 
-    def write_lines(self, lines):
+    def write_lines(self, lines, key=_line_id):
         """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably."""
-        out = b"".join(sorted(set(lines), key=_line_id))
+        out = b"".join(sorted(set(lines), key=key))
         fd, tmp = tempfile.mkstemp(prefix=".records.", dir=self.root)
         with os.fdopen(fd, "wb") as f:
             f.write(out)
@@ -2172,7 +2202,7 @@ def _authentic(snap, trust, as_of, only=None):
             continue
         sigs = [e["sig"] for e in envs if e["sig"] is not None]
         keys = trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
-        if any(R.verifies(i, s, k) for s in sigs for k in keys):
+        if any(snap.reading.verifies(i, s, k) for s in sigs for k in keys):
             recs[i], basis[i] = r, "SIGNED"
         elif any(e["sig"] is None for e in envs):          # a bad signature beside it never revokes the unsigned line's basis
             recs[i], basis[i] = r, "UNSIGNED"

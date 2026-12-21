@@ -406,7 +406,7 @@ class Remote:
     def open(self):
         return self
 
-    def snapshot(self):
+    def snapshot(self, known=None):         # as Store.snapshot; what was fetched is read once already
         return self.snap
 
 

@@ -255,7 +255,7 @@ def _refusals_all(snap, view, trust, profile, records):
     keys = dict(trust["keys"], **{actor: sorted(set(trust["keys"].get(actor, [])) | {key.public})})
     lines = [R.line(r, key)[1] for r in records]
     try:
-        after = E.View(Snapshot(snap.raw + lines, snap.blobs), dict(trust, keys=keys), profile)
+        after = E.View(Snapshot(snap.raw + lines, snap.blobs, known=snap), dict(trust, keys=keys), profile)
     except (Refused, R.Invalid) as e:
         return [f"the store with them would be refused: {e}"]
     out = [f"{w}" for h, w in sorted(after.snap.rejected.items()) if h not in snap.rejected]
@@ -273,7 +273,7 @@ def act(api, cfg, req):
     trust, profile = ws.receiver()
     repo = Repo(ws.repo)
     own = ws.open().snapshot()                      # the signer's chain is this store's (Repo.file)
-    snap, view, _, _ = api._assess(ws)
+    snap, view, _, _ = api._assess(ws, known=own)
     if req.get("records") is not None:
         return _file(api, ws, own, snap, view, trust, profile, actor, req["records"])
     rep = repo.report()
@@ -309,17 +309,19 @@ def _file(api, ws, own, snap, view, trust, profile, actor, records):
          f"the signer's key {key.id[:12]} is not one this workspace's trust binds to {actor!r}")
 
     def admit(now, recs):         # under the writers' lock, as commit does
+        if now.digest == snap.digest:      # the very bytes assessed above: the same answer
+            return []
         try:
             return _refusals_all(now, E.View(now, trust, profile), trust, profile, recs)
         except (Refused, R.Invalid) as e:
             return [f"the store cannot be assessed: {e}"]
     try:
-        ids = ws.open().extend(records, key, trust, expect_head=records[0]["prev"] or "", admit=admit)
+        ids = ws.open().extend(records, key, trust, expect_head=records[0]["prev"] or "", admit=admit, known=snap)
     except Inadmissible as e:
         raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
     except Refused as e:
         raise AgentError("CHAIN_MOVED" if "CHAIN_MOVED" in str(e) else "REFUSED", str(e)) from None
-    _, view2, _, _ = api._assess(ws)
+    _, view2, _, _ = api._assess(ws, known=snap)
     rep = api._report(ws, view2)      # the filed records' lineages as context reads them (Codex 9b2f3e1f)
     nodes, _, _ = G.index(rep)
     return {"filed": ids, "records": [G.describe(rep, nodes, i) for i in ids]}
