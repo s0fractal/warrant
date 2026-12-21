@@ -23,7 +23,7 @@ from warrant import graph as G
 from warrant import keys as K
 from warrant import records as R
 from warrant import shapes as S
-from warrant.store import Snapshot, _line_id
+from warrant.store import Snapshot
 
 from .errors import need
 from . import changes as CH
@@ -53,7 +53,7 @@ def _supposed(snap, trust, actor, targets, at):
         r = R.record("attest", actor, at, {"target": t, "verdict": "accept"}, refs=[t], prev=prev)
         prev, line = R.line(r, key)
         lines.append(line)
-    return Snapshot(sorted(set(snap.raw) | set(lines), key=_line_id), snap.blobs), trust
+    return Snapshot(sorted(set(snap.raw) | set(lines), key=snap.reading.key), snap.blobs, known=snap), trust
 
 
 def _resting(rep, L):

@@ -432,6 +432,16 @@ def store_cases():
     forged["sig"]["ed25519"] = "00" * 64
     one = E.assess(Snapshot(w.lines[:-1] + [C.canon(forged) + b"\n"], {}), w.trust, {"warrant": "profile/3", "roles": w.roles})
     check("T6 a bad signature rejects the record", c in one["rejected"])
+    prof = {"warrant": "profile/3", "roles": w.roles}
+    good = Snapshot(w.lines, {})
+    first = E.assess(good, w.trust, prof)
+    after = E.assess(Snapshot(w.lines[:-1] + [C.canon(forged) + b"\n"], {}, known=good), w.trust, prof)
+    owner = one["rejected"] and json.loads(w.lines[-1])["record"]["actor"]
+    other = dict(w.trust, keys=dict(w.trust["keys"], **{owner: [w.keys["eve"].public]}))
+    moved = E.assess(Snapshot(w.lines, {}, known=good), other, prof)
+    check("RD4 a snapshot that goes on with an earlier one's reading assesses as one read anew: the same record under a bad signature is "
+          "rejected, and so is a good signature once the trust binds another key", c in first["versions"] and after == one
+          and c in moved["rejected"] and moved == E.assess(Snapshot(w.lines, {}), other, prof))
     deep = b'{"record":' + b"[" * 30000 + b"]" * 30000 + b',"sig":null}\n'
     try:
         snap = Snapshot([deep] + w.lines + [w.lines[-1]], {})

@@ -517,6 +517,57 @@ def admission_cases():
           clean == want and junk == want, {"clean": clean, "rejected_line": junk})
 
 
+def reading_cases():
+    """One write reads each line once (WAR-6): 3747 records were parsed seven times and 16 123 signatures checked for one."""
+    from collections import Counter
+    from warrant import store as ST
+    repo = Repo()
+    for n in range(6):
+        repo.entity("alice", "obligation@1", {"state": "open", "statement": str(n), "serves": []})
+    target = repo.entity("alice", "goal@1", {"key": "G1", "state": "open", "text": "t"})
+    bob = cfg_of(repo, "bob")
+    parse, verifies, view = ST._parse, R.verifies, E.View
+
+    def counted(cfg, op, req, before=None):
+        """(answer, lines parsed, signatures checked, assessments made) of one call."""
+        lines, sigs, views = Counter(), Counter(), []
+        with mock.patch.object(ST, "_parse", lambda raw: (lines.update([raw]), parse(raw))[1]), \
+                mock.patch.object(R, "verifies", lambda i, s, k: (sigs.update([(i, s["ed25519"], k)]), verifies(i, s, k))[1]), \
+                mock.patch.object(E, "View", lambda *a, **k: (views.append(1), view(*a, **k))[1]):
+            out = api.call(cfg, op, dict(req, workspace="w"))
+        return out, lines, sigs, len(views)
+    held = set(repo.store.lines())
+    p, pl, ps, pv = counted(bob, "prepare", {"kind": "attest", "target": target, "body": {"verdict": "seen"}})
+    c, cl, cs, cv = counted(bob, "commit", {"record": ok(p).get("record")})
+    once = {n: (held <= set(x), max(x.values(), default=0), max(s.values(), default=0)) for n, x, s in (("prepare", pl, ps), ("commit", cl, cs))}
+    check("RD1 prepare and commit each parse every line of the store once and check every signature once, however often they read it, "
+          "and the next call reads all of it again (nothing is kept between calls)",
+          "ok" in c and once == {"prepare": (True, 1, 1), "commit": (True, 1, 1)}, (err(p), err(c), once))
+    check("RD2 a commit on the store it assessed does not assess the same bytes again under the writers' lock: the store, the store "
+          "with the record, the store after the write", (pv, cv) == (2, 3), (pv, cv))
+    seed = str(repo.seed("bob"))
+    local = Config({"agent_api": "warrant-agent/3", "workspaces": {"w": {"repo": str(repo.root), "signer": {"actor": "bob", "key": seed}}}})
+    a, al, asg, _ = counted(local, "act", {"act": "accept", "target": target})
+    recs = ok(a).get("records")
+    f, fl, fs, fv = counted(local, "act", {"act": "accept", "records": recs}) if recs else (a, Counter(), Counter(), 0)
+    check("RD3 so does filing what an act previewed", "ok" in f and set(repo.store.lines()) - set(fl) == set()
+          and max(fl.values(), default=0) == 1 and max(fs.values(), default=0) == 1, (err(a), str(a)[:200], str(f)[:200], max(fl.values(), default=0)))
+    extend, moved = ST.Store.extend, {}
+
+    def overtaken(store, *a, **k):              # alice files between the assessment and bob's lock
+        with mock.patch.object(ST.Store, "extend", extend):
+            repo.entity("alice", "obligation@1", {"state": "open", "statement": "meanwhile", "serves": []})
+        return extend(store, *a, **k)
+    for op, first, then in (("commit", ("prepare", {"kind": "attest", "target": target, "body": {"verdict": "seen"}}), lambda x: {"record": x["record"]}),
+                            ("act", ("act", {"act": "accept", "target": target}), lambda x: {"act": "accept", "records": x["records"]})):
+        req = then(ok(api.call(local, first[0], dict(first[1], workspace="w"))))
+        with mock.patch.object(ST.Store, "extend", overtaken):
+            out, _, _, n = counted(local, op, req)
+        moved[op] = ("ok" in out, n)
+    check("RD5 when another writer moved the store after it was assessed, commit and act assess it again under the lock, with the record "
+          "and without: two assessments more than on an unmoved store", fv == 3 and moved == {"commit": (True, 5), "act": (True, 5)}, (fv, moved))
+
+
 def init_cases():
     repo = Repo()
     I.ROOTS = (repo.home,)
@@ -3583,6 +3634,7 @@ if __name__ == "__main__":
         grounded_scaling_cases,
         refusal_cases,
         admission_cases,
+        reading_cases,
         init_cases,
         memory_cases,
         roadmap_parity_cases,

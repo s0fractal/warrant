@@ -4620,6 +4620,30 @@ def sources_cases():
           bool(first) and prev == first[0] and mine_here and not rep2.get("chain_forks"), (prev, first, rep2.get("chain_forks")))
 
 
+def source_blobs_cases():
+    """The blobs of a source are read by one git process, however many (453 took 3.5 s of `warrant status`, one each)."""
+    from warrant import sources as SRC
+    want, ran = {}, []
+    real = subprocess.run
+    for n in (1, 7):
+        r = Repo(git_init=True)
+        want[n] = {}
+        for data in [b"", b"\n", b"a\nb", b"x blob 3\nabc\n", b"\0\xff\n\n", b"tail", b"{}"][:n]:
+            want[n][r.store.put_blob(data)] = data
+        commit = r.commit("blobs")
+        calls = []
+        with mock.patch.object(SRC.subprocess, "run", lambda a, **k: (calls.append(a), real(a, **k))[1]):
+            got = SRC._blobs(r.root, commit)
+        ran.append((got == want[n], sum("cat-file" in a for a in calls)))
+    try:
+        SRC._objects(r.root, ["ab" * 20])
+        missing = "read"
+    except Exception as e:                                  # any other end is the case's FAIL, not the run's crash
+        missing = type(e).__name__
+    check("SR15 a source's blobs are read by one git process, one blob or seven, each byte for byte (empty, newlines, a line that looks "
+          "like git's own header), and an object the clone does not hold is refused", ran == [(True, 1), (True, 1)] and missing == "CalledProcessError", (ran, missing))
+
+
 def misnamed_source_cases():
     """A blob in a source's tree whose bytes are not its name's: whoever pushes the source's ref writes the file, so it
     could stand for the store's own migration map and say which unsigned records count."""
@@ -5196,6 +5220,7 @@ if __name__ == "__main__":
         schemas_due_cases,
         status_brakes_cases,
         sources_cases,
+        source_blobs_cases,
         misnamed_source_cases,
         serve_source_cases,
         first_contact_cases,
