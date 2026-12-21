@@ -24,6 +24,7 @@ import time
 
 from . import bootstrap as B
 from . import drift as D
+from . import graph as G
 from . import jcs as C
 from . import records as R
 from . import rules as RU
@@ -192,7 +193,8 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
     Nothing here is decided: an item is closed by the record its decision files, and the next sweep no longer lists it.
 
         ANSWER     an obligation or a goal whose last version a counted challenge holds, accepted or not: file a new version
-                   that answers it, or a revision that says what is still owed. At once, not after the window: three stood unanswered
+                   that answers it, a revision that says what is still owed, or the reason its author stands by it (graph.stood),
+                   which leaves the challenge and the reliance as they are. At once, not after the window: three stood unanswered
                    for a month (2026-11-18 to 2026-12-17), since no list named them;
         FORK       an obligation or a goal of which two versions succeed one: it has no state any more and
                    no merge (docs/V3.md R-FORK-RECOVERY): go on in a new goal (for an obligation, a new obligation) that cites
@@ -269,6 +271,9 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
         b, at, waits = in_force(L, lin), recs[lin["leaf"] or L]["at"], pending(L, lin)
         goal, text = (recs[L]["body"]["key"], b["text"]) if lin["schema"] == GOAL else (keys.get(b.get("answers")), b["statement"])
         held = rep["versions"][lin["leaf"]]["challenged_by"] if lin["leaf"] else []
+        if held:
+            stands = G.stood(rep, lin["leaf"], recs)
+            held = [c for c in held if c not in stands]
         if held:                                            # whatever its state: an accepted end is challenged too
             item("ANSWER", L, goal, text, at, challenges=held, **waits)
         if lin["forks"] and L not in left:
@@ -342,7 +347,10 @@ def _obligation_view(rep, o, olin, b):
     wait = f"; leaf{kind} {v['guard']}: {'; '.join(v['waiting'])}{p_note}" if v["guard"] == "PENDING" else ""
     eff_res = "; ".join(r for r in (eff.get("residual") or []) if isinstance(r, str) and r)
     tail = f" — {eff_res}" if olin["state"] in ("released", "done") and eff_res else ""
-    return f"- `{o[:12]}` **{olin['state']}** ({olin['reliance']}{wait}) {eff['statement']}{tail}"
+    against = v.get("challenged_by") or []
+    stands = G.stood(rep, olin["leaf"]) if against else {}
+    said = "".join(f"; {rep['_recs'][olin['leaf']]['actor']} stands against {c[:12]}: {' '.join(stands[c][1].split())}" for c in against if c in stands)
+    return f"- `{o[:12]}` **{olin['state']}** ({olin['reliance']}{wait}{said}) {eff['statement']}{tail}"
 
 
 def run(argv=None):

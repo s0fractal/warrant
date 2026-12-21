@@ -1934,6 +1934,7 @@ def roadmap_cases():
                   "the releaser's not declared": (1, True), "a holder of no role is another's": (1, True), "none declared": (0, False),
                   "and accepts it": (1, True)} and broken == [2, 2, 2] and bare == 0, (got, broken, bare))
     reconcile_cases()
+    standing_cases()
 
 
 def git_merge_cases():
@@ -2033,6 +2034,32 @@ def git_merge_cases():
     check("P06h `reconcile` says how far it saw: the merges read from Git and the newest one's time, or that there were none",
           newest == {"git": 2, "newest": t0 + 10 * hour} and json.loads(two)["merges"] == {"git": 2, "newest": r.t} and f"; 2 merge(s) read from Git, newest {time.strftime('%Y-%m-%d', time.gmtime(r.t))}" in out
           and "; 0 merge(s) read from Git, none" in none, (newest, two, out[-200:], none))
+
+
+def standing_cases():
+    """An author who disagrees with a challenge goes on under their own word (antigravity, WAR-11): an answer, not a retreat."""
+    from warrant import roadmap as RM
+    day = 86400
+    s = Repo()
+    ob = s.entity("alice", "obligation@1", {"state": "open", "statement": "s", "serves": []})
+    dv = s.entity("alice", "obligation@1", {"state": "done", "statement": "s", "serves": [], "evidence": []}, lineage=ob)
+    c1, c2 = (s.put("bob", "challenge", {"target": dv, "statement": x}, refs=[dv]) for x in ("not done", "nor that"))
+    at = lambda: [x.get("challenges") for x in RM.reconcile(RP.Repo(s.root).report(), s.t + day) if x["kind"] == "ANSWER"]  # noqa: E731
+    was = s.report()["lineages"][ob]
+    s.attest("eve", dv, verdict="stand", answers=c1, reason="not hers to say")
+    s.attest("alice", dv, verdict="stand", answers=c1)
+    s.attest("alice", dv, verdict="stand", answers=c1, reason=" ")
+    s.attest("alice", dv, verdict="disagree", answers=c1, reason="another word")
+    unmoved = at()
+    s.attest("alice", dv, verdict="stand", answers=c1, reason="the condition asks for less:\nI go on")
+    one = at()
+    s.attest("alice", dv, verdict="stand", answers=c2, reason="nor for that")
+    both, seen, now = at(), RM.view(RP.Repo(s.root).report()), s.report()["lineages"][ob]
+    check("P06r an author who stands by a challenged version and says why has answered: reconcile asks no more about that challenge, and still "
+          "about another; without a reason, by another actor or under another word it is no answer. The view gives the reason in "
+          "one line, and the lineage's state and reliance stay what the challenge made them",
+          unmoved == [sorted([c1, c2])] and one == [[c2]] and both == [] and f"alice stands against {c1[:12]}: the condition asks for less: I go on" in seen
+          and (was["state"], was["reliance"]) == (now["state"], now["reliance"]) and now["state"] == "open", (unmoved, one, both, was["reliance"], now["reliance"]))
 
 
 def reconcile_cases():

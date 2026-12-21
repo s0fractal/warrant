@@ -37,7 +37,7 @@ DIGESTS = {
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "e00bc6f5510baabd6227c32d7df4445f188433f9ffa37862826027d7c0fa48c3",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
-    "warrant/graph.py": "144bc382f1c167f132b706b5d4bb01bd03d6500591e0fa48c624b0614ff53b39",
+    "warrant/graph.py": "48d74ec43094284a51da09cd4c90406eafef5c494eda062e379142b6259439b2",
     "warrant/store.py": "f220495f7a174b6d2a5ac93e849bb83dd1bb0340e16945c29ef027ddf6e15275",
     "warrant/engine.py": "47a674e51382efa377540081866483069a07f30a8b41b8f27ffc34da155ed5c6",
     "warrant/verify.py": "edc907399bbff95688d5771adb3e86ba7d050989c5bd2f2d215a92f4d40d0a45",
@@ -1292,6 +1292,20 @@ def counted_against(rep, target):
     """The challenges against `target` this report counts: an actor whose challenge does not count here cannot grow
     an acceptance's horizon by filing (Codex on #457)."""
     return sorted(c for c, x in rep["challenges"].items() if x["target"] == target and x["counted"])
+
+
+def stood(rep, v, recs=None):
+    """{challenge: (attest, reason)} of the challenges against version `v` its author answered by standing: an attest by
+    that author on `v`, {verdict: "stand", answers: the challenge, reason: why}. It is an answer as good as a new version
+    and moves nothing: the challenge still counts for every receiver whose rules count it, and so does `v`'s reliance."""
+    recs = recs if recs is not None else rep.get("_recs") or {}
+    out = {}
+    for a, r in recs.items():
+        b = r["body"]
+        if r["kind"] == "attest" and b.get("target") == v and b.get("verdict") == "stand" and r["actor"] == recs[v]["actor"] \
+                and isinstance(b.get("answers"), str) and isinstance(b.get("reason"), str) and b["reason"].strip():
+            out[b["answers"]] = (a, b["reason"])
+    return out
 
 
 def seen_of(rep, target):
