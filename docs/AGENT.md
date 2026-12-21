@@ -132,7 +132,7 @@ installer let through none of 72 bad packages; models that were told no and coul
 | `across` | `{query: stores\|actor\|open\|challenges\|rests, actor?, target?, schema?, offset?, max_bytes?}` | one read over every workspace, each assessed alone: docs/HOME.md |
 | `handoff` | `{workspace, op: export, targets}` / `{op: inspect, package, alone?}` / `{op: import, package}` | a package of what the targets rest on and the verdicts on them; its assessment under this receiver's terms; an add-only import |
 | `prepare` | `{workspace, kind, body, schema?, target?, lineage?, refs?, guard?}` | an unsigned record of the signer, dated now and chained to its head, checked as this receiver reads it |
-| `commit` | `{workspace, record}` | its id and how this receiver reads it now |
+| `commit` | `{workspace, record, rechain?}` | its id and how this receiver reads it now |
 | `explain` | `{word}` | what a verdict, reliance, problem or refusal means and does not establish |
 | `find` | `{workspace, schema?, kind?, actor?, where?, text?, state?, leaves?, limit?}` | records matching every filter, newest first: `where` compares top-level body fields exactly (`{"pr": 523}`), `text` is a substring of the body in any case, `state` the lineage's state, `leaves` only each lineage's latest version; each row the full id, a title, an attest's or challenge's target, the lineage's root, state and reliance |
 | `inbox` | `{actor?}` | over every workspace, what waits for the actor (default: each workspace's signer): `attest`, `answer` (asked of it), `back schema`, `answer challenge` (a counted challenge standing against one of its records that no record answers in `answers` and no newer version of the lineage replaced), `wait` (its own versions, a pull request's head left to the gate); `due` counts what it can act on; a workspace it cannot read is named in `unavailable` |
@@ -155,7 +155,12 @@ view); None for one that names none, which says nothing of what it saw. For a ve
 `grounded` ({grounded, failing (the first eight, each with why), failing_count}: whether it and all it rests
 on are effective and ELIGIBLE, `warrant.graph.grounded`) and, for a pinned lineage the freshness gate read,
 `drift` (its verdict on the pinned bytes): what `lineage.reliance` alone does not say. `commit` takes that record back unchanged: it signs it and appends it as a
-compare-and-swap on the signer's head (a stale `prev` is `CHAIN_MOVED`: prepare again). Refusals are
+compare-and-swap on the signer's head (a stale `prev` is `CHAIN_MOVED`: prepare again). Sessions that sign as one actor over one checkout pass
+`rechain: true`: a record whose `prev` fell behind is then signed on the head as it is under the lock, with
+that `prev`, dated no earlier than that head and nothing else changed, so it has another id, which `rechained` names beside
+the prepared one. It is `CHAIN_MOVED` all the same when it names what its signer had seen (`seen`), when the signer
+filed the same record since (a repeated call files nothing twice), when a record filed since succeeds the version
+it succeeds, and when its `prev` is not in the signer's chain. Refusals are
 `{"error": CODE, "message"}`; `explain` has every code.
 
 ## Recipes

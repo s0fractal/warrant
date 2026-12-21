@@ -169,11 +169,14 @@ def build(cfg):
 
     @server.tool(name="warrant_commit", annotations=local, description=(
         "Sign the prepared record as your configured signer and append it to the store. Refused (CHAIN_MOVED) if "
-        "your head moved since prepare: prepare again. Returns its id and how this receiver reads it now."))
+        "your head moved since prepare: prepare again, or pass rechain=true when several sessions sign as you: the same record "
+        "then goes on from your present head, under another id (`rechained` says so), unless it names what you had seen, is "
+        "filed already or would fork its lineage. Returns its id and how this receiver reads it now."))
     def warrant_commit(workspace: Workspace,
-                       record: Annotated[dict[str, Any], Field(description="The `record` warrant_prepare returned, unchanged.")]
+                       record: Annotated[dict[str, Any], Field(description="The `record` warrant_prepare returned, unchanged.")],
+                       rechain: Annotated[bool | None, Field(description="Chain it on your head as it is now.")] = None
                        ) -> dict[str, Any]:
-        return run("commit", {"workspace": workspace, "record": record})
+        return run("commit", _req(workspace=workspace, record=record, rechain=rechain))
 
     @server.tool(name="warrant_explain", annotations=reads, description=(
         "What a verdict, reliance, basis, problem or refusal code means here and what it does not establish."))

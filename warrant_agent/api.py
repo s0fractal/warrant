@@ -533,8 +533,39 @@ def prepare(cfg, req):
     return {"record": r, "id": R.rid(r), "bytes": len(R.line(r)[1]), "next": "commit with this record, unchanged"}
 
 
+def _chain_since(snap, new, prev):
+    """The records of the signer's chain between `prev` and `new` (which goes on from the head), or None when the chain does
+    not lead back to `prev`: what was filed since is then not known."""
+    out, at = [], new["prev"]
+    while at != prev:
+        held = snap.lines.get(at)
+        if held is None:
+            return None
+        out.append((at, held[0]["record"]))
+        at = held[0]["record"]["prev"]
+    return out
+
+
+def _not_rechained(snap, r, new):
+    """Why `r`, prepared on an earlier head, may not be filed as `new` on the present one, or None: only its place in the
+    signer's chain moved, and nothing the signer filed since says it again or takes its place."""
+    if "seen" in r["body"]:
+        return "it says what its signer had seen, and that was before the records filed since"
+    since = _chain_since(snap, new, r["prev"])
+    if since is None:
+        return "its prev is not in the signer's chain"
+    for i, x in since:
+        if {k: v for k, v in x.items() if k not in ("prev", "at")} == {k: v for k, v in r.items() if k not in ("prev", "at")}:
+            return f"it is filed already, as {i}"
+        if r["lineage"] is not None and x["lineage"] == r["lineage"]:
+            return f"{i} succeeds {r['lineage'][:12]} already, and a second successor would fork it"
+    return None
+
+
 def commit(cfg, req):
-    _closed(req, ("workspace", "record"))
+    _closed(req, ("workspace", "record"), ("rechain",))
+    rechain = req.get("rechain", False)
+    need(isinstance(rechain, bool), "BAD_REQUEST", "rechain is a boolean")
     ws = cfg.workspace(req["workspace"])
     ws.permit("commit")
     actor = _signer(ws)
@@ -553,15 +584,24 @@ def commit(cfg, req):
         raise AgentError("NO_SIGNER", f"the signer's seed cannot be read: {type(e).__name__}") from None
     need(key.public in trust["keys"].get(actor, []), "SIGNER_NOT_TRUSTED",
          f"the signer's key {key.id[:12]} is not one this workspace's trust binds to {actor!r}")
+    signed = r
+
     def admit(now, recs):        # under the writers' lock: no other writer moves the store between this and the write
-        if now.digest == snap.digest:      # the very bytes assessed above, sources and all: the same operands, the same answer
+        nonlocal signed
+        signed = recs[0]
+        if signed["prev"] != r["prev"]:      # only when asked to: without `rechain` append has refused it by now
+            moved = _not_rechained(now, r, signed)
+            if moved:
+                raise Refused(f"CHAIN_MOVED: the head of {actor} is {signed['prev']}, and the record is not chained on it: {moved}")
+        if now.digest == snap.digest and signed == r:      # the very bytes assessed above, sources and all: the same operands, the same answer
             return []
         try:
             return _refusals(now, E.View(now, trust, profile), trust, profile, recs[0])
         except (Refused, R.Invalid) as e:
             return [f"the store cannot be assessed: {e}"]
     try:
-        i = ws.open().append(r, key, trust, expect_head=r["prev"] or "", admit=admit, known=snap)
+        i = ws.open().append(r, key, trust, expect_head=None if rechain else r["prev"] or "", admit=admit, known=snap,
+                             no_earlier=rechain)
     except Inadmissible as e:
         raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
     except Refused as e:
@@ -569,7 +609,8 @@ def commit(cfg, req):
     snap, view, _, _ = _assess(ws, known=snap)
     rep = _report(ws, view)          # the filed record's lineage reliance as context reads it (gate / PINS_NOT_CHECKED)
     nodes, _, _ = G.index(rep)
-    return {"id": i, "filed": G.describe(rep, nodes, i), "rejected": rep["rejected"].get(i)}
+    out = {"id": i, "filed": G.describe(rep, nodes, i), "rejected": rep["rejected"].get(i)}
+    return out if signed == r else dict(out, rechained={"prepared": R.rid(r), "prev": signed["prev"], "at": signed["at"]})
 
 
 def explain(cfg, req):

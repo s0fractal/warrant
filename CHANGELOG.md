@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **Sessions that sign as one actor file side by side.** `commit` takes `rechain: true` (`warrant_commit` too): a record prepared
+  before another session of the same actor filed is signed on the present head, not refused with `CHAIN_MOVED`; the answer names
+  its new `prev` and `at`. It is refused still when it names what its signer had seen, was filed already, or would fork its lineage.
 - **An agent's write reads the store's lines once.** `prepare`, `commit` and `act` parsed every record and checked every signature
   up to seven times for one new record. Each line is now parsed once and each signature checked once per call; the store is still
   read again under the writers' lock, and assessed again there when its bytes moved. One prepare and commit over 3747 records:

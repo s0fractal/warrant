@@ -192,19 +192,20 @@ class Store:
         raw = self.file.read_bytes() if self.file.exists() else b""
         return [x + b"\n" for x in raw.split(b"\n") if x]
 
-    def append(self, r, key, trust, expect_head=None, admit=None, known=None):
+    def append(self, r, key, trust, expect_head=None, admit=None, known=None, no_earlier=False):
         """File `r` signed by `key` as the next record of its actor's chain (§7): prev is the actor's
         head under the writers' lock; with expect_head, refused unless the head is that id ("": the actor
         has no signed record yet). The file is rewritten in canonical order."""
-        return self.extend([r], key, trust, expect_head, admit, known=known)[0]
+        return self.extend([r], key, trust, expect_head, admit, known=known, no_earlier=no_earlier)[0]
 
-    def extend(self, records, key, trust, expect_head=None, admit=None, beside=None, known=None):
+    def extend(self, records, key, trust, expect_head=None, admit=None, beside=None, known=None, no_earlier=False):
         """append() for several records of one actor, chained in order, under one lock and one write. `admit(snapshot,
         records)`, called under the lock on the store as it is then, returns why the records may not be filed
         (Inadmissible), so no other writer changes the store between that decision and the write. `beside`, a
         snapshot read with this store (a repository whose source this store is, warrant/sources.py), joins it for the
         actor's head only: a chain that began there goes on here, one chain across the two. `known`: a snapshot the
-        caller took before (Reading); the store is read again under the lock all the same."""
+        caller took before (Reading); the store is read again under the lock all the same. `no_earlier`: a record dated before
+        the head is dated as the head is, not refused."""
         from .engine import head
         out, data, chained = [], [], []
         with self.locked():
@@ -215,6 +216,8 @@ class Store:
                 raise Refused(f"CHAIN_MOVED: the head of {actor} is {h['id']}")
             prev, at = h["id"], h["at"]
             for r in records:
+                if no_earlier and at is not None and r["at"] < at:
+                    r = dict(r, at=at)
                 if r["actor"] != actor or (at is not None and r["at"] < at):
                     raise Refused(f"a record of {r['actor']} at {r['at']} does not extend {actor}'s chain at {at}")
                 r = dict(r, prev=prev)
