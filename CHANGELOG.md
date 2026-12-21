@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **An author may stand by a challenged version and say why.** An attest {verdict: "stand", answers: the challenge, reason} by the
+  version's author is an answer for `roadmap reconcile`, as it was for `inbox`; the roadmap's view shows the reason. The challenge
+  and the version's reliance stay as they are for whoever counts it.
 - **Sessions that sign as one actor file side by side.** `commit` takes `rechain: true` (`warrant_commit` too): a record prepared
   before another session of the same actor filed is signed on the present head, not refused with `CHAIN_MOVED`; the answer names
   its new `prev` and `at`. It is refused still when it names what its signer had seen, was filed already, or would fork its lineage.

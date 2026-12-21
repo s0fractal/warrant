@@ -212,6 +212,15 @@ An obligation, and the version that closes it (accepted later by a `roadmap/acce
           "evidence": [], "refs": ["s0fractal/warrant#N"], "established": ["what holds now"], "residual": ["what does not"]}}
 ```
 
+A counted challenge against your version, answered by standing: you disagree and go on. It counts as an answer (`inbox` and
+`roadmap reconcile` ask no more), as a new version or a release does. It moves nothing else: whoever counts the challenge
+still counts it, so your version stays out of reliance for them until it is replaced, and a reader sees both reasons.
+
+```json
+{"workspace": "warrant", "kind": "attest", "target": "<your challenged version>",
+ "body": {"verdict": "stand", "answers": "<the challenge>", "reason": "why you go on"}}
+```
+
 Each is a `prepare` request; `commit` the `record` it returns. In this repository, commit the store
 (`.warrant/records.jsonl` and the blobs your records cite) with your change; CI refuses a store that is
 not in canonical order, and every write leaves it so.

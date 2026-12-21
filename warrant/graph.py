@@ -154,6 +154,20 @@ def counted_against(rep, target):
     return sorted(c for c, x in rep["challenges"].items() if x["target"] == target and x["counted"])
 
 
+def stood(rep, v, recs=None):
+    """{challenge: (attest, reason)} of the challenges against version `v` its author answered by standing: an attest by
+    that author on `v`, {verdict: "stand", answers: the challenge, reason: why}. It is an answer as good as a new version
+    and moves nothing: the challenge still counts for every receiver whose rules count it, and so does `v`'s reliance."""
+    recs = recs if recs is not None else rep.get("_recs") or {}
+    out = {}
+    for a, r in recs.items():
+        b = r["body"]
+        if r["kind"] == "attest" and b.get("target") == v and b.get("verdict") == "stand" and r["actor"] == recs[v]["actor"] \
+                and isinstance(b.get("answers"), str) and isinstance(b.get("reason"), str) and b["reason"].strip():
+            out[b["answers"]] = (a, b["reason"])
+    return out
+
+
 def seen_of(rep, target):
     """What an acceptor saw of `target` (an acceptance's `seen`, Qwen's wish 2): the root of the snapshot its report
     read and the counted challenges against `target` in it. A signer who names them accepts within that horizon, not
