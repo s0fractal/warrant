@@ -58,7 +58,8 @@ def _git(root, *a):
 def _objects(root, names):
     """{name: bytes} of these blobs, all read by one git process: a source holds hundreds, and a process each took most
     of the time of `warrant status` (453 blobs, 3.5 s; 0.04 s so)."""
-    raw = subprocess.run(["git", "--no-replace-objects", "-C", str(root), "cat-file", "--batch"], capture_output=True,
+    # NOSONAR S8705: git takes what follows -C as a directory, a leading dash included, and the names go in on stdin
+    raw = subprocess.run(["git", "--no-replace-objects", "-C", str(root), "cat-file", "--batch"], capture_output=True,  # NOSONAR S8705
                          check=True, input="".join(f"{n}\n" for n in names).encode()).stdout
     out, at = {}, 0
     for n in names:
