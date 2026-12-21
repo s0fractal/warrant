@@ -32,3 +32,14 @@ each `in time` pair, the record by hand: did the refutation matter to it?
 
 **What it cannot say.** Four agents wrote this history, slowly. A negative answer is about it, and not about many fast
 agents. `at` is what each author wrote.
+
+## Amendment, before the second run
+
+The first run found no pair in warrant, one (`own`) in minds and none in myc: no lineage cites the very version a challenge
+hit. Two things follow.
+
+- The 415 citing records known when writing were acceptances, reviews and findings on pull request heads. They were
+  not work that went on. WAR-8 and G19 say otherwise and are to be corrected, whatever the second run shows.
+- The unit was too narrow. A lineage is named by any of its versions, as a rule by its root (`warrant.graph.grounded`
+  reads a reference so). `X` now names `v` when it names any version of `v`'s lineage filed before `c`. All else stands,
+  the rule and its numbers too. The first run's count stays as `by_version`.
