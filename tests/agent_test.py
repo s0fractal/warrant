@@ -517,6 +517,68 @@ def admission_cases():
           clean == want and junk == want, {"clean": clean, "rejected_line": junk})
 
 
+def many_hands_cases():
+    """Sessions that sign as one actor over one checkout file side by side (WAR-9): `commit` with `rechain`."""
+    repo = Repo()
+    goal = repo.entity("alice", "goal@1", {"key": "G1", "state": "open", "text": "t"})
+    bob = cfg_of(repo, "bob")
+
+    def prepared(**req):
+        return ok(api.call(bob, "prepare", dict(req, workspace="w")))["record"]
+
+    def commit(r, **kw):
+        return api.call(bob, "commit", dict({"workspace": "w", "record": r}, **kw))
+
+    def duty(n, **kw):
+        return prepared(kind="entity", schema="obligation@1", body={"state": "open", "statement": f"duty {n}", "serves": []}, **kw)
+
+    def same(a, b):
+        return {k: v for k, v in a.items() if k not in ("prev", "at")} == {k: v for k, v in b.items() if k not in ("prev", "at")}
+    hands = [duty(n) for n in range(6)]
+    with ThreadPoolExecutor(6) as pool:
+        out = list(pool.map(lambda r: commit(r, rechain=True), hands))
+    snap = repo.store.snapshot()
+    recs = {i: e[0]["record"] for i, e in snap.lines.items()}
+    mine = [r for r in recs.values() if r["actor"] == "bob"]
+    told = [x["ok"].get("rechained") for x in out if "ok" in x]
+    check("MH1 six sessions of one actor that prepared on one head all file with `rechain`: one chain and no fork, each record as "
+          "prepared but for its `prev` and `at`, and each one moved says so with the id it was prepared under",
+          len(told) == 6 and told.count(None) == 1 and len({r["prev"] for r in mine}) == 6 == len(mine)
+          and not repo.report()["chains"]["forks"]
+          and all(same(recs[x["ok"]["id"]], h) and (t is None or t == {"prepared": R.rid(h), "prev": recs[x["ok"]["id"]]["prev"], "at": recs[x["ok"]["id"]]["at"]})
+                  for x, h, t in zip(out, hands, told)), [err(x) or x["ok"].get("rechained") for x in out])
+    late = duty("late")
+    repo.t += 500
+    head = repo.store.append(R.record("attest", "bob", repo.t, {"target": goal, "verdict": "seen"}, refs=[goal]), KEYS["bob"], repo.trust)
+    was = repo.store.file.read_bytes()
+    plain = commit(late)
+    kept = repo.store.file.read_bytes() == was
+    moved = ok(commit(late, rechain=True))
+    check("MH2 without `rechain` the same record is CHAIN_MOVED and nothing is written; with it, it is dated no earlier than the head it goes on from",
+          err(plain) == "CHAIN_MOVED" and kept and late["at"] < repo.t and moved.get("rechained", {}).get("at") == repo.t
+          and moved["rechained"]["prev"] == head, (err(plain), kept, moved.get("rechained")))
+
+    def refused(r, word):
+        before = repo.store.file.read_bytes()
+        x = commit(r, rechain=True)
+        return err(x) == "CHAIN_MOVED" and word in x["message"] and repo.store.file.read_bytes() == before or x
+    again = refused(late, "filed already, as " + moved["id"])
+    check("MH3 a repeated call files nothing twice: the same record since is refused with the id it has", again is True, again)
+    own = ok(commit(duty("mine"), rechain=True))["id"]
+    accept = prepared(kind="attest", target=goal, body={"verdict": "accept"})
+    first, second = duty("mine, once", lineage=own), duty("mine, twice", lineage=own)
+    ok(commit(first))
+    seen, fork = refused(accept, "had seen"), refused(second, "would fork it")
+    check("MH4 an acceptance, which names what its signer had seen, is not moved past what was filed since", "seen" in accept["body"] and seen is True, seen)
+    check("MH5 a second successor of one version, from another session of the same actor, is refused: only the chain kept it from forking the lineage",
+          fork is True, fork)
+    stray = refused(dict(duty("stray"), prev="ab" * 32), "not in the signer's chain")
+    other = refused(dict(duty("stray"), prev=goal), "not in the signer's chain")
+    check("MH6 a record whose prev is no record of the signer's chain is refused: what was filed since is not known", (stray, other) == (True, True), (stray, other))
+    flag = commit(duty("flag"), rechain="yes")
+    check("MH7 rechain is a boolean", err(flag) == "BAD_REQUEST", flag)
+
+
 def reading_cases():
     """One write reads each line once (WAR-6): 3747 records were parsed seven times and 16 123 signatures checked for one."""
     from collections import Counter
@@ -3635,6 +3697,7 @@ if __name__ == "__main__":
         refusal_cases,
         admission_cases,
         reading_cases,
+        many_hands_cases,
         init_cases,
         memory_cases,
         roadmap_parity_cases,

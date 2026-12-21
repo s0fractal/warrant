@@ -67,7 +67,8 @@ TERMS = {
     "UNKNOWN_WORKSPACE": ("No workspace of that handle is configured.", "Nothing was read."),
     "NOT_FOUND": ("No record or blob of that id (or prefix) is in the store, or a prefix names several.",
                   "It does not say it exists nowhere."),
-    "CHAIN_MOVED": ("The signer's head moved since prepare: another record of the same actor was filed. Prepare again.",
+    "CHAIN_MOVED": ("The signer's head moved since prepare: another record of the same actor was filed. Prepare again, or commit with "
+                    "`rechain` to file the same record on the head as it is now.",
                     NOTHING_WRITTEN),
     "RESOURCE_LIMIT": ("The store or a result exceeds a limit of the workspace or the engine.", "Nothing was assessed."),
     "NO_SIGNER": ("The workspace has no signer: prepare and commit need one.", NOTHING_WRITTEN),
