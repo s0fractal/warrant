@@ -16,3 +16,11 @@ Here readers who took no part read **both** wordings: `gpt-oss:20b` (OpenAI), `m
 - **A wording that lost** more readers than it won here is named, and goes back or is changed; it is not left because it is newer.
 
 I expect 08, 10 and minds 01 to gain, and 03 and 06 to stay where they are.
+
+## Added after the first count, before the second asking
+
+`answers.txt`: the new words won 9 pairs and lost 3 (one-sided sign test 0.073), so by the bar above they are **not shown to help** as a whole.
+On the weaker-guard rule two programs read `roles_left` where the rule speaks of `roles_extra`. Those names are the asker's, not the rule's. So
+the first wording and the present one are asked again with `new_roles` and `dropped_roles` in their place and nothing else changed, of all
+fourteen readers. If at least 8 of 14 then read the present wording rightly, the names were at fault; if not, the words stay so (WAR-15).
+minds' exit rule is asked once more with "at least one key" for "a key", which several took for exactly one. No other text is asked again.

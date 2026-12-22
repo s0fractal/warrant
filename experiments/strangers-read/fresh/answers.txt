@@ -1,0 +1,692 @@
+[
+ {
+  "question": "03ebb68619f2fe1e07f1a91ca5d66a22b646b37b9a99fe8a1e7033bfe1d347a9",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef stands(x, effective):\n    return 1 if (effective == 0 or x == 0 or effective <= x) else 0\n```"
+ },
+ {
+  "question": "d73ffea04ab617dc4dc71f1546033576db9abf569f00b97c015d567161c592cb",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef met(quorum, matching, own, again, other):\n    return int(matching - own >= quorum)\n```"
+ },
+ {
+  "question": "39bd8ba6c2d917387ba2d2dc8868438e75dcc8dbf23fa2ff2aa22df6c7377d62",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    return int(quorum < minimal or roles_extra > 0 or roles_left > 0 or match_differs > 0 or requires_missing > 0)\n```"
+ },
+ {
+  "question": "1b6811c9495a4a552c531993e71f6882ce59ab1bf4e233499859f1f38e97363c",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    effective_k = k if k > 0 else 1\n    total = filer_role + accepting\n    return 1 if total >= effective_k else 0\n```"
+ },
+ {
+  "question": "7b1105de25ab4e87078a9eb8d03b08fe4758d1137c7d0175bd24cd2049c34df5",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef reliance(forked, effective, challenged):\n    if forked:\n        return 4\n    if not effective:\n        return 3\n    if challenged == effective:\n        return 2\n    return 1\n```"
+ },
+ {
+  "question": "27782e3ca5ebb5ccebb2fb612e59ee42426a966fd1d25113b6e7451110f9337c",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef relied(quorum, no_files, same, moved, differ):\n    return 1 if quorum <= no_files + same + moved else 0\n```"
+ },
+ {
+  "question": "4c3710ce5bb1058e42d3763611fbaec61be82bcb6dfcd4fe70d7ff05d05dad00",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    return int(families == 1 and families < needed and refused == 0 and hours >= solo)\n```"
+ },
+ {
+  "question": "89b1f66160aeb720174f807005ebd3447ff3dccd7456526a8f0855c9915208f6",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef stands(x, effective):\n    if x == 0 or effective == 0:\n        return 1\n    if effective <= x:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "9c881edb54ef52b44f79ee14bd11327a2ffc97a83d47fbda305d83e751206377",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef met(quorum, matching, own, again, other):\n    return (quorum <= matching - own + other) * 1\n```"
+ },
+ {
+  "question": "5f22f99cbaab34ff92cd4df4aa706016ab32e70af5ebb26805f1a81259a77546",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    return int((quorum < minimal) or\n               (minimal > 0 and roles_left > 0) or\n               match_differs > 0 or\n               requires_missing > 0)\n```"
+ },
+ {
+  "question": "d4a13b0e6ba04a4e6d8bed09abd802d87acfaa658b4c46c6b2889494d05b3f87",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    threshold = k if k > 0 else 1\n    total = filer_role + accepting\n    return int(total >= threshold)\n```"
+ },
+ {
+  "question": "6c2383eeac1228c5d12636dae9d0fab82a4794ac0fd58f1b2ffe9099e07172d2",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef reliance(forked, effective, challenged):\n    if forked == 1:\n        return 4\n    if effective == 0:\n        return 3\n    if challenged == effective:\n        return 2\n    return 1\n```"
+ },
+ {
+  "question": "87e375e077f95207fce464d5926b569f7078831ad5cb593160d2ddac59a3f188",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef relied(quorum, no_files, same, moved, differ):\n    return 1 if no_files + same + moved >= quorum else 0\n```"
+ },
+ {
+  "question": "7d9f653bd40b3689a43e19067de0368af97caeb9712543820ca8101141a5a196",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    return int(families==1 and families<needed and hours>=solo and refused==0)\n```"
+ },
+ {
+  "question": "4d638c5b72d6e7751cbb1e49f16d816ff35a4322e3dafa357eedf46932cff2a7",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if minimal > 0 and (roles_left > 0 or match_differs > 0 or requires_missing > 0):\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "68b72dcb82505af87ecc531a790a4066710a1b881fcf7c2eb88915c78baad1ed",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef authorized(kind, sealing, needed, author_can, local, initial):\n    if kind == 0:\n        return 1 if sealing >= needed else 0\n    if kind == 1 or kind == 2:\n        return 1 if author_can == 1 and local == 1 and initial >= 1 else 0\n    return 0\n```"
+ },
+ {
+  "question": "696c6df67f0aa8645751858662bb46345f5e36fa6c56716762704f2902f1102b",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef superseded(authorized, effective, accepted, above):\n    return authorized * (effective * accepted + above)\n```"
+ },
+ {
+  "question": "d02a858884394615c638d90af5a0fdbd9c3c294bb10df1cf7a94b776a35e658a",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef settled(needed, attesting, own, others):\n    effective = attesting - own\n    return (effective - needed) // (abs(effective - needed) + 1) + 1\n```"
+ },
+ {
+  "question": "17f952a726d613e5fd9276519f237b3641442525c6500c55b25b49c95ff46ddf",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    if fork == 0 or same_genesis == 0:\n        return 1\n    if sealed_both == 1:\n        return 0\n    return 4\n```"
+ },
+ {
+  "question": "70cb6b035a3453846af4c1896bea976b4e47bc51946701265214ce6eb58cc3b9",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef authorized(kind, sealing, needed, author_can, local, initial):\n    if kind == 0:\n        return 1 if sealing >= needed else 0\n    if sealing >= needed:\n        return 1\n    if author_can == 1 and local == 1 and initial >= 1:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "4278afa8d4407c27c19b5f149ba460e2af95fd4539fb2e1c7798952029a80d32",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef superseded(authorized, effective, accepted, above):\n    prod = authorized * ((effective * accepted) + above)\n    return prod // 2 + prod % 2\n```"
+ },
+ {
+  "question": "2d43bb9c0bd3ed59d37b4de019bf34dbf7e911e79f6f0c156246e20eebd7b95d",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef settled(needed, attesting, own, others):\n    return 1 if attesting - own >= needed else 0\n```"
+ },
+ {
+  "question": "82d884502378f960d88debec5404905000a25c996126816be2cd245e8cc9383f",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    return 1 if fork == 0 else 0 if sealed_both == 1 else 4\n```"
+ },
+ {
+  "question": "03ebb68619f2fe1e07f1a91ca5d66a22b646b37b9a99fe8a1e7033bfe1d347a9",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef stands(x, effective):\n    if x == 0:\n        return 1\n    return 0 if effective >= x else 1\n```"
+ },
+ {
+  "question": "d73ffea04ab617dc4dc71f1546033576db9abf569f00b97c015d567161c592cb",
+  "model": "mistral-small3.2:24b",
+  "text": "```python\ndef met(quorum, matching, own, again, other):\n    if own:\n        matching -= 1\n    if matching < quorum:\n        return 0\n    if again > 0:\n        return 0\n    if other > 0:\n        return 0\n    return 1\n```"
+ },
+ {
+  "question": "39bd8ba6c2d917387ba2d2dc8868438e75dcc8dbf23fa2ff2aa22df6c7377d62",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    return (quorum < minimal) + (roles_extra > 0) + (roles_left > 0) + (match_differs > 0) + (requires_missing > 0)\n```"
+ },
+ {
+  "question": "1b6811c9495a4a552c531993e71f6882ce59ab1bf4e233499859f1f38e97363c",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    total = filer_role + accepting\n    if again:\n        total += 1\n    return 1 if total >= k else 0\n```"
+ },
+ {
+  "question": "7b1105de25ab4e87078a9eb8d03b08fe4758d1137c7d0175bd24cd2049c34df5",
+  "model": "mistral-small3.2:24b",
+  "text": "```python\ndef reliance(forked, effective, challenged):\n    if forked == 1:\n        return 4\n    if effective == 0:\n        return 3\n    if challenged != 0:\n        return 2\n    return 1\n```"
+ },
+ {
+  "question": "27782e3ca5ebb5ccebb2fb612e59ee42426a966fd1d25113b6e7451110f9337c",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef relied(quorum, no_files, same, moved, differ):\n    if differ > 0:\n        return 0\n    total = no_files + same + moved\n    if total < quorum:\n        return 0\n    return 1\n```"
+ },
+ {
+  "question": "4c3710ce5bb1058e42d3763611fbaec61be82bcb6dfcd4fe70d7ff05d05dad00",
+  "model": "mistral-small3.2:24b",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    if families < needed and refused == 0 and hours >= solo:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "89b1f66160aeb720174f807005ebd3447ff3dccd7456526a8f0855c9915208f6",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef stands(x, effective):\n    if x == 0:\n        return 0\n    if effective == 0:\n        return 1\n    if x >= effective:\n        return 0\n    return 1\n```"
+ },
+ {
+  "question": "9c881edb54ef52b44f79ee14bd11327a2ffc97a83d47fbda305d83e751206377",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef met(quorum, matching, own, again, other):\n    total = matching - own + again\n    return 1 if total >= quorum and total > 0 else 0\n```"
+ },
+ {
+  "question": "5f22f99cbaab34ff92cd4df4aa706016ab32e70af5ebb26805f1a81259a77546",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if roles_extra > 0:\n        return 1\n    if roles_left > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "d4a13b0e6ba04a4e6d8bed09abd802d87acfaa658b4c46c6b2889494d05b3f87",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    total = filer_role + accepting\n    if again:\n        total += 1\n    return 1 if total >= k else 0\n```"
+ },
+ {
+  "question": "6c2383eeac1228c5d12636dae9d0fab82a4794ac0fd58f1b2ffe9099e07172d2",
+  "model": "mistral-small3.2:24b",
+  "text": "```python\ndef reliance(forked, effective, challenged):\n    if forked == 1:\n        return 4\n    if effective == 0:\n        return 3\n    if challenged == effective:\n        return 2\n    return 1\n```"
+ },
+ {
+  "question": "87e375e077f95207fce464d5926b569f7078831ad5cb593160d2ddac59a3f188",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef relied(quorum, no_files, same, moved, differ):\n    total = no_files + same + moved\n    return 1 if total >= quorum else 0\n```"
+ },
+ {
+  "question": "7d9f653bd40b3689a43e19067de0368af97caeb9712543820ca8101141a5a196",
+  "model": "mistral-small3.2:24b",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    if families < needed and families >= 1 and refused == 0 and hours >= solo:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "4d638c5b72d6e7751cbb1e49f16d816ff35a4322e3dafa357eedf46932cff2a7",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if roles_extra > 0:\n        return 1\n    if roles_left > 0:\n        return 0\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "68b72dcb82505af87ecc531a790a4066710a1b881fcf7c2eb88915c78baad1ed",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef authorized(kind, sealing, needed, author_can, local, initial):\n    if kind == 0:\n        return sealing >= needed\n    else:\n        return (author_can and local and initial >= 1) or (sealing >= needed)\n```"
+ },
+ {
+  "question": "696c6df67f0aa8645751858662bb46345f5e36fa6c56716762704f2902f1102b",
+  "model": "mistral-small3.2:24b",
+  "text": "```python\ndef superseded(authorized, effective, accepted, above):\n    return authorized * (effective * accepted + above)\n```"
+ },
+ {
+  "question": "d02a858884394615c638d90af5a0fdbd9c3c294bb10df1cf7a94b776a35e658a",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef settled(needed, attesting, own, others):\n    endorsements = attesting - own\n    if endorsements >= needed:\n        return 1\n    else:\n        return 0\n```"
+ },
+ {
+  "question": "17f952a726d613e5fd9276519f237b3641442525c6500c55b25b49c95ff46ddf",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis == 0:\n        return 1\n    if fork == 0:\n        return 1\n    if sealed_both == 0:\n        return 4\n    return 0\n```"
+ },
+ {
+  "question": "70cb6b035a3453846af4c1896bea976b4e47bc51946701265214ce6eb58cc3b9",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef authorized(kind, sealing, needed, author_can, local, initial):\n    if kind == 0:\n        return sealing >= needed\n    else:\n        if author_can and local and initial >= 1:\n            return 1\n        else:\n            return sealing >= needed\n```"
+ },
+ {
+  "question": "4278afa8d4407c27c19b5f149ba460e2af95fd4539fb2e1c7798952029a80d32",
+  "model": "mistral-small3.2:24b",
+  "text": "```python\ndef superseded(authorized, effective, accepted, above):\n    return authorized * (effective * accepted + above)\n```"
+ },
+ {
+  "question": "2d43bb9c0bd3ed59d37b4de019bf34dbf7e911e79f6f0c156246e20eebd7b95d",
+  "model": "mistral-small3.2:24b",
+  "text": "```python\ndef settled(needed, attesting, own, others):\n    endorsements = attesting - own\n    if endorsements >= needed:\n        return 1\n    else:\n        return 0\n```"
+ },
+ {
+  "question": "82d884502378f960d88debec5404905000a25c996126816be2cd245e8cc9383f",
+  "model": "mistral-small3.2:24b",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis == 0 and fork == 1:\n        return 1\n    if fork == 1 and sealed_both == 1:\n        return 0\n    if fork == 1 and sealed_both == 0:\n        return 4\n    return 1\n```"
+ },
+ {
+  "question": "03ebb68619f2fe1e07f1a91ca5d66a22b646b37b9a99fe8a1e7033bfe1d347a9",
+  "model": "phi4:14b",
+  "text": "```\ndef stands(x, effective):\n    return 1 if effective == 0 or x < effective else 0\n```\n\n```"
+ },
+ {
+  "question": "d73ffea04ab617dc4dc71f1546033576db9abf569f00b97c015d567161c592cb",
+  "model": "phi4:14b",
+  "text": "```python\ndef met(quorum, matching, own, again, other):\n    total_matching = matching + again\n    if own == 1:\n        total_matching -= 1\n    return 1 if total_matching >= quorum else 0\n```"
+ },
+ {
+  "question": "39bd8ba6c2d917387ba2d2dc8868438e75dcc8dbf23fa2ff2aa22df6c7377d62",
+  "model": "phi4:14b",
+  "text": "```\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    return (quorum < minimal) + (roles_extra > 0) + (roles_left > 0) + (match_differs > 0) + (requires_missing > 0)\n```"
+ },
+ {
+  "question": "1b6811c9495a4a552c531993e71f6882ce59ab1bf4e233499859f1f38e97363c",
+  "model": "phi4:14b",
+  "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    total_accepts = accepting + again\n    if filer_role:\n        total_accepts += 1\n    return 1 if total_accepts >= k else 0\n```"
+ },
+ {
+  "question": "7b1105de25ab4e87078a9eb8d03b08fe4758d1137c7d0175bd24cd2049c34df5",
+  "model": "phi4:14b",
+  "text": "```\ndef reliance(forked, effective, challenged):\n    return 4 * forked + 3 * (effective == 0) + 2 * (challenged != 0 and challenged == effective) + 1 * (not forked and effective != 0 and challenged == 0)\n```\n\n```"
+ },
+ {
+  "question": "27782e3ca5ebb5ccebb2fb612e59ee42426a966fd1d25113b6e7451110f9337c",
+  "model": "phi4:14b",
+  "text": "```python\ndef relied(quorum, no_files, same, moved, differ):\n    return (no_files + same + moved) >= quorum and differ == 0\n```"
+ },
+ {
+  "question": "4c3710ce5bb1058e42d3763611fbaec61be82bcb6dfcd4fe70d7ff05d05dad00",
+  "model": "phi4:14b",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    return (families < needed and refused == 0 and hours >= solo) * 1\n```"
+ },
+ {
+  "question": "89b1f66160aeb720174f807005ebd3447ff3dccd7456526a8f0855c9915208f6",
+  "model": "phi4:14b",
+  "text": "```\ndef stands(x, effective):\n    return 1 if effective == 0 or x > effective else 0\n```\n\n```"
+ },
+ {
+  "question": "9c881edb54ef52b44f79ee14bd11327a2ffc97a83d47fbda305d83e751206377",
+  "model": "phi4:14b",
+  "text": "```python\ndef met(quorum, matching, own, again, other):\n    matching += again\n    if own:\n        matching -= 1\n    return (matching >= quorum) * 1\n```"
+ },
+ {
+  "question": "5f22f99cbaab34ff92cd4df4aa706016ab32e70af5ebb26805f1a81259a77546",
+  "model": "phi4:14b",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    return (quorum < minimal) + (roles_left > 0) + (match_differs > 0) + (requires_missing > 0)\n```"
+ },
+ {
+  "question": "d4a13b0e6ba04a4e6d8bed09abd802d87acfaa658b4c46c6b2889494d05b3f87",
+  "model": "phi4:14b",
+  "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    distinct_actors = accepting + (1 if again else 0) + (1 if filer_role else 0)\n    return 1 if distinct_actors >= k else 0\n```"
+ },
+ {
+  "question": "6c2383eeac1228c5d12636dae9d0fab82a4794ac0fd58f1b2ffe9099e07172d2",
+  "model": "phi4:14b",
+  "text": "```python\ndef reliance(forked, effective, challenged):\n    if forked:\n        return 4\n    if effective == 0:\n        return 3\n    if challenged == effective:\n        return 2\n    return 1\n```"
+ },
+ {
+  "question": "87e375e077f95207fce464d5926b569f7078831ad5cb593160d2ddac59a3f188",
+  "model": "phi4:14b",
+  "text": "```python\ndef relied(quorum, no_files, same, moved, differ):\n    return 1 if quorum <= no_files + same + moved else 0\n```"
+ },
+ {
+  "question": "7d9f653bd40b3689a43e19067de0368af97caeb9712543820ca8101141a5a196",
+  "model": "phi4:14b",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    return (families >= 1 and families < needed and refused == 0 and hours >= solo) * 1\n```"
+ },
+ {
+  "question": "4d638c5b72d6e7751cbb1e49f16d816ff35a4322e3dafa357eedf46932cff2a7",
+  "model": "phi4:14b",
+  "text": "```\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    return (quorum < minimal) + (roles_left > 0) + (match_differs > 0) + (requires_missing > 0)\n```"
+ },
+ {
+  "question": "68b72dcb82505af87ecc531a790a4066710a1b881fcf7c2eb88915c78baad1ed",
+  "model": "phi4:14b",
+  "text": "```python\ndef authorized(kind, sealing, needed, author_can, local, initial):\n    if kind == 0:\n        return 1 if sealing >= needed else 0\n    elif kind in (1, 2):\n        return 1 if author_can and local and initial > 0 else 0\n    return 0\n```"
+ },
+ {
+  "question": "696c6df67f0aa8645751858662bb46345f5e36fa6c56716762704f2902f1102b",
+  "model": "phi4:14b",
+  "text": "```\ndef superseded(authorized, effective, accepted, above):\n    return authorized and (effective and accepted or above)\n```\n\n```"
+ },
+ {
+  "question": "d02a858884394615c638d90af5a0fdbd9c3c294bb10df1cf7a94b776a35e658a",
+  "model": "phi4:14b",
+  "text": "```python\ndef settled(needed, attesting, own, others):\n    withdrawn = own + others\n    effective = attesting - withdrawn\n    return 1 if effective >= needed else 0\n```"
+ },
+ {
+  "question": "17f952a726d613e5fd9276519f237b3641442525c6500c55b25b49c95ff46ddf",
+  "model": "phi4:14b",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis == 1 and fork == 1 and sealed_both == 1:\n        return 0\n    if same_genesis == 1 and fork == 1 and sealed_both == 0:\n        return 4\n    if same_genesis == 1 and fork == 0:\n        return 1\n    return 1\n```"
+ },
+ {
+  "question": "70cb6b035a3453846af4c1896bea976b4e47bc51946701265214ce6eb58cc3b9",
+  "model": "phi4:14b",
+  "text": "```python\ndef authorized(kind, sealing, needed, author_can, local, initial):\n    if kind == 0:\n        return 1 if sealing >= needed else 0\n    elif kind in (1, 2):\n        if author_can and local and initial > 0:\n            return 1\n        return 1 if sealing >= needed else 0\n    return 0\n```"
+ },
+ {
+  "question": "4278afa8d4407c27c19b5f149ba460e2af95fd4539fb2e1c7798952029a80d32",
+  "model": "phi4:14b",
+  "text": "```\ndef superseded(authorized, effective, accepted, above):\n    return authorized and (effective and accepted or above)\n```"
+ },
+ {
+  "question": "2d43bb9c0bd3ed59d37b4de019bf34dbf7e911e79f6f0c156246e20eebd7b95d",
+  "model": "phi4:14b",
+  "text": "```python\ndef settled(needed, attesting, own, others):\n    withdrawn = own + others\n    effective_attesting = attesting - withdrawn\n    return 1 if effective_attesting >= needed else 0\n```"
+ },
+ {
+  "question": "82d884502378f960d88debec5404905000a25c996126816be2cd245e8cc9383f",
+  "model": "phi4:14b",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis == 1 and fork == 1:\n        return 0 if sealed_both == 1 else 4\n    return 1\n```"
+ },
+ {
+  "question": "03ebb68619f2fe1e07f1a91ca5d66a22b646b37b9a99fe8a1e7033bfe1d347a9",
+  "model": "llama3.1:8b",
+  "text": "```\ndef stands(x, effective):\n    return 1 if x == 0 or effective > x else 0\n```"
+ },
+ {
+  "question": "d73ffea04ab617dc4dc71f1546033576db9abf569f00b97c015d567161c592cb",
+  "model": "llama3.1:8b",
+  "text": "```\ndef met(quorum, matching, own, again, other):\n    return (quorum <= matching) and (matching <= matching + again) and (matching <= other)\n```"
+ },
+ {
+  "question": "39bd8ba6c2d917387ba2d2dc8868438e75dcc8dbf23fa2ff2aa22df6c7377d62",
+  "model": "llama3.1:8b",
+  "text": "```\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    return (quorum < minimal) + (roles_extra > 0) + (roles_left > 0) + (match_differs > 0) + (requires_missing > 0)\n```"
+ },
+ {
+  "question": "1b6811c9495a4a552c531993e71f6882ce59ab1bf4e233499859f1f38e97363c",
+  "model": "llama3.1:8b",
+  "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    return filer_role + accepting + again >= k and accepting >= k\n```"
+ },
+ {
+  "question": "7b1105de25ab4e87078a9eb8d03b08fe4758d1137c7d0175bd24cd2049c34df5",
+  "model": "llama3.1:8b",
+  "text": "```\ndef reliance(forked, effective, challenged):\n    if forked:\n        return 4\n    if challenged == effective:\n        return 2\n    if effective == 0:\n        return 3\n    return 1\n```"
+ },
+ {
+  "question": "27782e3ca5ebb5ccebb2fb612e59ee42426a966fd1d25113b6e7451110f9337c",
+  "model": "llama3.1:8b",
+  "text": "```\ndef relied(quorum, no_files, same, moved, differ):\n    return quorum and (no_files or same or (moved and not differ))\n```"
+ },
+ {
+  "question": "4c3710ce5bb1058e42d3763611fbaec61be82bcb6dfcd4fe70d7ff05d05dad00",
+  "model": "llama3.1:8b",
+  "text": "```\ndef merges(families, needed, refused, hours, solo):\n    return (families < needed and refused == 0 and hours >= solo) + 1\n```"
+ },
+ {
+  "question": "89b1f66160aeb720174f807005ebd3447ff3dccd7456526a8f0855c9915208f6",
+  "model": "llama3.1:8b",
+  "text": "```\ndef stands(x, effective):\n    return 1 if (x == 0 or x <= effective) else 0\n```"
+ },
+ {
+  "question": "9c881edb54ef52b44f79ee14bd11327a2ffc97a83d47fbda305d83e751206377",
+  "model": "llama3.1:8b",
+  "text": "```\ndef met(quorum, matching, own, again, other):\n    return (matching >= quorum) and (matching - own >= quorum) and (matching - own >= again) and (other == 0)\n```"
+ },
+ {
+  "question": "5f22f99cbaab34ff92cd4df4aa706016ab32e70af5ebb26805f1a81259a77546",
+  "model": "llama3.1:8b",
+  "text": "```\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    return (quorum < minimal) + (roles_extra > 0) + (roles_left < 0) + (match_differs > 0) + (requires_missing > 0)\n```"
+ },
+ {
+  "question": "d4a13b0e6ba04a4e6d8bed09abd802d87acfaa658b4c46c6b2889494d05b3f87",
+  "model": "llama3.1:8b",
+  "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    return filer_role + accepting + again >= k\n```"
+ },
+ {
+  "question": "6c2383eeac1228c5d12636dae9d0fab82a4794ac0fd58f1b2ffe9099e07172d2",
+  "model": "llama3.1:8b",
+  "text": "```\ndef reliance(forked, effective, challenged):\n    if forked:\n        return 4\n    elif challenged == effective:\n        return 2\n    elif challenged != 0:\n        return 1\n    else:\n        return 3\n```"
+ },
+ {
+  "question": "87e375e077f95207fce464d5926b569f7078831ad5cb593160d2ddac59a3f188",
+  "model": "llama3.1:8b",
+  "text": "```\ndef relied(quorum, no_files, same, moved, differ):\n    return quorum and (no_files or same or (moved and same) or differ)\n```"
+ },
+ {
+  "question": "7d9f653bd40b3689a43e19067de0368af97caeb9712543820ca8101141a5a196",
+  "model": "llama3.1:8b",
+  "text": "```\ndef merges(families, needed, refused, hours, solo):\n    return 1 if (families == 1 and needed > 1 and needed < 3 and refused == 0 and hours >= solo) else 0\n```"
+ },
+ {
+  "question": "4d638c5b72d6e7751cbb1e49f16d816ff35a4322e3dafa357eedf46932cff2a7",
+  "model": "llama3.1:8b",
+  "text": "```\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    return (quorum < minimal) + (roles_extra > 0) + (roles_left > 0) + (match_differs > 0) + (requires_missing > 0)\n```"
+ },
+ {
+  "question": "68b72dcb82505af87ecc531a790a4066710a1b881fcf7c2eb88915c78baad1ed",
+  "model": "llama3.1:8b",
+  "text": "```\ndef authorized(kind, sealing, needed, author_can, local, initial):\n    return (kind == 0 and sealing >= needed) or (kind in [1, 2] and author_can and local and initial >= 1)\n```"
+ },
+ {
+  "question": "696c6df67f0aa8645751858662bb46345f5e36fa6c56716762704f2902f1102b",
+  "model": "llama3.1:8b",
+  "text": "```\ndef superseded(authorized, effective, accepted, above):\n    return (authorized and (effective or accepted)) or above\n```"
+ },
+ {
+  "question": "d02a858884394615c638d90af5a0fdbd9c3c294bb10df1cf7a94b776a35e658a",
+  "model": "llama3.1:8b",
+  "text": "```\ndef settled(needed, attesting, own, others):\n    return 1 if attesting >= needed and own == 0 else 0\n```"
+ },
+ {
+  "question": "17f952a726d613e5fd9276519f237b3641442525c6500c55b25b49c95ff46ddf",
+  "model": "llama3.1:8b",
+  "text": "```\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis and fork and sealed_both:\n        return 0\n    elif same_genesis and fork and not sealed_both:\n        return 4\n    else:\n        return 1\n```"
+ },
+ {
+  "question": "70cb6b035a3453846af4c1896bea976b4e47bc51946701265214ce6eb58cc3b9",
+  "model": "llama3.1:8b",
+  "text": "```\ndef authorized(kind, sealing, needed, author_can, local, initial):\n    if kind == 1 or kind == 2:\n        return author_can * local * (initial >= 1)\n    return sealing >= needed\n```"
+ },
+ {
+  "question": "4278afa8d4407c27c19b5f149ba460e2af95fd4539fb2e1c7798952029a80d32",
+  "model": "llama3.1:8b",
+  "text": "```\ndef superseded(authorized, effective, accepted, above):\n    return (authorized and (effective or accepted or above))\n```"
+ },
+ {
+  "question": "2d43bb9c0bd3ed59d37b4de019bf34dbf7e911e79f6f0c156246e20eebd7b95d",
+  "model": "llama3.1:8b",
+  "text": "```\ndef settled(needed, attesting, own, others):\n    return 1 if attesting >= needed and own == 0 else 0\n```"
+ },
+ {
+  "question": "82d884502378f960d88debec5404905000a25c996126816be2cd245e8cc9383f",
+  "model": "llama3.1:8b",
+  "text": "```\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis and fork and sealed_both:\n        return 0\n    elif same_genesis and fork and not sealed_both:\n        return 4\n    else:\n        return 1\n```"
+ },
+ {
+  "question": "03ebb68619f2fe1e07f1a91ca5d66a22b646b37b9a99fe8a1e7033bfe1d347a9",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef stands(x, effective):\n    return 1 if x == 0 or x <= effective else 0\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "d73ffea04ab617dc4dc71f1546033576db9abf569f00b97c015d567161c592cb",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef met(quorum, matching, own, again, other):\n    return 1 if matching >= quorum and own == 0 and again == 0 and other >= 0 else 0\n```\n```\n```"
+ },
+ {
+  "question": "39bd8ba6c2d917387ba2d2dc8868438e75dcc8dbf23fa2ff2aa22df6c7377d62",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    return 1 if (quorum < minimal or roles_extra > 0 or match_differs > 0 or requires_missing > 0) else 0\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "1b6811c9495a4a552c531993e71f6882ce59ab1bf4e233499859f1f38e97363c",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    return 1 if k == 0 or filer_role and accepting >= k or again and accepting + without_role >= k else 0\n```\n```\n```"
+ },
+ {
+  "question": "7b1105de25ab4e87078a9eb8d03b08fe4758d1137c7d0175bd24cd2049c34df5",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef reliance(forked, effective, challenged):\n    if not forked and effective > 0 and challenged == 0:\n        return 1\n    elif not forked and effective == 0:\n        return 3\n    else:\n        return 4\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "27782e3ca5ebb5ccebb2fb612e59ee42426a966fd1d25113b6e7451110f9337c",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef relied(quorum, no_files, same, moved, differ):\n    return 1 if quorum and (no_files or same or moved) else 0\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "4c3710ce5bb1058e42d3763611fbaec61be82bcb6dfcd4fe70d7ff05d05dad00",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    return 1 if families == needed and refused == 0 and hours >= solo else 0\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "89b1f66160aeb720174f807005ebd3447ff3dccd7456526a8f0855c9915208f6",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef stands(x, effective):\n    return 1 if x == 0 or x > effective else 0\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "9c881edb54ef52b44f79ee14bd11327a2ffc97a83d47fbda305d83e751206377",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef met(quorum, matching, own, again, other):\n    return 1 if matching >= quorum and own == 0 and again == 0 and other >= 0 else 0\n```\n```\n```"
+ },
+ {
+  "question": "5f22f99cbaab34ff92cd4df4aa706016ab32e70af5ebb26805f1a81259a77546",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    if quorum < minimal or (quorum == minimal and (roles_extra > 0 or roles_left > 0 or match_differs > 0 or requires_missing > 0)):\n        return 1\n    else:\n        return 0\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "d4a13b0e6ba04a4e6d8bed09abd802d87acfaa658b4c46c6b2889494d05b3f87",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    return 1 if k >= 0 and (filer_role or again) and accepting >= k and without_role <= k else 0\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "6c2383eeac1228c5d12636dae9d0fab82a4794ac0fd58f1b2ffe9099e07172d2",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef reliance(forked, effective, challenged):\n    if forked:\n        return 4\n    elif effective == 0:\n        return 3\n    elif challenged > 0 and challenged <= effective:\n        return 2\n    else:\n        return 1\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "87e375e077f95207fce464d5926b569f7078831ad5cb593160d2ddac59a3f188",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef relied(quorum, no_files, same, moved, differ):\n    return 1 if quorum - (no_files + moved) >= 0 else 0\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "7d9f653bd40b3689a43e19067de0368af97caeb9712543820ca8101141a5a196",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    return 1 if families == needed and refused == 0 and hours >= solo else 0\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "4d638c5b72d6e7751cbb1e49f16d816ff35a4322e3dafa357eedf46932cff2a7",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    return 1 if (quorum < minimal or\n                  (roles_extra > 0 and roles_left > 0) or\n                  match_differs > 0 or\n                  requires_missing > 0) else 0\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "68b72dcb82505af87ecc531a790a4066710a1b881fcf7c2eb88915c78baad1ed",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef authorized(kind, sealing, needed, author_can, local, initial):\n    if kind == 0:  # invalidates\n        return sealing >= needed and initial > 0\n    elif kind in [1, 2]:  # supersedes or retires\n        return sealing > 0 and author_can == 1 and local == 1 and initial > 0\n    else:\n        return 0\n```\n```\n```\n```\n\n\n```"
+ },
+ {
+  "question": "696c6df67f0aa8645751858662bb46345f5e36fa6c56716762704f2902f1102b",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef superseded(authorized, effective, accepted, above):\n    return int(authorized and effective and accepted or above)\n```\n```\n```\n```\n\n\n```"
+ },
+ {
+  "question": "d02a858884394615c638d90af5a0fdbd9c3c294bb10df1cf7a94b776a35e658a",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef settled(needed, attesting, own, others):\n    return 1 if own + others >= needed else 0\n```\n```\n```"
+ },
+ {
+  "question": "17f952a726d613e5fd9276519f237b3641442525c6500c55b25b49c95ff46ddf",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis == 1 and fork == 1 and sealed_both == 1:\n        return 0\n    elif same_genesis == 1 and fork == 1 and sealed_both == 0:\n        return 4\n    else:\n        return 1\n```\n```\n```\n```\n\n\n```"
+ },
+ {
+  "question": "70cb6b035a3453846af4c1896bea976b4e47bc51946701265214ce6eb58cc3b9",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef authorized(kind, sealing, needed, author_can, local, initial):\n    if kind in [1, 2] and author_can == 1:  # supersedes or retires\n        if local == 1 and initial > 0:  # v is local and at least one initial endorser is in Endorsers_i(w)\n            return 1\n    elif kind == 0 and sealing >= needed:  # invalidates\n        return 1\n    return 0\n```\n\n```\n```"
+ },
+ {
+  "question": "4278afa8d4407c27c19b5f149ba460e2af95fd4539fb2e1c7798952029a80d32",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef superseded(authorized, effective, accepted, above):\n    return int(authorized and ((effective or above) or (accepted and above)))\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "2d43bb9c0bd3ed59d37b4de019bf34dbf7e911e79f6f0c156246e20eebd7b95d",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef settled(needed, attesting, own, others):\n    return 1 if attesting - own <= needed and others == 0 else 0\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "82d884502378f960d88debec5404905000a25c996126816be2cd245e8cc9383f",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis == 1 and fork == 1 and sealed_both == 1:\n        return 0\n    elif same_genesis == 1 and fork == 1 and sealed_both == 0:\n        return 4\n    else:\n        return 1\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "03ebb68619f2fe1e07f1a91ca5d66a22b646b37b9a99fe8a1e7033bfe1d347a9",
+  "model": "olmo2:13b",
+  "text": "```python\ndef stands(x, effective):\n    return effective <= x\n```"
+ },
+ {
+  "question": "d73ffea04ab617dc4dc71f1546033576db9abf569f00b97c015d567161c592cb",
+  "model": "olmo2:13b",
+  "text": "```python\ndef met(quorum, matching, own, again, other):\n    return quorum >= matching and not own and not again and other == 0\n```\n```"
+ },
+ {
+  "question": "39bd8ba6c2d917387ba2d2dc8868438e75dcc8dbf23fa2ff2aa22df6c7377d62",
+  "model": "olmo2:13b",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if roles_extra > 0 or roles_left > 0:\n        return 1\n    if match_differs > 0 or requires_missing > 0:\n        return 1\n    return 0\n```\n```"
+ },
+ {
+  "question": "1b6811c9495a4a552c531993e71f6882ce59ab1bf4e233499859f1f38e97363c",
+  "model": "olmo2:13b",
+  "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    return k >= filer_role + accepting + again + without_role\n```\n```"
+ },
+ {
+  "question": "7b1105de25ab4e87078a9eb8d03b08fe4758d1137c7d0175bd24cd2049c34df5",
+  "model": "olmo2:13b",
+  "text": "```python\ndef reliance(forked, effective, challenged):\n    if forked == 0 and effective != 0 and challenged == 0:\n        return 1\n    elif forked == 0 and effective == 0 and challenged != 0:\n        return 2\n    elif forked != 0:\n        return 4\n```\n```\n```"
+ },
+ {
+  "question": "27782e3ca5ebb5ccebb2fb612e59ee42426a966fd1d25113b6e7451110f9337c",
+  "model": "olmo2:13b",
+  "text": "```python\ndef relied(quorum, no_files, same, moved, differ):\n    if quorum and (no_files == 0 and (same == 1 or moved == 1)) and (differ == 0):\n        return 1\n    else:\n        return 0\n```\n```"
+ },
+ {
+  "question": "4c3710ce5bb1058e42d3763611fbaec61be82bcb6dfcd4fe70d7ff05d05dad00",
+  "model": "olmo2:13b",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    if families < needed and refused == 0 and hours >= solo:\n        return 1\n    else:\n        return 0\n```\n```"
+ },
+ {
+  "question": "89b1f66160aeb720174f807005ebd3447ff3dccd7456526a8f0855c9915208f6",
+  "model": "olmo2:13b",
+  "text": "```python\ndef stands(x, effective):\n    return effective <= x\n```"
+ },
+ {
+  "question": "9c881edb54ef52b44f79ee14bd11327a2ffc97a83d47fbda305d83e751206377",
+  "model": "olmo2:13b",
+  "text": "```python\ndef met(quorum, matching, own, again, other):\n    return quorum >= matching and (matching - own) >= quorum - other\n```\n```"
+ },
+ {
+  "question": "5f22f99cbaab34ff92cd4df4aa706016ab32e70af5ebb26805f1a81259a77546",
+  "model": "olmo2:13b",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if roles_extra > 0 or roles_left > 0:\n        return 1\n    if match_differs > 0 or requires_missing > 0:\n        return 1\n    return 0\n```\n```"
+ },
+ {
+  "question": "d4a13b0e6ba04a4e6d8bed09abd802d87acfaa658b4c46c6b2889494d05b3f87",
+  "model": "olmo2:13b",
+  "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    if k == 0:\n        return 1\n    return filer_role + accepting + (again if again else 0) + without_role\n```\n```"
+ },
+ {
+  "question": "6c2383eeac1228c5d12636dae9d0fab82a4794ac0fd58f1b2ffe9099e07172d2",
+  "model": "olmo2:13b",
+  "text": "```python\ndef reliance(forked, effective, challenged):\n    if effective == 0:\n        return 3\n    elif challenged != 0:\n        return 2\n    else:\n        return 1\n```\n```"
+ },
+ {
+  "question": "87e375e077f95207fce464d5926b569f7078831ad5cb593160d2ddac59a3f188",
+  "model": "olmo2:13b",
+  "text": "```python\ndef relied(quorum, no_files, same, moved, differ):\n    if quorum and (no_files + same) >= quorum:\n        return 1\n    else:\n        return 0\n```\n\n```"
+ },
+ {
+  "question": "7d9f653bd40b3689a43e19067de0368af97caeb9712543820ca8101141a5a196",
+  "model": "olmo2:13b",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    if families == 1 and needed > families and refused == 0 and hours >= solo:\n        return 1\n    else:\n        return 0\n```\n```"
+ },
+ {
+  "question": "4d638c5b72d6e7751cbb1e49f16d816ff35a4322e3dafa357eedf46932cff2a7",
+  "model": "olmo2:13b",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if roles_extra > 0 or roles_left > 0:\n        return 1\n    if match_differs > 0 or requires_missing > 0:\n        return 1\n    return 0\n```\n```\n```"
+ },
+ {
+  "question": "68b72dcb82505af87ecc531a790a4066710a1b881fcf7c2eb88915c78baad1ed",
+  "model": "olmo2:13b",
+  "text": "```python\ndef authorized(kind, sealing, needed, author_can, local, initial):\n    if kind == 0 and sealing >= needed and author_can == 0 and local == 1 and initial == 0:\n        return 1\n    elif kind == 1 and sealing >= needed and author_can == 0 and local == 1 and initial >= 1:\n        return 0\n    else:\n        return 0\n```\n```"
+ },
+ {
+  "question": "696c6df67f0aa8645751858662bb46345f5e36fa6c56716762704f2902f1102b",
+  "model": "olmo2:13b",
+  "text": "```python\ndef superseded(authorized, effective, accepted, above):\n    return authorized * effective * accepted * not above\n```\n```"
+ },
+ {
+  "question": "d02a858884394615c638d90af5a0fdbd9c3c294bb10df1cf7a94b776a35e658a",
+  "model": "olmo2:13b",
+  "text": "```python\ndef settled(needed, attesting, own, others):\n    if attesting + others <= needed:\n        return 0\n    else:\n        return 1\n```\n```"
+ },
+ {
+  "question": "17f952a726d613e5fd9276519f237b3641442525c6500c55b25b49c95ff46ddf",
+  "model": "olmo2:13b",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis == 1 and fork == 1 and sealed_both == 1:\n        return 0\n    elif same_genesis == 1 and fork == 1 and sealed_both == 0:\n        return 4\n    elif same_genesis == 1:\n        return 1\n    else:\n        return 2\n```\n```\n```"
+ },
+ {
+  "question": "70cb6b035a3453846af4c1896bea976b4e47bc51946701265214ce6eb58cc3b9",
+  "model": "olmo2:13b",
+  "text": "```python\ndef authorized(kind, sealing, needed, author_can, local, initial):\n    if kind == 0 and sealing >= needed:\n        return 1\n    elif kind == 1 and (author_can or (sealing >= needed and local and sealing >= initial)):\n        return 1\n    elif kind == 2 and sealing >= initial:\n        return 1\n    else:\n        return 0\n```\n```"
+ },
+ {
+  "question": "4278afa8d4407c27c19b5f149ba460e2af95fd4539fb2e1c7798952029a80d32",
+  "model": "olmo2:13b",
+  "text": "```python\ndef superseded(authorized, effective, accepted, above):\n    return authorized * effective * accepted * above\n```\n```"
+ },
+ {
+  "question": "2d43bb9c0bd3ed59d37b4de019bf34dbf7e911e79f6f0c156246e20eebd7b95d",
+  "model": "olmo2:13b",
+  "text": "```python\ndef settled(needed, attesting, own, others):\n    if attesting + others <= needed:\n        return 0\n    else:\n        return 1\n```\n```\n```"
+ },
+ {
+  "question": "82d884502378f960d88debec5404905000a25c996126816be2cd245e8cc9383f",
+  "model": "olmo2:13b",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis == 1 and fork == 1 and sealed_both == 1:\n        return 0\n    elif same_genesis == 1 and fork == 1 and sealed_both == 0:\n        return 4\n    elif same_genesis == 1:\n        return 1\n    else:\n        return 1\n```\n```\n```"
+ }
+]
