@@ -23,7 +23,7 @@ from pathlib import Path
 from . import jcs as C
 from . import shapes as S
 from . import subscriptions as SUB
-from .store import Refused, Snapshot, read_inside
+from .store import Refused, Snapshot, actor_of, read_inside
 
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}\Z")
 REF = re.compile(r"refs/(heads|warrant)/[A-Za-z0-9._/-]{1,200}\Z")
@@ -108,16 +108,6 @@ def _ancestor(root, old, new):
         return False
 
 
-def _actor(line, known=None):
-    env = None if known is None else known.reading.line(line)[0]
-    if env is not None:
-        return env["record"]["actor"]
-    try:
-        return C.parse(line)["record"]["actor"]
-    except (ValueError, KeyError, TypeError):
-        return None
-
-
 def _blobs(root, commit):
     """{name: bytes} of the blobs in `commit`'s store. Refused when one is not named by its hash: whoever pushes the ref
     writes the file, and other bytes in place of a migration map would say which unsigned records count."""
@@ -143,12 +133,18 @@ def _held(root, commit, known=None):
     keeps it: a commit names its bytes, so asking whose store it is and what it holds, before a write and after, reads it once."""
     stores = {} if known is None else known.reading.stores
     at = (str(root), commit)
+    if isinstance(stores.get(at), Refused):                 # refused once in this call: the same bytes, the same reason
+        raise Refused(str(stores[at]))
     if at not in stores:
         try:
             raw = _git(root, "cat-file", "blob", f"{commit}:{RECORDS}")
         except subprocess.CalledProcessError:
             raw = b""
-        stores[at] = [ln + b"\n" for ln in raw.split(b"\n") if ln], _blobs(root, commit)
+        try:
+            stores[at] = [ln + b"\n" for ln in raw.split(b"\n") if ln], _blobs(root, commit)
+        except Refused as e:
+            stores[at] = e
+            raise
     return stores[at]
 
 
@@ -159,7 +155,7 @@ def read(root, source, known=None):
     if commit is None:
         return None, [], {}, 0
     lines, blobs = _held(root, commit, known)
-    mine = [ln for ln in lines if _actor(ln, known) in source["actors"]]
+    mine = [ln for ln in lines if (actor_of(ln) if known is None else known.reading.actor(ln)) in source["actors"]]
     return commit, mine, blobs, len(lines) - len(mine)
 
 

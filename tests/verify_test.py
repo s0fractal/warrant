@@ -478,7 +478,7 @@ def pin_cases():
     import tools_test as TT
     q.trust["keys"][CL.CHECKER] = [TT.CHECKER_KEY.public]
     q.write_config()
-    TT.put_as(q, CL.CHECKER, {"target": qd, "verdict": "accept", "commit": qy, "closure": CL.CLOSURE,
+    TT.put_as(q, CL.CHECKER, {"target": qd, "verdict": "accept", "commit": qy, "closure": CL.ALONE,
                               "files": {"lib/other.py": other}}, [qd])
     (q.root / "lib" / "code.py").write_text("X = 4\n")
     q.commit("bob's file changes")
@@ -488,7 +488,7 @@ def pin_cases():
           and {x["actor"]: x["verdict"] for x in pins_of(ans, qd).get("acceptances", [])}
           == {"bob": "CHANGED", "carol": "UNCHANGED", CL.CHECKER: "UNCHANGED"},
           "a guard of two, one of its acceptances stale, beside a fresh one by the claims checker, which holds none of its "
-          "roles: the checker's word is listed and fills no place in the quorum, exit 1", (code, ans))
+          "roles: the checker's word (named by a declared runner's rule, `alone/1`) is listed and fills no place in the quorum, exit 1", (code, ans))
 
     e, ex, _, ed = pinned()
     ea = e.attest("bob", ed, commit=ex, files={})
@@ -1498,7 +1498,7 @@ def pins_predicate_cases():
           and [rel(la, c), rel(ls, c)] == ["PINS_NOT_CHECKED"] * 2 and la["rely"] is False and ls.get("rely") is False
           and "PINS_NOT_CHECKED" in la["roots"][c]["why_not"]
           and rel(lc, c) == "STALE" and lc["roots"][c]["pins"]["acceptances"][0]["verdict"] == "UNKNOWN"
-          and (V.CHECKER, V.CLAIM, V.CLOSURE) == (CL.CHECKER, CL.CLAIM, CL.CLOSURE),
+          and (V.CHECKER, V.CLAIM, V.P.RULES) == (CL.CHECKER, CL.CLAIM, (CL.CLOSURE, CL.ALONE)),
           ({L[:12]: (rel(va, L), rel(vs, L), want[L]) for L in want}, rel(la, c), rel(ls, c), rel(lc, c), ls.get("err")))
 
 

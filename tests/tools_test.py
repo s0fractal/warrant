@@ -1131,6 +1131,151 @@ def freshness_cases():
           "accepts nothing on that witness", named == [], named)
 
 
+# A witness of another language: a shell script that reads a file as data, as myc's Deno tests read their vectors.
+SH_TEST = """# check("R1"
+if [ "$(cat lib/data.txt 2>/dev/null)" = one ]; then echo "ok   R1 the data is read"; else echo "FAIL R1"; fi
+echo "ok   R2 $(ls | tr '\\n' ' ')"      # check("R2"
+"""
+# Its harness kills Z1 only in a directory that lists the script's data and not the whole tree, and Z2 anywhere.
+SH_HARNESS = """import json, os, subprocess, sys
+M = {"Z1": ["lib/data.txt", "tests/r_test.sh", ["R1"]], "Z2": ["mutated.py", "tests/r_test.sh", ["R1"]],
+     "Z3": ["lib/data.txt", "tests/q_test.py", ["Q1"]]}
+if "--matrix" not in sys.argv:
+    print(json.dumps(M))
+else:
+    ids = sys.argv[1:sys.argv.index("--matrix")]
+    listed = subprocess.run(["git", "ls-files"], capture_output=True, text=True).stdout.split()
+    whole = "lib/data.txt" in listed and "NOTES.md" not in listed
+    open(sys.argv[sys.argv.index("--matrix") + 1], "w").write(
+        json.dumps({"rows": [{"id": i, "outcome": "KILLED" if whole or i == "Z2" else "SURVIVED"} for i in ids]}))
+"""
+
+
+def runner_repo(run=("sh", "{}"), files=("tests/*.sh", "lib/*"), **kw):
+    """A checker's repository with one claim whose witness is a shell script, run by a declared runner."""
+    r = checker_repo()
+    (r.root / "lib").mkdir()
+    (r.root / "lib" / "data.txt").write_text("one\n")
+    (r.root / "NOTES.md").write_text("read by no test\n")
+    (r.root / "tests" / "r_test.sh").write_text(SH_TEST)
+    (r.root / "tests" / "mutants.py").write_text(SH_HARNESS)
+    (r.root / ".warrant" / "claims.json").write_text(json.dumps(dict(
+        CLAIMS, witnesses=["tests/*_test.py", "tests/*_test.sh"], runner={"run": list(run), "files": list(files)})))
+    L = claim(r, **dict({"witnesses": ["r_test:R1"], "mutants": ["Z1"]}, **kw))
+    return r, L, r.commit("a claim with a witness in another language")
+
+
+def replayed(r):
+    """(the acceptances' bodies, what the checker printed) of one replay; none and the reason when it ends by one."""
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            filed = CL.replay(RP.Repo(r.root), CHECKER_KEY)
+    except (RP.Failed, OSError, subprocess.CalledProcessError) as e:
+        return [], f"{getattr(e, 'code', type(e).__name__)} {e}"
+    recs = RP.Repo(r.root).report()["_recs"]
+    return [recs[i]["body"] for i in filed], out.getvalue()
+
+
+def runner_cases():
+    """Claims whose witnesses are not Python (a declared runner): what they run on is held by running them alone with it."""
+    r, L, base = runner_repo()
+    got, said = replayed(r)
+    r.commit("its acceptance")
+    a = got[0] if got else {}
+    names = sorted(P.resolve_files(a.get("files"), RP.Repo(r.root).report().get("_blobs")) or {})
+    d, rel = gated(r, L)
+    again = replayed(r)
+    check("RU1 a claim whose witness is not Python is accepted through the declared runner: the acceptance names the files "
+          "the runner lists and the configuration, says they were named by running alone with them, and carries the command "
+          "and the program's hash; `claims verify` re-executes it, the gate reads it ELIGIBLE and a second replay runs nothing",
+          len(got) == 1 and names == [".warrant/claims.json", "lib/data.txt", "tests/r_test.sh"] and a.get("closure") == CL.ALONE
+          and a["runner"]["run"] == ["sh", "{}"] and len(a["runner"]["program"]) == 64
+          and CL.verify(RP.Repo(r.root), base) == 1 and rel == "ELIGIBLE" and again[0] == [] and "0 of 1" in again[1],
+          (got, said, names, rel, again))
+    (r.root / "NOTES.md").write_text("changed\n")
+    r.commit("a file no run reads")
+    kept = gated(r, L)[1]
+    (r.root / "lib" / "data.txt").write_text("one\n\n")
+    r.commit("the data the witness reads")
+    d, rel = gated(r, L)
+    check("RU2 a change to a file the runner lists, data the witness reads and no import names, makes the claim STALE; a "
+          "change to a file it does not list does not", kept == "ELIGIBLE" and rel == D.STALE
+          and [f["path"] for f in d["files"] if f["verdict"] == "CHANGED"] == ["lib/data.txt"], (kept, rel, d))
+
+    r, L, _ = runner_repo(files=["tests/*.sh"], mutants=["Z1"])
+    unnamed = replayed(r)
+    r2, _, _ = runner_repo(files=["tests/*.sh", "mutated.py"], mutants=["Z2"])
+    here = CL.run_checks(r2.root, ["r_test:R1"], [])[0]
+    forgot = replayed(r2)
+    check("RU3 a file the list forgot is not there when the witness runs, so the witness that reads it fails and nothing is "
+          "accepted, though it passes in the checkout; a mutated file the list leaves out cannot be named at all",
+          "R1" in here["r_test"] and forgot[0] == [] and "HELD" in forgot[1] and "named" not in forgot[1]
+          and unnamed[0] == [] and "cannot be named" in unnamed[1], (here, forgot, unnamed))
+
+    r, L, _ = runner_repo()
+    (r.root / "tests" / "r_test.sh").write_text('. ./NOTES.md\n' + SH_TEST)
+    r.commit("a witness that cannot start without an unlisted file")
+    lost = replayed(r)
+    check("RU9 when a witness file prints no case the checker says so with the file's last words, so the file its list "
+          "forgot can be read there", lost[0] == [] and "r_test printed no case" in lost[1] and "NOTES.md" in lost[1], lost)
+
+    r, L, _ = runner_repo(files=["tests/*.sh", "tests/*.py", "lib/*"], witnesses=["r_test:R1", "q_test:Q1"])
+    mixed = replayed(r)
+    check("RU4 a claim resting on a Python witness and on one of the runner's is not accepted: its files would be named by "
+          "two rules and the acceptance says one", mixed[0] == [] and "cannot be named" in mixed[1], mixed)
+
+    r, L, _ = runner_repo()
+    known, tree = CL.harness(r.root), P.blobs(r.root, "HEAD")
+    b = CL.live(RP.Repo(r.root).report())[L]
+    os.environ["OLDPWD"] = str(r.root)
+    with CL.alone(r.root, CL.files_of(b, r.root, known, tree)) as d:
+        held = sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file() and ".git" not in p.relative_to(d).parts)
+        cmd, env = CL._command("r_test", d)
+        far = not d.is_relative_to(r.root.resolve())
+    check("RU5 the directory a runner's witnesses run in holds the listed files, the configuration and the harness, nothing "
+          "else of the tree; it lies outside the checkout, and the run's environment does not name the checkout",
+          held == [".warrant/claims.json", "lib/data.txt", "tests/mutants.py", "tests/r_test.sh"] and far
+          and cmd == ["sh", "tests/r_test.sh"] and env.get("PWD") == str(d) and "OLDPWD" not in env, (held, cmd, far))
+
+    bad = []
+    for x in ("sh {}", {"run": ["sh"], "files": ["lib/*"]}, {"run": ["{}"], "files": ["lib/*"]}, {"run": ["sh", "{}", "{}"], "files": ["lib/*"]},
+              {"run": ["/bin/sh", "{}"], "files": ["lib/*"]}, {"run": ["sh", "{}"], "files": []}, {"run": ["sh", "{}"], "files": ["../x"]},
+              {"run": ["sh", "{}"]}, {"run": ["sh", "{}"], "files": ["lib/*"], "env": {}}, {"run": ["sh", "{}", 1], "files": ["lib/*"]}, None):
+        (r.root / ".warrant" / "claims.json").write_text(json.dumps(dict(CLAIMS, runner=x)))
+        bad.append((refused_code(CL.config, r.root) or "")[:6])
+    check("RU6 a runner that is no command with one place for the witness file, or lists no file or one outside the "
+          "repository, is refused", bad == ["CONFIG"] * 11, bad)
+
+    r, L, _ = runner_repo(run=["no-such-program-here", "{}"])
+    gone = replayed(r)[1]
+    check("RU7 a runner whose program this machine does not have is refused before anything runs, by its name",
+          gone.startswith("RUNNER no-such-program-here"), gone)
+    r, L, _ = runner_repo(run=["lib/run", "{}"])
+    (r.home / "outside").write_text("#!/bin/sh\n. ./$1\n")
+    (r.home / "outside").chmod(0o755)
+    (r.root / "lib" / "run").symlink_to(r.home / "outside")
+    r.commit("a runner that is a link out of the repository")
+    out = replayed(r)
+    (r.root / "lib" / "run").unlink()
+    shutil.copy2(r.home / "outside", r.root / "lib" / "run")
+    r.commit("a runner of the tree")
+    within = replayed(r)
+    check("RU10 a runner that is a file of the tree runs from it; one that is a link out of the repository is refused",
+          out == ([], "CONFIG lib/run leads outside the repository") and len(within[0]) == 1, (out, within))
+
+    r, L, base = runner_repo()
+    body = (replayed(r)[0] or [{"files": {}}])[0]
+    files = P.resolve_files(body["files"], RP.Repo(r.root).report().get("_blobs"))
+    q, L2, base2 = runner_repo()
+    put_as(q, CL.CHECKER, dict(body, target=L2, commit=base2, tree=git(q.root, "rev-parse", f"{base2}^{{tree}}"), files=files,
+                               closure=CL.CLOSURE), [L2])
+    q.commit("an acceptance that calls the list an import closure")
+    lied = refused_code(CL.verify, RP.Repo(q.root), base2) or ""
+    check("RU8 CI refuses an acceptance that says its files are an import closure when a declared runner's list named them",
+          "CLAIM_REPLAY_DIFFERS" in lied and "says imports/1" in lied, lied)
+
+
 def drift_merge_cases():
     """The first change since an acceptance is read over the whole history: after the accepted bytes were restored, a
     merge that brings the changed bytes back is the change, never the acceptance's own commit (Codex ce0721c1)."""
@@ -2996,7 +3141,7 @@ def foreign_json_cases():
             return type(e).__name__
     got = {"parse": said(lambda: C.parse(deep)), "an acceptance's files": said(lambda: P.resolve_files(h, {h: deep})),
            "a served store's lines": said(lambda: RMT._maps([deep])), "their actor": said(lambda: RMT._actor(deep)),
-           "a source's line": said(lambda: SR._actor(deep)), "a changed line": said(lambda: CH._rid(deep))}
+           "a source's line": said(lambda: SR.actor_of(deep)), "a changed line": said(lambda: CH._rid(deep))}
     check("FJ1 JSON nested past any limit in what another wrote (an acceptance's files, a store's lines served over HTTPS, "
           "a source's) is read as what cannot be read, as malformed JSON is, and stops no reader",
           got == {"parse": "ValueError", "an acceptance's files": h, "a served store's lines": [], "their actor": None,
@@ -5239,6 +5384,7 @@ if __name__ == "__main__":
         quorum_pin_cases,
         entry_cases,
         freshness_cases,
+        runner_cases,
         drift_merge_cases,
         drift_impact_cases, impact_foreign_verdict_cases, view_binding_cases,
         review_cases,

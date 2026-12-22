@@ -59,7 +59,7 @@ PACKAGE = "package/3"
 PUBLIC_ANCHOR, ANCHOR, ANCHOR_BUNDLE = "public-anchor@1", "anchor@1", "anchor/1"
 # warrant.claims' own words (it reads the repository, so this verifier does not import it; tests/verify_test VP3 holds
 # them equal): the claims checker's actor, the claim schema and the closure its files are compared under
-CHECKER, CLAIM, CLOSURE = "claims-checker", "claim@1", "imports/1"
+CHECKER, CLAIM = "claims-checker", "claim@1"
 ANSWER = "verify/3"
 MAX_BYTES = 64 << 20
 MEMBERS = {"warrant", "roots", "lines", "blobs"}
@@ -545,7 +545,7 @@ def _pins(view, v, accepted, checkout):
             continue
         pinning.add(a["actor"])
         commit = b.get("commit") if S.hex_of(b.get("commit"), 40) or S.hex_of(b.get("commit"), 64) else None
-        if checker and (files is None or b.get("closure") != CLOSURE):
+        if checker and (files is None or b.get("closure") not in P.RULES):
             # the claims checker's acceptance signed before it named files, or naming only its test and mutated files:
             # pinned all the same (warrant.drift.pinned), nothing to compare (Codex a9aa65e7)
             word, listed = ("UNKNOWN" if read else "NOT_CHECKED"), []

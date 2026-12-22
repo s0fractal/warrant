@@ -676,6 +676,32 @@ def source_reading_cases(counted):
     check("RD7 a source named by its identity is read by one git process in a prepare and in a commit, each of its lines decoded once and "
           "each signature checked once, though the call asks both whose store it is and what it holds (Codex 586db0072543)",
           got == {"prepare": (True, True, 1, 1, 1, 1), "commit": (True, True, 1, 1, 1, 1)}, got)
+    odd = b'{"record":{"actor":"carol"},"sig":null}\n'
+    away = r.home / "away"                          # the source's branch, changed in a worktree of its own
+    git(r.root, "worktree", "add", "-q", "-b", "odd", str(away), "side")
+    with (away / ".warrant" / "records.jsonl").open("ab") as f:
+        f.write(odd)
+    git(away, "commit", "-qam", "a line that is no record")
+    git(away, "checkout", "-q", "-b", "misnamed")
+    (away / ".warrant" / "blobs" / ("ab" * 32)).write_bytes(b"other bytes than its name says")
+    git(away, "add", "-A", "-f")
+    git(away, "commit", "-qm", "a blob not named by its hash")
+    seen = {}
+    for ref in ("odd", "misnamed"):
+        (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+            {"name": ref, "ref": f"refs/heads/{ref}", "actors": ["carol"]}]}))
+        req = {"kind": "entity", "schema": "goal@1", "body": {"key": ref, "state": "open", "text": ref}}
+        for op in ("prepare", "commit"):
+            with mock.patch.object(subprocess, "run", wraps=subprocess.run) as run, mock.patch.object(json, "loads", wraps=json.loads) as loads:
+                out = api.call(cfg, op, dict(req, workspace="w"))
+            n = sum((x.args[0].encode() if isinstance(x.args[0], str) else x.args[0]).rstrip(b"\n") == odd.rstrip(b"\n") for x in loads.call_args_list)
+            trees = Counter(x.args[0][-1] for x in run.call_args_list if "ls-tree" in x.args[0])
+            seen[ref, op] = ("ok" in out, n, max(trees.values(), default=0))
+            req = {"record": ok(out).get("record")}
+    check("RD8 a source's line that is canonical JSON and no record is decoded once in a prepare and once in a commit, though the call "
+          "asks whose line it is and what it says; a source refused for a blob not named by its hash is read once too (Codex 4b06614c)",
+          {k: v[:2] for k, v in seen.items() if k[0] == "odd"} == {("odd", "prepare"): (True, 1), ("odd", "commit"): (True, 1)}
+          and all(v[2] == 1 for v in seen.values()), seen)
 
 
 def init_cases():

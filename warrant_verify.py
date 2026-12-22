@@ -35,12 +35,12 @@ DIGESTS = {
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "2864fb67dfb255ce59df7805b99d0e8f7ea85bf5833a366606d1bcf72eb90fa3",
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
-    "warrant/pins.py": "e00bc6f5510baabd6227c32d7df4445f188433f9ffa37862826027d7c0fa48c3",
+    "warrant/pins.py": "cf88a25d40ee5ff920680e1911e0fe665d8b927451ff394f646e322f4b8235e4",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
     "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
-    "warrant/store.py": "20f642d7ab753081a731505d59c0249945c95f09d6b4a3a84a7b352b532e86ce",
+    "warrant/store.py": "3926b65792f657ef0c36c2d3e9ba07d780d02a7386b53ad78c9ed639ce000740",
     "warrant/engine.py": "47a674e51382efa377540081866483069a07f30a8b41b8f27ffc34da155ed5c6",
-    "warrant/verify.py": "edc907399bbff95688d5771adb3e86ba7d050989c5bd2f2d215a92f4d40d0a45",
+    "warrant/verify.py": "d43d29070fa6fd37e2bf4b74fe59641b69293043868efbdbfb3ef03319b4c78c",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -884,6 +884,11 @@ from . import jcs as C
 from . import shapes as S
 
 FRESH = ("UNCHANGED", "MOVED")
+
+
+# how a claims checker's acceptance named its `files` (docs/V3.md §15): the import closure of each file that ran, or the
+# files a declared runner ran alone with. An acceptance under any other word may leave out a file its witness read
+RULES = ("imports/1", "alone/1")
 
 
 def git(root, *a, raw=False):
@@ -1957,7 +1962,8 @@ class Reading:
     """What one call has read so far, shared by the snapshots it takes one after another (a store before a write, the
     candidate with the new record, the store after it): each distinct line parsed once, each signature checked once.
     Both are functions of the bytes alone, never of a trust, a profile or a file: a line that changed is another line.
-    `stores`: the stores read at a Git commit, by (repository, commit), which names their bytes (warrant/sources.py).
+    `stores`: the stores read at a Git commit, by (repository, commit), which names their bytes, or why one was refused
+    (warrant/sources.py).
     It lives as long as the snapshots that hold it, and no call hands one to the next."""
 
     def __init__(self):
@@ -1967,7 +1973,12 @@ class Reading:
         """(envelope, sort key, None) of a raw line, or (None, sort key, why no reader takes it for a record)."""
         if raw not in self.lines:
             self.lines[raw] = _parse(raw)
-        return self.lines[raw]
+        return self.lines[raw][:3]
+
+    def actor(self, raw):
+        """The actor a raw line names, one no reader takes for a record too: None when it names none."""
+        self.line(raw)
+        return self.lines[raw][3]
 
     def key(self, raw):
         return self.line(raw)[1]
@@ -1980,12 +1991,13 @@ class Reading:
 
 
 def _parse(raw):
+    """(envelope, sort key, why it is no record, the actor it names)."""
     try:
         if len(raw) > R.LINE_MAX:
             raise R.Invalid(f"line longer than {R.LINE_MAX} bytes")
         env = C.loads(raw.rstrip(b"\n"))
     except UNREADABLE as e:                                 # read again, by the plain reader, for its place alone
-        return None, _line_id(raw), f"line: {e}"
+        return None, _line_id(raw), f"line: {e}", actor_of(raw)
     try:
         R.need(isinstance(env, dict) and set(env) == {"record", "sig"}, "a line is {record, sig}")
         R.check(env["record"])
@@ -1993,8 +2005,19 @@ def _parse(raw):
         R.need(sig is None or (isinstance(sig, dict) and set(sig) == {"key", "ed25519"} and S.hex64(sig["key"])
                                and S.hex128(sig["ed25519"])), "sig is null or {key, ed25519}")
     except UNREADABLE as e:
-        return None, _place(env, raw), f"line: {e}"         # a rejected line sorts by what its record would be
-    return env, (R.rid(env["record"]), raw), None
+        rec = env.get("record") if isinstance(env, dict) else None
+        named = rec.get("actor") if isinstance(rec, dict) else None
+        return None, _place(env, raw), f"line: {e}", named  # a rejected line sorts by what its record would be
+    return env, (R.rid(env["record"]), raw), None, env["record"]["actor"]
+
+
+def actor_of(raw):
+    """The actor a raw line names when it is JSON but not canonical, or None: which of a source's lines are whose
+    (warrant/sources.py) does not wait for them to be records."""
+    try:
+        return C.parse(raw)["record"]["actor"]
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
 class Snapshot:
@@ -2800,7 +2823,7 @@ PACKAGE = "package/3"
 PUBLIC_ANCHOR, ANCHOR, ANCHOR_BUNDLE = "public-anchor@1", "anchor@1", "anchor/1"
 # warrant.claims' own words (it reads the repository, so this verifier does not import it; tests/verify_test VP3 holds
 # them equal): the claims checker's actor, the claim schema and the closure its files are compared under
-CHECKER, CLAIM, CLOSURE = "claims-checker", "claim@1", "imports/1"
+CHECKER, CLAIM = "claims-checker", "claim@1"
 ANSWER = "verify/3"
 MAX_BYTES = 64 << 20
 MEMBERS = {"warrant", "roots", "lines", "blobs"}
@@ -3286,7 +3309,7 @@ def _pins(view, v, accepted, checkout):
             continue
         pinning.add(a["actor"])
         commit = b.get("commit") if S.hex_of(b.get("commit"), 40) or S.hex_of(b.get("commit"), 64) else None
-        if checker and (files is None or b.get("closure") != CLOSURE):
+        if checker and (files is None or b.get("closure") not in P.RULES):
             # the claims checker's acceptance signed before it named files, or naming only its test and mutated files:
             # pinned all the same (warrant.drift.pinned), nothing to compare (Codex a9aa65e7)
             word, listed = ("UNKNOWN" if read else "NOT_CHECKED"), []

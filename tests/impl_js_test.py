@@ -1519,7 +1519,7 @@ def random_acceptances(seed, n):
             if rnd.random() < .3:
                 b["ok"] = True
             if rnd.random() < (.8 if who == CL.CHECKER else .2):
-                b["closure"] = pick([CL.CLOSURE] * 5 + ["old"])
+                b["closure"] = pick([CL.CLOSURE] * 3 + [CL.ALONE] * 2 + ["old"])
             TT.put_as(r, who, b, [v]) if who == CL.CHECKER else r.put(who, "attest", b, refs=[v])
             made[L].append((who, b))
     for p in names[::2]:
