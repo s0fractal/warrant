@@ -444,6 +444,7 @@ export function shown(r, root, pins) {
 export const STALE = "STALE";                             // warrant/drift.py STALE
 export const CHECKER = "claims-checker";                  // warrant/claims.py CHECKER: the actor, a name in every store
 export const CLOSURE = "imports/1";                       // warrant/claims.py CLOSURE: files named as the import closure
+export const PIN_RULES = [CLOSURE, "alone/1"];            // warrant/pins.py RULES: or as what a declared runner ran alone with
 export const CLAIM = "claim@1";                           // warrant/claims.py CLAIM
 const SHA1 = /^[0-9a-f]{40}$/;                            // a blob id of a SHA-1 repository, as `git ls-tree` spells it
 
@@ -570,7 +571,7 @@ export async function comparePins(r, base, { fetcher = globalThis.fetch, digest 
   const done = acceptances(r), gate = covered(r, done), urls = new Map();
   for (const eff of gate.values()) {
     for (const a of done.get(eff)) {
-      if (a.closure !== CLOSURE || unreadable(a.files)) continue;
+      if (!PIN_RULES.includes(a.closure) || unreadable(a.files)) continue;
       for (const [p, b] of Object.entries(a.files)) {
         const u = treeUrl(root, p);
         if (u !== null && SHA1.test(b)) urls.set(p, u);
@@ -593,7 +594,7 @@ export async function comparePins(r, base, { fetcher = globalThis.fetch, digest 
   for (const g of got.values()) { if (g.id) out.fetched++; else if (g.absent) out.absent++; else out.refused.push(g.refused); }
   for (const [lroot, eff] of gate) {
     const seen = done.get(eff).map((a) => {
-      const why = a.closure === CLOSURE ? unreadable(a.files)
+      const why = PIN_RULES.includes(a.closure) ? unreadable(a.files)
         : "the acceptance names its test and mutated files, not the import closure they ran";
       const rows = why ? [["", "UNKNOWN", why]] : Object.keys(a.files).sort(utf16).map((p) => row(p, a.files[p], got.get(p)));
       out.compared += rows.filter((x) => x[1] === "UNCHANGED" || x[1] === "CHANGED").length;

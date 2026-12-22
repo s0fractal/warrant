@@ -6,6 +6,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **Claims whose witnesses are not Python can be accepted.** `.warrant/claims.json` may declare a `runner`: the command that runs one
+  witness file and the patterns of the files such a run reads. The list is not taken on trust: the claims checker runs the witnesses and
+  the mutants in a directory that holds those files only, names them in the acceptance (`"closure": "alone/1"`) and says which file is
+  missing when a witness cannot start. `warrant drift`, `warrant verify` and the browser's reader compare such an acceptance as they
+  compare one named by imports; an older reader calls it `UNKNOWN`, so its claim reads `STALE` there. Tried on s0fractal/myc's 66
+  claims, whose witnesses are Deno tests: all hold.
 - **A source is read once in a call.** A source a `store@1` names by its identity was read, and its signatures checked, once to see
   whose store it is and again for its records, and once more after a write. A line that is canonical JSON and no record is decoded once.
 - **`rechain` tells `true` from `1`.** A record was refused as filed already when one filed since differed from it only where Python

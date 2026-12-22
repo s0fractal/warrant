@@ -21,6 +21,11 @@ from . import shapes as S
 FRESH = ("UNCHANGED", "MOVED")
 
 
+# how a claims checker's acceptance named its `files` (docs/V3.md §15): the import closure of each file that ran, or the
+# files a declared runner ran alone with. An acceptance under any other word may leave out a file its witness read
+RULES = ("imports/1", "alone/1")
+
+
 def git(root, *a, raw=False):
     # NOSONAR S8705: every option is a caller's literal; a commit or object id read from a record is checked as a full
     # hex id before it reaches Git (shapes.hex_of), and a path read from one follows "--" under --literal-pathspecs

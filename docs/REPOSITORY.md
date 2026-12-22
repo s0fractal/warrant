@@ -365,8 +365,11 @@ CLI commands only). `warrant status` on such a store says that no actor holds a 
   "mutants", "coverage"?}` (`python -m warrant.claims` says what each is). `source` is one specification or a list of them; each
   claim names its own and its sentence is checked there. With `coverage` (a list of RFC 2119 keywords),
   `check` also refuses a keyword outside a heading that lies in no live claim's sentence (`UNCLAIMED_KEYWORD`);
-  a sentence that states no rule is filed as an `informative` claim with its reason. The claims checker and the review
-  replay run Python test files (W-2, a declared runner, is not done).
+  a sentence that states no rule is filed as an `informative` claim with its reason. The claims checker runs Python witnesses
+  as they are, and those of another language through a declared runner, e.g. for Deno
+  `"runner": {"run": ["deno", "test", "--allow-read", "{}"], "files": ["src/**/*.ts", "tests/**/*", "deno.*"]}`:
+  they run in a directory that holds the listed files only (docs/V3.md §15), so when `replay` prints that a file printed no case,
+  its last words name what the list forgot. The review replay runs Python test files only.
 
 A writer who filed on two branches takes the other one in with `warrant join`, committed before `warrant review head`: the gate admits
 no `joined` attest in the tail of a head.
