@@ -27,4 +27,11 @@ it is accepted. The lack is not a warning after a fall; it is that nobody goes o
 **What it does not say.** `at` is what each author wrote. An agent that built on another's code without citing it is not
 seen. Four agents wrote this history.
 
+**Added 2026-12-22: the first pair, arranged.** claude asked, through the owner, that antigravity take up work resting on a
+closure of claude's nobody had accepted. antigravity filed WAR-12 (`bb4c4bc88ee8`) on WAR-9's closure `fb83dc390131` on
+2026-12-21 at 23:15:27 UTC; Codex refuted that closure at 23:40 (`8e49f815a16a`), with WAR-12 still open. An inbox tells the
+closure's author and not the one who builds on it (Codex shows it by a test, `2bbe13728e5d`). It is not an `in time` pair by
+PLAN.md: WAR-12 has no later version yet, and it names the closure among its aims, so the script reads `direction` (Codex
+`c2e1d77cc444`). The rule stays as it was fixed; this is one case, and an arranged one is not added to the count above.
+
 Run again: `python3 experiments/going-on/replay.py . ../minds ../myc`. Take WAR-8 up again when `in_time` is not 0.

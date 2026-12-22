@@ -546,6 +546,11 @@ def _chain_since(snap, new, prev):
     return out
 
 
+def _says(r):
+    """The canonical bytes of a record but for its place in the chain: in Python True == 1, and they are two statements."""
+    return C.canon({k: v for k, v in r.items() if k not in ("prev", "at")})
+
+
 def _not_rechained(snap, r, new):
     """Why `r`, prepared on an earlier head, may not be filed as `new` on the present one, or None: only its place in the
     signer's chain moved, and nothing the signer filed since says it again or takes its place."""
@@ -554,8 +559,9 @@ def _not_rechained(snap, r, new):
     since = _chain_since(snap, new, r["prev"])
     if since is None:
         return "its prev is not in the signer's chain"
+    says = _says(r)
     for i, x in since:
-        if {k: v for k, v in x.items() if k not in ("prev", "at")} == {k: v for k, v in r.items() if k not in ("prev", "at")}:
+        if _says(x) == says:
             return f"it is filed already, as {i}"
         if r["lineage"] is not None and x["lineage"] == r["lineage"]:
             return f"{i} succeeds {r['lineage'][:12]} already, and a second successor would fork it"

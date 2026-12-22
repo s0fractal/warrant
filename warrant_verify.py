@@ -37,8 +37,8 @@ DIGESTS = {
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "e00bc6f5510baabd6227c32d7df4445f188433f9ffa37862826027d7c0fa48c3",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
-    "warrant/graph.py": "48d74ec43094284a51da09cd4c90406eafef5c494eda062e379142b6259439b2",
-    "warrant/store.py": "f220495f7a174b6d2a5ac93e849bb83dd1bb0340e16945c29ef027ddf6e15275",
+    "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
+    "warrant/store.py": "20f642d7ab753081a731505d59c0249945c95f09d6b4a3a84a7b352b532e86ce",
     "warrant/engine.py": "47a674e51382efa377540081866483069a07f30a8b41b8f27ffc34da155ed5c6",
     "warrant/verify.py": "edc907399bbff95688d5771adb3e86ba7d050989c5bd2f2d215a92f4d40d0a45",
 }
@@ -1656,13 +1656,13 @@ def identity(rep, snap):
         return {"identity": None, "why": f"{len(roots)} {RULES} lineages: the store names its rules by none" if roots
                 else f"no {RULES} genesis: the store is named only by where it is read"}
     root = roots[0]
-    if not any(_self_signed(root, env) for env in snap.lines.get(root, [])):
+    if not any(_self_signed(root, env, snap.reading.verifies) for env in snap.lines.get(root, [])):
         return {"identity": None, "why": f"the {RULES} genesis {root[:12]} is signed by no key its body binds to its "
                                          f"author: a copy re-signed elsewhere names no store"}
     return {"identity": root, "by": RULES}
 
 
-def _self_signed(i, env):
+def _self_signed(i, env, verifies=None):
     """Whether envelope `env` of record `i` is signed by a key the record's own body binds to its actor (a rules body's
     trust.keys)."""
     rec, sig = env.get("record") or {}, env.get("sig")
@@ -1671,12 +1671,12 @@ def _self_signed(i, env):
     keys = keys.get(rec.get("actor")) if isinstance(keys, dict) else None
     if not isinstance(sig, dict) or not isinstance(keys, list):
         return False
-    return any(isinstance(k, str) and _verifies(i, sig, k) for k in keys)
+    return any(isinstance(k, str) and _verifies(i, sig, k, verifies) for k in keys)
 
 
-def _verifies(i, sig, public):
+def _verifies(i, sig, public, verifies):
     try:
-        return R.verifies(i, sig, public)
+        return (verifies or R.verifies)(i, sig, public)
     except (ValueError, TypeError, KeyError):
         return False
 
@@ -1957,10 +1957,11 @@ class Reading:
     """What one call has read so far, shared by the snapshots it takes one after another (a store before a write, the
     candidate with the new record, the store after it): each distinct line parsed once, each signature checked once.
     Both are functions of the bytes alone, never of a trust, a profile or a file: a line that changed is another line.
+    `stores`: the stores read at a Git commit, by (repository, commit), which names their bytes (warrant/sources.py).
     It lives as long as the snapshots that hold it, and no call hands one to the next."""
 
     def __init__(self):
-        self.lines, self.signatures = {}, {}
+        self.lines, self.signatures, self.stores = {}, {}, {}
 
     def line(self, raw):
         """(envelope, sort key, None) of a raw line, or (None, sort key, why no reader takes it for a record)."""
@@ -1983,13 +1984,16 @@ def _parse(raw):
         if len(raw) > R.LINE_MAX:
             raise R.Invalid(f"line longer than {R.LINE_MAX} bytes")
         env = C.loads(raw.rstrip(b"\n"))
+    except UNREADABLE as e:                                 # read again, by the plain reader, for its place alone
+        return None, _line_id(raw), f"line: {e}"
+    try:
         R.need(isinstance(env, dict) and set(env) == {"record", "sig"}, "a line is {record, sig}")
         R.check(env["record"])
         sig = env["sig"]
         R.need(sig is None or (isinstance(sig, dict) and set(sig) == {"key", "ed25519"} and S.hex64(sig["key"])
                                and S.hex128(sig["ed25519"])), "sig is null or {key, ed25519}")
     except UNREADABLE as e:
-        return None, _line_id(raw), f"line: {e}"            # a rejected line sorts by what its record would be
+        return None, _place(env, raw), f"line: {e}"         # a rejected line sorts by what its record would be
     return env, (R.rid(env["record"]), raw), None
 
 
@@ -2040,7 +2044,14 @@ class Snapshot:
 def _line_id(raw):
     """The sort key of a line: its record's id, or "" for a line that holds no record object (it is rejected)."""
     try:
-        doc = json.loads(raw)
+        return _place(json.loads(raw), raw)
+    except UNREADABLE:
+        return "", raw
+
+
+def _place(doc, raw):
+    """_line_id of a line already decoded as `doc`."""
+    try:
         rec = doc.get("record") if isinstance(doc, dict) else None
         return (R.rid(rec), raw) if isinstance(rec, dict) else ("", raw)
     except UNREADABLE:

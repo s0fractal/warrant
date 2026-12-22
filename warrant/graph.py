@@ -516,13 +516,13 @@ def identity(rep, snap):
         return {"identity": None, "why": f"{len(roots)} {RULES} lineages: the store names its rules by none" if roots
                 else f"no {RULES} genesis: the store is named only by where it is read"}
     root = roots[0]
-    if not any(_self_signed(root, env) for env in snap.lines.get(root, [])):
+    if not any(_self_signed(root, env, snap.reading.verifies) for env in snap.lines.get(root, [])):
         return {"identity": None, "why": f"the {RULES} genesis {root[:12]} is signed by no key its body binds to its "
                                          f"author: a copy re-signed elsewhere names no store"}
     return {"identity": root, "by": RULES}
 
 
-def _self_signed(i, env):
+def _self_signed(i, env, verifies=None):
     """Whether envelope `env` of record `i` is signed by a key the record's own body binds to its actor (a rules body's
     trust.keys)."""
     rec, sig = env.get("record") or {}, env.get("sig")
@@ -531,12 +531,12 @@ def _self_signed(i, env):
     keys = keys.get(rec.get("actor")) if isinstance(keys, dict) else None
     if not isinstance(sig, dict) or not isinstance(keys, list):
         return False
-    return any(isinstance(k, str) and _verifies(i, sig, k) for k in keys)
+    return any(isinstance(k, str) and _verifies(i, sig, k, verifies) for k in keys)
 
 
-def _verifies(i, sig, public):
+def _verifies(i, sig, public, verifies):
     try:
-        return R.verifies(i, sig, public)
+        return (verifies or R.verifies)(i, sig, public)
     except (ValueError, TypeError, KeyError):
         return False
 

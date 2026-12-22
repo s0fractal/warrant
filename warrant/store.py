@@ -58,10 +58,11 @@ class Reading:
     """What one call has read so far, shared by the snapshots it takes one after another (a store before a write, the
     candidate with the new record, the store after it): each distinct line parsed once, each signature checked once.
     Both are functions of the bytes alone, never of a trust, a profile or a file: a line that changed is another line.
+    `stores`: the stores read at a Git commit, by (repository, commit), which names their bytes (warrant/sources.py).
     It lives as long as the snapshots that hold it, and no call hands one to the next."""
 
     def __init__(self):
-        self.lines, self.signatures = {}, {}
+        self.lines, self.signatures, self.stores = {}, {}, {}
 
     def line(self, raw):
         """(envelope, sort key, None) of a raw line, or (None, sort key, why no reader takes it for a record)."""
@@ -84,13 +85,16 @@ def _parse(raw):
         if len(raw) > R.LINE_MAX:
             raise R.Invalid(f"line longer than {R.LINE_MAX} bytes")
         env = C.loads(raw.rstrip(b"\n"))
+    except UNREADABLE as e:                                 # read again, by the plain reader, for its place alone
+        return None, _line_id(raw), f"line: {e}"
+    try:
         R.need(isinstance(env, dict) and set(env) == {"record", "sig"}, "a line is {record, sig}")
         R.check(env["record"])
         sig = env["sig"]
         R.need(sig is None or (isinstance(sig, dict) and set(sig) == {"key", "ed25519"} and S.hex64(sig["key"])
                                and S.hex128(sig["ed25519"])), "sig is null or {key, ed25519}")
     except UNREADABLE as e:
-        return None, _line_id(raw), f"line: {e}"            # a rejected line sorts by what its record would be
+        return None, _place(env, raw), f"line: {e}"         # a rejected line sorts by what its record would be
     return env, (R.rid(env["record"]), raw), None
 
 
@@ -141,7 +145,14 @@ class Snapshot:
 def _line_id(raw):
     """The sort key of a line: its record's id, or "" for a line that holds no record object (it is rejected)."""
     try:
-        doc = json.loads(raw)
+        return _place(json.loads(raw), raw)
+    except UNREADABLE:
+        return "", raw
+
+
+def _place(doc, raw):
+    """_line_id of a line already decoded as `doc`."""
+    try:
         rec = doc.get("record") if isinstance(doc, dict) else None
         return (R.rid(rec), raw) if isinstance(rec, dict) else ("", raw)
     except UNREADABLE:
