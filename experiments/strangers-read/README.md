@@ -18,17 +18,38 @@ How many of the eight wrote a program equal to the reference on the whole grid:
 | 10 solo window (§14) | 1 | 6 | merged with no family at all: four the same |
 | 09 changed files (§15) | 2 | 5 | one changed file undoes the other acceptances: four |
 | 02 a challenge stands (§5) | 4 | 6 | "until" turned round: four |
-| 03 guard met (§6) | 3 | 3 | the version's own attest spoils the others: two; gone after, other slips came |
+| 03 guard met (§6) | 3 | 3 | the version's own attest spoils the others: two |
 | 06 schema counts (§4) | 2 | 2 | the filer counted twice when it also attests: not cured |
 | 05 weaker guard (§6) | 0 | 0 | leaving out a role taken as weaker: six the same, and not cured |
 | 01, 04, 07 | 7, 1, 6 | not asked again | 04 was quoted without its rule 1, which is the asker's fault |
 
 - **08 mattered most.** Under the old words a second implementation would show a lineage as CHALLENGED while the engine shows ELIGIBLE. The
   asker saw the doubt while writing the reference and changed the words before any answer to 08 was read.
-- **05.** The second wording also ended in a sentence on quorum 0 that misled two more. It is put otherwise now and was not asked again:
-  a third round on the same eight would fit the words to them.
+- **05.** Its story ends below: more words made it worse.
 - **What the asking of references found by itself:** the presence rule (§14) did not name the owner's reaction, which the gate counts; and no
   test held that the solo window needs a family (`E56b`, mutant `RL5`), nor that a challenge of a waiting version leaves reliance (`C5`, `RL1`).
+
+## New readers, the same day (`fresh/`)
+
+Six models of other families read both wordings of these seven rules and of four sentences of s0fractal/minds. The plan (`fresh/PLAN.md`) was
+committed first. Of six, by truth value:
+
+| rule | old words | new words |
+| --- | --- | --- |
+| 08, 09, 10 | 1, 1, 0 | 3, 3, 2 |
+| 02, 06, 05 | 1, 1, 1 | 1, 1, 1 (05 as it then stood in docs/V3.md: 0) |
+| 03 | 1 | 0 |
+| minds 01, 02, 04, 08 | 1, 3, 2, 2 | 3, 3, 2, 1 |
+
+- **The new words are not shown to help as a whole.** Nine pairs of reader and rule turned right and three turned wrong: a one-sided sign test
+  gives 0.073, and the bar was 0.05. The gain lies in four rules, two readers each and none lost: 08, 09, 10 and minds 01. The first
+  eight had made all of it look better than it is, for the words were chosen on their answers.
+- **03** lost a reader and won none; the remark added to it is out of docs/V3.md again.
+- **05 is misread because of its words.** Asked of all fourteen with other names for the inputs, the old words were read rightly by none and
+  the new by one. The old words led twelve to one and the same mistake (a role left out is weaker), the three added sentences to several
+  different ones. docs/V3.md now says it inside the list, "though it may name fewer". **Nobody has read that wording yet**; WAR-15 stays open.
+- **minds 08:** "a key sealed both" was read as exactly one. With "at least one key" 8 of 14 are right; four overlook that chains of different
+  genesis are no fork.
 
 ## Limits
 
