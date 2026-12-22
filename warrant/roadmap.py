@@ -194,15 +194,14 @@ def unreachable(rep, profile, now, days=UNREACHABLE_DAYS):
     The debt is shown, never dropped or moved: another takes it up by an act of its own (a98d5c702389).
 
         answer   the last version is challenged and not stood by: its author stands, or the root's actor files a version;
-        accept   it waits only for attests, and one actor who may give one is not its author and has not spoken of it;
+        accept   it waits only for attests, and one actor may still give one: it holds the role, is not the author, and its
+                 acceptance is not counted yet. Who noted it, declined it or challenged it may still accept (Codex 13dde9470438);
         close    it is open: the root's actor closes or revises it.
 
     Not listed: what waits for another obligation (that one is), and what nobody may accept (`check` and the frontier)."""
-    recs, last, spoke = rep["_recs"], {}, set()
+    recs, last = rep["_recs"], {}
     for r in recs.values():
         last[r["actor"]] = max(last.get(r["actor"], 0), r["at"])
-        if r["kind"] in ("attest", "challenge"):
-            spoke.add((r["actor"], r["body"].get("target")))
     out = {}
     for L, lin in rep["lineages"].items():
         v = lin["leaf"]
@@ -213,7 +212,7 @@ def unreachable(rep, profile, now, days=UNREACHABLE_DAYS):
         if any(c not in stands for c in row["challenged_by"]):
             act, may = "answer", {author, opener}
         elif row["guard"] == "PENDING":
-            act, may = "accept", {a for role in row["roles"] for a in profile["roles"].get(role, []) if (a, v) not in spoke} - {author}
+            act, may = "accept", {a for role in row["roles"] for a in profile["roles"].get(role, [])} - {author, *row["accepted_by"]}
             may = set() if row["open"] else may
         else:
             act, may = "close", {opener} if recs[v]["body"].get("state") == "open" else set()

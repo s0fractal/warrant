@@ -2206,6 +2206,31 @@ def remote_cases():
                    and whole.get("sources_not_read") == [] and "ok" in exact and less.get("error") == "RESOURCE_LIMIT"
                    and long_.get("sources_not_read") == ["checker"] and max(long_read) <= 65
                    and gone.get("sources_not_read") == ["checker"] and gone.get("records") == long_.get("records"))
+        # RE20: GitHub refused a runner's 61st question of the hour (2026-12-22), and two stores were not anchored
+        pkt = lambda b: b"%04x" % (len(b) + 4) + b  # noqa: E731
+        aside, tip = b"cd" * 20, b"ab" * 20
+        listed = (pkt(b"# service=git-upload-pack\n") + b"0000" + pkt(tip + b" HEAD\0multi_ack symref=HEAD:refs/heads/main\n")
+                  + pkt(tip + b" refs/heads/main\n") + pkt(aside + b" refs/heads/stores/side\n") + pkt(b"ef" * 20 + b" refs/pull/1/head\n") + b"0000")
+        gh, root20 = [], "https://raw.githubusercontent.com/o/r/HEAD/"
+
+        def by(api_says, refs=listed):
+            def answer(u, limit, accept=None):
+                gh.append(u)
+                got = api_says if u.startswith("https://api.github.com/") else refs
+                if isinstance(got, str):
+                    raise RMT.AgentError(got, u)
+                RMT.need(len(got) <= limit, "RESOURCE_LIMIT", "too long")
+                return got
+            return answer
+        ask20 = lambda ref, *a: RMT.source_commit(root20, ref, by(*a))  # noqa: E731
+        remote20 = {"refused": [ask20(x, "REFUSED") for x in ("HEAD", "main", "refs/heads/stores/side", "stores/side")]
+                    == [x.decode() for x in (tip, tip, aside, aside)],
+                    "asked": gh[:2] == ["https://api.github.com/repos/o/r/commits/HEAD", "https://github.com/o/r.git/info/refs?service=git-upload-pack"],
+                    "none": [ask20("nope", "REFUSED"), ask20("pull/1/head", "REFUSED"), ask20("HEAD", "REFUSED", "REFUSED")] == [None] * 3}
+        gh.clear()
+        remote20["api first"] = ask20("HEAD", aside) == aside.decode() and ask20("HEAD", "NOT_FOUND") is None and ask20("HEAD", b"x" * 99) is None \
+            and not [u for u in gh if u.startswith("https://github.com/")]
+        remote20["not a list"] = [ask20("HEAD", "REFUSED", x) for x in (b"<html>", b"0001", b"00ff" + tip + b" HEAD", pkt(b"zz HEAD"), b"")] == [None] * 5
         # RE9 (Codex, reviewing 46e9ba36): the name says a public address when it is checked, a private one when it is fetched
         dns, dial, says, dialled = socket.getaddrinfo, socket.create_connection, [], []
 
@@ -2251,6 +2276,9 @@ def remote_cases():
           "read does: all of them fit exactly, one byte less is refused; a longer one, or a source with no records there, names "
           "the source as not read and the rest is still answered (Codex 645433d7)", remote8,
           (spent, sources, whole, exact.get("error"), less, long_, long_read, gone))
+    check("RE20 when GitHub's API refuses to name a branch's commit, the list of refs a git fetch starts from names it: HEAD, a branch by its "
+          "name or its full ref, never another kind of ref; the API is asked first, its `no such commit` stands, and what is no such list names nothing",
+          all(remote20.values()), remote20)
     check("RE9 the address connected to is one found public at that moment: a name that answers with a private address after it was "
           "checked is never dialled, a public one is dialled by its address, and a host the operator allows is dialled as it is",
           moved == ("NOT_PERMITTED", []) and stays == ("REFUSED", ["93.184.216.34"]) and ours == ("REFUSED", ["moves.example"]),

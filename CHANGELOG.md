@@ -13,6 +13,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **A source named by its identity costs no second assessment.** A store read through a `store@1` that names it by identity was assessed
   once to see whose it is and once for its records, when both held the same bytes. An assessment is now shared by its bytes and rules
   alone, whoever asks. About time, not answers.
+- **A store on GitHub is found when GitHub's API refuses.** Reading a store by its address (`rely`, `remote`, `anchor`) asks the API which
+  commit a branch names, and the API gives a caller without a token 60 answers an hour for each address, shared by everyone behind it.
+  When it refuses, the commit is now read from the list of refs a `git fetch` starts from. The browser's reader cannot do this.
+- **Who may still accept a debt is read as the guard reads it.** An acceptor who had noted a closing, or challenged it and was
+  answered, was left out of the 14-day mark, though their acceptance would count.
 
 ## 3.0.0a14 — witnesses in any language, and one reading for one write
 
