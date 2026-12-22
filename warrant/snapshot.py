@@ -51,8 +51,9 @@ def body(snap, trust, repository, commit):
 
 
 def at_commit(root, commit):
-    """The snapshot of the store's records at `commit` of the clone at `root` (no blobs: the roots name none). A
-    commit read from a record reaches Git only as a full commit id."""
+    """The snapshot of the store's records at `commit` of the clone at `root` (no blobs: the roots name none, and a view
+    of it admits no record a migration carried, whose map is a blob). A commit read from a record reaches Git only as a
+    full commit id."""
     if not S.hex_of(commit, 40):
         raise Failed("SNAPSHOT_COMMIT", f"{str(commit)[:50]!r} is not a full commit id")
     try:
@@ -113,8 +114,8 @@ def witness(repo, actor, key, commit=None):
 
 def prove(repo, use, roots):
     """A witness/1 (warrant.verify --witness): every snapshot@1 line of the witness of `use`, and for each id of the
-    frame of `roots` (graph.frame) in the store `use` witnessed (read at its commit), what its reverse index holds
-    against that id, proved against `use`'s index root."""
+    frame of `roots` (graph.frame) in this store now, its sources with it, what the reverse index of the store `use`
+    witnessed (read at its commit) holds against that id, proved against `use`'s index root."""
     snap = repo.store.snapshot()
     if use not in snap.lines or snap.lines[use][0]["record"].get("schema") != NAME:
         raise Failed("SNAPSHOT_UNKNOWN", f"{use[:12]} is no snapshot@1 of this store")
@@ -122,13 +123,15 @@ def prove(repo, use, roots):
     then = at_commit(repo.root, r["body"]["commit"])
     if M.roots(then)["index"] != r["body"]["index"]:
         raise Failed("SNAPSHOT_ROOTS", f"the store at {r['body']['commit'][:12]} does not have the roots {use[:12]} names")
-    trust, profile, _ = repo.config()
-    rep = E.View(then, trust, profile).report()
+    # The frame a reader walks is the package's, which may hold what the witness did not see: a record a source keeps (an
+    # acceptance of a checker's), or one filed since. That store holds nothing against such an id, or holds something, and
+    # its index proves either.
+    rep = repo.report()
     root_of = {v: L for L, lin in rep["lineages"].items() for v in lin["versions"]}
-    ids = sorted(set(G.frame(rep, sorted({root_of.get(i, i) for i in roots}))) | {i for i in roots if i in then.lines})
+    ids = set(roots) | set(G.frame(rep, sorted({root_of.get(i, i) for i in roots})))
     lines = [envs[0] for i, envs in sorted(snap.lines.items()) if envs[0]["record"]["actor"] == r["actor"]
              and envs[0]["record"].get("schema") == NAME and envs[0]["record"]["kind"] == "entity"]
-    return {"warrant": "witness/1", "lines": lines, "use": use, "said": M.pack({i: M.prove_said(then, i) for i in ids})}
+    return {"warrant": "witness/1", "lines": lines, "use": use, "said": M.pack({i: M.prove_said(then, i) for i in sorted(ids)})}
 
 
 def check_snapshot(repo, sid):

@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant verify --witness` reads real stores.** A witness signed the histories of four repositories day by day. A whole package was
+  refused where its frame held a record a migration carried, or one a source keeps: `warrant snapshot prove` now proves over the frame a
+  reader walks. `absence` held where a package left out an earlier version together with the challenge against it, or the root itself; both
+  are now missing by name (`rely` was false for these already).
 - **Seven rules of docs/V3.md said more plainly; what the engine and the gate do is unchanged.** Eight local models wrote ten core rules
   as programs (experiments/strangers-read). Reliance falls by a challenge of the effective version, not of any version; the reading most
   of them had was another. The owner's reaction to a comment of the gate, a sign of presence since 2026-11, is now in the rule too.
