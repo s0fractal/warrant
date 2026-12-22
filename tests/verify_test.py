@@ -1233,6 +1233,47 @@ def witness_cases():
           (back["absence"]["why"], ahead["absence"]["why"], code))
 
 
+def witness_frame_cases():
+    """The frame a witness proves over is the one a reader walks, and a gap in it is said (found by a witness signing
+    four repositories' real histories day by day, 2026-12-22)."""
+    r, _, _, _, T, Pf = witness_repo()
+    cfg = json.loads((r.dot / "v3.json").read_text())
+    cfg["profile"]["roles"]["migrator"] = ["carol"]
+    (r.dot / "v3.json").write_text(json.dumps(cfg))
+    Pf = cfg["profile"]
+    rp = RP.Repo(r.root)
+    a = r.entity("alice", "obligation@1", {"state": "open", "statement": "h", "serves": []})
+    b = r.entity("alice", "obligation@1", {"state": "open", "statement": "h2", "serves": []}, lineage=a)
+    z = r.entity("alice", "obligation@1", {"state": "done", "statement": "h2", "serves": []}, lineage=b)
+    r.attest("bob", z)
+    on = {x: r.put("eve", "challenge", {"target": x, "statement": "no"}, refs=[x]) for x in (a, b)}
+    old, line = R.line(R.record("entity", "bob", r.t, {"state": "open", "statement": "carried over", "serves": []}, "obligation@1"), None)
+    r.store.add_lines([line])
+    said = r.put("eve", "challenge", {"target": old, "statement": "no"}, refs=[old])
+    hm = r.blob(C.canon({"map": [[old, ["11" * 32], []]]}))
+    r.put("carol", "attest", {"target": hm, "verdict": "migrated"}, R.MIGRATION, refs=[hm])
+    r.commit("versions, each challenged; a record a migration carried")
+    s = SN.witness(rp, "carol", KEYS["carol"])
+    late = r.attest("eve", z)
+    r.commit("an attest the witness did not see")
+    def ask(root, drop=()):
+        pkg = json.loads(package_of(r, [root], drop=drop))
+        pkg["blobs"] = {hm: base64.b64encode(r.store.snapshot().blobs[hm]).decode()}
+        return V.verify(json.dumps(pkg).encode(), T, Pf, witness=SN.prove(rp, s, [root]))["absence"]
+    whole = ask(z)
+    gone = {"b": ask(z, {b, on[b]}), "a": ask(z, {a, on[a]}), "z": ask(z, {z})}
+    check("WT10 an earlier version left out of the package together with the challenge against it, one version back or "
+          "two, and a root left out, are missing by name: `absence` does not hold over a gap in the frame",
+          whole["holds"] and not any(x["holds"] for x in gone.values()) and gone["b"]["missing"] == sorted([b, on[b]])
+          and gone["a"]["missing"] == sorted([a, on[a]]) and gone["z"]["missing"] == [z], (whole, gone))
+    carried, cut = ask(old), ask(old, {said})
+    check("WT11 a record a migration carried is proved over with its map, so a whole package of it holds and one without "
+          "the challenge against it does not; a record the witness did not see is proved to have nothing against it "
+          "there, so a package that brings it holds",
+          carried["holds"] and carried["frame"] >= 2 and cut["missing"] == [said] and not cut["holds"]
+          and whole["holds"] and late in SN.prove(rp, s, [z])["said"]["proofs"], (carried, cut, whole))
+
+
 def pins_reader_cases():
     """Every reader of a store with no checkout beside it holds to tests/vectors/pins-not-checked.json (docs/V3.md §10):
     `warrant assess --store`, `warrant status --store`, the agent's handoff inspect and `warrant verify` read the pinned
@@ -2002,6 +2043,7 @@ def main():
         signature_cases()
         merkle_cases()
         witness_cases()
+        witness_frame_cases()
         anchor_cases()
         public_anchor_cases()
         public_anchor_history_cases()

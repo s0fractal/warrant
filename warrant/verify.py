@@ -427,6 +427,20 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     root_of = {v: L for L, lin in rep["lineages"].items() for v in lin["versions"]}
     ids = G.frame(rep, sorted({root_of.get(i, i) for i in roots}))
     ids = sorted(set(ids) | {i for i in roots if i in snap.lines})
+    # What the frame leads to and the package does not hold. A version's own earlier version is of the same store, and a
+    # root is what was asked: either one left out takes what stands against it out of the frame unseen, so it is missing.
+    # Another record a member names may lie in another store: it is read when the witness proves it, and else it is the
+    # answer's completeness that names it.
+    admitted = {n[0] for n in rep["graph"]["nodes"]}
+    inside, back = set(ids), {a: b for a, rel, b in rep["graph"]["edges"] if rel == "lineage"}
+    for i in ids:                                 # a broken lineage is no lineage of the report: its versions are walked here
+        while i in back and back[i] in admitted and back[i] not in inside:
+            i = back[i]
+            inside.add(i)
+    led = {(rel, b) for a, rel, b in rep["graph"]["edges"] if a in inside and rel in G.WALK and b not in admitted}
+    out["missing"] = sorted({b for rel, b in led if rel == "lineage"} | {i for i in roots if i not in admitted})
+    proofs = doc["said"].get("proofs")
+    ids = sorted(inside | set(out["missing"]) | {b for _, b in led if isinstance(proofs, dict) and b in proofs})
     out["frame"] = len(ids)
     size = (b.get("size") or {}).get("index")
     # In the package is what its assessment admitted, not a line with that id: a line whose signature does not verify is
@@ -437,7 +451,6 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     # admit, is missing: its signature was not delivered, and a line signed again under another key is no less missing.
     # A line of an actor it binds no key to is uncounted: present, and a signature this receiver cannot check (a line
     # names its key by id, not the key).
-    admitted = {n[0] for n in rep["graph"]["nodes"]}
     def own_key(x):
         envs = snap.lines.get(x, [])
         return bool(envs) and envs[0]["record"]["actor"] not in trust.get("keys", {}) and not R.named_key(envs[0]["record"])
@@ -454,8 +467,8 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     out["missing"], out["uncounted"] = sorted(set(out["missing"])), sorted(set(out["uncounted"]))
     out["holds"] = not out["unproved"] and not out["missing"]
     if not out["holds"]:
-        out["why"] = (f"{len(out['missing'])} record(s) the witnessed store holds against the frame are not in the "
-                      f"package" if out["missing"] else f"{len(out['unproved'])} id(s) of the frame have no proof against {b['index'][:12]}")
+        out["why"] = (f"{len(out['missing'])} record(s) of the frame, or that the witnessed store holds against it, are not in "
+                      f"the package" if out["missing"] else f"{len(out['unproved'])} id(s) of the frame have no proof against {b['index'][:12]}")
     return out
 
 
