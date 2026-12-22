@@ -1,0 +1,36 @@
+{
+ "source": "docs/V3.md §10",
+ "words": "**Reliance** on a lineage is `ELIGIBLE` iff it is not forked, its effective version exists and no counted challenge stands against it; `CHALLENGED`, `PENDING` (nothing effective yet), `FORK` otherwise.",
+ "name": "reliance",
+ "params": [
+  "forked",
+  "effective",
+  "challenged"
+ ],
+ "coding": "The lineage has versions 1, 2 and 3. forked: 1 when the lineage is forked. effective: the number of its effective version, 0 when there is none. challenged: the number of the version a counted challenge stands against, 0 when no challenge stands. Return 1 for ELIGIBLE, 2 for CHALLENGED, 3 for PENDING, 4 for FORK.",
+ "tests": [
+  "reliance(0, 2, 0) == 1",
+  "reliance(0, 2, 2) == 2",
+  "reliance(0, 0, 0) == 3"
+ ],
+ "reference": "def reliance(forked, effective, challenged):\n    if forked == 1:\n        return 4\n    if effective == 0:\n        return 3\n    return 2 if challenged == effective else 1\n",
+ "grid": [
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1,
+   2,
+   3
+  ],
+  [
+   0,
+   1,
+   2,
+   3
+  ]
+ ],
+ "expected": "\"Against it\" read as against the lineage, so that a challenge of a later version still waiting lowers it; CHALLENGED before PENDING when nothing is effective. The words do not decide either; the engine does."
+}

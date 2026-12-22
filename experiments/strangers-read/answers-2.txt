@@ -1,0 +1,282 @@
+[
+ {
+  "question": "89b1f66160aeb720174f807005ebd3447ff3dccd7456526a8f0855c9915208f6",
+  "model": "gemma4:26b-a4b-it-q4_K_M",
+  "text": "```python\ndef stands(x, effective):\n    if x == 0:\n        return 1\n    if effective == 0:\n        return 1\n    if effective <= x:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "9c881edb54ef52b44f79ee14bd11327a2ffc97a83d47fbda305d83e751206377",
+  "model": "gemma4:26b-a4b-it-q4_K_M",
+  "text": "```python\ndef met(quorum, matching, own, again, other):\n    count = matching + other\n    if own == 1:\n        count -= 1\n    return 1 if count >= quorum else 0\n```"
+ },
+ {
+  "question": "5f22f99cbaab34ff92cd4df4aa706016ab32e70af5ebb26805f1a81259a77546",
+  "model": "gemma4:26b-a4b-it-q4_K_M",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    if minimal > 0:\n        if quorum < minimal:\n            return 1\n        if roles_extra > 0:\n            return 1\n        if roles_left > 0:\n            return 1\n        if match_differs > 0:\n            return 1\n        if requires_missing > 0:\n            return 1\n    return 0\n```"
+ },
+ {
+  "question": "d4a13b0e6ba04a4e6d8bed09abd802d87acfaa658b4c46c6b2889494d05b3f87",
+  "model": "gemma4:26b-a4b-it-q4_K_M",
+  "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    if k == 0:\n        k = 1\n    total_authors = filer_role + accepting + again\n    return 1 if total_authors >= k else 0\n```"
+ },
+ {
+  "question": "6c2383eeac1228c5d12636dae9d0fab82a4794ac0fd58f1b2ffe9099e07172d2",
+  "model": "gemma4:26b-a4b-it-q4_K_M",
+  "text": "```python\ndef reliance(forked, effective, challenged):\n    if forked:\n        return 4\n    if effective == 0:\n        return 3\n    if challenged != 0 and challenged != effective:\n        return 2\n    return 1\n```"
+ },
+ {
+  "question": "87e375e077f95207fce464d5926b569f7078831ad5cb593160d2ddac59a3f188",
+  "model": "gemma4:26b-a4b-it-q4_K_M",
+  "text": "```python\ndef relied(quorum, no_files, same, moved, differ):\n    count = no_files + same + moved\n    return 1 if count >= quorum else 0\n```"
+ },
+ {
+  "question": "7d9f653bd40b3689a43e19067de0368af97caeb9712543820ca8101141a5a196",
+  "model": "gemma4:26b-a4b-it-q4_K_M",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    if families >= 1 and families < needed and refused == 0 and hours >= solo:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "89b1f66160aeb720174f807005ebd3447ff3dccd7456526a8f0855c9915208f6",
+  "model": "qwen3-vl:8b",
+  "text": "```\ndef stands(x, effective):\n    if x == 0:\n        return 1\n    return 1 if effective <= x else 0\n```"
+ },
+ {
+  "question": "9c881edb54ef52b44f79ee14bd11327a2ffc97a83d47fbda305d83e751206377",
+  "model": "qwen3-vl:8b",
+  "text": ""
+ },
+ {
+  "question": "5f22f99cbaab34ff92cd4df4aa706016ab32e70af5ebb26805f1a81259a77546",
+  "model": "qwen3-vl:8b",
+  "text": ""
+ },
+ {
+  "question": "d4a13b0e6ba04a4e6d8bed09abd802d87acfaa658b4c46c6b2889494d05b3f87",
+  "model": "qwen3-vl:8b",
+  "text": ""
+ },
+ {
+  "question": "6c2383eeac1228c5d12636dae9d0fab82a4794ac0fd58f1b2ffe9099e07172d2",
+  "model": "qwen3-vl:8b",
+  "text": "```\ndef reliance(forked, effective, challenged):\n    if forked == 1:\n        return 4\n    elif effective == 0:\n        return 3\n    elif challenged == effective:\n        return 2\n    else:\n        return 1\n```"
+ },
+ {
+  "question": "87e375e077f95207fce464d5926b569f7078831ad5cb593160d2ddac59a3f188",
+  "model": "qwen3-vl:8b",
+  "text": ""
+ },
+ {
+  "question": "7d9f653bd40b3689a43e19067de0368af97caeb9712543820ca8101141a5a196",
+  "model": "qwen3-vl:8b",
+  "text": "```\ndef merges(families, needed, refused, hours, solo):\n    return 1 if families >= 1 and families < needed and refused == 0 and hours >= solo else 0\n```"
+ },
+ {
+  "question": "89b1f66160aeb720174f807005ebd3447ff3dccd7456526a8f0855c9915208f6",
+  "model": "qwen3.6:35b-coding",
+  "text": "```python\ndef stands(x, effective):\n    if x == 0:\n        return 1\n    if effective == 0:\n        return 1\n    if effective > x:\n        return 0\n    return 1\n```"
+ },
+ {
+  "question": "9c881edb54ef52b44f79ee14bd11327a2ffc97a83d47fbda305d83e751206377",
+  "model": "qwen3.6:35b-coding",
+  "text": "```python\ndef met(quorum, matching, own, again, other):\n    return 1 if matching + again >= quorum else 0\n```"
+ },
+ {
+  "question": "5f22f99cbaab34ff92cd4df4aa706016ab32e70af5ebb26805f1a81259a77546",
+  "model": "qwen3.6:35b-coding",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if roles_left > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "d4a13b0e6ba04a4e6d8bed09abd802d87acfaa658b4c46c6b2889494d05b3f87",
+  "model": "qwen3.6:35b-coding",
+  "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    if k == 0:\n        k = 1\n    count = 0\n    if filer_role:\n        count += 1\n    count += accepting\n    if again:\n        if not filer_role:\n            count += 1\n    return 1 if count >= k else 0\n```"
+ },
+ {
+  "question": "6c2383eeac1228c5d12636dae9d0fab82a4794ac0fd58f1b2ffe9099e07172d2",
+  "model": "qwen3.6:35b-coding",
+  "text": "```python\ndef reliance(forked, effective, challenged):\n    if forked:\n        return 4\n    if effective == 0:\n        return 3\n    if challenged == effective:\n        return 2\n    return 1\n```"
+ },
+ {
+  "question": "87e375e077f95207fce464d5926b569f7078831ad5cb593160d2ddac59a3f188",
+  "model": "qwen3.6:35b-coding",
+  "text": "```python\ndef relied(quorum, no_files, same, moved, differ):\n    count = no_files + same + moved\n    return 1 if count >= quorum else 0\n```"
+ },
+ {
+  "question": "7d9f653bd40b3689a43e19067de0368af97caeb9712543820ca8101141a5a196",
+  "model": "qwen3.6:35b-coding",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    if families < 1:\n        return 0\n    if families >= needed:\n        return 0\n    if refused != 0:\n        return 0\n    if hours >= solo:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "89b1f66160aeb720174f807005ebd3447ff3dccd7456526a8f0855c9915208f6",
+  "model": "gemma4:31b-mlx",
+  "text": "```python\ndef stands(x, effective):\n    if x == 0:\n        return 1\n    if effective > x:\n        return 0\n    return 1\n```"
+ },
+ {
+  "question": "9c881edb54ef52b44f79ee14bd11327a2ffc97a83d47fbda305d83e751206377",
+  "model": "gemma4:31b-mlx",
+  "text": "```python\ndef met(quorum, matching, own, again, other):\n    return 1 if (matching - own) >= quorum else 0\n```"
+ },
+ {
+  "question": "5f22f99cbaab34ff92cd4df4aa706016ab32e70af5ebb26805f1a81259a77546",
+  "model": "gemma4:31b-mlx",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if roles_left > 0 and minimal > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    if roles_extra > 0 and minimal == 0:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "d4a13b0e6ba04a4e6d8bed09abd802d87acfaa658b4c46c6b2889494d05b3f87",
+  "model": "gemma4:31b-mlx",
+  "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    quorum = k if k > 0 else 1\n    count = filer_role + accepting\n    return 1 if count >= quorum else 0\n```"
+ },
+ {
+  "question": "6c2383eeac1228c5d12636dae9d0fab82a4794ac0fd58f1b2ffe9099e07172d2",
+  "model": "gemma4:31b-mlx",
+  "text": "```python\ndef reliance(forked, effective, challenged):\n    if forked:\n        return 4\n    if effective == 0:\n        return 3\n    if challenged == effective:\n        return 2\n    return 1\n```"
+ },
+ {
+  "question": "87e375e077f95207fce464d5926b569f7078831ad5cb593160d2ddac59a3f188",
+  "model": "gemma4:31b-mlx",
+  "text": "```python\ndef relied(quorum, no_files, same, moved, differ):\n    count = no_files + same + moved\n    if count >= quorum:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "7d9f653bd40b3689a43e19067de0368af97caeb9712543820ca8101141a5a196",
+  "model": "gemma4:31b-mlx",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    if families >= 1 and families < needed and refused == 0 and hours >= solo:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "89b1f66160aeb720174f807005ebd3447ff3dccd7456526a8f0855c9915208f6",
+  "model": "qwen3.8:27b-mlx",
+  "text": "```python\ndef stands(x, effective):\n    if x == 0:\n        return 1\n    if effective == 0:\n        return 1\n    if effective > x:\n        return 0\n    return 1\n```"
+ },
+ {
+  "question": "9c881edb54ef52b44f79ee14bd11327a2ffc97a83d47fbda305d83e751206377",
+  "model": "qwen3.8:27b-mlx",
+  "text": "```python\ndef met(quorum, matching, own, again, other):\n    # The rule requires at least `quorum` distinct actors OTHER than the version's actor\n    # who hold a role in `roles` and filed an authentic `attest` matching the version.\n    \n    # `matching` is the total number of distinct actors who hold the role and filed a matching attest.\n    # `own` is 1 if the version's actor is among these `matching` actors, else 0.\n    # The version's actor is excluded from the count.\n    # So, the number of valid distinct actors (other than the version's actor) is:\n    valid_actors = matching - own\n    \n    # `again` and `other` are distractors or irrelevant to the distinct count of valid actors:\n    # - `again`: more attests by the same actors don't increase the distinct count.\n    # - `other`: actors without the role don't count.\n    \n    # The condition holds if valid_actors >= quorum\n    return 1 if valid_actors >= quorum else 0\n```"
+ },
+ {
+  "question": "5f22f99cbaab34ff92cd4df4aa706016ab32e70af5ebb26805f1a81259a77546",
+  "model": "qwen3.8:27b-mlx",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    # A version is INVALID if its guard is weaker than the schema's minimal guard.\n    # Weaker conditions:\n    # 1. Smaller quorum (quorum < minimal)\n    # 2. A role the minimal guard does not name (roles_extra > 0)\n    # 3. A `match` member missing or different (match_differs > 0)\n    # 4. A `requires` missing (requires_missing > 0)\n    #\n    # Note: \"Roles are compared only when the minimal quorum is above 0.\"\n    # This implies that if minimal == 0, we do not check roles_extra or roles_left.\n    # However, the rule says \"a role the minimal guard does not name\" makes it weaker.\n    # If minimal is 0, the minimal guard names no roles. If the version names any role,\n    # that role is not in the minimal guard. But does a quorum of 0 allow any roles?\n    # Typically, a quorum of 0 means no actors are needed. Adding roles might be\n    # interpreted as \"asking for more\" or \"weaker\"?\n    # The rule says: \"A guard that asks for more is not weaker: ... fewer of the minimal\n    # guard's roles, since then fewer actors may meet it.\"\n    # Wait, \"fewer of the minimal guard's roles\" means the version omits roles required\n    # by the minimal guard. This is `roles_left`.\n    # The rule lists \"a role the minimal guard does not name\" as a condition for being\n    # weaker. This corresponds to `roles_extra`.\n    #\n    # Let's re-read carefully:\n    # \"A version whose guard is weaker ... (smaller quorum, a role the minimal guard does\n    # not name, a `match` member of it missing or different, a `requires` of it missing)\n    # is `INVALID`.\"\n    #\n    # So, INVALID if:\n    # - quorum < minimal\n    # - roles_extra > 0 (version names a role not in minimal)\n    # - match_differs > 0\n    # - requires_missing > 0\n    #\n    # What about `roles_left`?\n    # The rule says: \"A guard that asks for more is not weaker: ... fewer of the minimal\n    # guard's roles, since then fewer actors may meet it.\"\n    # This phrasing is tricky. \"Fewer of the minimal guard's roles\" means the version\n    # omits some roles that the minimal guard requires. If the minimal guard requires\n    # role A and B, and the version only requires A, the version is \"weaker\" because\n    # it's easier to satisfy? Or is it \"asking for more\"?\n    # Actually, if the minimal guard requires {A, B}, and the version requires {A}, the\n    # version is weaker because it accepts more actors (anyone with A, not just A and B).\n    # So `roles_left` > 0 should also make it INVALID.\n    #\n    # But the rule explicitly lists the conditions for INVALID:\n    # 1. smaller quorum\n    # 2. a role the minimal guard does not name (roles_extra > 0)\n    # 3. a `match` member missing/different (match_differs > 0)\n    # 4. a `requires` missing (requires_missing > 0)\n    #\n    # It does NOT explicitly list \"omitting a role from the minimal guard\" (roles_left > 0)\n    # in the list of things that make it INVALID. Instead, it says \"A guard that asks for\n    # more is not weaker: ... fewer of the minimal guard's roles...\".\n    # This suggests that omitting roles (roles_left > 0) is considered \"asking for more\"\n    # or at least NOT weaker? That seems counter-intuitive.\n    #\n    # Let's re-read: \"A guard that asks for more is not weaker: a larger quorum, more\n    # members, or fewer of the minimal guard's roles, since then fewer actors may meet it.\"\n    # \"Fewer of the minimal guard's roles\" means the version has fewer roles than the\n    # minimal guard. If the minimal guard has roles {A, B} and the version has {A}, the\n    # version has \"fewer of the minimal guard's roles\". The rule says this is \"asking for\n    # more\" and \"not weaker\". Why"
+ },
+ {
+  "question": "d4a13b0e6ba04a4e6d8bed09abd802d87acfaa658b4c46c6b2889494d05b3f87",
+  "model": "qwen3.8:27b-mlx",
+  "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    # k is 0 when absent, meaning the default quorum is 1\n    if k == 0:\n        k = 1\n    \n    # Count distinct actors holding the role 'schema/author' who stand behind the record\n    # 1. The filer, if they hold the role (filer_role == 1)\n    # 2. Other actors holding the role who attest accept (accepting)\n    # 3. The filer also attests accept (again). The rule says \"Each is counted once, the filer too when it also attests.\"\n    #    This implies that if the filer holds the role, they are counted once regardless of whether they attest or not,\n    #    as long as they \"stand behind it\". The rule says \"its filer, if the filer holds the role, and every other actor...\".\n    #    So the filer counts if they hold the role. The \"again\" parameter indicates if the filer *also* attests.\n    #    Does the filer need to attest to count? The text says \"stand behind it: its filer, if the filer holds the role...\".\n    #    It lists the filer as a basis for standing behind it if they hold the role. It doesn't explicitly say the filer must attest.\n    #    However, \"stand behind it\" is defined by the colon. The list is:\n    #    1. its filer, if the filer holds the role\n    #    2. every other actor that holds it and attests the record with \"verdict\": \"accept\"\n    #    So the filer counts if they hold the role. The \"again\" parameter might be a distractor or relevant if the filer's attestation is required for *their* count, but the text separates the filer condition from the attestation condition for \"other actors\".\n    #    Let's re-read carefully: \"counts only when at least k distinct actors ... stand behind it: its filer, if the filer holds the role, and every other actor that holds it and attests...\"\n    #    This structure suggests:\n    #    - Filer counts if filer_role is true.\n    #    - Other actors count if they hold role and attest accept.\n    #    - \"Each is counted once, the filer too when it also attests.\" This clarifies that if the filer is in the \"other actors\" set (which they aren't, they are the filer), or if the filer's attestation would double count them, it's counted once. Since the filer is distinct from \"other actors\", this clause likely ensures we don't count the filer twice if they are also in the accepting list (which they shouldn't be, as \"other\" implies distinct from filer).\n    #    So, total distinct actors = (1 if filer_role else 0) + accepting.\n    #    The \"again\" parameter: \"1 when the filer attests accept too\". If the filer holds the role, do they need to attest to count? The text says \"its filer, if the filer holds the role\". It does not say \"and attests\". So the filer counts just by holding the role.\n    #    However, if the filer does NOT hold the role, they don't count.\n    #    What about \"without_role\"? Actors who do not hold the role do not count.\n    \n    total = 0\n    if filer_role:\n        total += 1\n    total += accepting\n    \n    return 1 if total >= k else 0\n```"
+ },
+ {
+  "question": "6c2383eeac1228c5d12636dae9d0fab82a4794ac0fd58f1b2ffe9099e07172d2",
+  "model": "qwen3.8:27b-mlx",
+  "text": "```python\ndef reliance(forked, effective, challenged):\n    if forked:\n        return 4\n    if effective == 0:\n        return 3\n    if challenged == effective:\n        return 2\n    return 1\n```"
+ },
+ {
+  "question": "87e375e077f95207fce464d5926b569f7078831ad5cb593160d2ddac59a3f188",
+  "model": "qwen3.8:27b-mlx",
+  "text": "```python\ndef relied(quorum, no_files, same, moved, differ):\n    return 1 if (no_files + same + moved) >= quorum else 0\n```"
+ },
+ {
+  "question": "7d9f653bd40b3689a43e19067de0368af97caeb9712543820ca8101141a5a196",
+  "model": "qwen3.8:27b-mlx",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    return 1 if (families >= 1 and families < needed and refused == 0 and hours >= solo) else 0\n```"
+ },
+ {
+  "question": "89b1f66160aeb720174f807005ebd3447ff3dccd7456526a8f0855c9915208f6",
+  "model": "gemma3:27b",
+  "text": "```python\ndef stands(x, effective):\n    if x == 0:\n        return 1\n    if effective > x:\n        return 0\n    else:\n        return 1\n```"
+ },
+ {
+  "question": "9c881edb54ef52b44f79ee14bd11327a2ffc97a83d47fbda305d83e751206377",
+  "model": "gemma3:27b",
+  "text": "```python\ndef met(quorum, matching, own, again, other):\n    if matching >= quorum and own == 0:\n        return 1\n    elif matching >= quorum and own == 1 and matching - 1 >= quorum:\n        return 1\n    else:\n        return 0\n```"
+ },
+ {
+  "question": "5f22f99cbaab34ff92cd4df4aa706016ab32e70af5ebb26805f1a81259a77546",
+  "model": "gemma3:27b",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    if minimal > 0 and quorum < minimal:\n        return 1\n    if roles_extra > 0:\n        return 1\n    if roles_left > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "d4a13b0e6ba04a4e6d8bed09abd802d87acfaa658b4c46c6b2889494d05b3f87",
+  "model": "gemma3:27b",
+  "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    count = 0\n    if filer_role:\n        if again:\n            count += 1\n    count += accepting\n    if count >= k:\n        return 1\n    else:\n        return 0\n```"
+ },
+ {
+  "question": "6c2383eeac1228c5d12636dae9d0fab82a4794ac0fd58f1b2ffe9099e07172d2",
+  "model": "gemma3:27b",
+  "text": "```python\ndef reliance(forked, effective, challenged):\n    if forked == 1:\n        return 4\n    if effective == 0:\n        return 3\n    if challenged != 0 and challenged == effective:\n        return 2\n    return 1\n```"
+ },
+ {
+  "question": "87e375e077f95207fce464d5926b569f7078831ad5cb593160d2ddac59a3f188",
+  "model": "gemma3:27b",
+  "text": "```python\ndef relied(quorum, no_files, same, moved, differ):\n    count = no_files + same + moved\n    if quorum <= count:\n        return 1\n    else:\n        return 0\n```"
+ },
+ {
+  "question": "7d9f653bd40b3689a43e19067de0368af97caeb9712543820ca8101141a5a196",
+  "model": "gemma3:27b",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    if families >= 1 and families < needed and refused == 0 and hours >= solo:\n        return 1\n    else:\n        return 0\n```"
+ },
+ {
+  "question": "89b1f66160aeb720174f807005ebd3447ff3dccd7456526a8f0855c9915208f6",
+  "model": "deepseek-coder-v2:16b",
+  "text": "```\ndef stands(x, effective):\n    if x == 0 or effective == 0:\n        return 0\n    return 1 if x <= effective else 0\n```"
+ },
+ {
+  "question": "9c881edb54ef52b44f79ee14bd11327a2ffc97a83d47fbda305d83e751206377",
+  "model": "deepseek-coder-v2:16b",
+  "text": "```\ndef met(quorum, matching, own, again, other):\n    if own == 1:\n        matching -= 1\n    return 1 if matching + other >= quorum else 0\n```"
+ },
+ {
+  "question": "5f22f99cbaab34ff92cd4df4aa706016ab32e70af5ebb26805f1a81259a77546",
+  "model": "deepseek-coder-v2:16b",
+  "text": "```\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if roles_extra > 0 or roles_left < 0 or match_differs > 0 or requires_missing > 0:\n        return 0\n    return 1\n```"
+ },
+ {
+  "question": "d4a13b0e6ba04a4e6d8bed09abd802d87acfaa658b4c46c6b2889494d05b3f87",
+  "model": "deepseek-coder-v2:16b",
+  "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    if filer_role and again:\n        return 1 if accepting + 1 >= k else 0\n    elif filer_role:\n        return 1 if accepting >= k else 0\n    elif again:\n        return 1 if accepting + 1 >= k else 0\n    else:\n        return 1 if accepting >= k else 0\n```"
+ },
+ {
+  "question": "6c2383eeac1228c5d12636dae9d0fab82a4794ac0fd58f1b2ffe9099e07172d2",
+  "model": "deepseek-coder-v2:16b",
+  "text": "```\ndef reliance(forked, effective, challenged):\n    if forked == 1:\n        return 4\n    elif effective == 0:\n        return 3\n    elif challenged == 0:\n        return 1\n    else:\n        return 2\n```"
+ },
+ {
+  "question": "87e375e077f95207fce464d5926b569f7078831ad5cb593160d2ddac59a3f188",
+  "model": "deepseek-coder-v2:16b",
+  "text": "```\ndef relied(quorum, no_files, same, moved, differ):\n    if no_files + same + moved + differ >= quorum:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "7d9f653bd40b3689a43e19067de0368af97caeb9712543820ca8101141a5a196",
+  "model": "deepseek-coder-v2:16b",
+  "text": "```\ndef merges(families, needed, refused, hours, solo):\n    return int(families == 1 and needed >= 1 and needed < needed and hours >= solo and refused == 0)\n```"
+ },
+ {
+  "question": "89b1f66160aeb720174f807005ebd3447ff3dccd7456526a8f0855c9915208f6",
+  "model": "qwen3-coder:30b",
+  "text": "```python\ndef stands(x, effective):\n    if x == 0:\n        return 0\n    if effective == 0:\n        return 1\n    return 1 if x < effective else 0\n```\n```"
+ },
+ {
+  "question": "9c881edb54ef52b44f79ee14bd11327a2ffc97a83d47fbda305d83e751206377",
+  "model": "qwen3-coder:30b",
+  "text": "```python\ndef met(quorum, matching, own, again, other):\n    total_matching = matching + own\n    if total_matching >= quorum and again == 0 and other == 0:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "5f22f99cbaab34ff92cd4df4aa706016ab32e70af5ebb26805f1a81259a77546",
+  "model": "qwen3-coder:30b",
+  "text": "```python\ndef invalid(quorum, minimal, roles_extra, roles_left, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if roles_extra > 0:\n        return 1\n    if roles_left > 0 and minimal > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "d4a13b0e6ba04a4e6d8bed09abd802d87acfaa658b4c46c6b2889494d05b3f87",
+  "model": "qwen3-coder:30b",
+  "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    total = filer_role + accepting + again\n    return 1 if total >= k else 0\n```\n```"
+ },
+ {
+  "question": "6c2383eeac1228c5d12636dae9d0fab82a4794ac0fd58f1b2ffe9099e07172d2",
+  "model": "qwen3-coder:30b",
+  "text": "```python\ndef reliance(forked, effective, challenged):\n    if forked:\n        return 4\n    elif effective == 0:\n        return 3\n    elif challenged == effective:\n        return 2\n    else:\n        return 1\n```"
+ },
+ {
+  "question": "87e375e077f95207fce464d5926b569f7078831ad5cb593160d2ddac59a3f188",
+  "model": "qwen3-coder:30b",
+  "text": "```python\ndef relied(quorum, no_files, same, moved, differ):\n    total = no_files + same + moved\n    if total < quorum:\n        return 0\n    if differ > 0:\n        return 0\n    return 1\n```"
+ },
+ {
+  "question": "7d9f653bd40b3689a43e19067de0368af97caeb9712543820ca8101141a5a196",
+  "model": "qwen3-coder:30b",
+  "text": "```python\ndef merges(families, needed, refused, hours, solo):\n    if families >= needed and refused == 0 and hours >= solo:\n        return 1\n    return 0\n```"
+ }
+]

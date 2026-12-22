@@ -1097,6 +1097,12 @@ MUTANTS = [
     ("G87", "warrant/gate.py", '    return [m for ln in msg.splitlines() if (m := BRAKE.fullmatch(ln)) and S.hex64(m[3])]', '    return [m for ln in msg.splitlines() if (m := BRAKE.fullmatch(ln))]', GATE, ["E76"]),
     ("G88", "warrant/gate.py", '                if (r.get("user") or {}).get("login") == login and t is not None and t >= since:', '                if t is not None and t >= since:', GATE, ["E77"]),
     ("G89", "warrant/gate.py", 'if (c.get("user") or {}).get("login") == f"{ACTIONS_APP}[bot]" and any(m in (c.get("body") or "") for m in MARKS)]', 'if True]', GATE, ["E77"]),
+    # Which version a challenge lowers, and what comes first when several words of §10 hold.
+    ("RL1", "warrant/engine.py", 'return "CHALLENGED" if standing.get(eff) else "ELIGIBLE"', 'return "CHALLENGED" if any(standing.get(v) for v in lin["path"]) else "ELIGIBLE"', CORE, ["C5"]),
+    ("RL2", "warrant/engine.py", '    if eff is None:\n        return "PENDING"\n', '    if eff is None:\n        return "CHALLENGED" if any(standing.get(v) for v in lin["path"]) else "PENDING"\n', CORE, ["C7"]),
+    ("RL3", "warrant/engine.py", 'not set(g["roles"]) <= set(need["roles"]))', 'set(g["roles"]) != set(need["roles"]))', CORE, ["L16"]),
+    ("RL4", "warrant/engine.py", "return sorted(a for a in out if self.holds(a, SCHEMA_AUTHOR))", "return sorted(a for a in out if self.holds(a, SCHEMA_AUTHOR)) + [a for a in [self.recs[i]['actor']] if any(self.recs[x]['actor'] == a for x in self.attests.get(i, []))]", CORE, ["S6"]),
+    ("RL5", "warrant/gate.py", "return bool(families and not blocking and solo_left is not None", "return bool(not blocking and solo_left is not None", GATE, ["E56b"]),
     ("G90", "warrant/gate.py", '        if any(mark in (i.get("body") or "") for page in gh.api("issues?state=all&per_page=100", pages=True) for i in page', '        if any(False for page in gh.api("issues?state=all&per_page=100", pages=True) for i in page', GATE, ["E78"]),
     ("G91", "warrant/gate.py", '    if PRESENCE not in b.gate or until is None or until > now:', '    if PRESENCE not in b.gate or until is None:', GATE, ["E78"]),
     ("G93", "warrant/gate.py", '    ids = ids if n is None else ids[:n]', '    ids = ids[:300]', GATE, ["E80"]),

@@ -1,0 +1,46 @@
+{
+ "source": "docs/V3.md §15",
+ "words": "With `--checkout`, a root MUST read `STALE` and not be relied on unless its guard's quorum is still met by the actors whose acceptance names no files or names files that are all the same bytes in the tree of that checkout's HEAD; a file moved with its bytes unchanged is the same bytes.",
+ "name": "relied",
+ "params": [
+  "quorum",
+  "no_files",
+  "same",
+  "moved",
+  "differ"
+ ],
+ "coding": "quorum: the quorum of the root's guard. Of the actors who accepted it: no_files, whose acceptance names no files; same, whose files are all the same bytes at the same places; moved, whose files are all the same bytes and one of them has moved; differ, with one file of other bytes. Return 1 when the root may be relied on by this rule and 0 when it reads STALE.",
+ "tests": [
+  "relied(1, 0, 1, 0, 0) == 1",
+  "relied(1, 0, 0, 0, 1) == 0"
+ ],
+ "reference": "def relied(quorum, no_files, same, moved, differ):\n    return 1 if no_files + same + moved >= quorum else 0\n",
+ "grid": [
+  [
+   1,
+   2,
+   3
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ]
+ ],
+ "expected": "One differing file making the root stale whatever the others accepted."
+}
