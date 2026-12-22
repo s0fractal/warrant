@@ -6,10 +6,6 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
-The release check (`python -m warrant.differential --release`) no longer waits without end for a reviewer who is away: a pre-release is
-admitted once its closed duty has stood a day on the base branch with no challenge, and the verdict says it was silence. A stable
-release still waits for the acceptance.
-
 ## 3.0.0a14 — witnesses in any language, and one reading for one write
 
 Read first. Upgrade if your witnesses are not Python: their claims could not be accepted before. If a claim is accepted by a declared
@@ -23,9 +19,10 @@ actor. The engine's rules are unchanged; on this repository's own store it and 3
   compare one named by imports; an older reader calls it `UNKNOWN`, so its claim reads `STALE` there. Tried on s0fractal/myc's 66
   claims, whose witnesses are Deno tests: all hold.
 - **A source is read once in a call.** A source a `store@1` names by its identity was read, and its signatures checked, once to see
-  whose store it is and again for its records, and once more after a write. A line that is no record is decoded once, whatever is wrong
-  with it, and a source refused for a blob not named by its hash is read once. The same bytes under the same rules are assessed once
-  in a call: with a `store@1` source, the store was assessed before the write and again under the writers' lock.
+  whose store it is and again for its records, and once more after a write. A line that is no record is decoded once, and a source refused
+  for a blob not named by its hash is read once. With a `store@1` source, the store was assessed before the write and again under the
+  writers' lock: a call now keeps the assessment, also when the source added nothing. This is about time, not answers, and it is what
+  the tests count (tests/agent_test.py RD1 to RD13) in `prepare`, `commit` and `act`, not a promise for every store.
 - **`rechain` tells `true` from `1`.** A record was refused as filed already when one filed since differed from it only where Python
   finds the values equal; the canonical bytes are compared now.
 - **An author may stand by a challenged version and say why.** An attest {verdict: "stand", answers: the challenge, reason} by the
@@ -35,9 +32,10 @@ actor. The engine's rules are unchanged; on this repository's own store it and 3
   before another session of the same actor filed is signed on the present head, not refused with `CHAIN_MOVED`; the answer names
   its new `prev` and `at`. It is refused still when it names what its signer had seen, was filed already, or would fork its lineage.
 - **An agent's write reads the store's lines once.** `prepare`, `commit` and `act` parsed every record and checked every signature
-  up to seven times for one new record. Each line is now parsed once and each signature checked once per call; the store is still
+  up to seven times for one new record. Each line is now parsed once and its signature checked once per call; the store is still
   read again under the writers' lock, and assessed again there when its bytes moved. One prepare and commit over 3747 records:
-  2.24 s before, 0.9 s now; eight agents at once: 1.2 records a second before, 5.4 now (M4 Pro). Answers and bytes are the same.
+  2.24 s before, 0.9 s now (without the store's sources; with them 1.5 to 1.6 s); eight agents at once: 1.2 records a second before, 5.4 now (M4 Pro). Answers and bytes are the same.
+- **An act's preview assesses the store once, not three times:** 1.8 s before, 0.65 s now on a copy of this repository's store and its sources.
 - `warrant status` and every reader of a source start one git process for its blobs, not one for each: 5.3 s before, 2 s now here.
 - **`warrant review head` files no `joined` attests.** After a merge of the base that forked its writer's chain it filed them with the
   head, and the merge gate refused the pull request for it (`TAIL_RECORD_UNREVIEWED`): what is filed after the commit a head names may
@@ -47,6 +45,9 @@ actor. The engine's rules are unchanged; on this repository's own store it and 3
   oldest that fit, the next act the rest; the answer says how many are left (`loose`).
 - **`warrant-agent rely OWNER/NAME ID` reads that GitHub repository.** A cold agent typed `s0fractal/warrant` and was refused: the
   address had to begin with `github.com/` or `https://` (experiments/cold-claim).
+- The release check (`python -m warrant.differential --release`) no longer waits without end for a reviewer who is away: a pre-release is
+  admitted once its closed duty has stood a day on the base branch with no challenge, and the verdict says it was silence. A stable
+  release still waits for the acceptance.
 - README said that `pip install warrant-graph` finds nothing without `--pre`. It installs the newest pre-release, as there is no
   other release yet.
 

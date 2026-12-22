@@ -36,7 +36,7 @@ from warrant import keys as K3
 from warrant import records as R
 from warrant import repo as RP
 from warrant import roadmap as RM
-from warrant.store import LIMITS
+from warrant.store import LIMITS, Snapshot
 from warrant_agent import api
 from warrant_agent import cli as CLI
 from warrant_agent import errors as ER
@@ -622,6 +622,7 @@ def reading_cases():
     check("RD3 so does filing what an act previewed", "ok" in f and set(repo.store.lines()) - set(fl) == set()
           and max(fl.values(), default=0) == 1 and max(fs.values(), default=0) == 1, (err(a), str(a)[:200], str(f)[:200], max(fl.values(), default=0)))
     source_reading_cases(counted)
+    repeated_reading_cases()
     odd_line_cases(local, target)
     bad = b'{"extra":0}\n'
     with repo.store.file.open("ab") as out:
@@ -678,6 +679,42 @@ def odd_line_cases(cfg, target):
     st.file.write_bytes(b"".join(x for x in st.lines() if x.rstrip(b"\n") not in odd))
 
 
+def repeated_reading_cases():
+    """Two ways the same work came back under another name (Codex on WAR-6, cdb7c257b2ed): a second copy of a line that
+    differs only in the key its signature is labelled with, and a source all of whose records are the store's already."""
+    from warrant import keys as K, subscriptions as SUB
+    from world import git
+    got = {}
+    for what in ("a copy with another label", "a source that adds nothing"):
+        r = Repo(git_init=True)
+        target = r.entity("alice", "goal@1", {"key": "G1", "state": "open", "text": "local"})
+        env = r.store.snapshot().lines[target][0]
+        if what.startswith("a copy"):
+            r.store.add_lines([JCS.canon(dict(env, sig=dict(env["sig"], key="00" * 32))) + b"\n"])
+        else:
+            git(r.root, "branch", "side", r.commit("the source"))
+            r.attest("alice", r.put("bob", "schema", SUB.STORE_SCHEMA))
+            r.put("alice", "entity", {"state": "read", "where": ["refs/heads/side"], "name": "side", "actors": ["alice"]}, SUB.SCHEMA)
+        cfg, view, verify = cfg_of(r), E.View, K.verify
+
+        def call(op, r=r, **req):
+            sigs, views = [], []
+            with mock.patch.object(K, "verify", lambda *a: (sigs.append(a), verify(*a))[1]), \
+                    mock.patch.object(E, "View", lambda s, t, p, *a: (views.append((s.digest, JCS.canon([t, p]))), view(s, t, p, *a))[1]):
+                out = ok(api.call(cfg, op, dict(req, workspace="w")))
+            got[what, op, len(got)] = (bool(out), len(sigs) - len(set(sigs)), len(views) - len(set(views)))
+            return out
+        p = call("prepare", kind="attest", target=target, body={"verdict": "seen"})
+        call("commit", record=p.get("record"))
+        call("act", act="accept", records=call("act", act="accept", target=target).get("records"))
+        if what.startswith("a copy"):
+            rep = r.report()
+            got[what, "still two lines of one record"] = target in rep["duplicates"] and target in rep["versions"]
+    check("RD13 no signature is checked and no bytes are assessed twice in a call when a line stands beside its copy with another "
+          "key's label, or when a source holds only what the store has (Codex on cdb7c257b2ed)",
+          all(v in ((True, 0, 0), True) for v in got.values()) and len(got) == 9, got)
+
+
 def source_reading_cases(counted):
     """A source that a store@1 names by its identity is read once in a call: to see whose store it is, and for its records."""
     from collections import Counter
@@ -722,8 +759,12 @@ def source_reading_cases(counted):
     trust, profile = r.trust, r.profile
     v = snap.reading.view(snap, trust, profile)
     nobody = dict(trust, keys={k: [] for k in trust["keys"]})
-    check("RD12 an assessment kept is of those bytes under those rules: other rules are assessed on their own",
-          snap.reading.view(snap, trust, profile) is v and snap.reading.view(snap, nobody, profile).recs != v.recs)
+    part = Snapshot(snap.raw, snap.blobs, known=snap)              # the same bytes, of which one record is the store's own
+    part.own = {next(iter(snap.lines))}
+    check("RD12 an assessment kept is of those bytes under those rules: other rules are assessed on their own, and so are the same bytes "
+          "when others' records are among them",
+          snap.reading.view(snap, trust, profile) is v and snap.reading.view(snap, nobody, profile).recs != v.recs
+          and snap.reading.view(part, trust, profile).snap.own == part.own)
     check("RD7 a source named by its identity is read by one git process in a prepare and in a commit, each of its lines decoded once and "
           "each signature checked once, though the call asks both whose store it is and what it holds (Codex 586db0072543)",
           got == {"prepare": (True, True, 1, 1, 1, 1), "commit": (True, True, 1, 1, 1, 1)}, got)

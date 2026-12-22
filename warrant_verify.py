@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "cf88a25d40ee5ff920680e1911e0fe665d8b927451ff394f646e322f4b8235e4",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
     "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
-    "warrant/store.py": "ef4ae842a9e0fa495996e9a09a0e1c45372cba320731f23928a34a084ba04f6f",
+    "warrant/store.py": "aafb7c5600e46f5d66272ad724b6d0a40f20b37f410d4926d6da0e0f18a5e99d",
     "warrant/engine.py": "47a674e51382efa377540081866483069a07f30a8b41b8f27ffc34da155ed5c6",
     "warrant/verify.py": "d43d29070fa6fd37e2bf4b74fe59641b69293043868efbdbfb3ef03319b4c78c",
 }
@@ -1947,6 +1947,7 @@ from pathlib import Path
 from warrant import jcs as C
 from warrant import shapes as S
 
+from . import keys as K
 from . import records as R
 
 LIMITS = {"records": 200_000, "bytes": 256 << 20, "refs": 4096, "depth": 4096, "requires": 128}
@@ -2018,14 +2019,17 @@ class Reading:
     def verifies(self, i, sig, public):
         asked = (i, sig["key"], sig["ed25519"], public)
         if asked not in self.signatures:
-            self.signatures[asked] = R.verifies(i, sig, public)
+            # a line labelled with another key fails by its label, before the signature is computed a second time
+            self.signatures[asked] = S.hex64(public) and sig["key"] == K.key_id(public) and R.verifies(i, sig, public)
         return self.signatures[asked]
 
     def view(self, snap, trust, profile):
         """The assessment of `snap` under these rules (engine.View): the one this call made before when it assessed the
         same bytes under the same rules, whoever asks, and under the writers' lock too."""
         from . import engine as E
-        asked = snap.digest, snap.canonical, snap.own is None, C.canon([trust, profile])
+        # a source that added nothing leaves the store's own bytes, all its own: the reading taken before it
+        own = None if snap.own is None or snap.own >= set(snap.lines) else frozenset(snap.own)
+        asked = snap.digest, snap.canonical, own, C.canon([trust, profile])
         if asked not in self.views:
             self.views[asked] = E.View(snap, trust, profile)
         return self.views[asked]

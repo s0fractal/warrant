@@ -65,7 +65,7 @@ class Repo:
         if snap is None:
             snap, _ = SRC.with_sources(self.root, self.store.snapshot(), SRC.config_doc(self.root),
                                        trust=trust, profile=profile)
-        return E.View(snap, trust, profile)
+        return snap.reading.view(snap, trust, profile)          # one assessment, when the call made it before
 
     def report(self, snap=None):
         v = self.view(snap)

@@ -11,6 +11,7 @@ from pathlib import Path
 from warrant import jcs as C
 from warrant import shapes as S
 
+from . import keys as K
 from . import records as R
 
 LIMITS = {"records": 200_000, "bytes": 256 << 20, "refs": 4096, "depth": 4096, "requires": 128}
@@ -82,14 +83,17 @@ class Reading:
     def verifies(self, i, sig, public):
         asked = (i, sig["key"], sig["ed25519"], public)
         if asked not in self.signatures:
-            self.signatures[asked] = R.verifies(i, sig, public)
+            # a line labelled with another key fails by its label, before the signature is computed a second time
+            self.signatures[asked] = S.hex64(public) and sig["key"] == K.key_id(public) and R.verifies(i, sig, public)
         return self.signatures[asked]
 
     def view(self, snap, trust, profile):
         """The assessment of `snap` under these rules (engine.View): the one this call made before when it assessed the
         same bytes under the same rules, whoever asks, and under the writers' lock too."""
         from . import engine as E
-        asked = snap.digest, snap.canonical, snap.own is None, C.canon([trust, profile])
+        # a source that added nothing leaves the store's own bytes, all its own: the reading taken before it
+        own = None if snap.own is None or snap.own >= set(snap.lines) else frozenset(snap.own)
+        asked = snap.digest, snap.canonical, own, C.canon([trust, profile])
         if asked not in self.views:
             self.views[asked] = E.View(snap, trust, profile)
         return self.views[asked]

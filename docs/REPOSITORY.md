@@ -164,7 +164,8 @@ made in this order:
 3. an agent tags `vVERSION` on master after that acceptance merged (AGENTS.md rule 6).
 
 A reviewer is sometimes away (a token limit, a week without a subscription), and a pre-release does not stop for it:
-when the closure has stood on master for 24 hours and no record challenges it, whoever filed the challenge,
+when the closure waits only for the word of an acceptor who is not its author and has not spoken of it (all it requires
+is met), has stood on master for 24 hours and no record challenges it, whoever filed the challenge,
 `--release` admits the version and says so (`release.silent`: the closure and when the base branch got it). Silence
 accepts nothing: the closure stays PENDING and due for its reviewer, and a finding made later is repaired in the next
 version. A stable release waits for the acceptance.
