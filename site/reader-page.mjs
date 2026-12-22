@@ -97,6 +97,7 @@ function drawCard(f, versions) {
   const why = ([v, word]) => el("li", {}, v !== at && rootOf.has(v) ? link(v.slice(0, 12), { l: rootOf.get(v) }) : short(v), ` ${word}`);
   return [el("h3", {}, "Life cycle of version ", short(at)),
     el("dl", { class: "facts" },
+      c.lineage?.holds === false && c.lineage.effective ? fact("carries an action", `no: its state is ${c.lineage.state}, which its schema does not close`) : [],
       fact("provenance", `${c.reliance.provenance_tier}: ${tierWhy[c.reliance.provenance_tier] ?? ""}`),
       fact("grounded", g.grounded ? "yes: it and everything it rests on stand" : `no: ${g.failing_count} version(s) do not stand, of it and what it rests on`,
            g.failing.length ? el("ul", { class: "small" }, g.failing.map(why), g.failing_count > g.failing.length ? el("li", { text: `and ${g.failing_count - g.failing.length} more` }) : null) : null),
