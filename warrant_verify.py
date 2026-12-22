@@ -30,7 +30,7 @@ import types
 
 # Built by tools/build_verify.py from the files below, each byte for byte; edit those and build again.
 DIGESTS = {
-    "warrant/jcs.py": "8f0391a1e270302a75d3399fef257f3e808e176e904c1338277a5bde7a3f44fb",
+    "warrant/jcs.py": "2f0d8abc6a9f9e4282adda3907fe0966b36c1d6e13ea4bcaa0ac58dabf0cb6d6",
     "warrant/shapes.py": "290685204b8457314661d2055ab973115a4c1356f6e03ed8b5cae2ad6f0a4761",
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "2864fb67dfb255ce59df7805b99d0e8f7ea85bf5833a366606d1bcf72eb90fa3",
@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "cf88a25d40ee5ff920680e1911e0fe665d8b927451ff394f646e322f4b8235e4",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
     "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
-    "warrant/store.py": "3926b65792f657ef0c36c2d3e9ba07d780d02a7386b53ad78c9ed639ce000740",
+    "warrant/store.py": "ef4ae842a9e0fa495996e9a09a0e1c45372cba320731f23928a34a084ba04f6f",
     "warrant/engine.py": "47a674e51382efa377540081866483069a07f30a8b41b8f27ffc34da155ed5c6",
     "warrant/verify.py": "d43d29070fa6fd37e2bf4b74fe59641b69293043868efbdbfb3ef03319b4c78c",
 }
@@ -178,17 +178,49 @@ def loads(raw):
     """Parse bytes that MUST be the canonical encoding of what they parse to."""
     if not isinstance(raw, (bytes, bytearray)):
         raise NotCanonical("bytes expected")
-    raw = bytes(raw)
-    if raw.count(b"[") + raw.count(b"{") > MAX_DEPTH * 4 and _depth(raw) > MAX_DEPTH:
-        raise NotCanonical("nested too deep")
-    try:
-        text = raw.decode("utf-8")
-        value = json.loads(text, object_pairs_hook=_pairs, parse_constant=_constant, parse_float=_float)
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as e:
-        raise NotCanonical(f"not JSON: {type(e).__name__}") from None
-    if canon(value) != raw:
-        raise NotCanonical("bytes are not canonical")
+    value, why = decoded(bytes(raw))
+    if why is not None:
+        raise why
     return value
+
+
+def decoded(raw, end=b""):
+    """(value, why the bytes are not the canonical encoding of it, or None) of one line of JSON, decoded once. The value
+    is the one `json.loads` gives, None when it gives none: a reader that refuses a line and still needs its place or
+    its author (warrant/store.py) has both from this one decoding. `end`: the line's end, white space the value is read with
+    (it tells UTF-16 apart) and the canonical bytes are not."""
+    why = []
+
+    def told(strict, plain):
+        def hook(x):
+            try:
+                return strict(x)
+            except NotCanonical as e:
+                why.append(e)
+                return plain(x)
+        return hook
+    if raw.count(b"[") + raw.count(b"{") > MAX_DEPTH * 4 and _depth(raw) > MAX_DEPTH:
+        why.append(NotCanonical("nested too deep"))
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError:
+        why.append(NotCanonical("not JSON: UnicodeDecodeError"))
+    if json.detect_encoding(raw + end) != "utf-8":                # json.loads reads UTF-16, UTF-32 and a byte order mark too
+        why.append(NotCanonical("not JSON: JSONDecodeError"))
+    try:
+        value = json.loads(raw + end, object_pairs_hook=told(_pairs, dict), parse_constant=told(_constant, float),
+                           parse_float=told(_float, float))
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as e:
+        return None, (why or [NotCanonical(f"not JSON: {type(e).__name__}")])[0]
+    except ValueError as e:                                 # an integer past CPython's digit limit
+        return None, (why or [e])[0]
+    if not why:
+        try:
+            if canon(value) != raw:
+                why.append(NotCanonical("bytes are not canonical"))
+        except (ValueError, RecursionError) as e:
+            why.append(e)
+    return value, why[0] if why else None
 
 
 def parse(raw):
@@ -1963,11 +1995,11 @@ class Reading:
     candidate with the new record, the store after it): each distinct line parsed once, each signature checked once.
     Both are functions of the bytes alone, never of a trust, a profile or a file: a line that changed is another line.
     `stores`: the stores read at a Git commit, by (repository, commit), which names their bytes, or why one was refused
-    (warrant/sources.py).
+    (warrant/sources.py). `views`: the assessments, by the snapshot's digest and the rules it was assessed under.
     It lives as long as the snapshots that hold it, and no call hands one to the next."""
 
     def __init__(self):
-        self.lines, self.signatures, self.stores = {}, {}, {}
+        self.lines, self.signatures, self.stores, self.views = {}, {}, {}, {}
 
     def line(self, raw):
         """(envelope, sort key, None) of a raw line, or (None, sort key, why no reader takes it for a record)."""
@@ -1989,26 +2021,35 @@ class Reading:
             self.signatures[asked] = R.verifies(i, sig, public)
         return self.signatures[asked]
 
+    def view(self, snap, trust, profile):
+        """The assessment of `snap` under these rules (engine.View): the one this call made before when it assessed the
+        same bytes under the same rules, whoever asks, and under the writers' lock too."""
+        from . import engine as E
+        asked = snap.digest, snap.canonical, snap.own is None, C.canon([trust, profile])
+        if asked not in self.views:
+            self.views[asked] = E.View(snap, trust, profile)
+        return self.views[asked]
+
 
 def _parse(raw):
-    """(envelope, sort key, why it is no record, the actor it names)."""
-    try:
-        if len(raw) > R.LINE_MAX:
-            raise R.Invalid(f"line longer than {R.LINE_MAX} bytes")
-        env = C.loads(raw.rstrip(b"\n"))
-    except UNREADABLE as e:                                 # read again, by the plain reader, for its place alone
-        return None, _line_id(raw), f"line: {e}", actor_of(raw)
-    try:
-        R.need(isinstance(env, dict) and set(env) == {"record", "sig"}, "a line is {record, sig}")
-        R.check(env["record"])
-        sig = env["sig"]
-        R.need(sig is None or (isinstance(sig, dict) and set(sig) == {"key", "ed25519"} and S.hex64(sig["key"])
-                               and S.hex128(sig["ed25519"])), "sig is null or {key, ed25519}")
-    except UNREADABLE as e:
-        rec = env.get("record") if isinstance(env, dict) else None
-        named = rec.get("actor") if isinstance(rec, dict) else None
-        return None, _place(env, raw), f"line: {e}", named  # a rejected line sorts by what its record would be
-    return env, (R.rid(env["record"]), raw), None, env["record"]["actor"]
+    """(envelope, sort key, why it is no record, the actor it names), all from one decoding of the line."""
+    text = raw.rstrip(b"\n")
+    env, why = C.decoded(text, raw[len(text):])
+    if len(raw) > R.LINE_MAX:
+        why = f"line longer than {R.LINE_MAX} bytes"
+    if why is None:
+        try:
+            R.need(isinstance(env, dict) and set(env) == {"record", "sig"}, "a line is {record, sig}")
+            R.check(env["record"])
+            sig = env["sig"]
+            R.need(sig is None or (isinstance(sig, dict) and set(sig) == {"key", "ed25519"} and S.hex64(sig["key"])
+                                   and S.hex128(sig["ed25519"])), "sig is null or {key, ed25519}")
+            return env, (R.rid(env["record"]), raw), None, env["record"]["actor"]
+        except UNREADABLE as e:
+            why = e
+    rec = env.get("record") if isinstance(env, dict) else None
+    named = rec.get("actor") if isinstance(rec, dict) else None
+    return None, _place(env, raw), f"line: {why}", named    # a rejected line sorts by what its record would be
 
 
 def actor_of(raw):

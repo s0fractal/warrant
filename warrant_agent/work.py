@@ -312,7 +312,7 @@ def _file(api, ws, own, snap, view, trust, profile, actor, records):
         if now.digest == snap.digest:      # the very bytes assessed above: the same answer
             return []
         try:
-            return _refusals_all(now, E.View(now, trust, profile), trust, profile, recs)
+            return _refusals_all(now, now.reading.view(now, trust, profile), trust, profile, recs)
         except (Refused, R.Invalid) as e:
             return [f"the store cannot be assessed: {e}"]
     try:

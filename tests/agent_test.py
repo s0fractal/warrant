@@ -622,6 +622,7 @@ def reading_cases():
     check("RD3 so does filing what an act previewed", "ok" in f and set(repo.store.lines()) - set(fl) == set()
           and max(fl.values(), default=0) == 1 and max(fs.values(), default=0) == 1, (err(a), str(a)[:200], str(f)[:200], max(fl.values(), default=0)))
     source_reading_cases(counted)
+    odd_line_cases(local, target)
     bad = b'{"extra":0}\n'
     with repo.store.file.open("ab") as out:
         out.write(bad)
@@ -646,6 +647,35 @@ def reading_cases():
         moved[op] = ("ok" in out, n)
     check("RD5 when another writer moved the store after it was assessed, commit and act assess it again under the lock, with the record "
           "and without: two assessments more than on an unmoved store", fv == 3 and moved == {"commit": (True, 5), "act": (True, 5)}, (fv, moved))
+
+
+def odd_line_cases(cfg, target):
+    """Whatever a line of the store is, one call decodes it once; what is read of it is what the plain reader says."""
+    from collections import Counter
+    from warrant import store as ST
+    odd = [b'{"extra":0}', b'{"extra": 0}', JCS.canon({"extra": "x" * R.LINE_MAX}), b'{"record":{"actor":"carol","n":1.5},"sig":null}',
+           b'{"record":{"actor":"a"},"record":{"actor":"b"}}', b'{"record": {"actor":"carol","body":{}}, "sig":null}', b"{", b"\xff",
+           '{"record":{"actor":"carol"}}'.encode("utf-16"), b"[" * 3000, b'{"record":{"n":' + b"9" * 5000 + b"}}"]
+    st = cfg.workspace("w").open()
+    was = st.file.read_bytes()
+    st.file.write_bytes(was + b"".join(x + b"\n" for x in odd))
+
+    def counts(op, **req):
+        with mock.patch.object(json, "loads", wraps=json.loads) as loads:
+            out = api.call(cfg, op, dict(req, workspace="w"))
+        n = Counter((x.args[0].encode() if isinstance(x.args[0], str) else x.args[0]).rstrip(b"\n") for x in loads.call_args_list)
+        return out, [n[x] for x in odd]
+    p, inp = counts("prepare", kind="attest", target=target, body={"verdict": "seen"})
+    c, inc = counts("commit", record=ok(p).get("record"))
+    a = api.call(cfg, "act", {"workspace": "w", "act": "accept", "target": target})
+    f, inf = counts("act", act="accept", records=ok(a).get("records"))
+    kept = set(x + b"\n" for x in odd) <= set(st.lines())
+    check("RD9 a line that is no record is decoded once in a prepare, a commit and a filing act, whatever is wrong with it: not "
+          "canonical, too long, a float, a member twice, not JSON, not UTF-8 (Codex d3b20703d35c)",
+          "ok" in c and "ok" in f and kept and inp == inc == inf == [1] * len(odd), (err(p), err(c), err(f), inp, inc, inf))
+    same_ = [(ST._parse(x + b"\n")[1], ST._parse(x + b"\n")[3]) == (ST._line_id(x + b"\n"), ST.actor_of(x + b"\n")) for x in odd]
+    check("RD11 and that one decoding gives the place in the file and the actor the plain reader gives", all(same_), same_)
+    st.file.write_bytes(b"".join(x for x in st.lines() if x.rstrip(b"\n") not in odd))
 
 
 def source_reading_cases(counted):
@@ -673,6 +703,27 @@ def source_reading_cases(counted):
         got[op] = ("ok" in out, theirs <= set(lines), max(lines.values()), max(sigs.values()),
                    max(texts[x.rstrip(b"\n")] for x in theirs), sum("--batch" in x.args[0] for x in run.call_args_list))
         req = {"record": ok(out).get("record")}
+    view, twice = E.View, {}
+
+    def assessed(op, **req):
+        """How often one call assesses the same bytes under the same rules, at most."""
+        seen = Counter()
+        with mock.patch.object(E, "View", lambda s, t, p, *a: (seen.update([(s.digest, JCS.canon([t, p]))]), view(s, t, p, *a))[1]):
+            out = api.call(cfg, op, dict(req, workspace="w"))
+        twice[op, len(twice)] = ("ok" in out, max(seen.values(), default=0))
+        return ok(out)
+    p = assessed("prepare", kind="attest", target=target, body={"verdict": "seen"})
+    assessed("commit", record=p.get("record"))
+    a = api.call(cfg, "act", {"workspace": "w", "act": "accept", "target": target})
+    assessed("act", act="accept", records=ok(a).get("records"))
+    check("RD10 with a source, which is chosen by assessing the store alone, no call assesses the same bytes under the same rules twice, "
+          "under the writers' lock either (Codex d3b20703d35c)", list(twice.values()) == [(True, 1)] * 3, twice)
+    snap = r.store.snapshot()
+    trust, profile = r.trust, r.profile
+    v = snap.reading.view(snap, trust, profile)
+    nobody = dict(trust, keys={k: [] for k in trust["keys"]})
+    check("RD12 an assessment kept is of those bytes under those rules: other rules are assessed on their own",
+          snap.reading.view(snap, trust, profile) is v and snap.reading.view(snap, nobody, profile).recs != v.recs)
     check("RD7 a source named by its identity is read by one git process in a prepare and in a commit, each of its lines decoded once and "
           "each signature checked once, though the call asks both whose store it is and what it holds (Codex 586db0072543)",
           got == {"prepare": (True, True, 1, 1, 1, 1), "commit": (True, True, 1, 1, 1, 1)}, got)

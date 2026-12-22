@@ -105,16 +105,16 @@ and finds a release duty of `n+1` closed and accepted. In a clone (the checkout'
 runs from a venv of its own):
 
 ```bash
-python3 -m venv /tmp/n && /tmp/n/bin/pip install --pre "warrant-graph==3.0.0a12"      # n: the published release
+python3 -m venv /tmp/n && /tmp/n/bin/pip install --pre "warrant-graph==3.0.0a13"      # n: the published release
 python3 -m venv /tmp/h && /tmp/h/bin/pip install cryptography                       # the checkout's interpreter
-PYTHONPATH=. /tmp/h/bin/python -P -m warrant.differential --python /tmp/n/bin/python --root . --release 3.0.0a13
+PYTHONPATH=. /tmp/h/bin/python -P -m warrant.differential --python /tmp/n/bin/python --root . --release 3.0.0a14
 ```
 
 The verdict is `SAME` with `accepted: [ID]`, the closure of the release duty. Then
 `PYTHONPATH=. /tmp/h/bin/python -m warrant show ID` says whose acceptance it is and whether anything stands
 against it; `release.yml`'s run on the tag printed the same verdict before it published.
 
-And do the files on PyPI hold what the tag holds? `python3 tools/rebuild_release.py 3.0.0a13`, in a clone with its tags,
+And do the files on PyPI hold what the tag holds? `python3 tools/rebuild_release.py 3.0.0a14`, in a clone with its tags,
 builds the tag again with the build tools it pins and compares every member with PyPI's wheel and sdist. The archives' own
 digests differ (the files' times are in them), so it compares contents, not digests.
 
@@ -158,7 +158,7 @@ it authorizes nothing: roles are the reader's profile.
 
 ## Status
 
-**3.0.0a13 (alpha).** Warrant 3 replaced Warrant 2 in this repository on
+**3.0.0a14 (alpha).** Warrant 3 replaced Warrant 2 in this repository on
 2026-10-27 (3.0.0a1); 3.0.0a2 added the review loop to the package; 3.0.0a3
 was the first release the published one admitted (roadmap G12), and added the
 operator's Home and a review loop that names no agent; 3.0.0a4 lets a
@@ -179,7 +179,9 @@ repository's address to a verdict an agent can act on; 3.0.0a11 holds an agent's
 (`--policy`, `--operators`, `--history`), says how many operators and model families stand behind an answer, and keeps
 other stores' ids as anchors; 3.0.0a12 holds what an address serves to what its publisher signed: the rules file, the
 migration maps and the sources; 3.0.0a13 gives one answer on an acceptance's files in every reader, and `rely` compares them from the
-address itself.
+address itself;
+3.0.0a14 accepts claims whose witnesses are not Python, reads the store once for one write and lets sessions that sign as one
+actor file side by side.
 
 - **What is backed.** Normative sentences of docs/V3.md are `claim@1`
   records (not yet every MUST in its prose, docs/V3.md §15), each with the test cases that witness it and the mutants of
