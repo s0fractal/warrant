@@ -1,0 +1,40 @@
+{
+ "source": "docs/V3.md §7",
+ "words": "A record is chained iff its `prev` is null and it is that actor's only genesis, or `prev` names a signed record of the same actor in the view not dated after it.",
+ "name": "chained",
+ "params": [
+  "prev",
+  "geneses",
+  "date",
+  "prev_date"
+ ],
+ "coding": "prev: 0 when the record's `prev` is null, 1 when it names a signed record of the same actor in the view, 2 when it names a signed record of another actor. A genesis is a record whose `prev` is null; geneses: how many the record's actor has, this one included when it is one. date: the record's date. prev_date: the date of the record `prev` names (it says nothing when prev is 0). Return 1 when the record is chained and 0 when it is not.",
+ "tests": [
+  "chained(1, 1, 5, 4) == 1",
+  "chained(2, 1, 5, 4) == 0"
+ ],
+ "reference": "def chained(prev, geneses, date, prev_date):\n    if prev == 0:\n        return 1 if geneses == 1 else 0\n    if prev == 1:\n        return 1 if prev_date <= date else 0\n    return 0\n",
+ "grid": [
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   1,
+   2,
+   3
+  ],
+  [
+   4,
+   5,
+   6
+  ],
+  [
+   4,
+   5,
+   6
+  ]
+ ],
+ "expected": "An equal date refused, or \"it\" in \"not dated after it\" read the other way round."
+}

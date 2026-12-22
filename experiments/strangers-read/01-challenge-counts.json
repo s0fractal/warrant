@@ -1,0 +1,46 @@
+{
+ "source": "docs/V3.md §5",
+ "words": "A `challenge` against X **counts** when its actor is X's actor, holds a role in X's guard, or holds the profile role `challenger`; or when it is **reproduced**: an actor holding the role `replayer` attests `reproduces` on the challenge with `on` equal to X.",
+ "name": "counts",
+ "params": [
+  "own",
+  "guard_role",
+  "challenger",
+  "reproduced",
+  "by_replayer",
+  "on_x"
+ ],
+ "coding": "Each input is 1 for yes and 0 for no. own: the challenge's actor is X's actor. guard_role: it holds a role in X's guard. challenger: it holds the profile role challenger. reproduced: some actor attests `reproduces` on the challenge. by_replayer: that attesting actor holds the role replayer. on_x: the attest's `on` is X. Return 1 when the challenge counts and 0 when it does not.",
+ "tests": [
+  "counts(1, 0, 0, 0, 0, 0) == 1",
+  "counts(0, 0, 0, 0, 0, 0) == 0"
+ ],
+ "reference": "def counts(own, guard_role, challenger, reproduced, by_replayer, on_x):\n    if own == 1 or guard_role == 1 or challenger == 1:\n        return 1\n    return 1 if reproduced == 1 and by_replayer == 1 and on_x == 1 else 0\n",
+ "grid": [
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ]
+ ],
+ "expected": "None."
+}
