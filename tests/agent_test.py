@@ -1360,6 +1360,13 @@ def rely_cases():
     r.entity("alice", "obligation@1", {"state": "open", "statement": "pre-releases", "serves": [],
                                        "refs": ["pkg==1.0a10", "pkg==1.0a9", "pkg==1.0.0a1", "pkg==dev"]})
 
+    for name, states, closed in (("contract@1", ["active", "retired"], []), ("contract@2", ["active", "retired"], ["active"]),
+                                 ("rules@9", ["in force"], [])):
+        sid = r.put("alice", "schema", {"name": name, "fields": {"state": "str", "statement": "str"}, "closed": closed,
+                                        "states": {s: None for s in states}, "successors": {}})
+        r.attest("bob", sid)
+        for s in states:
+            r.put("alice", "entity", {"state": s, "statement": f"{name} which is {s}"}, name)
     pending = dict(next(x for x in B.SCHEMAS if x["name"] == "obligation@1"), closed=["open"])
     proposal = r.put("eve", "schema", pending)             # a proposal short of its quorum: it decides nothing
     alone = Repo()                                         # Codex's reproducer (fbbca8cc): one open duty, eve's proposal
@@ -1378,6 +1385,8 @@ def rely_cases():
         word = lambda what: word_at(url, what)  # noqa: E731
         got = {"pkg==1.0": word("pkg==1.0"), "guide": word("write the guide"), "G9": word("G9"),
                "proposal pending": proposal in r.report()["schemas_pending"], "alone": word_at(url + "alone/", "ship thing"),
+               "states": {w: word(w) for w in ("contract@1 which is active", "contract@1 which is retired", "contract@2 which is active",
+                                               "contract@2 which is retired", "rules@9 which is in force")},
                "challenged by id": RL.answer(url, bad[:12])["answered"], "pkg==3.0": word("pkg==3.0"),
                "nothing": word("no such thing"), "address": RL.address("github.com/o/n"),
                "branch": RL.address("https://github.com/o/n/tree/dev"),
@@ -1405,6 +1414,10 @@ def rely_cases():
           and held.get("families") == ["qwen"] and "behind" not in got["done"]
           and "its author's own (ann)" in told[1][1] and refused == 2, (told, refused))
     ch = got["challenged by id"][0] if got["challenged by id"] else {}
+    check("A53b a schema with several states that closes none has not said which of them holds, so each reads NOT DONE, a retired one "
+          "above all; one that closes `active` reads RELY there alone, and a schema of one state as before",
+          got["states"] == {"contract@1 which is active": ["NOT DONE"], "contract@1 which is retired": ["NOT DONE"], "contract@2 which is active": ["RELY"],
+                            "contract@2 which is retired": ["NOT DONE"], "rules@9 which is in force": ["RELY"]}, got["states"])
     check("A53 `warrant-agent rely` answers from an address: a duty done and accepted RELY (who accepted it named), an "
           "open one NOT DONE, a goal by its key NOT DONE, a challenged closure named by id DO NOT RELY with its challenge, a "
           "closure waiting for its acceptor WAITING, nothing named no answer; a GitHub address is its raw root",

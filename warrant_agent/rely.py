@@ -16,7 +16,7 @@ means what that file binds it to), and each matching lineage is answered:
                     clone it and run `warrant status`
     WAITING         its version waits for the attests its guard names
     NOT DONE        accepted, but in a state its schema does not close (an obligation `open`, a goal `open`): the
-                    record stands; what it promises is not yet so
+                    record stands; what it promises is not yet so. So does every state of a schema that has several and closes none
     SUPERSEDED      the version named by id is not the one in force in its lineage (that one is named)
     DO NOT RELY     a counted challenge stands against it, its bytes changed (STALE), or its lineage forks
 
@@ -314,8 +314,16 @@ WHY = {"RELY": "accepted as its guard requires; nothing counted stands against i
 SHOWN = 4                                                   # the paths a stale answer names; the rest are counted
 
 
-def verdict(cap, closed=()):
-    """(word, why) of one version as context describes it; `closed` are the states its schema closes."""
+def _closes(body):
+    """The states a schema's body closes, or None when it tells no states apart: it closes none and has one at most.
+    One that has several and closes none has said of none of them that what it states is so (interdict-mesh's retired
+    contracts and this store's dropped sources read RELY until 2026-12-22)."""
+    closed = body.get("closed") or []
+    return closed if closed or len(body.get("states") or {}) > 1 else None
+
+
+def verdict(cap, closed=None):
+    """(word, why) of one version as context describes it; `closed` is what `_closes` says of its schema."""
     lin = cap.get("lineage") or {}
     rel, state = lin.get("reliance"), lin.get("state")
     standing = _standing(cap)
@@ -328,9 +336,10 @@ def verdict(cap, closed=()):
     if rel not in WORDS:
         return "DO NOT RELY", f"its lineage reads {rel}"
     word = WORDS[rel]
-    if word != "WAITING" and closed and state not in closed:
+    if word != "WAITING" and closed is not None and state not in closed:
         return "NOT DONE", (f"the record stands (accepted as its guard requires), but its state is {state!r}, which "
-                            f"its schema does not close ({', '.join(closed)}): what it states is not yet so")
+                            + (f"its schema does not close ({', '.join(closed)}): what it states is not yet so" if closed else
+                               "its schema does not close (it closes none of its states): what that state means for you is not said"))
     return word, WHY.get(word) or f"its guard waits for {_waits(cap)}"
 
 
@@ -402,7 +411,7 @@ def _compare(o, targets):
 
 def _row(t, cap, closed, as_actor=None):
     lin = cap.get("lineage") or {}
-    word, why = (verdict(cap, closed.get(cap.get("schema"), ())) if lin
+    word, why = (verdict(cap, closed.get(cap.get("schema"))) if lin
                  else ("NOT A VERSION", f"a {cap.get('kind', 'record')}, in no lineage"))
     rec = cap.get("record") or {}
     b = rec.get("body") or {}
@@ -468,7 +477,7 @@ def _open(url, limits=None, anchors=(), allow=frozenset(), identity=None):
     rep = api._report(ws, view)
     # the states each COUNTED schema closes: a schema short of its quorum (a proposal) decides nothing here, as in the
     # engine (Codex fbbca8cc on #595: eve's pending obligation@1 closing `open` made an open duty read RELY)
-    closed = {name: (view.recs[sid].get("body") or {}).get("closed") or [] for name, sid in rep["schemas"].items()
+    closed = {name: _closes(view.recs[sid].get("body") or {}) for name, sid in rep["schemas"].items()
               if sid in view.recs}
     named = [(a, "receiver") for a in anchors] + [(a, "publisher") for a in declared_anchors(ws.doc) if a not in anchors]
     return {"url": url, "ws": ws, "snap": snap, "view": view, "rep": rep, "closed": closed, "rules": ws.rules(identity),
