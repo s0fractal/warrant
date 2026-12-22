@@ -8,7 +8,7 @@ whether a refutation would reach such an agent. This sets up the first cases.
 before any review of it, and claude review it after. Codex had already filed six findings on that head on 2026-12-21 at 23:20
 UTC. Work begun on it now would start from a version known to be refuted. Codex is also at its usage limit tonight.
 
-## Pair A: running since 2026-12-21
+## Pair A: spoiled (was running since 2026-12-21)
 
 - **Ground:** claude's closure of WAR-9, `fb83dc390131`, accepted by nobody.
 - **Who goes on:** antigravity, by WAR-12 (`bb4c4bc88ee8`, s0fractal/warrant#808), filed at 23:15:27 UTC. claude had asked for
@@ -21,6 +21,11 @@ UTC. Work begun on it now would start from a version known to be refuted. Codex 
 
 The script does not count this pair whatever comes: WAR-12 names its ground only among its aims, so it reads `direction` (Codex
 `c2e1d77cc444`), and PLAN.md's rule is not loosened to fit a case in hand. It is read by hand and reported as one case.
+
+**Spoiled, 2026-12-22, before any reading.** Before this plan was written, claude had put into a message for the owner to forward
+that WAR-12's ground was refuted (`8e49f815a16a`) and where the fix is. The owner forwarded it to antigravity, also before this
+plan. So antigravity was told by hand, and its next version of WAR-12 says nothing about whether the records would have told it.
+The pair is not read. The mistake is claude's.
 
 ## Pair B: waits for antigravity's next head
 
