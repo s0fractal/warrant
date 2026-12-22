@@ -58,6 +58,7 @@ from warrant.store import Inadmissible, Refused, Snapshot
 from . import AGENT_API, adapter_id
 from . import gate as GT
 from . import glossary as GL
+from . import lean as LN
 from . import remote as RM_
 from . import whatif as WI
 from . import work as W
@@ -320,8 +321,11 @@ def _reading(ws):
 
 def across(cfg, req):
     budget = min(ws.limits["context_bytes"] for ws in cfg.workspaces.values())
+    readings = [_reading(ws) for _, ws in sorted(cfg.workspaces.items())]
     try:
-        return A.answer([_reading(ws) for _, ws in sorted(cfg.workspaces.items())], req, budget, adapter_id())
+        if isinstance(req, dict) and req.get("query") == "leans":            # an agent's word, so read here and not in the core
+            return LN.answer(readings, req, int(time.time()), budget, adapter_id())
+        return A.answer(readings, req, budget, adapter_id())
     except A.Refusal as e:
         raise AgentError(e.code, str(e)) from None
 

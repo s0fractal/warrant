@@ -129,7 +129,7 @@ installer let through none of 72 bad packages; models that were told no and coul
 | `context` | `{workspace, targets?, actor?}` | per target (an id or a unique prefix of 8+ hex): its node, lineage (state, reliance, leaf, effective), guard (MET / PENDING with `waiting` / NONE), the attests on it, the challenges against it; the actor's `frontier` |
 | `read` | `{workspace, target, kind?: record\|blob, offset?, max_bytes?}` | the exact bytes, chunked (`next`) |
 | `graph` | `{workspace, op: around\|path\|why\|grounded\|envelope\|frontier\|ledger\|export\|impact\|delta, target?, actor?, range?, format?, action?}` | `{root, lens, query, data}`: the same lens over the same root gives the same result; `frontier` lists what waits for the actor: `attest` (versions whose guard waits for a role it holds), `pending` (its own), `challenged` (its lineages a counted challenge holds) `asked` (versions whose body names it in `opened.for`, not yet answered by an attest or a challenge of it) and `declined` (those it answered with an attest of verdict `decline`, "I cannot", with its `reason`: an answer that settles nothing, which no guard counts, apart from no answer); `grounded` is `warrant.graph.grounded` (minds' Grounded: the version and all it rests on, transitively, effective and ELIGIBLE, with each failing one and why), `ledger` the witness ledger (`warrant.graph.ledger`; it grants nothing); `export` the record graph, `format` json (default) or dot (Graphviz text, `warrant.graph.dot`); `impact` and `delta` read `range` BASE..HEAD of the workspace's checkout, each commit's store from Git's objects under the workspace's receiver, the root naming both commits (`warrant.graph.impact`, `warrant.graph.delta`); in a repository's checkout the lens binds what the STALE gate read (`checkout`: HEAD's tree and whether it has claims) |
-| `across` | `{query: stores\|actor\|open\|challenges\|rests, actor?, target?, schema?, offset?, max_bytes?}` | one read over every workspace, each assessed alone: docs/HOME.md |
+| `across` | `{query: stores\|actor\|open\|challenges\|rests\|leans, actor?, target?, schema?, offset?, max_bytes?}` | one read over every workspace, each assessed alone: docs/HOME.md; `leans` is [below](#going-on-before-it-is-settled-leans) |
 | `handoff` | `{workspace, op: export, targets}` / `{op: inspect, package, alone?}` / `{op: import, package}` | a package of what the targets rest on and the verdicts on them; its assessment under this receiver's terms; an add-only import |
 | `prepare` | `{workspace, kind, body, schema?, target?, lineage?, refs?, guard?}` | an unsigned record of the signer, dated now and chained to its head, checked as this receiver reads it |
 | `commit` | `{workspace, record, rechain?}` | its id and how this receiver reads it now |
@@ -305,11 +305,13 @@ warrant-agent lean --work ID --on ID --let-go "why I rest on it no longer" --act
   given up), `late` (`until` passed with nothing settled), `waits`, `unseen` (no store read holds it), `stands` (accepted and done,
   or merged). It follows the work and not one version, since most closings here that fell were accepted in the end; the falls on the
   way are counted out, and so is a ground whose words changed.
+- **Over MCP** the same list is `warrant_across` query=leans {actor?}, over the workspaces the operator configured; a lean is filed there with
+  `warrant_prepare` as the attest above (`refs` name the ground and the work).
 - **After a fall:** a new version of your work, a newer lean that says why you go on, or `--let-go`. Going on against a challenge is as
   good an answer as stepping back (WAR-11).
 - **What it does not establish:** that the work rests on nothing else, that the leaner saw the fall, or that they did what they said.
   Nobody is notified. A merge no signed `merged` attest names is not seen. There is no score. In a public store everybody reads what
-  you count on. agent_test LE1–LE9; mutants LE1–LE20.
+  you count on. agent_test LE1–LE11; mutants LE1–LE24.
 
 **A view** («Прочитав»): `{target, verdict: "seen", lens, root}`, the reader's signed word that they saw a version
 under that lens at that root of its store, filed in the reader's own store like a reaction. It credits nothing (no

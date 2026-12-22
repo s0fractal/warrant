@@ -128,11 +128,12 @@ def build(cfg):
         "One read over every workspace, each assessed alone under its own trust and profile. query=stores: lineages by "
         "schema and state per store; actor {actor}: its records, under each store's keys for that name; open: goals and "
         "obligations a store reads as open (no_schema where it counts neither); challenges: those standing in a store; "
-        "rests {target}: what rests on a hash, across stores. A node is one record: its envelope and `in`, each store's "
+        "rests {target}: what rests on a hash, across stores; leans {actor?}: what work goes on resting on before it is "
+        "settled, and how that ground stands now, what fell first (`leans`: no nodes). A node is one record: its envelope and `in`, each store's "
         "verdict apart. `foreign`: references read ELSEWHERE (held_in) or UNAVAILABLE. `unavailable`: stores that could "
         "not be read. Paged: pass `next` as offset until it is null."))
-    def warrant_across(query: Literal["stores", "actor", "open", "challenges", "rests"],
-                       actor: Annotated[str | None, Field(description="actor: whose records.")] = None,
+    def warrant_across(query: Literal["stores", "actor", "open", "challenges", "rests", "leans"],
+                       actor: Annotated[str | None, Field(description="actor: whose records; leans: whose.")] = None,
                        target: Annotated[str | None, Field(description="rests: an id, a prefix of 8+, or <store>:<id>.")] = None,
                        schema: Annotated[str | None, Field(description="Only records of this schema.")] = None,
                        offset: Annotated[int | None, Field(description="The `next` of the previous page.")] = None,

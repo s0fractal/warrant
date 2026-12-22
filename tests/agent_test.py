@@ -3114,6 +3114,28 @@ def lean_cases():
         code = CLI.main(["leans", "--root", str(r.root), "--all", "--by", "alice", "--json"])
     check("LE9 the command answers over the stores named, and by one actor", code == 0 and {x["by"] for x in json.loads(out.getvalue())["leans"]} == {"alice"}, out.getvalue()[:600])
 
+    hers = duty("a second floor", "carol")
+    file(hers, theirs, "carol", others=["far"])
+    file(hers, v3, "carol")
+    cfg = _stores(("far", far), ("w", r))
+    clock = mock.patch.object(api.time, "time", lambda: noon + 61)
+    with clock:
+        whole = ok(api.call(cfg, "across", {"query": "leans"}))
+        again = ok(api.call(cfg, "across", {"query": "leans"}))
+        his = ok(api.call(cfg, "across", {"query": "leans", "actor": "alice"}))
+        one = ok(api.call(cfg, "across", {"query": "leans", "max_bytes": len(json.dumps(whole)) - 40}))
+        rest = ok(api.call(cfg, "across", {"query": "leans", "offset": one["next"]}))
+        bad = ["ok" in api.call(cfg, "across", dict({"query": "leans"}, **x)) for x in ({"target": v3}, {"actor": 1}, {"offset": -1}, {"max_bytes": True}, {"max_bytes": 9})]
+    with mock.patch.object(api.time, "time", lambda: noon + 3601):
+        later = ok(api.call(cfg, "across", {"query": "leans"}))
+    got = [(x["state"], x["in"], x["on"], x["statement"]) for x in whole["leans"]]
+    check("LE10 an agent reads the leans of every workspace in one call, with the words of the work and of its ground, in pages that lose none, "
+          "and what it does not take is refused",
+          got == [("waits", "far", "elsewhere", "a second floor")] + [("stands", "w", "the lower floor, third", x) for x in ("hers", "a second floor")] and whole["next"] is None
+          and one["next"] == 2 and one["leans"] + rest["leans"] == whole["leans"] and his["leans"] == [] and bad == [False] * 5, (got, one["next"], bad))
+    check("LE11 the same lens over the same root gives the same rows: the hour they were read by is in the lens",
+          again == whole and later["root"] == whole["root"] and later["lens"] != whole["lens"], (whole["query"], later["query"]))
+
 
 def question_cases():
     """Questions to a person with their stakes (warrant_agent/questions.py, WAR-10)."""
