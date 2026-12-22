@@ -2985,9 +2985,9 @@ def question_cases():
     elsewhere = put([ans("A", "x", a), ans("B", "y")], to="carol")
     q = read(person="bob")
     row = q["waiting"][0] if q["waiting"] else {}
-    check("QU1 the queue holds the open questions for the person, the one whose answers part the most work first: work one "
-          "answer moves and another does not, with what rests on it; not what every answer moves, nor work already done",
-          [x["version"] for x in q["waiting"]] == [big, small] and [x["parts"] for x in q["waiting"]] == [3, 1]
+    check("QU1 the queue holds the open questions for the person, the one whose answers part the most work first: work whose "
+          "fate the answer decides, with what rests on it, also when every answer moves it by an act of its own; not work already done",
+          [x["version"] for x in q["waiting"]] == [big, small] and [x["parts"] for x in q["waiting"]] == [4, 2]
           and row["answers"][0]["moves"] == sorted([a, both, on_a]) and elsewhere not in str(q), q)
     check("QU2 silence is dated: before its day the act is to come, from its instant on it is in force",
           [x["silent"] for x in q["waiting"]] == [False, False] and all(x["silent"] for x in read(after, person="bob")["waiting"]), q)
@@ -3002,8 +3002,9 @@ def question_cases():
           "answer, no answers, one twice, unknown work, no date of silence, a silence that cannot be undone",
           {x["why"]: x["version"] for x in q["returned"]} == bad and len(q["waiting"]) == 2
           and {x["version"] for x in read(author="alice")["returned"]} == set(bad.values()), q["returned"])
-    named = put([ans("yes", "do it", a), ans("no", "do it", b)], text="same words, other work")
-    check("QU4 the same words that move other work are two acts: the question is shown", named in str(read(person="bob")["waiting"]), named)
+    named = put([ans("yes", "do it", a, both), ans("no", "do it", b, both)], text="same words, other work")
+    check("QU4 the same words that move other work are two acts: the question is shown; what both move by that one act is not parted",
+          [x["parts"] for x in read(person="bob")["waiting"] if x["version"] == named] == [3], named)
 
     app = SV.App(space, "bob", KEYS["bob"], mine="me")
     form = {"token": app.token, "store": "w", "target": big, "answer": "A", "words": "  так, але <i>обережно</i>\n"}

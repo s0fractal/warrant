@@ -275,8 +275,8 @@ warrant-agent heard --question ID --words "ну ок" --where "chat, 2026-12-22"
  "silence": {"act": "what I do if he says nothing", "from": "2026-12-29T00:00:00Z", "undo": "how"}}
 ```
 
-- **Order.** First the question whose answers part the most open work: what one answer moves and another does not, with what
-  rests on it.
+- **Order.** First the question whose answers part the most open work: the work whose fate the answer decides, with what rests
+  on it.
 - **Returned, not shown**, with the reason: every answer leads to the same act; no answers; no date of silence; a silence that
   does not say how it is undone, since silence never consents to an act that cannot be undone; work this store does not hold.
 - **His words are his record**: an attest `{verdict: "answer", answer?, words?}` he signs from the page (`--actor`, `--key`),
@@ -284,7 +284,7 @@ warrant-agent heard --question ID --words "ну ок" --where "chat, 2026-12-22"
   record or, when he spoke in a chat, on the question with his `words` and `where`. He disputes a reading («Я казав не це», a
   challenge of his) and his words stand; a quotation he disputes puts the question back in the queue.
 - **What it does not establish:** that the act described will be the act done, that an `undo` works, or that acts worded apart
-  differ. No guard counts an answer: it is his word, not an acceptance. agent_test QU1–QU12; mutants QN1–QN18.
+  differ. No guard counts an answer: it is his word, not an acceptance. agent_test QU1–QU12; mutants QN1–QN19.
 
 **A view** («Прочитав»): `{target, verdict: "seen", lens, root}`, the reader's signed word that they saw a version
 under that lens at that root of its store, filed in the reader's own store like a reaction. It credits nothing (no

@@ -13,8 +13,8 @@ A question is an obligation of whoever asks: the version's `statement` is the qu
 
 so a question adds no schema, waits in the asker's roadmap until it is acted on, and leaves the queue when closed.
 The queue is read over every store given, each under its own trust. The question whose answers part the most work comes
-first: `parts` counts the open goals and obligations that some answer moves and another does not (those `moves` names
-and those resting on them). A question that has no stakes to show is not shown: it goes back to its author with the
+first: `parts` counts the open goals and obligations whose fate the answer decides (parted: of those `moves` names and
+those resting on them, the ones not every answer moves by the same act). A question that has no stakes to show is not shown: it goes back to its author with the
 reason (problem). Silence never consents to an act that cannot be undone: the act of silence says how it is undone, or
 the question is returned.
 
@@ -108,6 +108,12 @@ def moved(rep, answer, own=None):
     return {L for L in named.union(*(WI._resting(rep, L) for L in named)) if L != own and _open(rep, L)}
 
 
+def parted(answers, moves):
+    """The works whose fate depends on the answer: two answers do different things to it, or one does and another does not."""
+    fate = {L: {_plain(x["act"]) if L in m else None for x, m in zip(answers, moves)} for L in set().union(*moves)}
+    return {L for L, acts in fate.items() if len(acts) > 1}
+
+
 def _targets(reports):
     """{target: [(store, id, record)]} of every signed attest and challenge of the reports."""
     out = {}
@@ -175,7 +181,7 @@ def _row(reports, name, L, v, r, at, now):
                              "moves": sorted(m)} for x, m in zip(o["answers"], moves)],
                 "silence": {k: o["silence"][k] for k in ("act", "from", "undo")},
                 "silent": now >= instant(o["silence"]["from"]),
-                "parts": len(set().union(*moves) - set.intersection(*moves))}
+                "parts": len(parted(o["answers"], moves))}
     said = []
     for n, i, x in sorted(at.get(v, []), key=lambda y: (y[2]["at"], y[1])):
         got = _said(x) if _his(reports, name, person, n, x) else None
