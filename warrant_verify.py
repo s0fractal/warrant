@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "cf88a25d40ee5ff920680e1911e0fe665d8b927451ff394f646e322f4b8235e4",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
     "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
-    "warrant/store.py": "aafb7c5600e46f5d66272ad724b6d0a40f20b37f410d4926d6da0e0f18a5e99d",
+    "warrant/store.py": "5ee50cfaf3f1cc2d04cdbe9effe8eae7b5bf90f3551ce02132ef7841f58b1f82",
     "warrant/engine.py": "47a674e51382efa377540081866483069a07f30a8b41b8f27ffc34da155ed5c6",
     "warrant/verify.py": "d43d29070fa6fd37e2bf4b74fe59641b69293043868efbdbfb3ef03319b4c78c",
 }
@@ -1938,6 +1938,7 @@ SOURCES["store"] = r'''"""The store (docs/V3.md §8): `records.jsonl`, one canon
 Read in any order with duplicates (union merge); written in canonical order (distinct lines by id)."""
 import contextlib
 import fcntl
+import copy
 import hashlib
 import json
 import os
@@ -2025,14 +2026,18 @@ class Reading:
 
     def view(self, snap, trust, profile):
         """The assessment of `snap` under these rules (engine.View): the one this call made before when it assessed the
-        same bytes under the same rules, whoever asks, and under the writers' lock too."""
+        same bytes under the same rules, whoever asks, and under the writers' lock too. Which records are the store's own
+        and which a source's (`own`) decides nothing in an assessment: a view of the same bytes read otherwise shares it
+        and names the snapshot it was asked for."""
         from . import engine as E
-        # a source that added nothing leaves the store's own bytes, all its own: the reading taken before it
-        own = None if snap.own is None or snap.own >= set(snap.lines) else frozenset(snap.own)
-        asked = snap.digest, snap.canonical, own, C.canon([trust, profile])
+        asked = snap.digest, snap.canonical, C.canon([trust, profile])
         if asked not in self.views:
             self.views[asked] = E.View(snap, trust, profile)
-        return self.views[asked]
+        view = self.views[asked]
+        if view.snap.own != snap.own:
+            view = copy.copy(view)
+            view.snap = snap
+        return view
 
 
 def _parse(raw):

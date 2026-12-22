@@ -88,7 +88,7 @@ class Reading:
         try:
             snap, trust, profile, self.repository, *ruled = read()
             self.rules = ruled[0]["why"] if ruled and ruled[0] else None
-            self.view = E.View(snap, trust, profile)
+            self.view = snap.reading.view(snap, trust, profile)
             self.rep = self.view.report()
             self.identity = G.identity(self.rep, snap)["identity"]
             self.rep["_recs"], self.rep["_basis"], self.rep["_blobs"] = self.view.recs, self.view.basis, self.view.snap.blobs

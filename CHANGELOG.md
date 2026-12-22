@@ -6,6 +6,14 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A question to a person carries its stakes.** `warrant-agent ask` files a question that says, for each answer, the act that would
+  follow, what it moves and how it is undone, and what happens if the person says nothing and from when. `warrant-agent questions` and
+  the page `/questions` of `warrant serve` show them over every store, the one whose answers part the most work first. A question whose
+  every answer leads to the same act is not shown and goes back to its author, and so is one whose silence cannot be undone. The person's words are kept as written; an agent's reading of them (`warrant-agent heard`) is a record of its own that he can dispute (docs/AGENT.md).
+- **A source named by its identity costs no second assessment.** A store read through a `store@1` that names it by identity was assessed
+  once to see whose it is and once for its records, when both held the same bytes. An assessment is now shared by its bytes and rules
+  alone, whoever asks. About time, not answers.
+
 ## 3.0.0a14 — witnesses in any language, and one reading for one write
 
 Read first. Upgrade if your witnesses are not Python: their claims could not be accepted before. If a claim is accepted by a declared
