@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`rely` does not call a retired record reliable.** Where a schema has several states and closes none, every accepted version read
+  `RELY`, a retired contract as well as one in force. Each now reads `NOT DONE`, with the state named. A publisher whose schema names
+  the states that hold in `closed` is answered as before.
 - **`warrant verify --witness` reads real stores.** A witness signed the histories of four repositories day by day. A whole package was
   refused where its frame held a record a migration carried, or one a source keeps: `warrant snapshot prove` now proves over the frame a
   reader walks. `absence` held where a package left out an earlier version together with the challenge against it, or the root itself; both
