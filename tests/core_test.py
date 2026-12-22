@@ -107,6 +107,11 @@ def lineage_cases():
     rep = w2.report()
     check("L9 a guard weaker than the schema's for its state makes the record INVALID",
           weak in rep["rejected"] and weak not in rep["versions"])
+    least = {"quorum": 1, "roles": ["a", "b"], "match": {"verdict": "accept"}, "requires": []}
+    asks = [dict(least, quorum=2), dict(least, roles=["a"]), dict(least, match={"verdict": "accept", "on": "x"})]
+    lacks = [dict(least, quorum=0), dict(least, roles=["a", "c"]), dict(least, match={})]
+    check("L16 a guard that asks for more is not weaker: a larger quorum, fewer roles, more members",
+          [E._weaker(g, least) for g in [least] + asks + lacks] == [False] * 4 + [True] * 3)
     broken = w2.put("alice", "entity", {"state": "unbacked", "id": "S", "source": "s", "section": "1", "text": "t",
                                         "witnesses": [], "mutants": []}, "claim@1", lineage="ab" * 32)
     check("L10 a successor of a record not in the view is excluded (LINEAGE_BROKEN)",
@@ -237,8 +242,9 @@ def schema_cases():
           not rep["schemas"] and c in rep["rejected"] and len(rep["schemas_pending"]) == len(B.SCHEMAS))
     for i in list(rep["schemas_pending"]):
         w.attest("eve", i)
+        w.attest("alice", i)
     rep = E.assess(Snapshot(w.lines, {}), w.trust, {"warrant": "profile/3", "roles": two, "quorum": {"schema/author": 2}})
-    check("S6 an attest by an actor outside schema/author does not make up the quorum", not rep["schemas"])
+    check("S6 neither an attest by an actor outside schema/author nor the filer's own makes up the quorum", not rep["schemas"])
     for i in list(rep["schemas_pending"]):
         w.attest("bob", i)
     rep = E.assess(Snapshot(w.lines, {}), w.trust, {"warrant": "profile/3", "roles": two, "quorum": {"schema/author": 2}})
