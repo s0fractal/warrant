@@ -131,17 +131,49 @@ def loads(raw):
     """Parse bytes that MUST be the canonical encoding of what they parse to."""
     if not isinstance(raw, (bytes, bytearray)):
         raise NotCanonical("bytes expected")
-    raw = bytes(raw)
-    if raw.count(b"[") + raw.count(b"{") > MAX_DEPTH * 4 and _depth(raw) > MAX_DEPTH:
-        raise NotCanonical("nested too deep")
-    try:
-        text = raw.decode("utf-8")
-        value = json.loads(text, object_pairs_hook=_pairs, parse_constant=_constant, parse_float=_float)
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as e:
-        raise NotCanonical(f"not JSON: {type(e).__name__}") from None
-    if canon(value) != raw:
-        raise NotCanonical("bytes are not canonical")
+    value, why = decoded(bytes(raw))
+    if why is not None:
+        raise why
     return value
+
+
+def decoded(raw, end=b""):
+    """(value, why the bytes are not the canonical encoding of it, or None) of one line of JSON, decoded once. The value
+    is the one `json.loads` gives, None when it gives none: a reader that refuses a line and still needs its place or
+    its author (warrant/store.py) has both from this one decoding. `end`: the line's end, white space the value is read with
+    (it tells UTF-16 apart) and the canonical bytes are not."""
+    why = []
+
+    def told(strict, plain):
+        def hook(x):
+            try:
+                return strict(x)
+            except NotCanonical as e:
+                why.append(e)
+                return plain(x)
+        return hook
+    if raw.count(b"[") + raw.count(b"{") > MAX_DEPTH * 4 and _depth(raw) > MAX_DEPTH:
+        why.append(NotCanonical("nested too deep"))
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError:
+        why.append(NotCanonical("not JSON: UnicodeDecodeError"))
+    if json.detect_encoding(raw + end) != "utf-8":                # json.loads reads UTF-16, UTF-32 and a byte order mark too
+        why.append(NotCanonical("not JSON: JSONDecodeError"))
+    try:
+        value = json.loads(raw + end, object_pairs_hook=told(_pairs, dict), parse_constant=told(_constant, float),
+                           parse_float=told(_float, float))
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as e:
+        return None, (why or [NotCanonical(f"not JSON: {type(e).__name__}")])[0]
+    except ValueError as e:                                 # an integer past CPython's digit limit
+        return None, (why or [e])[0]
+    if not why:
+        try:
+            if canon(value) != raw:
+                why.append(NotCanonical("bytes are not canonical"))
+        except (ValueError, RecursionError) as e:
+            why.append(e)
+    return value, why[0] if why else None
 
 
 def parse(raw):

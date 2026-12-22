@@ -86,7 +86,7 @@ def _assess(ws, snap=None, known=None):
             if ws.repo is not None:
                 snap, read = SRC.with_sources(ws.repo, snap, SRC.config_doc(ws.repo), trust=trust, profile=profile)
                 missed = SRC.unread(read)
-        view = E.View(snap, trust, profile)
+        view = snap.reading.view(snap, trust, profile)
         view.sources_not_read = missed
         return snap, view, trust, profile
     except Refused as e:
@@ -602,7 +602,7 @@ def commit(cfg, req):
         if now.digest == snap.digest and signed == r:      # the very bytes assessed above, sources and all: the same operands, the same answer
             return []
         try:
-            return _refusals(now, E.View(now, trust, profile), trust, profile, recs[0])
+            return _refusals(now, now.reading.view(now, trust, profile), trust, profile, recs[0])
         except (Refused, R.Invalid) as e:
             return [f"the store cannot be assessed: {e}"]
     try:

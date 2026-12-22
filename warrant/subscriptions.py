@@ -7,7 +7,6 @@ look: what is found there is read when it holds the identity named, and is named
 import os
 import re
 
-from . import engine as E
 from . import shapes as S
 
 SCHEMA = "store@1"
@@ -64,7 +63,7 @@ def subscriptions(snap, trust, profile):
     if snap is None or trust is None or profile is None or not any(
             (envs[0].get("record") or {}).get("schema") == SCHEMA for envs in snap.lines.values()):
         return []                                           # nothing to assess for: most stores subscribe to none
-    view = E.View(snap, trust, profile)
+    view = snap.reading.view(snap, trust, profile)
     rep = view.report()
     out = []
     for root, lin in sorted(rep["lineages"].items()):

@@ -6,6 +6,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+## 3.0.0a14 — witnesses in any language, and one reading for one write
+
+Read first. Upgrade if your witnesses are not Python: their claims could not be accepted before. If a claim is accepted by a declared
+runner (below), 3.0.0a13 and older readers call it `STALE`: upgrade the readers first. Upgrade too if several sessions sign as one
+actor. The engine's rules are unchanged; on this repository's own store it and 3.0.0a13 agree in everything.
+
 - **Claims whose witnesses are not Python can be accepted.** `.warrant/claims.json` may declare a `runner`: the command that runs one
   witness file and the patterns of the files such a run reads. The list is not taken on trust: the claims checker runs the witnesses and
   the mutants in a directory that holds those files only, names them in the acceptance (`"closure": "alone/1"`) and says which file is
@@ -13,8 +19,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   compare one named by imports; an older reader calls it `UNKNOWN`, so its claim reads `STALE` there. Tried on s0fractal/myc's 66
   claims, whose witnesses are Deno tests: all hold.
 - **A source is read once in a call.** A source a `store@1` names by its identity was read, and its signatures checked, once to see
-  whose store it is and again for its records, and once more after a write. A line that is canonical JSON and no record is decoded once,
-  in a source too, and a source refused for a blob not named by its hash is read once.
+  whose store it is and again for its records, and once more after a write. A line that is no record is decoded once, whatever is wrong
+  with it, and a source refused for a blob not named by its hash is read once. The same bytes under the same rules are assessed once
+  in a call: with a `store@1` source, the store was assessed before the write and again under the writers' lock.
 - **`rechain` tells `true` from `1`.** A record was refused as filed already when one filed since differed from it only where Python
   finds the values equal; the canonical bytes are compared now.
 - **An author may stand by a challenged version and say why.** An attest {verdict: "stand", answers: the challenge, reason} by the
