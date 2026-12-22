@@ -1100,6 +1100,9 @@ MUTANTS = [
     # Which version a challenge lowers, and what comes first when several words of §10 hold.
     ("RL1", "warrant/engine.py", 'return "CHALLENGED" if standing.get(eff) else "ELIGIBLE"', 'return "CHALLENGED" if any(standing.get(v) for v in lin["path"]) else "ELIGIBLE"', CORE, ["C5"]),
     ("RL2", "warrant/engine.py", '    if eff is None:\n        return "PENDING"\n', '    if eff is None:\n        return "CHALLENGED" if any(standing.get(v) for v in lin["path"]) else "PENDING"\n', CORE, ["C7"]),
+    ("RL6", "warrant/engine.py", 'or not set(need["requires"]) <= set(g["requires"]))', "or False)", CORE, ["L17"]),
+    ("RL7", "warrant/engine.py", '(need["quorum"] > 0 and not set(g["roles"])', "(not set(g[\"roles\"])", CORE, ["L17"]),
+    ("RL8", "warrant/engine.py", 'any(g["match"].get(k, object()) != v for k, v in need["match"].items())', 'any(k not in g["match"] for k in need["match"])', CORE, ["L17"]),
     ("RL3", "warrant/engine.py", 'not set(g["roles"]) <= set(need["roles"]))', 'set(g["roles"]) != set(need["roles"]))', CORE, ["L16"]),
     ("RL4", "warrant/engine.py", "return sorted(a for a in out if self.holds(a, SCHEMA_AUTHOR))", "return sorted(a for a in out if self.holds(a, SCHEMA_AUTHOR)) + [a for a in [self.recs[i]['actor']] if any(self.recs[x]['actor'] == a for x in self.attests.get(i, []))]", CORE, ["S6"]),
     ("RL5", "warrant/gate.py", "return bool(families and not blocking and solo_left is not None", "return bool(not blocking and solo_left is not None", GATE, ["E56b"]),

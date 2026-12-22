@@ -112,6 +112,12 @@ def lineage_cases():
     lacks = [dict(least, quorum=0), dict(least, roles=["a", "c"]), dict(least, match={})]
     check("L16 a guard that asks for more is not weaker: a larger quorum, fewer roles, more members",
           [E._weaker(g, least) for g in [least] + asks + lacks] == [False] * 4 + [True] * 3)
+    needs = dict(least, requires=["ab" * 32])
+    nobody = dict(least, quorum=0)
+    check("L17 what a minimal guard names must be there and equal: a match member, a requires; at quorum 0 no roles are compared",
+          [E._weaker(g, m) for g, m in ((dict(least, match={"verdict": "refuse"}), least), (least, needs), (needs, needs),
+                                        (needs, least), (dict(nobody, roles=["c"]), nobody), (dict(nobody, match={}), nobody))]
+          == [True, True, False, False, False, True])
     broken = w2.put("alice", "entity", {"state": "unbacked", "id": "S", "source": "s", "section": "1", "text": "t",
                                         "witnesses": [], "mutants": []}, "claim@1", lineage="ab" * 32)
     check("L10 a successor of a record not in the view is excluded (LINEAGE_BROKEN)",

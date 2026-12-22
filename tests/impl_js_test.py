@@ -33,6 +33,7 @@ import contextlib
 import copy
 import gzip
 import hashlib
+import http.server
 import io
 import json
 import os
@@ -67,6 +68,11 @@ MAX_FAIL_LINES = 40
 
 
 # ---------------------------------------------------------------- the two engines
+
+class Server(http.server.ThreadingHTTPServer):
+    # The reader opens a connection per blob at once; the default queue of 5 has macOS reset the rest.
+    request_queue_size = 128
+
 
 def py_report(case):
     try:
@@ -1100,7 +1106,7 @@ def _serve(directory):
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a):
             pass
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(directory)))
+    srv = Server(("127.0.0.1", 0), functools.partial(Quiet, directory=str(directory)))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}/"
 
@@ -1192,7 +1198,7 @@ def _serve_failing(directory, failing):
                 self.send_error(500)
             else:
                 super().do_GET()
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Failing, directory=str(directory)))
+    srv = Server(("127.0.0.1", 0), functools.partial(Failing, directory=str(directory)))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}/"
 
@@ -1440,7 +1446,7 @@ def _serve_counting(directory, failing=None):
                 self.send_error(500)
             else:
                 super().do_GET()
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Counting, directory=str(directory)))
+    srv = Server(("127.0.0.1", 0), functools.partial(Counting, directory=str(directory)))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}/", asked
 
