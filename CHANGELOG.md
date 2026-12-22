@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+The release check (`python -m warrant.differential --release`) no longer waits without end for a reviewer who is away: a pre-release is
+admitted once its closed duty has stood a day on the base branch with no challenge, and the verdict says it was silence. A stable
+release still waits for the acceptance.
+
 ## 3.0.0a14 — witnesses in any language, and one reading for one write
 
 Read first. Upgrade if your witnesses are not Python: their claims could not be accepted before. If a claim is accepted by a declared
