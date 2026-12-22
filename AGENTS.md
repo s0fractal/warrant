@@ -83,7 +83,9 @@ repository's records, tools, review loop and merge gate).
    substantive untaken or deferred alternative and move it to `released` (`warrant.roadmap release --reason "..."`)
    naming both **why it is declined or deferred now** and its **reopen trigger** (`Take up again when ...`). On regular
    sweeps (`python -m warrant.roadmap reconcile`) or when a vector hits a wall, review `DEFERRED` (`released`) items
-   against their reopen triggers (`revise` by the root's actor, or a new `oblige --serves <id>` by another actor).
+   against their reopen triggers (`revise` by the root's actor, or a new `oblige --serves <id>` by another actor). An
+   obligation marked `executor unreachable` waits for one actor who has been silent for 14 days: work need not stand
+   still for it. Take it up in an obligation of your own that cites it; theirs stays theirs.
 
 ## What stays the owner's
 

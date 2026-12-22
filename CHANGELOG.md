@@ -17,7 +17,11 @@ actor. The engine's rules are unchanged; on this repository's own store it and 3
   the mutants in a directory that holds those files only, names them in the acceptance (`"closure": "alone/1"`) and says which file is
   missing when a witness cannot start. `warrant drift`, `warrant verify` and the browser's reader compare such an acceptance as they
   compare one named by imports; an older reader calls it `UNKNOWN`, so its claim reads `STALE` there. Tried on s0fractal/myc's 66
-  claims, whose witnesses are Deno tests: all hold.
+  claims, whose witnesses are Deno tests: all hold. It refuses to run when the directory for temporary files lies
+  in a checkout: a witness looking upward would find there the file the list forgot. Set `TMPDIR` outside every checkout.
+- **A debt that waits for somebody silent says so.** `warrant roadmap view` and `reconcile` mark an obligation whose next act one actor
+  alone may file (close it, answer its challenge, accept it) when that actor has filed nothing in the store for 14 days, and name the
+  act. Nothing is moved: another actor takes the work up in an obligation of its own.
 - **A source is read once in a call.** A source a `store@1` names by its identity was read, and its signatures checked, once to see
   whose store it is and again for its records, and once more after a write. A line that is no record is decoded once, and a source refused
   for a blob not named by its hash is read once. With a `store@1` source, the store was assessed before the write and again under the
