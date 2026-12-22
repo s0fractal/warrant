@@ -35,8 +35,11 @@ import argparse
 import sys
 import time
 
+from warrant import across as A
+from warrant import engine as E
 from warrant import graph as G
 from warrant import records as R
+from warrant import shapes as S
 from warrant.repo import Failed, Repo, dump, load_key, main as run_main
 
 from .questions import _full, _space, _text, instant
@@ -137,6 +140,39 @@ def leans(reports, now, by=None, every=False):
     order = [*NOW, *(s for s in WORDS if s not in NOW)]
     return {"leans": sorted((x for x in rows if every or x["state"] in NOW), key=lambda x: (order.index(x["state"]), x["at"], x["id"])),
             "unread": {n: r["_error"] for n, r in sorted(reports.items()) if "_error" in r}}
+
+
+def answer(readings, q, now, budget, adapter):
+    """The leans over `readings` (warrant.across.Reading) for `across` query=leans {actor?, offset?, max_bytes?}: one page of
+    rows, each with the titles of the work and of its ground. The hour of `now` is in the query, so in the lens: a lean
+    turns late by the clock, and the same lens over the same root gives the same rows."""
+    if set(q) - {"query", "actor", "offset", "max_bytes"} or "actor" in q and not S.is_actor(q["actor"]):
+        raise A.Refusal("BAD_REQUEST", "leans takes actor, offset and max_bytes")
+    if any(k in q and (type(q[k]) is not int or q[k] < least) for k, least in (("offset", 0), ("max_bytes", 1))):
+        raise A.Refusal("BAD_REQUEST", "offset is an integer of at least 0, max_bytes of at least 1")
+    now, start, budget = now - now % 3600, q.get("offset", 0), min(budget, q.get("max_bytes", budget))
+    xs = sorted(A.united(readings), key=lambda x: x.name)
+    read = [x for x in xs if x.why is None]
+    unavailable = [{"store": x.name, "why": str(x.why)[:A.TEXT]} for x in xs if x.why is not None]
+    reports = {x.name: dict(x.rep, _recs=x.view.recs, _basis=x.view.basis) for x in read}
+    rows = [dict(x, statement=title(reports[x["store"]], x["work"]), on=title(reports[x["in"]], x["now"]["on"]) if x["in"] else None)
+            for x in leans(reports, now, q.get("actor"))["leans"]]
+    query = {"query": "leans", "now": now, **({"actor": q["actor"]} if "actor" in q else {})}
+    root, lens = A.identity({x.key: x.rep for x in read}, unavailable, read[0].rep["code"] if read else E.code_identity(), adapter,
+                            dict(query, page={"offset": start, "budget": budget}), {x.key: x.shown() for x in read})
+    out = {"warrant": A.FORMAT, "completeness": "UNATTESTED", "untrusted": True, "query": query, "stores": [x.header() for x in read],
+           "unavailable": unavailable, "total": len(rows), "offset": start, "next": len(rows), "leans": [], "root": root, "lens": lens}
+    used = A._dumped(out)
+    for k, row in enumerate(rows[start:], start):
+        used += A._dumped(row) + 2
+        if used > budget:
+            if not out["leans"]:
+                raise A.Refusal("RESOURCE_LIMIT", f"one lean and the header are {used} bytes; {budget} are allowed")
+            break
+        out["leans"].append(row)
+        out["next"] = k + 1
+    out["next"] = None if out["next"] >= len(rows) else out["next"]
+    return out
 
 
 def leaning(rep, others, actor, work, on, do=None, if_it_falls=None, until=None, let_go=None, now=0):
