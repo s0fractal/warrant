@@ -1,0 +1,74 @@
+"""WAR-6 at 4220a7dcc5cc. Run python3 <this file> from the checkout root.
+A store@1 subscription selects one distinct source record. The local snapshot
+is assessed to resolve subscriptions (warrant/subscriptions.py:67). Count
+assessments of exactly that local snapshot before and inside the writers'
+lock. The changed candidate and the combined snapshot are different inputs
+and do not count. The check in warrant_agent/api.py:602 and work.py:312
+compares the locked local digest to the union digest. It misses the
+assessment of the same local bytes made to select that union. No concurrent writer and no changes to the source.
+"""
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path.cwd() / "tests"))
+from world import Repo, git
+from agent_test import api, cfg_of
+from warrant import engine, store, subscriptions
+
+r = Repo(git_init=True)
+target = r.entity("alice", "goal@1", dict(key="G1", state="open", text="local"))
+own = r.store.file.read_bytes()
+side = r.entity("carol", "goal@1", dict(key="G2", state="open", text="source"))
+git(r.root, "branch", "side", r.commit("source"))
+r.store.file.write_bytes(own)
+r.attest("alice", r.put("bob", "schema", subscriptions.STORE_SCHEMA))
+r.put("alice", "entity", dict(state="read", where=["refs/heads/side"],
+      name="side", actors=["carol"]), subscriptions.SCHEMA)
+cfg = cfg_of(r)
+view, lock = engine.View, store.Store.locked
+failures = []
+
+def call(op, **req):
+    out = api.call(cfg, op, dict(workspace="w", **req))
+    assert "ok" in out, out
+    return out["ok"]
+
+def count(op, **req):
+    before = r.store.snapshot()
+    phases, receivers = [], []
+    held = False
+    @contextmanager
+    def locked(s):
+        nonlocal held
+        with lock(s):
+            held = True
+            try:
+                yield
+            finally:
+                held = False
+
+    def assess(snap, *args, **kw):
+        if snap.digest == before.digest:
+            assert snap.raw == before.raw and snap.blobs == before.blobs
+            receivers.append((args, kw))
+            assert receivers[-1] == receivers[0]
+            phases.append("locked" if held else "unlocked")
+        elif side in snap.lines:
+            phases.append("union")
+        return view(snap, *args, **kw)
+
+    with patch.object(engine, "View", assess), patch.object(store.Store, "locked", locked):
+        call(op, **req)
+    print(op, "local snapshot phases", [x for x in phases if x != "union"])
+    assert "union" in phases
+    if "locked" in phases and "unlocked" in phases[:phases.index("locked")]:
+        failures.append(op)
+
+p = call("prepare", kind="attest", target=target, body={"verdict": "seen"})
+count("commit", record=p["record"])
+a = call("act", act="accept", target=target)
+count("act", act="accept", records=a["records"])
+if failures:
+    sys.exit("FAIL WAR-6 " + str(failures))
