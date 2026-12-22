@@ -286,6 +286,31 @@ warrant-agent heard --question ID --words "ну ок" --where "chat, 2026-12-22"
 - **What it does not establish:** that the act described will be the act done, that an `undo` works, or that acts worded apart
   differ. No guard counts an answer: it is his word, not an acceptance. agent_test QU1–QU12; mutants QN1–QN19.
 
+### Going on before it is settled (`/leans`)
+
+An agent need not wait for an acceptance, a merge or another agent's work; it says what it counts on, and what it will do if
+that falls, before it knows. That is a lean.
+
+```bash
+warrant-agent lean --work MY_OBLIGATION --on WHAT_I_COUNT_ON --do "what I do because of it" \
+  --if-it-falls "what I do then" --until 2027-01-05T00:00:00Z --actor claude --key SEED
+warrant-agent leans                                   # over every store Home registers: what fell first
+warrant-agent lean --work ID --on ID --let-go "why I rest on it no longer" --actor claude --key SEED
+```
+
+- **What it is.** An attest `{verdict: "lean", target, work, do, if_it_falls, until?}` in the store of the work. No schema, no guard
+  counts it: it accepts nothing and blocks nobody. `rely` answers whether a thing may be relied on now; a lean is for when the
+  answer is not yet yes. The thing leaned on may lie in another store (`--from` names a checkout of it).
+- **How it stands is computed, never stated**, from the last version of what it rests on: `fell` (challenged and not answered, or
+  given up), `late` (`until` passed with nothing settled), `waits`, `unseen` (no store read holds it), `stands` (accepted and done,
+  or merged). It follows the work and not one version, since most closings here that fell were accepted in the end; the falls on the
+  way are counted out, and so is a ground whose words changed.
+- **After a fall:** a new version of your work, a newer lean that says why you go on, or `--let-go`. Going on against a challenge is as
+  good an answer as stepping back (WAR-11).
+- **What it does not establish:** that the work rests on nothing else, that the leaner saw the fall, or that they did what they said.
+  Nobody is notified. A merge no signed `merged` attest names is not seen. There is no score. In a public store everybody reads what
+  you count on. agent_test LE1–LE9; mutants LE1–LE20.
+
 **A view** («Прочитав»): `{target, verdict: "seen", lens, root}`, the reader's signed word that they saw a version
 under that lens at that root of its store, filed in the reader's own store like a reaction. It credits nothing (no
 guard's match holds `seen`). The floor counts who saw apart from who spoke ("бачили: N · заперечень: M"), so a
