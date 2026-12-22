@@ -2282,6 +2282,22 @@ def unreachable_cases():
           waits not in two and never[waits] == {"actor": "dave", "act": "accept", "on": w2, "silent": None}
           and waits not in look(RP.Repo(s.root).report()["_recs"][w2]["at"] + 13 * day, ("dave",))
           and stood[argued]["act"] == "accept" and stood[argued]["actor"] == "bob", (two, never, stood))
+    s2 = Repo()                                                   # a word on it is no acceptance (Codex 13dde9470438)
+    ob = s2.entity("alice", "obligation@1", {"state": "open", "statement": "noted", "serves": []})
+    v = s2.entity("alice", "obligation@1", {"state": "done", "statement": "noted", "serves": [], "evidence": []}, lineage=ob)
+    def may(*acceptors):
+        return RM.unreachable(RP.Repo(s2.root).report(), {"roles": {"roadmap/acceptor": list(acceptors)}}, s2.t + 15 * day).get(ob, {})
+    s2.attest("bob", v, verdict="noted")
+    noted = may("bob").get("actor"), may("bob", "carol")
+    s2.put("bob", "challenge", {"target": v, "statement": "not done"}, refs=[v])
+    c = next(i for i, r in RP.Repo(s2.root).report()["_recs"].items() if r["kind"] == "challenge")
+    s2.attest("alice", v, verdict="stand", answers=c, reason="it is")
+    argued2 = may("bob").get("actor"), may("bob", "carol")
+    taken = RM.unreachable({**(rep := RP.Repo(s2.root).report()), "versions": {**rep["versions"], v: {**rep["versions"][v], "accepted_by": ["bob"]}}},
+                           {"roles": {"roadmap/acceptor": ["bob", "carol"]}}, s2.t + 15 * day).get(ob, {})
+    check("P06v whoever noted a closing, or challenged it and was answered, may still accept it: alone it is waited for, beside another "
+          "nobody is; one whose acceptance is counted is not waited for again",
+          noted == ("bob", {}) and argued2 == ("bob", {}) and taken.get("actor") == "carol", (noted, argued2, taken))
     at = ["--now", str(s.t + day)]
     seen = cli(s.root, "roadmap", "--root", str(s.root), "view", *at)[1]
     listed = cli(s.root, "roadmap", "--root", str(s.root), "reconcile", "--days", "40", *at)[1]
