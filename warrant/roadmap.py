@@ -139,26 +139,32 @@ RECONCILE_DAYS = 14
 DAY = 86_400
 
 
-def merged_in(root, rep):
-    """{pr-head@1 lineage: (when it was merged, the commit that merged it)}, read from the history of the checkout at
-    `root`: the commit its last version names is in HEAD's history, and the first-parent commit that brought it merged it. A gate that
-    merges files no `merged` observation, so a sweep that read only those saw no merge of this repository's after
-    2026-11-14. {} outside a checkout. Not seen: a squash or a rebase (the commit named is not in the history) and what
-    a shallow clone left out; a merge reverted since still counts."""
+def brought_by(root):
+    """{commit: (when, the first-parent commit of HEAD that brought it)}: each takes what no earlier one brought. {} outside
+    a checkout."""
     try:
         main = first_parent(root, "HEAD")
         rows = [x.split() for x in git(root, "rev-list", "--parents", "HEAD").decode().splitlines()]
     except subprocess.CalledProcessError:
         return {}
     parents, when = {x[0]: x[1:] for x in rows}, {}
-    for commit, _, at, _ in reversed(main):         # oldest first: each takes what no earlier one brought
+    for commit, _, at, _ in reversed(main):         # oldest first
         todo = [commit]
         while todo:
             c = todo.pop()
             if c not in when:
                 when[c] = (at, commit)
                 todo += parents.get(c, [])
-    out = {}
+    return when
+
+
+def merged_in(root, rep):
+    """{pr-head@1 lineage: (when it was merged, the commit that merged it)}, read from the history of the checkout at
+    `root`: the commit its last version names is in HEAD's history, and the first-parent commit that brought it merged it. A gate that
+    merges files no `merged` observation, so a sweep that read only those saw no merge of this repository's after
+    2026-11-14. {} outside a checkout. Not seen: a squash or a rebase (the commit named is not in the history) and what
+    a shallow clone left out; a merge reverted since still counts."""
+    when, out = brought_by(root), {}
     for L, lin in rep["lineages"].items():
         if lin["schema"] == PR_HEAD:
             heads = [r["body"]["commit"] for r in (rep["_recs"][v] for v in lin["versions"]) if r["body"].get("commit")]
@@ -463,8 +469,10 @@ def run(argv=None):
         got = reconcile(rep, now, a.days, {L: at for L, (at, _) in merges.items()},
                         filed_in(repo.root, rep, merges), unreachable(rep, profile, now))
         last = max((at for at, _ in merges.values()), default=None)
+        from .unread import unread as unread_merges      # it reads this module
+        owed = len(unread_merges(repo.root, rep))
         if a.json:
-            dump({"reconcile": got, "merges": {"git": len(merges), "newest": last}})
+            dump({"reconcile": got, "merges": {"git": len(merges), "newest": last, "unread": owed}})
         for x in [] if a.json else got:
             reason = " — " + " ".join(x["reason"].split()) if x.get("reason") else ""
             waits = [*x.get("pending", [])[:1], *(v[:12] for v in x.get("pending", [])[1:]),
@@ -476,6 +484,8 @@ def run(argv=None):
         if not a.json:
             seen = f"newest {time.strftime('%Y-%m-%d', time.gmtime(last))}" if merges else "none: only filed observations count"
             print(f"reconcile: {len(got)} item(s) to decide; {len(merges)} merge(s) read from Git, {seen}")
+            if owed:
+                print(f"{owed} of them on one model family's word: `warrant unread` says what to read first")
         return 0
     if a.cmd == "view":
         away = unreachable(rep, profile, int(time.time()) if a.now is None else a.now)

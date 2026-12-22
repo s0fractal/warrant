@@ -35,7 +35,7 @@ from . import records as R
 from . import rules as RU
 from .store import Refused, Store, confined, read_inside
 
-LOOP = ("review", "gate", "claims", "roadmap", "drift", "snapshot", "anchor")       # the review loop's commands, each its own module's parser
+LOOP = ("review", "gate", "claims", "roadmap", "drift", "snapshot", "anchor", "unread")       # the review loop's commands, each its own module's parser
 RECEIVER = "v3.json"                                 # a repository's trust and profile, in its store directory
 
 
@@ -168,6 +168,7 @@ LOOP_HELP = {
     "gate": "the merge gate: which pull requests a recorded acceptance makes mergeable",
     "claims": "a specification's sentences as claims, their tests and mutants, and the checker that accepts them",
     "roadmap": "goals and obligations: what is open, what is due for whom, close and release",
+    "unread": "what was merged and nobody of another model family has read, by the lines still there",
     "drift": "which accepted claims name bytes the checkout no longer holds",
     "snapshot": "Merkle roots of the store and witnesses over them",
     "anchor": "this store witnessing another: what it held, kept here, and whether it still holds it",
@@ -647,10 +648,10 @@ def say(argv):
 
 
 def loop(argv):
-    """`warrant review|gate|claims|roadmap|drift|snapshot|anchor ARGS`: that module's own command, unchanged."""
-    from . import anchor, claims, drift, gate, review, roadmap, snapshot
+    """`warrant review|gate|claims|roadmap|drift|snapshot|anchor|unread ARGS`: that module's own command, unchanged."""
+    from . import anchor, claims, drift, gate, review, roadmap, snapshot, unread
     from .repo import main as run_tool
-    mod = {"review": review, "gate": gate, "claims": claims, "roadmap": roadmap, "drift": drift,
+    mod = {"review": review, "gate": gate, "claims": claims, "roadmap": roadmap, "unread": unread, "drift": drift,
            "snapshot": snapshot, "anchor": anchor}[argv[0]]
     return mod.main(argv[1:]) if mod is gate else run_tool(mod.run, argv[1:])
 
