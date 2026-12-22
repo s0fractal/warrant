@@ -407,6 +407,22 @@ def challenge_cases():
     rep = w.report()
     check("C4 an effective successor answers the challenges against its predecessor",
           not rep["challenges"][counted]["stands"] and rep["lineages"][h]["reliance"] == "ELIGIBLE")
+    h3 = w.put("alice", "entity", {"state": "head", "commit": "a" * 40, "tree": "b" * 40, "answers": []},
+               "pr-head@1", h2, guard=B.SCHEMAS[3]["states"]["head"])
+    later = w.put("bob", "challenge", dict(f, target=h3), "finding@1", refs=[h3])
+    rep = w.report()
+    check("C5 a challenge that stands against a later version still waiting leaves reliance on the effective one",
+          rep["challenges"][later]["stands"] and rep["lineages"][h]["effective"] == h2
+          and rep["lineages"][h]["reliance"] == "ELIGIBLE", (rep["challenges"][later], rep["lineages"][h]))
+    w.attest("bob", h3)
+    rep = w.report()
+    check("C6 ... and lowers it once that version is effective",
+          rep["lineages"][h]["effective"] == h3 and rep["lineages"][h]["reliance"] == "CHALLENGED", rep["lineages"][h])
+    first = w.claim()
+    against = w.put("alice", "challenge", dict(f, target=first), "finding@1", refs=[first])
+    rep = w.report()
+    check("C7 nothing effective is PENDING, whatever stands against what waits",
+          rep["challenges"][against]["stands"] and rep["lineages"][first]["reliance"] == "PENDING", rep["lineages"].get(first))
 
 
 def store_cases():
