@@ -35,7 +35,7 @@ actor. The engine's rules are unchanged; on this repository's own store it and 3
   up to seven times for one new record. Each line is now parsed once and its signature checked once per call; the store is still
   read again under the writers' lock, and assessed again there when its bytes moved. One prepare and commit over 3747 records:
   2.24 s before, 0.9 s now (without the store's sources; with them 1.5 to 1.6 s); eight agents at once: 1.2 records a second before, 5.4 now (M4 Pro). Answers and bytes are the same.
-- **An act's preview assesses the store once, not three times:** 1.8 s before, 0.6 s now on this repository's store and its sources.
+- **An act's preview assesses the store once, not three times:** 1.8 s before, 0.65 s now on a copy of this repository's store and its sources.
 - `warrant status` and every reader of a source start one git process for its blobs, not one for each: 5.3 s before, 2 s now here.
 - **`warrant review head` files no `joined` attests.** After a merge of the base that forked its writer's chain it filed them with the
   head, and the merge gate refused the pull request for it (`TAIL_RECORD_UNREVIEWED`): what is filed after the commit a head names may
