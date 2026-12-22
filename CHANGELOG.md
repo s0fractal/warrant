@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A source is read once in a call.** A source a `store@1` names by its identity was read, and its signatures checked, once to see
+  whose store it is and again for its records, and once more after a write. A line that is canonical JSON and no record is decoded once.
+- **`rechain` tells `true` from `1`.** A record was refused as filed already when one filed since differed from it only where Python
+  finds the values equal; the canonical bytes are compared now.
 - **An author may stand by a challenged version and say why.** An attest {verdict: "stand", answers: the challenge, reason} by the
   version's author is an answer for `roadmap reconcile`, as it was for `inbox`; the roadmap's view shows the reason. The challenge
   and the version's reliance stay as they are for whoever counts it.
