@@ -2,11 +2,11 @@
 
 Obligation `cf5a5d116d22` named what nobody had tried on witnessed roots (docs/V3.md §16): snapshots signed over time, and stores other
 than this one. `days.py` clones a repository into a temporary folder, gives a scratch witness a scratch key, puts the store back as it was at
-the end of each day, and has the witness sign it. Then it proves 18 lineages against the last snapshot, asks for a rollback, and leaves
+the end of each day, and has the witness sign it. Then it proves up to 18 lineages against the last snapshot, asks for a rollback, and leaves
 challenges out. Nothing is written to the repository it reads.
 
 ```bash
-PYTHONPATH=. python experiments/witness-days/days.py ~/Projects/minds origin/main 2 2026-01-01        # REPO REF EVERY-Nth-DAY SINCE
+PYTHONPATH=. python experiments/witness-days/days.py minds 2        # one of its STORES, every 2nd day
 ```
 
 | store | days signed | a whole package, before → now | a challenge left out |
@@ -21,4 +21,5 @@ PYTHONPATH=. python experiments/witness-days/days.py ~/Projects/minds origin/mai
 - The Python and the JavaScript engine gave the same assessment of six stores (minds, myc, interdict-mesh, primitives, time-lab,
   `stores/anchors`), and the browser reader's frame was the engine's in 129 lineages of theirs, about 25 a store.
 
-The runs after the fix signed fewer days (every second to twelfth) to stay short; the figures of days are those of the first runs.
+The days are those of the first runs. After the fix the script was rewritten and run again: every day of minds, myc and interdict-mesh, and
+every ninth of warrant's (80 s).

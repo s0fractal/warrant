@@ -1,64 +1,114 @@
-"""A witness that signs a real repository's store at real commits, day after day, in a scratch clone with scratch keys."""
-import json, random, shutil, subprocess, sys, tempfile, time
+"""A witness that signs a real repository's store as it was at the end of each day, in a temporary clone with scratch
+keys (README.md here). The repository, a checkout beside this one, is only read.
+
+    PYTHONPATH=. python experiments/witness-days/days.py minds 2        # one of STORES, every 2nd day"""
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
 from pathlib import Path
-from warrant import snapshot as SN, repo as RP, records as R, keys as K, verify as V, engine as E, graph as G
+
+from warrant import engine as E
+from warrant import keys as K
+from warrant import records as R
+from warrant import repo as RP
+from warrant import snapshot as SN
+from warrant import verify as V
 from warrant.store import Snapshot
-src, br, every, since = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
-S = Path(tempfile.mkdtemp(prefix="witness-days-")); name = Path(src).name; root = S/name; t0 = time.time()
-shutil.rmtree(root, ignore_errors=True)
-sh = lambda *a: subprocess.run(["git","-C",str(root),*a],check=True,capture_output=True,text=True).stdout
-subprocess.run(["git","clone","-q","--shared","--no-checkout",src,str(root)],check=True)
-log = subprocess.run(["git","-C",src,"log","--first-parent","--format=%H %cs",br,"--",".warrant/records.jsonl"],capture_output=True,text=True).stdout.split("\n")
-day = {}
-for l in log:
-    if l:
-        h, d = l.split(); day.setdefault(d, h)
-days = [d for d in sorted(day) if d >= since]; days = days[::every] + ([days[-1]] if (len(days)-1) % every else [])
-sh("checkout","-q","--orphan","camp"); sh("rm","-rq","--cached","."); 
-dot = root/".warrant"; dot.mkdir(exist_ok=True)
-cfg = json.loads(subprocess.run(["git","-C",src,"show",f"{br}:.warrant/v3.json"],capture_output=True,text=True).stdout)
-W, X = K.Key.from_seed_hex("a1"*32), K.Key.from_seed_hex("b2"*32)
-cfg["trust"]["keys"].update(w=[W.public], x=[X.public]); ro = cfg["profile"]["roles"]
-ro["schema/author"] = ro.get("schema/author", []) + ["w","x"]; ro["witness"] = ["w"]
-(dot/"v3.json").write_text(json.dumps(cfg)); own = b""
-def commit(m): sh("add","-A",".warrant"); sh("commit","-qm",m); return sh("rev-parse","HEAD").strip()
-rp = RP.Repo(root); chain = []; times = []
-for d in days:
-    base = subprocess.run(["git","-C",src,"show",f"{day[d]}:.warrant/records.jsonl"],capture_output=True).stdout
-    mine = [l for l in (dot/"records.jsonl").read_bytes().splitlines(True) if json.loads(l)["record"]["actor"] in ("w","x")] if (dot/"records.jsonl").exists() else []
-    (dot/"records.jsonl").write_bytes(b"".join(sorted(set(base.splitlines(True)) | set(mine))))
-    if not chain:
-        s = rp.file("w", W, [R.record("schema","w",0,SN.SCHEMA)])[0]
-        rp.file("x", X, [R.record("attest","x",0,{"target":s,"verdict":"accept"},None,refs=[s])])
-    commit(d); t = time.time()
-    try: chain.append((d, SN.witness(rp, "w", W)))
-    except RP.Failed as e: print(name, d, "REFUSED", e.code, str(e)[:200]); break
-    times.append(time.time()-t); commit(d+" witnessed")
-rep = rp.report(); lin = [l for l in rep["lineages"].values() if l["schema"]==SN.NAME]
-print(name, "snapshots", len(chain), "lineages", len(lin), "forks", sum(len(l["forks"]) for l in lin), "schema", "snapshot@1" in rep["schemas"], f"slowest witness {max(times):.1f}s")
-print(name, "check_snapshot bad:", [(d, b) for d, s in chain[::max(1,len(chain)//8)] if (b := SN.check_snapshot(rp, s))])
-trust, prof, _ = rp.config(); snap = rp.store.snapshot(); last = chain[-1][1]; mid = chain[len(chain)//2][1]
-then = SN.at_commit(root, rep["_recs"][last]["body"]["commit"])
-random.seed(7); ls = sorted(L for L in rep["lineages"] if L in then.lines and rep["lineages"][L]["schema"]!=SN.NAME); pick = random.sample(ls, min(12, len(ls)))
-ch = {r["body"]["target"]: i for i, r in rep["_recs"].items() if r["kind"]=="challenge"}
-root_of = {v: L for L, l in rep["lineages"].items() for v in l["versions"]}
-withc = sorted({root_of[t] for t in ch if t in root_of and root_of[t] in then.lines})
-pick += random.sample(withc, min(6, len(withc)))
-bad = []; mx = 0
-for L in pick:
-    doc = SN.prove(rp, last, [L]); mx = max(mx, len(json.dumps(doc)))
-    a = V.absence(doc, snap, rep, [L], trust, prof, extends=chain[0][1])
-    if not a["holds"]: bad.append((L[:12], a["why"], a["missing"][:3], len(a["unproved"])))
-print(name, "whole store against last snapshot:", len(pick), "roots, not held", bad[:4], "largest witness/1", mx)
-r2 = V.absence(SN.prove(rp, mid, [chain and pick[0]]), snap, rep, [pick[0]], trust, prof, extends=last)
-print(name, "rollback:", r2["why"])
-miss = []; n = 0
-for L in pick[-6:]:
-    if L not in withc: continue
-    c = next(i for t, i in ch.items() if root_of.get(t) == L)
-    if c not in then.lines: continue
-    cut = Snapshot([l for l in snap.raw if R.rid(json.loads(l)["record"]) != c], snap.blobs); n += 1
-    rc = E.View(cut, trust, prof).report()
-    a = V.absence(SN.prove(rp, last, [L]), cut, rc, [L], trust, prof)
-    if c not in a["missing"]: miss.append((L[:12], c[:12], a["holds"], a["why"], a["missing"][:2]))
-print(name, "a challenge left out:", n, "tried, not named", miss, f"{time.time()-t0:.0f}s")
+
+PROJECTS = Path.home() / "Projects"
+# name: (branch, the first day). warrant's checkers' records moved to a store of their own on 2026-11-18.
+STORES = {"minds": ("origin/main", ""), "myc": ("origin/main", ""), "interdict-mesh": ("origin/main", ""),
+          "warrant": ("origin/master", "2026-11-18")}
+LINES = ".warrant/records.jsonl"
+W, X = K.Key.from_seed_hex("a1" * 32), K.Key.from_seed_hex("b2" * 32)
+
+
+def git(root, *a):
+    return subprocess.run(["git", "-C", str(root), *a], check=True, capture_output=True).stdout
+
+
+def days_of(src, branch, since, every):
+    """[(day, the last commit of that day that changed the store)], every nth and the last."""
+    last = {}
+    for ln in git(src, "log", "--first-parent", "--format=%H %cs", branch, "--", LINES).decode().splitlines():
+        commit, day = ln.split()
+        last.setdefault(day, commit)
+    days = [(d, last[d]) for d in sorted(last) if d >= since]
+    return days[::every] + ([days[-1]] if (len(days) - 1) % every else [])
+
+
+def sign_days(src, root, branch, days):
+    """The clone's repository, and [(day, snapshot)] the witness `w` filed there."""
+    dot = root / ".warrant"
+    git(root, "checkout", "-q", "--orphan", "days")
+    dot.mkdir(exist_ok=True)
+    cfg = json.loads(git(src, "show", f"{branch}:.warrant/v3.json"))
+    cfg["trust"]["keys"].update(w=[W.public], x=[X.public])
+    cfg["profile"]["roles"]["schema/author"] = [*cfg["profile"]["roles"].get("schema/author", []), "w", "x"]
+    cfg["profile"]["roles"]["witness"] = ["w"]
+    (dot / "v3.json").write_text(json.dumps(cfg))
+    for name in git(src, "ls-tree", "--name-only", branch, ".warrant/blobs/").decode().split():
+        (dot / "blobs").mkdir(exist_ok=True)
+        (root / name).write_bytes(git(src, "show", f"{branch}:{name}"))
+    store, rp, chain, mine = root / LINES, RP.Repo(root), [], set()
+    for day, commit in days:
+        store.write_bytes(b"".join(sorted(set(git(src, "show", f"{commit}:{LINES}").splitlines(True)) | mine)))
+        if not chain:
+            s = rp.file("w", W, [R.record("schema", "w", 0, SN.SCHEMA)])[0]
+            rp.file("x", X, [R.record("attest", "x", 0, {"target": s, "verdict": "accept"}, None, refs=[s])])
+        git(root, "add", "-A", ".warrant")
+        git(root, "commit", "-qm", day)
+        try:
+            chain.append((day, SN.witness(rp, "w", W)))
+        except RP.Failed as e:
+            print(day, "REFUSED", e.code, str(e)[:200])
+            break
+        mine = {ln for ln in store.read_bytes().splitlines(True) if json.loads(ln)["record"]["actor"] in ("w", "x")}
+    git(root, "commit", "-qam", "the last snapshot")
+    return rp, chain
+
+
+def ask(rp, chain):
+    rep, snap = rp.report(), rp.store.snapshot()
+    trust, profile, _ = rp.config()
+    (_, first), (_, mid), (_, last) = chain[0], chain[len(chain) // 2], chain[-1]
+    root_of = {v: L for L, lin in rep["lineages"].items() for v in lin["versions"]}
+    against = {}
+    for i, r in sorted(rep["_recs"].items()):
+        L = root_of.get(r["body"]["target"]) if r["kind"] == "challenge" else None
+        if L and i in snap.lines:
+            against.setdefault(L, i)
+    # ids are hashes: the first of them, sorted, are a sample nobody chose
+    challenged = sorted(against)[:6]
+    picks = sorted(L for L in rep["lineages"] if L in snap.lines and rep["lineages"][L]["schema"] != SN.NAME)[:12] + challenged
+    lineages = [lin for lin in rep["lineages"].values() if lin["schema"] == SN.NAME]
+    print("snapshots", len(chain), "| lineages", len(lineages), "| forks", sum(len(lin["forks"]) for lin in lineages))
+    print("snapshot check, not held:", [d for d, s in chain[::max(1, len(chain) // 8)] if SN.check_snapshot(rp, s)])
+    held = {L: V.absence(SN.prove(rp, last, [L]), snap, rep, [L], trust, profile, extends=first) for L in picks}
+    print("a whole package,", len(held), "roots, not held:", [(L[:12], a["why"]) for L, a in held.items() if not a["holds"]])
+    print("an older snapshot:", V.absence(SN.prove(rp, mid, picks[:1]), snap, rep, picks[:1], trust, profile, extends=last)["why"])
+    silent = []
+    for L in challenged:
+        cut = Snapshot([ln for ln in snap.raw if R.rid(json.loads(ln)["record"]) != against[L]], snap.blobs)
+        a = V.absence(SN.prove(rp, last, [L]), cut, E.View(cut, trust, profile).report(), [L], trust, profile)
+        silent += [L[:12]] if against[L] not in a["missing"] else []
+    print("a challenge left out,", len(challenged), "tried, not named:", silent)
+
+
+def main(name, every):
+    branch, since = STORES[name]
+    src, start, tmp = PROJECTS / name, time.time(), Path(tempfile.mkdtemp(prefix="witness-days-"))
+    try:
+        git(tmp, "clone", "-q", "--shared", "--no-checkout", str(src), "clone")
+        rp, chain = sign_days(src, tmp / "clone", branch, days_of(src, branch, since, every))
+        ask(rp, chain)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print(name, f"{time.time() - start:.0f} s")
+
+
+if __name__ == "__main__":
+    main(next(n for n in STORES if n == sys.argv[1]), max(1, int(sys.argv[2])))
