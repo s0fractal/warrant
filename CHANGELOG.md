@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **Seven rules of docs/V3.md said more plainly; what the engine and the gate do is unchanged.** Eight local models wrote ten core rules
+  as programs (experiments/strangers-read). Reliance falls by a challenge of the effective version, not of any version; the reading most
+  of them had was another. The owner's reaction to a comment of the gate, a sign of presence since 2026-11, is now in the rule too.
 - **Going on before it is settled, said aloud.** `warrant-agent lean` files what your work rests on, what you do because of it, until when, and
   what you do if it falls; `warrant-agent leans` and the page `/leans` of `warrant serve` show how each ground stands now, what fell first.
   It accepts nothing and blocks nobody, and the ground may lie in another store (docs/AGENT.md). Over MCP: `warrant_across` query=leans.
