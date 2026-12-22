@@ -3009,6 +3009,112 @@ def serve_cases():
           "closure his attest until he filed it", isinstance(w["roles"], list) and "roadmap/acceptor" in w["roles"], w)
 
 
+def lean_cases():
+    """What a work rests on before it is settled, and how that stands now (warrant_agent/lean.py)."""
+    from warrant_agent import cli as CLI
+    from warrant_agent import lean as LN
+    from warrant_agent import serve as SV
+    from warrant.repo import Failed
+    r, far = Repo(), Repo()
+    space = SV.Space({"far": str(far.root), "w": str(r.root)})
+    duty = lambda s, who="alice", repo=r, **kw: repo.entity(who, "obligation@1", {"state": "open", "statement": s, "serves": []}, **kw)  # noqa: E731
+    done = lambda root, s, who="alice", repo=r: repo.entity(who, "obligation@1", {"state": "done", "statement": s, "serves": [], "evidence": []},  # noqa: E731
+                                                                          lineage=RP.Repo(repo.root).report()["lineages"][root]["leaf"])  # noqa: E731
+    noon, end = LN.instant("2027-02-01T12:00:00Z"), "2027-02-01T12:00:00Z"
+
+    def file(work, on, who="alice", others=(), now=noon - 9, **kw):
+        kw = kw or {"do": "I build on it", "if_it_falls": "I take <b>it</b> out"}
+        rec = LN.leaning(space.report("w"), {n: space.report(n) for n in others}, who, work, on, now=now, **kw)
+        return r.put(who, "attest", rec["body"], refs=rec["refs"])
+
+    def read(now=noon - 1, **kw):
+        return LN.leans({n: space.report(n) for n in space.roots}, now, **kw)["leans"]
+
+    def of(lean, **kw):
+        return next((x for x in read(every=True, **kw) if x["id"] == lean), {})
+
+    def why(*a, **kw):
+        try:
+            file(*a, **kw)
+        except Failed as e:
+            return e.code
+    mine, base = duty("the upper floor"), duty("the lower floor", "carol")
+    v = done(base, "the lower floor", "carol")
+    first = file(mine[:12], base[:12], do="I build on it", if_it_falls="I take it out", until=end)
+    before, at = of(first), of(first, now=noon)
+    check("LE1 a lean is its author's attest on the version that stands now, and accepts nothing: what it rests on waits, and once "
+          "its time has passed is late",
+          before["state"] == "waits" and at["state"] == "late" and before["target"] == v and before["work"] == mine
+          and space.report("w")["versions"][v]["guard"] == "PENDING" and [x["id"] for x in read()] == [first], (before, at))
+    c = r.put("bob", "challenge", {"target": v, "statement": "not done"}, refs=[v])
+    fell = of(first, now=noon)
+    r.attest("carol", v, verdict="stand", answers=c, reason="it is done")
+    stood = of(first)
+    check("LE2 a counted challenge its author has not answered is a fall, also past the time; an author who stands by it holds the "
+          "ground up, and the challenge is still told",
+          fell["state"] == "fell" and c in fell["now"]["why"] and stood["state"] == "waits" and stood["falls"] == [c], (fell, stood))
+    v2 = done(base, "the lower floor, again", "carol")
+    c2 = r.put("bob", "challenge", {"target": v2, "statement": "still not"}, refs=[v2])
+    down = of(first)
+    v3 = done(base, "the lower floor, third", "carol")
+    waits = of(first)
+    r.attest("bob", v3)
+    held = of(first, now=noon + 10 ** 6)
+    check("LE3 a lean follows the work it rests on, not one version: it falls with the last one, waits again with the next, and "
+          "stands once that is accepted, whatever the clock; every fall on the way is kept, and new words are told",
+          (down["state"], waits["state"], held["state"]) == ("fell", "waits", "stands") and held["now"]["on"] == v3 and held["falls"] == [c, c2]
+          and held["reworded"] and not before["reworded"],
+          (down, waits, held))
+    dropped = duty("given up", "carol")
+    second = file(mine, dropped)
+    r.entity("dave", "obligation@1", {"state": "released", "statement": "given up", "serves": [], "residual": ["no"]}, lineage=dropped)
+    gone = of(second)
+    order = [x["id"] for x in read()]
+    again = file(mine, dropped, do="I do it myself", if_it_falls="I stop")
+    newest = [x["id"] for x in read()]
+    r.entity("alice", "obligation@1", {"state": "open", "statement": "the upper floor, alone", "serves": []}, lineage=mine)
+    answered = of(again)
+    check("LE4 work that is given up falls too, and what fell comes first; a newer lean on the same work replaces the older, and a new "
+          "version of the leaner's work answers the fall",
+          gone["state"] == "fell" and gone["now"]["why"] == "released" and order == [second, first] and newest == [again, first]
+          and answered["state"] == "answered" and [x["id"] for x in read()] == [first], (gone, order, newest, answered))
+    theirs = duty("elsewhere", "carol", far)
+    refused = {"unread": why(mine, theirs), "not mine": why(base, v3), "itself": why(mine, mine), "same": why(mine, base, do="x", if_it_falls=" x"),
+               "no fall": why(mine, base, do="x"), "past": why(mine, base, do="x", if_it_falls="y", until=end, now=noon),
+               "no work": why(first, base), "no entity": why(mine, c), "let go and do": why(mine, base, do="x", if_it_falls="y", let_go="z")}
+    check("LE5 refused: what no store read holds, a work that is not one's own, a work on itself, one act for both ends, no word of the fall, "
+          "a time already past, what is no work and no version, letting go while going on",
+          refused == {"unread": "ON", "not mine": "WORK", "itself": "ON", "same": "STAKES", "no fall": "STAKES", "past": "UNTIL", "no work": "WORK",
+                      "no entity": "ON", "let go and do": "LET_GO"}, refused)
+    across = file(mine, theirs, others=["far"])
+    seen, blind = of(across), next(x for x in LN.leans({"w": space.report("w")}, noon)["leans"] if x["id"] == across)
+    check("LE6 a work leans on another store's version, found there when that store is read and called unseen when it is not",
+          (seen["state"], seen["in"]) == ("waits", "far") and (blind["state"], blind["in"]) == ("unseen", None), (seen, blind))
+    loose = file(mine, theirs, others=["far"], let_go="I wrote my own")
+    forged = r.put("eve", "attest", {"target": v3, "verdict": "lean", "work": mine, "do": 1, "if_it_falls": "y"}, refs=[v3])
+    pull = r.entity("alice", "pr-head@1", {"state": "open", "repository": "o/r", "pr": 5, "title": "a pull request", "serves": []})
+    on_pull = file(mine, pull)
+    unmerged = of(on_pull).get("state")
+    r.attest("alice", pull, verdict="merged", merge="a" * 40)
+    check("LE7 who lets go says why and rests on it no longer; a merged pull request stands; a lean without its two ends is none",
+          of(loose).get("state") == "let go" and loose not in [x["id"] for x in read()] and across not in str(read(every=True))
+          and (unmerged, of(on_pull).get("state")) == ("waits", "stands") and of(forged) == {}, (of(loose), unmerged, of(on_pull)))
+    page = SV.App(space).page_leans({})
+    told = LN.text({n: space.report(n) for n in space.roots}, LN.leans({n: space.report(n) for n in space.roots}, noon))
+    file(mine, base)
+    fresh = SV.App(space).page_leans({})
+    done(mine, "the upper floor")
+    r.attest("bob", space.report("w")["lineages"][mine]["leaf"])
+    check("LE8 the page and the text say what one leans on, what they do and what they do if it falls, escaped; a closed work leaves them",
+          "I take it out" in page and "якщо впаде: I take it out" in told and "the lower floor, third" in page and "&lt;b&gt;it&lt;/b&gt;" in fresh
+          and "<b>it</b>" not in fresh and read() == [] and {x["state"] for x in read(every=True)} == {"over", "let go"}, (page[-900:], told, read()))
+    file(duty("hers", "carol"), v3, "carol")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = CLI.main(["leans", "--root", str(r.root), "--all", "--by", "alice", "--json"])
+    check("LE9 the command answers over the stores named, and by one actor", code == 0 and {x["by"] for x in json.loads(out.getvalue())["leans"]} == {"alice"}, out.getvalue()[:600])
+
+
 def question_cases():
     """Questions to a person with their stakes (warrant_agent/questions.py, WAR-10)."""
     from warrant_agent import questions as QU
@@ -4064,6 +4170,7 @@ if __name__ == "__main__":
         bench_cases,
         serve_cases,
         question_cases,
+        lean_cases,
         lens_cases,
         changes_cases,
         reader_mark_race_cases,

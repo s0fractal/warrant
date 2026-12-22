@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **Going on before it is settled, said aloud.** `warrant-agent lean` files what your work rests on, what you do because of it, until when, and
+  what you do if it falls; `warrant-agent leans` and the page `/leans` of `warrant serve` show how each ground stands now, what fell first.
+  It accepts nothing and blocks nobody, and the ground may lie in another store (docs/AGENT.md).
 - **A question to a person carries its stakes.** `warrant-agent ask` files a question that says, for each answer, the act that would
   follow, what it moves and how it is undone, and what happens if the person says nothing and from when. `warrant-agent questions` and
   the page `/questions` of `warrant serve` show them over every store, the one whose answers part the most work first. A question whose

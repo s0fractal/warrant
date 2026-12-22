@@ -40,6 +40,7 @@ from warrant_agent import fragile as FR
 from warrant_agent import lens as LZ
 from warrant_agent import observe as OB
 from warrant_agent import overlay as OVL
+from warrant_agent import lean as LN
 from warrant_agent import questions as QU
 from warrant_agent import view as VW
 from warrant_agent import voices as VC
@@ -311,6 +312,18 @@ def _hidden(token, store, target):
     return "".join(f'<input type="hidden" name="{k}" value="{E(v)}">' for k, v in (("token", token), ("store", store), ("target", target)))
 
 
+def lean_html(reports, x):
+    """One lean (lean.py): how its ground stands now, what its author does because of it, and what they do if it falls."""
+    cls = {"stands": "yes", "fell": "no", "late": "no"}.get(x["state"], "rest")
+    on = link_l(x["in"], x["target"], E(LN.title(reports[x["in"]], x["now"]["on"], 160))) if x["in"] else E(x["target"][:12])
+    rows = [("чому відпустив", x["let_go"])] if x["let_go"] else \
+        [("робить", x["do"]), ("якщо впаде", x["if_it_falls"]), ("до", x["until"]), ("стан опори", x["now"] and x["now"]["why"]),
+         ("увага", "слова опори відтоді змінилися: перечитай її" if x["reworded"] else None), ("заперечень відтоді", str(len(x["falls"])) if x["falls"] else None)]
+    work = link_l(x["store"], x["work"], E(LN.title(reports[x["store"]], x["work"], 120)))
+    return (f'<div class="card"><b class="{cls}">{E(LN.WORDS[x["state"]])}</b>: {on}<br><span class="rest">{E(x["by"])} · {E(x["store"])} · '
+            f'робота: {work}</span><ul>' + "".join(f"<li><b>{E(k)}:</b> {E(v)}</li>" for k, v in rows if v) + "</ul></div>")
+
+
 def question_html(rep, x, token):
     """One question of the queue (questions.py), with its stakes; the form only when `token` is given (the server signs)."""
     s, rows = x["silence"], ""
@@ -375,7 +388,7 @@ def page(title_, body, footer=""):
     return (f'<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,'
             f'initial-scale=1"><title>{E(title_)}</title><style>{CSS}</style></head><body><header><a href="/">warrant</a>'
             f'<nav><a href="/">Стрічка</a><a href="/changes">Що змінилось</a><a href="/whatif">Що було б</a><a href="/fragile">Крихке</a>'
-            f'<a href="/overlay">Для мене</a><a href="/questions">Питання до мене</a><a href="/wait">Чекає на мене</a>'
+            f'<a href="/overlay">Для мене</a><a href="/questions">Питання до мене</a><a href="/wait">Чекає на мене</a><a href="/leans">На що спираємось</a>'
             f'<a href="/stores">Сховища</a></nav></header>'
             f'<main>{body}</main><footer>{footer}</footer></body></html>')
 
@@ -983,6 +996,18 @@ class App:
             foots.append(foot(n, rep, {"op": "frontier", "actor": actor}))
         return page("Чекає", h, "<br>".join(foots))
 
+    def page_leans(self, q):
+        """What work goes on resting on something not settled yet (lean.py): what fell first, with what its author said they
+        would do then."""
+        reports, every = self.reports(), q.get("all") == "1"
+        got = LN.leans(reports, int(time.time()), q.get("actor") or None, every)
+        h = "<h2>На що ми спираємось, поки це не вирішено</h2>"
+        h += "".join(lean_html(reports, x) for x in got["leans"]) or "<p>Ніхто ні на що не спирається наперед.</p>"
+        h += '<p class="rest">' + ('<a href="/leans">лише чинні</a>' if every else '<a href="/leans?all=1">разом із завершеними</a>') + "</p>"
+        h += "".join(f'<div class="card"><b>{E(n)}</b>: {E(e)}</div>' for n, e in got["unread"].items())
+        return page("Опори", h, "<br>".join(foot(n, r, {"op": "leans", "actor": q.get("actor"), "all": every})
+                                            for n, r in reports.items() if "_error" not in r))
+
     def page_questions(self, q):
         """The questions put to the reader (questions.py), the one whose answers part the most work first: what each answer
         would do, what silence would, a form to answer when the server signs as him; then what was heard of him, each
@@ -1234,6 +1259,8 @@ def handler(app, port):
                     self.send(200, app.page_fragile(q))
                 elif parts == ["wait"]:
                     self.send(200, app.page_wait(q))
+                elif parts == ["leans"]:
+                    self.send(200, app.page_leans(q))
                 elif parts == ["questions"]:
                     self.send(200, app.page_questions(q))
                 elif parts == ["stores"]:
