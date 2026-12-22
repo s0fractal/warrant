@@ -3136,6 +3136,15 @@ def lean_cases():
     check("LE11 the same lens over the same root gives the same rows: the hour they were read by is in the lens",
           again == whole and later["root"] == whole["root"] and later["lens"] != whole["lens"], (whole["query"], later["query"]))
 
+    upper, lower = duty("a roof"), duty("walls", "carol")
+    mcp = cfg_of(r, "alice", operations=["context", "read", "graph", "prepare", "commit"])
+    p = api.call(mcp, "prepare", {"workspace": "w", "kind": "attest", "target": lower, "refs": [upper],
+                                  "body": {"verdict": "lean", "work": upper, "do": "I roof it", "if_it_falls": "I wait"}})
+    filed = api.call(mcp, "commit", {"workspace": "w", "record": ok(p).get("record")})
+    new = [x for x in ok(api.call(mcp, "across", {"query": "leans"})).get("leans", []) if x["work"] == upper]
+    check("LE12 a lean filed as the MCP instructions say, by prepare and commit, is read as one",
+          [(x["state"], x["by"], x["on"], x["do"]) for x in new] == [("waits", "alice", "walls", "I roof it")], (p, filed, new))
+
 
 def question_cases():
     """Questions to a person with their stakes (warrant_agent/questions.py, WAR-10)."""

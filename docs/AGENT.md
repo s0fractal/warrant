@@ -311,7 +311,7 @@ warrant-agent lean --work ID --on ID --let-go "why I rest on it no longer" --act
   good an answer as stepping back (WAR-11).
 - **What it does not establish:** that the work rests on nothing else, that the leaner saw the fall, or that they did what they said.
   Nobody is notified. A merge no signed `merged` attest names is not seen. There is no score. In a public store everybody reads what
-  you count on. agent_test LE1–LE11; mutants LE1–LE24.
+  you count on. agent_test LE1–LE12; mutants LE1–LE24.
 
 **A view** («Прочитав»): `{target, verdict: "seen", lens, root}`, the reader's signed word that they saw a version
 under that lens at that root of its store, filed in the reader's own store like a reaction. It credits nothing (no

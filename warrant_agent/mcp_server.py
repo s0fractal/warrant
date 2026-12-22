@@ -49,6 +49,9 @@ action=<yours>, or warrant_graph op=envelope target action over a workspace. Act
 `policy_gate.allowed`) is true. Your operator's policy says what the action needs; warrant_workspace lists its actions.
 - Before you act: warrant_whatif without=[ids] or accept=[ids] says which lineages would change; next=true ranks \
 the acceptances waiting for you by how much each alone would change.
+- Going on from what is not settled yet? You need not wait: say what you rest on, what you do because of it and what you do if \
+it falls (a lean: kind=attest, body {"verdict": "lean", "work", "do", "if_it_falls"}, target the version you rest on; refs both). \
+warrant_across query=leans says how each lean stands now.
 - A word you do not know: warrant_explain.
 What a result does not establish: the source's completeness (always UNATTESTED), the truth of evidence text, \
 or anything outside the store."""
