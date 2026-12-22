@@ -575,6 +575,13 @@ def many_hands_cases():
     stray = refused(dict(duty("stray"), prev="ab" * 32), "not in the signer's chain")
     other = refused(dict(duty("stray"), prev=goal), "not in the signer's chain")
     check("MH6 a record whose prev is no record of the signer's chain is refused: what was filed since is not known", (stray, other) == (True, True), (stray, other))
+    def observed(value):
+        return prepared(kind="attest", target=goal, body={"verdict": "observe", "value": value})
+    true, one, true_again = observed(True), observed(1), observed(True)
+    filed = ok(commit(true, rechain=True))["id"]
+    apart, twice = commit(one, rechain=True), refused(true_again, "filed already, as " + filed)
+    check("MH8 a record is filed already only when its canonical bytes are: `true` and `1`, equal in Python, are two statements (Codex 8e49f815a16a)",
+          "ok" in apart and twice is True, (apart, twice))
     flag = commit(duty("flag"), rechain="yes")
     check("MH7 rechain is a boolean", err(flag) == "BAD_REQUEST", flag)
 
@@ -614,6 +621,17 @@ def reading_cases():
     f, fl, fs, fv = counted(local, "act", {"act": "accept", "records": recs}) if recs else (a, Counter(), Counter(), 0)
     check("RD3 so does filing what an act previewed", "ok" in f and set(repo.store.lines()) - set(fl) == set()
           and max(fl.values(), default=0) == 1 and max(fs.values(), default=0) == 1, (err(a), str(a)[:200], str(f)[:200], max(fl.values(), default=0)))
+    source_reading_cases(counted)
+    bad = b'{"extra":0}\n'
+    with repo.store.file.open("ab") as out:
+        out.write(bad)
+    with mock.patch.object(json, "loads", wraps=json.loads) as loads:
+        p = api.call(local, "prepare", {"workspace": "w", "kind": "attest", "target": target, "body": {"verdict": "seen"}})
+        c = api.call(local, "commit", {"workspace": "w", "record": ok(p).get("record")})
+    n = sum((x.args[0].encode() if isinstance(x.args[0], str) else x.args[0]).rstrip(b"\n") == bad.rstrip(b"\n") for x in loads.call_args_list)
+    check("RD6 a line that is canonical JSON and no record is decoded once in each call, and keeps its place in the file",
+          "ok" in c and n == 2 and repo.store.lines()[0] == bad, (err(p), err(c), n, repo.store.lines()[0][:40]))
+    repo.store.file.write_bytes(b"".join(x for x in repo.store.lines() if x != bad))
     extend, moved = ST.Store.extend, {}
 
     def overtaken(store, *a, **k):              # alice files between the assessment and bob's lock
@@ -628,6 +646,36 @@ def reading_cases():
         moved[op] = ("ok" in out, n)
     check("RD5 when another writer moved the store after it was assessed, commit and act assess it again under the lock, with the record "
           "and without: two assessments more than on an unmoved store", fv == 3 and moved == {"commit": (True, 5), "act": (True, 5)}, (fv, moved))
+
+
+def source_reading_cases(counted):
+    """A source that a store@1 names by its identity is read once in a call: to see whose store it is, and for its records."""
+    from collections import Counter
+    from warrant import gate as GT, subscriptions as SUB
+    from world import git
+    r = Repo(git_init=True)
+    own = r.store.file.read_bytes()
+    r.put("alice", "schema", GT.RULES_SCHEMA)
+    identity = r.put("alice", "entity", dict(json.loads((r.dot / "v3.json").read_text()), state="in force"), GT.RULES)
+    target = r.entity("carol", "goal@1", {"key": "G2", "state": "open", "text": "side"})
+    r.blob(b"only the source holds it")
+    git(r.root, "branch", "side", r.commit("the source"))
+    theirs = set(r.store.lines())
+    r.store.file.write_bytes(own)
+    r.attest("alice", r.put("bob", "schema", SUB.STORE_SCHEMA))
+    r.put("alice", "entity", {"state": "read", "where": ["refs/heads/side"], "name": "side", "actors": ["carol"], "identity": identity}, SUB.SCHEMA)
+    cfg, got = cfg_of(r), {}
+    req = {"kind": "attest", "target": target, "body": {"verdict": "seen"}}
+    for op in ("prepare", "commit"):
+        with mock.patch.object(subprocess, "run", wraps=subprocess.run) as run, mock.patch.object(json, "loads", wraps=json.loads) as loads:
+            out, lines, sigs, _ = counted(cfg, op, req)
+        texts = Counter((x.args[0].encode() if isinstance(x.args[0], str) else x.args[0]).rstrip(b"\n") for x in loads.call_args_list)
+        got[op] = ("ok" in out, theirs <= set(lines), max(lines.values()), max(sigs.values()),
+                   max(texts[x.rstrip(b"\n")] for x in theirs), sum("--batch" in x.args[0] for x in run.call_args_list))
+        req = {"record": ok(out).get("record")}
+    check("RD7 a source named by its identity is read by one git process in a prepare and in a commit, each of its lines decoded once and "
+          "each signature checked once, though the call asks both whose store it is and what it holds (Codex 586db0072543)",
+          got == {"prepare": (True, True, 1, 1, 1, 1), "commit": (True, True, 1, 1, 1, 1)}, got)
 
 
 def init_cases():

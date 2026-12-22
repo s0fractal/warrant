@@ -108,7 +108,10 @@ def _ancestor(root, old, new):
         return False
 
 
-def _actor(line):
+def _actor(line, known=None):
+    env = None if known is None else known.reading.line(line)[0]
+    if env is not None:
+        return env["record"]["actor"]
     try:
         return C.parse(line)["record"]["actor"]
     except (ValueError, KeyError, TypeError):
@@ -135,19 +138,29 @@ def _blobs(root, commit):
     return out
 
 
-def read(root, source):
+def _held(root, commit, known=None):
+    """([raw lines], {blob: bytes}) of the store at `commit`. `known`: a snapshot the same call took before, whose reading
+    keeps it: a commit names its bytes, so asking whose store it is and what it holds, before a write and after, reads it once."""
+    stores = {} if known is None else known.reading.stores
+    at = (str(root), commit)
+    if at not in stores:
+        try:
+            raw = _git(root, "cat-file", "blob", f"{commit}:{RECORDS}")
+        except subprocess.CalledProcessError:
+            raw = b""
+        stores[at] = [ln + b"\n" for ln in raw.split(b"\n") if ln], _blobs(root, commit)
+    return stores[at]
+
+
+def read(root, source, known=None):
     """(commit, [raw lines by its actors], {blob: bytes}, left out) of one source at its ref in the clone at `root`;
     commit None when the ref is not here. Refused when its store holds a blob not named by its hash."""
     commit = _commit(root, source["ref"])
     if commit is None:
         return None, [], {}, 0
-    try:
-        raw = _git(root, "cat-file", "blob", f"{commit}:{RECORDS}")
-    except subprocess.CalledProcessError:
-        raw = b""
-    lines = [ln for ln in raw.split(b"\n") if ln]
-    mine = [ln + b"\n" for ln in lines if _actor(ln) in source["actors"]]
-    return commit, mine, _blobs(root, commit), len(lines) - len(mine)
+    lines, blobs = _held(root, commit, known)
+    mine = [ln for ln in lines if _actor(ln, known) in source["actors"]]
+    return commit, mine, blobs, len(lines) - len(mine)
 
 
 def _merge_sources(doc_srcs, sub_srcs):
@@ -167,23 +180,23 @@ def _merge_sources(doc_srcs, sub_srcs):
     return out
 
 
-def _other(root, source, commit):
+def _other(root, source, commit, known=None):
     """Why the store at `commit` is not the one a source names by its identity, or None when it is. That identity is
     read as any store's is, under its own `.warrant/v3.json`, over every record it holds."""
     if source.get("identity") is None or commit is None:
         return None                                         # a ref not in this clone is named by its commit None
-    return another(source["identity"], lambda: (_git(root, "cat-file", "blob", f"{commit}:.warrant/v3.json"), [
-        ln + b"\n" for ln in _git(root, "cat-file", "blob", f"{commit}:{RECORDS}").split(b"\n") if ln], _blobs(root, commit)))
+    return another(source["identity"], lambda: (_git(root, "cat-file", "blob", f"{commit}:.warrant/v3.json"),
+                                                *_held(root, commit, known)), known)
 
 
-def another(want, store):
+def another(want, store, known=None):
     """Why the store `store()` gives (its v3.json's bytes, its raw lines, its blobs) does not have the identity `want`,
     or None when it does."""
     from . import home as H                                 # late: home reads subscriptions, as this module does
     try:
         config, lines, blobs = store()
         doc = C.parse(config)
-        got = H.identity_of(None, doc["trust"], doc["profile"], snap=Snapshot(lines, blobs, sort=True))
+        got = H.identity_of(None, doc["trust"], doc["profile"], snap=Snapshot(lines, blobs, sort=True, known=known))
     except Exception as e:                # NOSONAR S112: a store its own rules cannot assess shows no identity
         return f"it shows no identity ({getattr(e, 'code', type(e).__name__)}), and {want[:12]} is named"
     if got == want:
@@ -231,8 +244,8 @@ def with_sources(root, snap, doc, *, trust=None, profile=None):
     lines, blobs = set(snap.raw), dict(snap.blobs)
     for s in srcs:
         try:
-            commit, got, b, left = read(root, s)
-            why = _other(root, s, commit)                       # of the commit just read: the ref may move in between
+            commit, got, b, left = read(root, s, snap)
+            why = _other(root, s, commit, snap)                       # of the commit just read: the ref may move in between
         except Refused as e:
             commit, why = _commit(root, s["ref"]), str(e)
         if why:
