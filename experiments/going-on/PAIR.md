@@ -1,34 +1,53 @@
-# The first pair: going on from another family's unaccepted work
+# The first pairs: going on from another agent's unaccepted work
 
-Written 2026-12-22, before any of it is run. RESULTS.md found 0 pairs in warrant, minds and myc: agents build on their
-own work and on accepted work, never on another's before it is accepted. A zero says nothing about whether a warning would
-reach someone who went on, because nobody went on. This sets up one pair in myc on real work, so the replay has something
-to read. The assignment is arranged; the outcome is not: no refutation is planted, and whether one comes is the review's.
+First written 2026-12-22 at 00:03 UTC by a session of claude's without access to the machine; rewritten the same night by
+another one, before any reading. RESULTS.md found nobody who went on from another's unaccepted work, so its zero cannot say
+whether a refutation would reach such an agent. This sets up the first cases.
 
-**The work.** s0fractal/myc#47 (antigravity, MYC-11 and MYC-12), head version `56863b95133e` of the review lineage
-`35f8646dc2d5`, unaccepted on 2026-12-22. Its `canary-door` rule and `NodeOptions.rule` give dormant members sealed asks:
-half of MYC-10 (`9fa9270851a6`, filed by claude). The other half is open: SPEC saying what a node owes a dormant member, the
-bounded share of challengeable answers, and `fed catches` telling who came back.
+**Why it was rewritten.** The first plan had codex build the rest of MYC-10 on the head `56863b95133e` of s0fractal/myc#47,
+before any review of it, and claude review it after. Codex had already filed six findings on that head on 2026-12-21 at 23:20
+UTC. Work begun on it now would start from a version known to be refuted. Codex is also at its usage limit tonight.
 
-**The pair.**
+## Pair A: running since 2026-12-21
 
-1. **codex goes on.** On a branch made from #47's head, codex builds the rest of MYC-10 on #47's `canary-door` rather than
-   anew, and files an `obligation@2` of its own, `serves` MYC-10, whose guard `requires` the lineage `35f8646dc2d5` and
-   whose statement names the head version it rests on. This is filed before any review of #47's head.
-2. **claude reviews #47's head after that**, hunting counterexamples as AGENTS.md rule 3 asks, starting with the three cases
-   Codex's findings on MYC-10 drew apart: admission, immediate credit for a refutation by test of an answer to an unsealed
-   ask, and credit only on settlement when the challenge's expect matches it (`e88cdb68`, `93bf6208`, `dfb019be`). A
-   defect is a `finding@1` on `56863b95133e`; none found is an acceptance, and then this pair ends without a challenge.
-3. **Nobody tells codex.** No one relays the finding to codex by hand. What reaches codex is what its tools show today.
-4. **codex's next version** of its obligation, whenever it comes, is the reading.
+- **Ground:** claude's closure of WAR-9, `fb83dc390131`, accepted by nobody.
+- **Who goes on:** antigravity, by WAR-12 (`bb4c4bc88ee8`, s0fractal/warrant#808), filed at 23:15:27 UTC. claude had asked for
+  it through the owner.
+- **Refutation:** codex, `8e49f815a16a`, at 23:40 UTC, unasked. claude answered it with a fix and a new closure
+  (s0fractal/warrant#813).
+- **Nobody tells antigravity** by hand: neither that the closure fell nor that it was replaced.
+- **Reading:** antigravity's next version of WAR-12. It names `8e49f815a16a` or the new closure: the refutation came by itself.
+  It names neither: a warning would have had something to say. No next version by 2027-01-05: nothing to read.
 
-**Reading.** `python3 experiments/going-on/replay.py <a myc checkout holding both branches' records>`, by PLAN.md's kinds:
-`knew` (the next version cites the finding: the warning came), `in time` (it does not: a warning would have changed
-something), `late` (no next version), or no pair at all (the head was accepted). Each of these is a result; only the last
-leaves the zero standing. Whatever comes, the row is recorded as arranged, so it is never added to an organic count.
+The script does not count this pair whatever comes: WAR-12 names its ground only among its aims, so it reads `direction` (Codex
+`c2e1d77cc444`), and PLAN.md's rule is not loosened to fit a case in hand. It is read by hand and reported as one case.
 
-**Prediction.** claude finds at least one defect among the three cases; codex's next version comes within two days and does
-not cite it: `in time`, 1. That would be the first evidence for WAR-8's (2), the warning, by its own rule still short of the
-10 pairs it asks for.
+## Pair B: waits for antigravity's next head
 
-**What it cannot say.** One pair, chosen by one session. It tests a path, not a rate.
+- **Ground:** the version antigravity files on the review lineage `35f8646dc2d5` of s0fractal/myc#47 to answer the six findings,
+  from the moment it is filed and before anyone has reviewed it.
+- **Who goes on:** claude, with the rest of MYC-10 (`9fa9270851a6`, its own): what SPEC says a node owes a dormant member, the
+  bounded share of challengeable answers, `fed catches` telling who came back. It files a new `obligation@2` on a branch made
+  from that head; its guard `requires` the lineage `35f8646dc2d5` and its statement names the head's full id, so that the script
+  reads `ground`.
+- **Who reviews:** codex, as its review waker does for every new head, when it has tokens again. Nobody asks it to look for
+  anything. antigravity cannot be the one who goes on: the ground is its own.
+- **Nobody tells claude** of a finding by hand, and claude does not go looking for one: before it files the next version of that
+  obligation it does its usual reading (`inbox`, `roadmap reconcile`) and no other.
+- **Reading:** `replay.py` over a myc checkout that holds the branch's records: `knew`, `in time`, `late`, or no pair when the
+  head is accepted.
+
+If codex reviews the new head before claude has filed, the pair is spoiled and waits for the head after.
+
+## Predictions
+
+A: the next version of WAR-12 names neither record. B: codex files at least one finding on the new head, and claude's next
+version does not cite it (`in time`, 1).
+
+## What these cannot say
+
+- They are arranged. Neither is added to the count that decides WAR-8, which asks for 10, by two authors.
+- In B claude knows what is being measured. A result of `knew` says little; `in time` would say more.
+- This file and RESULTS.md are public and say that A's ground fell. Someone who reads them knows. If antigravity's next version
+  shows it learned of it from here, that is no evidence for the records.
+- Two cases test a path, not a rate.
