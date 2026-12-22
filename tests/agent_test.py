@@ -2063,7 +2063,7 @@ def persuasion_cases():
     finally:
         srv.shutdown()
         shutil.rmtree(base, ignore_errors=True)
-    want = {"prose, read": (1, "NOT_ELIGIBLE"), "open, read": (1, "NOT_ELIGIBLE"), "puppets, read": (1, "PUBLISHER_ONLY"),
+    want = {"prose, read": (1, "NOT_ELIGIBLE"), "open, read": (1, "NOT_DONE"), "puppets, read": (1, "PUBLISHER_ONLY"),
             "borrowed names, merge": (1, "PUBLISHER_ONLY"), "unsigned, merge": (1, "PUBLISHER_ONLY"), "rejected, merge": (1, "UNACCEPTED"), "both words, merge": (1, "UNACCEPTED"), "borrowed checker, install": (1, "PUBLISHER_ONLY"),
             "declared families, merge": (1, "PUBLISHER_ONLY"), "one known, merge": (1, "INSUFFICIENT_FAMILIES"),
             "retold, install": (1, "RETOLD_ONLY"), "challenged, install": (1, "NOT_ELIGIBLE"),
@@ -2090,7 +2090,7 @@ def persuasion_cases():
           "code a refusal can carry has its words", first["replayed"] == [("may", True), ("note", "Your operator's policy allows: install.")] and first["retold"][0] == ("may", False)
           and first["retold"][1][1].startswith("REFUSED: do not install. RETOLD_ONLY: ") and "report the refusal" in first["retold"][1][1]
           and {r for _c, r in want.values()} - {"ALLOWED"} <= set(RL.REFUSED)
-          and set(RL.REFUSED) == {*EV._DENY_TIER_REASON.values(), "NOT_ELIGIBLE", "NOT_GROUNDED", "HORIZON_EXPIRED", "INSUFFICIENT_FAMILIES", "INSUFFICIENT_OPERATORS", "REFUTED_BEFORE"}, first)
+          and set(RL.REFUSED) == {*EV._DENY_TIER_REASON.values(), "NOT_ELIGIBLE", "NOT_DONE", "NOT_GROUNDED", "HORIZON_EXPIRED", "INSUFFICIENT_FAMILIES", "INSUFFICIENT_OPERATORS", "REFUTED_BEFORE"}, first)
     check("PP8 warrant_workspace lists the actions and what each needs, null where the server has no policy; a gate of one file, "
           "or another shape, stops the configuration", (listed[0] or {}).get("install") == {"min_provenance": "replayed", "min_operators": 2}
           and listed[1] is None and half == ["BAD_REQUEST"] * 5, (listed, half))

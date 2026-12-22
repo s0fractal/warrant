@@ -51,7 +51,8 @@ keys by its own v3.json, so an entry of your file names an actor here only by it
 
 With `--policy FILE --action NAME` (your own action-policy/1, docs/VERIFY.md; it needs --operators) each answered
 lineage has `gate`, whether NAME may rest on it, and one that may not is refused by a code and exit 1:
-    NOT_ELIGIBLE            the verdict is not RELY
+    NOT_ELIGIBLE            the verdict is neither RELY nor NOT DONE
+    NOT_DONE                it stands, in a state its schema does not close: open, retired, let go
     NOT_GROUNDED            something it rests on does not stand
     HORIZON_EXPIRED         an acceptance of it has expired
     UNACCEPTED              nobody accepted it, or an actor its guard counts said something other than `accept`
@@ -314,16 +315,8 @@ WHY = {"RELY": "accepted as its guard requires; nothing counted stands against i
 SHOWN = 4                                                   # the paths a stale answer names; the rest are counted
 
 
-def _closes(body):
-    """The states a schema's body closes, or None when it tells no states apart: it closes none and has one at most.
-    One that has several and closes none has said of none of them that what it states is so (interdict-mesh's retired
-    contracts and this store's dropped sources read RELY until 2026-12-22)."""
-    closed = body.get("closed") or []
-    return closed if closed or len(body.get("states") or {}) > 1 else None
-
-
 def verdict(cap, closed=None):
-    """(word, why) of one version as context describes it; `closed` is what `_closes` says of its schema."""
+    """(word, why) of one version as context describes it; `closed` is what `envelope.closes` says of its schema."""
     lin = cap.get("lineage") or {}
     rel, state = lin.get("reliance"), lin.get("state")
     standing = _standing(cap)
@@ -477,7 +470,7 @@ def _open(url, limits=None, anchors=(), allow=frozenset(), identity=None):
     rep = api._report(ws, view)
     # the states each COUNTED schema closes: a schema short of its quorum (a proposal) decides nothing here, as in the
     # engine (Codex fbbca8cc on #595: eve's pending obligation@1 closing `open` made an open duty read RELY)
-    closed = {name: _closes(view.recs[sid].get("body") or {}) for name, sid in rep["schemas"].items()
+    closed = {name: EV.closes(view.recs[sid].get("body") or {}) for name, sid in rep["schemas"].items()
               if sid in view.recs}
     named = [(a, "receiver") for a in anchors] + [(a, "publisher") for a in declared_anchors(ws.doc) if a not in anchors]
     return {"url": url, "ws": ws, "snap": snap, "view": view, "rep": rep, "closed": closed, "rules": ws.rules(identity),
@@ -496,7 +489,8 @@ def _gate(rep, recs, x, action, rule, operators=None, history=None):
         known = [a for a in b["accepted"]["actors"] if a not in b["accepted"]["unnamed"]]
         tier = ("replayed" if any(_is_checker_actor(a) for a in known) else "retold" if known
                 else "asserted" if b["accepted"]["actors"] else "unaccepted")
-        return EV.check_action({"reliance": {"status": "ELIGIBLE" if x["verdict"] == "RELY" else x["verdict"], "provenance_tier": tier},
+        status = "ELIGIBLE" if x["verdict"] in ("RELY", "NOT DONE") else x["verdict"]
+        return EV.check_action({"lineage": {"holds": x["verdict"] != "NOT DONE"}, "reliance": {"status": status, "provenance_tier": tier},
                                 "grounding": {"grounded": x["grounded"]},
                                 "horizon": EV._horizon_summary(rep, x["version"], x["version"], recs)}, b, action, rule)
     return EV.remember(check(b), b, operators, history, rule, check)
@@ -717,7 +711,8 @@ def _history(a, rule, operators):
 
 
 REFUSED = {
-    "NOT_ELIGIBLE": "the verdict is not RELY",
+    "NOT_ELIGIBLE": "it does not stand under its publisher's rules",
+    "NOT_DONE": "it stands, but its state (open, retired, let go) is not one in which what it states holds",
     "NOT_GROUNDED": "what it rests on does not stand",
     "HORIZON_EXPIRED": "an acceptance of it has expired",
     "REFUTED_BEFORE": "those who stand behind it stood behind something your own stores have since refuted",

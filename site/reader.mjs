@@ -1987,6 +1987,15 @@ function nextActions(lin, reliance, grounding, drift) {
   return out.length ? out : ["none"];
 }
 
+// envelope.py closes and _holds: whether what a lineage states holds in its state, by what its counted schema closes; null
+// when that schema tells no states apart.
+function holds(r, lin) {
+  const body = r.recs.get(Object.hasOwn(r.rep.schemas, lin.schema) ? r.rep.schemas[lin.schema] : null)?.body;
+  if (!isPlain(body)) return null;
+  const closed = body.closed ?? [];
+  return closed.length || Object.keys(body.states ?? {}).length > 1 ? closed.includes(lin.state) : null;
+}
+
 // The card of record `id`, or null when this store has no such record. `now`: seconds, the wall clock unless given;
 // r.merge: mergePolicy() of the store's address ({} unless read).
 export function envelope(r, id, now = Math.floor(Date.now() / 1000)) {
@@ -1997,7 +2006,7 @@ export function envelope(r, id, now = Math.floor(Date.now() / 1000)) {
   const grounding = groundingCard(r, id, eff), drift = driftCard(r, root);
   return {
     id, kind,
-    lineage: root && { root, schema: lin.schema, state: lin.state, effective: lin.effective, leaf: lin.leaf },
+    lineage: root && { root, schema: lin.schema, state: lin.state, effective: lin.effective, leaf: lin.leaf, holds: holds(r, lin) },
     reliance: { status, provenance_tier: provenanceTier(r, lin, id), waiting: r.rep.versions[id]?.waiting ?? [] },
     grounding, horizon: horizonCard(r, id, eff, now), drift,
     timers: { fuse_hours: solo.fuse_hours ?? null, window_hours: solo.window_hours ?? null, brake_open: null },

@@ -2918,6 +2918,10 @@ def browser_envelope_cases():
     ids["forked unaccepted"] = work("forked before anybody accepted it")       # no version effective, none the leaf
     for way in ("one", "two"):
         f.entity("alice", "obligation@1", {"state": "done", "statement": way, "serves": []}, lineage=ids["forked unaccepted"])
+    for name, closed, states in (("contract@1", ["active"], ("active", "retired")), ("contract@2", [], ("active", "retired")), ("rules@9", [], ("in force",))):
+        f.put("alice", "schema", {"name": name, "fields": {"state": "str"}, "states": {s: None for s in states}, "closed": closed, "successors": {}})
+        for s in states:
+            ids[f"{name} {s}"] = f.put("alice", "entity", {"state": s}, name)
     goal = f.entity("alice", "goal@1", {"state": "open", "key": "G2", "text": "asked"})
     ids["answers"] = f.entity("alice", "obligation@1", {"state": "open", "statement": "answers", "serves": [], "answers": goal}, refs=[goal])
     f.entity("alice", "goal@1", {"state": "open", "key": "G2", "text": "asked, naming its answer"}, lineage=goal, refs=[ids["answers"]])
@@ -2984,6 +2988,8 @@ console.log(JSON.stringify(Object.fromEntries(Object.keys(r.rep.lineages).map((L
           and [seen[n]["drift"]["status"] for n in ("stands", "pinned", "pin changed")] == ["UNPINNED", "UNCHANGED", "CHANGED"]
           and seen["pin changed"]["drift"]["changed_files"] == ["gone.py"] and seen["fork one"]["next_actions"] == ["resolve_fork"]
           and seen["challenged"]["next_actions"] == ["answer_challenge"] and seen["waits"]["next_actions"] == ["accept_pending"]
+          and [seen[n]["lineage"]["holds"] for n in ("contract@1 active", "contract@1 retired", "contract@2 active", "contract@2 retired",
+                                                    "rules@9 in force")] == [True, False, False, False, None]
           and seen["stands"]["grounding"]["families"] == ["openai"] and seen["stands"]["timers"]["window_hours"] == 24,
           (tier, words, {n: (c["horizon"], c["drift"], c["next_actions"]) for n, c in seen.items()}))
     rep = _report(f.root)["lineages"]

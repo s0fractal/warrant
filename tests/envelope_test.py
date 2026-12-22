@@ -372,7 +372,7 @@ def provenance_gate_cases():
               and (j_allow.get("policy_gate") or {}).get("reason") == "ALLOWED"
               and c_deny_tier == 1 and "gate: DENY (RETOLD_ONLY)" in out_deny_tier
               and c_deny_fam == 1 and (j_fam.get("policy_gate") or {}).get("reason") == "INSUFFICIENT_FAMILIES"
-              and c_unv == 1 and (j_unv.get("policy_gate") or {}).get("reason") == "UNVOUCHED"
+              and c_unv == 1 and (j_unv.get("policy_gate") or {}).get("reason") == "NOT_DONE"
               and gate_deny.get("allowed") is False and gate_deny.get("reason") == "RETOLD_ONLY"
               and gate_ok.get("allowed") is True and gate_ok.get("reason") == "ALLOWED"
               and res_bad.get("error") == "BAD_REQUEST"
@@ -422,6 +422,34 @@ def action_policy_cases():
           "another shape, or a second rule is given", got == [(0, "ALLOWED"), (1, "INSUFFICIENT_OPERATORS"), (0, "ALLOWED")] + [(2, None)] * 4, got)
 
 
+def states_that_hold_cases():
+    """An accepted version in a state its schema does not close carries no action, however many stand behind it."""
+    r = Repo()
+    ids = {}
+    for name, closed, states in (("contract@1", ["active"], ("active", "retired")), ("contract@2", [], ("active", "retired")),
+                                 ("rules@9", [], ("in force",))):
+        guard = {"quorum": 1, "roles": ["roadmap/acceptor"], "match": {"verdict": "accept"}, "requires": []}
+        s = r.put("alice", "schema", {"name": name, "fields": {"state": "str", "text": "str"}, "closed": closed,
+                                      "states": {x: guard for x in states}, "successors": {}})
+        r.attest("bob", s)
+        for x in states:
+            ids[name, x] = r.put("alice", "entity", {"state": x, "text": name}, name, guard=guard)
+            r.attest("bob", ids[name, x])
+    (r.root / "policy.json").write_text(json.dumps({"warrant": "action-policy/1", "actions": {"merge": {"min_provenance": "retold"}}}))
+    (r.root / "ops.json").write_text(json.dumps({"warrant": "operators/1", "actors": {"alice": {"operator": "ann"}, "bob": {"operator": "ben"}}}))
+    got = {}
+    for k, i in ids.items():
+        for how in (("--min-provenance", "retold"), ("--policy", "policy.json", "--action", "merge", "--operators", "ops.json")):
+            code, out = _cli(r.root, "envelope", i[:12], *how, "--json")
+            card = json.loads(out)
+            got.setdefault(k, []).append((code, card["policy_gate"]["reason"], card["reliance"]["status"], card["lineage"]["holds"]))
+    no, yes = [(1, "NOT_DONE", "ELIGIBLE", False)] * 2, lambda h: [(0, "ALLOWED", "ELIGIBLE", h)] * 2
+    check("EV15 no action rests on an accepted record whose state its schema does not close, a retired contract above all, nor on "
+          "any state of a schema that has several and closes none; a state it closes, and the one state of a schema, carry it",
+          got == {("contract@1", "active"): yes(True), ("contract@1", "retired"): no, ("contract@2", "active"): no,
+                  ("contract@2", "retired"): no, ("rules@9", "in force"): yes(None)}, got)
+
+
 def sourced_card_cases():
     """One claim, its checker's acceptance in a source beside the store and its files named by a blob's id (as this
     repository keeps its own since #685): every reader of the card says what the freshness gate says."""
@@ -458,7 +486,7 @@ def sourced_card_cases():
           all(x == ("STALE", "CHANGED", ["lib/code.py"]) for x in stale.values()) and counts2.get("STALE") == 1 and not counts.get("PENDING"), (stale, counts, counts2))
 
 
-SECTIONS = [provenance_cases, grounding_horizon_cases, drift_timers_cli_agent_cases, provenance_gate_cases, action_policy_cases, sourced_card_cases]
+SECTIONS = [provenance_cases, grounding_horizon_cases, drift_timers_cli_agent_cases, provenance_gate_cases, action_policy_cases, states_that_hold_cases, sourced_card_cases]
 
 if __name__ == "__main__":
     sys.exit(run_sections(SECTIONS))

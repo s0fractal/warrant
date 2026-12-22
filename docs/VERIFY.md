@@ -86,7 +86,8 @@ warrant-agent rely github.com/OWNER/NAME "pkg==1.0" --policy policy.json --actio
 ```
 
 Exit 0 only when every answered lineage may carry the action; else 1, with a code per lineage (`warrant-agent rely --help`
-lists them). `retold` asks for an acceptance by an actor your file names, `replayed` for one by a checker it names.
+lists them). A record that stands in a state its schema does not close, an open duty or a retired contract, carries no
+action (`NOT_DONE`); a schema that has several states and closes none has said that of none of them. `retold` asks for an acceptance by an actor your file names, `replayed` for one by a checker it names.
 `min_operators` counts operators other than the author's, and none when your file does not name the author. Nothing the store
 says about itself is read for it: not a record's text, not the families or operators it declares. `warrant envelope ID`
 takes the same three flags over your own checkout, where the trust is yours; an agent asks the same over MCP, where the
