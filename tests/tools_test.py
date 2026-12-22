@@ -4397,6 +4397,16 @@ def unread_cases():
     check("UR2 a merge weighs by the lines HEAD still holds of it: what later work replaced weighs nothing, bytes are no lines, "
           "records are not counted, and `--path` keeps the files asked for",
           after[1] == {"unread": 7, "all": 10} and one == ({**dict.fromkeys(want, 0), "own family": 2}, {"unread": 2, "all": 2}), (after, one))
+    (r.dot / "merge.json").write_text("{}")
+    r.commit("no families declared")
+    bare = told()[0]
+    check("UR4 where a repository declares no families each actor is its own, as the gate counts them: another actor's acceptance "
+          "reads the merge", set(bare) == {"nobody", "rewritten", "rewrites"}, bare)
+    for who, name in (("bob", "nobody"), ("dave", "rewrites")):        # dave holds no role: a thesis
+        r.put(who, "challenge", {"statement": "a finding", "target": heads[name]}, refs=[heads[name]])
+    found = told()[0]
+    check("UR5 a finding on the version merged reads it as an acceptance does, when it counts there; a thesis does not",
+          set(found) == {"rewritten", "rewrites"}, found)
     check("UR3 the most lines are printed first, and the roadmap's sweep names the debt", code == 0 and text.startswith("     3 lines  #1 ")
           and "unread: 5 merge(s)" in text and "#3" not in text and "5 of them on one model family's word" in sweep, (text, sweep))
 

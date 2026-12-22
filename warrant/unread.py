@@ -6,13 +6,14 @@ going; it does not review it. This lists what is still owed that reading, by how
     warrant unread [--root DIR] [--path PREFIX ...] [--limit N] [--json]
 
 A merge is unread when its own message, which the gate writes, says `solo`, and the version merged has no acceptance
-its guard counts from an actor of another family than its author's (`actor_families` of `.warrant/merge.json`; an actor
-with none declared is not known to be another). `lines` are the lines of HEAD that `git blame` gives to its commits: what
+and no finding its guard counts from an actor of another family than its author's (`actor_families` of `.warrant/merge.json`; an actor
+with none declared is not known to be another; where the policy declares no family at all, each actor is its own, as the
+gate counts them). `lines` are the lines of HEAD that `git blame` gives to its commits: what
 later work replaced needs no reading any more. Records are not counted: they are signed data. A text nobody read is not
 wrong, and one that was read is not right: this says where nobody else has looked.
 
 To pay it, read the lines as they stand (`git blame`, or the merge) and accept the version named, as before a merge, or
-file a finding on it. An acceptance filed after the merge counts as one filed before it, and the next run leaves it out.
+file a finding on it. Either counts after the merge as before it, and the next run leaves it out.
 
 Not seen: what a person merged by hand, a squash or a rebase, and the merges of a store with no pull request records."""
 import argparse
@@ -40,10 +41,14 @@ def families(root):
 
 
 def read_by(rep, gate, version):
-    """The actors of another family than the author's whose acceptance the version's guard counts."""
-    who = gate.get(GT.ACTOR_FAMILIES) or {}
-    own = who.get(rep["_recs"][version]["actor"])
-    return sorted(a for a in rep["versions"][version]["accepted_by"] if own and who.get(a) not in (None, own))
+    """The actors of another family than the author's whose acceptance or finding on the version its guard counts."""
+    author, who = rep["_recs"][version]["actor"], gate.get(GT.ACTOR_FAMILIES)
+    said = {*rep["versions"][version]["accepted_by"],
+            *(rep["_recs"][c]["actor"] for c, x in rep["challenges"].items() if x["target"] == version and x["counted"])}
+    if not who:                                                # no families declared: each actor is its own, as at the gate
+        return sorted(said - {author})
+    own = who.get(author)
+    return sorted(a for a in said if own and who.get(a) not in (None, own))
 
 
 def unread(root, rep):
@@ -108,7 +113,7 @@ def run(argv=None):
     for x in live[:a.limit]:
         top = ", ".join(f"{p} {k}" for p, k in list(x["files"].items())[:3])
         print(f"{x['lines']:>6} lines  #{x['pr']} {x['version'][:12]} by {x['actor']}: {x['title'][:90]}\n              {top}")
-    print(f"unread: {len(rows)} merge(s) nobody of another family accepted; HEAD holds lines of {len(live)}, {owed} of the {total} lines "
+    print(f"unread: {len(rows)} merge(s) nobody of another family read; HEAD holds lines of {len(live)}, {owed} of the {total} lines "
           f"{'under ' + ', '.join(sorted(a.path)) if a.path else 'outside the records'}")
     return 0
 
