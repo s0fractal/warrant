@@ -3108,6 +3108,32 @@ def silence_cases(here):
               "24 h": {"closure": closure, "since": t0 + 50 * hour}, "stable": "stable", "another": "closures",
               "after another merge": {"closure": closure, "since": t0 + 50 * hour},
               "challenged": "closures", "challenged after the tag": "holds a record", "accepted": "closures"}, got)
+    # PENDING, unchallenged and a day old, and nobody is silent (Codex 69fca01b36d6 on 3b0a4f31a610)
+    open_ = r.entity("alice", "obligation@1", {"state": "open", "statement": "first this", "serves": []})
+    unmet = r.entity("alice", "obligation@1", {"state": "done", "statement": "first this", "serves": []}, lineage=open_)
+    nobody = {}
+    for k, (what, author, requires, said) in enumerate((
+            ("a reviewer is asked", "alice", (), None), ("what it requires is open", "alice", (unmet,), None),
+            ("accepted, what it requires is open", "alice", (unmet,), "accept"),
+            ("closed by the only acceptor", "bob", (), None), ("the reviewer said something else", "alice", (), "decline"))):
+        version = f"8.{k}a1"
+        root = r.entity(author, "obligation@1", {"state": "open", "statement": f"release {version}", "serves": []})
+        leaf = r.entity(author, "obligation@1", {"state": "done", "statement": f"release {version}", "serves": [],
+                                                  "refs": [f"warrant-graph=={version}"]}, lineage=root, requires=requires)
+        if said:
+            r.attest("bob", leaf, verdict=said)
+        nobody[what] = version, r.report()["versions"][leaf]["guard"]
+    git(r.root, "update-ref", base, commit("more duties", 70))
+    nobody = {what: (guard, isinstance(ask(v, at=200), dict)) for what, (v, guard) in nobody.items()}
+    r.attest("bob", closure)
+    r.profile["roles"]["roadmap/acceptor"] = ["bob", "carol"]          # accepted, and another acceptor has not spoken
+    r.write_config()
+    git(r.root, "update-ref", base, commit("accepted", 71))
+    met = ask(at=200)
+    check("D12 a closure is silent only when somebody other than its author may accept it and has said nothing, and all it "
+          "requires is met: a pending guard alone is not a reviewer who is away",
+          nobody == {what: ("PENDING", what == "a reviewer is asked") for what in nobody} and len(nobody) == 5
+          and met == "closures", (nobody, met))
     quiet, seen = {"closure": closure, "since": 1}, []
     same = {"verdict": "SAME", "differs": []}
     old = DF.published_version, DF.rewritten, DF.release_duties, DF.silent

@@ -19,7 +19,7 @@ warrant-graph names) is in this checkout's store. Release n+1 may challenge a re
 version: the receiver's reliance answers it), never rewrite it; a missing line or blob is REFUSED, a missing tag UNMADE.
 
 A pre-release (PEP 440) does not wait for a reviewer who is away (G19, G20): its duty's closure, filed and still
-waiting for an acceptor, is enough once it has stood on the base branch for SILENCE_HOURS with no challenge by anyone.
+waiting for the word of an acceptor who is not its author and for nothing else, is enough once it has stood on the base branch for SILENCE_HOURS with no challenge by anyone.
 Silence is not acceptance: the closure stays PENDING, a reviewer is still asked for it, and the verdict names it under
 `release.silent`. What it needs is in `silent`. A stable release waits for the acceptance.
 
@@ -70,8 +70,9 @@ found = sorted(lin["effective"] for lin in rep["lineages"].values()
                and lin["reliance"] == "ELIGIBLE" and want in (recs.get(lin["effective"], {}).get("body", {}).get("refs") or []))
 sys.stdout.write(json.dumps({"release": want, "accepted": found}))
 """
-# run by N_PYTHON: the closures of one version's release duty that wait for nothing but an acceptance, by n's own
-# assessment, and that no record of the store challenges, counted or not
+# run by N_PYTHON: the closures of one version's release duty that wait for nothing but a reviewer's word, by n's own
+# assessment, and that no record of the store challenges, counted or not. PENDING alone is not that (Codex
+# 69fca01b36d6): nothing it requires is open, and somebody but its author may accept it and has not spoken of it yet
 WAITING_SCRIPT = """import json, sys
 from warrant import engine as E, records as R
 from warrant.store import Store
@@ -84,10 +85,15 @@ with open(dot + "/records.jsonl", "rb") as f:
             r = json.loads(line)["record"]
             recs[R.rid(r)] = r
 against = {r["body"].get("target") for r in recs.values() if r["kind"] == "challenge"}
+spoke = {(r["actor"], r["body"].get("target")) for r in recs.values() if r["kind"] == "attest"}
+def asked(leaf):
+    row = rep["versions"][leaf]
+    could = {a for role in row["roles"] for a in receiver["profile"]["roles"].get(role, []) if (a, leaf) not in spoke} - {recs[leaf]["actor"]}
+    return row["guard"] == "PENDING" and not row["open"] and bool(could)
 found = sorted(lin["leaf"] for lin in rep["lineages"].values()
                if lin["schema"] in ("obligation@1", "obligation@2") and lin["reliance"] == "ELIGIBLE" and lin["leaf"] in recs
                and recs[lin["leaf"]]["body"].get("state") == "done" and want in (recs[lin["leaf"]]["body"].get("refs") or [])
-               and rep["versions"][lin["leaf"]]["guard"] == "PENDING" and lin["leaf"] not in against)
+               and lin["leaf"] not in against and asked(lin["leaf"]))
 sys.stdout.write(json.dumps({"release": want, "waiting": found}))
 """
 SILENCE_HOURS = 24                       # a day: every reviewer's usual limit ends within it
