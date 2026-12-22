@@ -298,7 +298,7 @@ MUTANTS = [
     ("RD33", "warrant/home.py", 'G.identity(snap.reading.view(snap, trust, profile).report(), snap)', 'G.identity(__import__("warrant.engine", fromlist=["View"]).View(snap, trust, profile).report(), snap)', AGENT, ["RD13"]),
     ("RD32", "warrant/repo.py", 'return snap.reading.view(snap, trust, profile)', 'return E.View(snap, trust, profile)', AGENT, ["RD13"]),
     ("RD21", S, '        if asked not in self.views:', '        if True:', AGENT, ["RD10"]),
-    ("RD22", S, 'snap.canonical, own, C.canon([trust, profile])', 'snap.canonical, own', AGENT, ["RD12"]),
+    ("RD22", S, 'snap.canonical, C.canon([trust, profile])', 'snap.canonical', AGENT, ["RD12"]),
     ("RD23", "warrant/subscriptions.py", 'snap.reading.view(snap, trust, profile)', '__import__("warrant.engine").engine.View(snap, trust, profile)', AGENT, ["RD10"]),
     ("RD24", "warrant_agent/api.py", 'now.reading.view(now, trust, profile)', 'E.View(now, trust, profile)', AGENT, ["RD10"]),
     ("RD25", "warrant_agent/work.py", 'now.reading.view(now, trust, profile)', 'E.View(now, trust, profile)', AGENT, ["RD10"]),

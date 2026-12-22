@@ -15,8 +15,8 @@ nothing without `--pre`, and `pip install warrant-graph` takes one only while th
 the release's own records whether it was admitted:
 
 ```bash
-pip install --pre "warrant-graph>=3.0.0a13"
-warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a13"
+pip install --pre "warrant-graph>=3.0.0a14"
+warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a14"
 ```
 
 `RELY` means the release was admitted under the rules it was published with, accepted by the actor the answer
@@ -91,25 +91,25 @@ name `warrant` is another project.
 ### May I rely on it? One command, from the address
 
 ```bash
-pip install --pre "warrant-graph>=3.0.0a13"                       # the newest version
-warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a13"
+pip install --pre "warrant-graph>=3.0.0a14"                       # the newest version
+warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a14"
 ```
 
 It reads the store over HTTPS (no clone, nothing written), under the publisher's own rules, and answers each record
-the question names (a ref such as `warrant-graph==3.0.0a13`, a goal's key, a claim's id, or 8+ hex digits of a record's
+the question names (a ref such as `warrant-graph==3.0.0a14`, a goal's key, a claim's id, or 8+ hex digits of a record's
 id) with `RELY`, `RELY ON RECORDS`, `WAITING`, `NOT DONE`, `SUPERSEDED` or `DO NOT RELY`, who accepted it and what
 stands against it. Any repository that keeps `.warrant/` works the same way.
 
 ### Is a release admitted? Check it yourself
 
-The short answer is the command above: `warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a13"`.
+The short answer is the command above: `warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a14"`.
 To re-run the admission itself: each release `n+1` is published only when the published release `n` admits it (G12):
 `n`'s engine, installed from PyPI, gives the same reports over this repository's store
 and finds a release duty of `n+1` closed and accepted. In a clone (the checkout's engine needs `cryptography`, so it
 runs from a venv of its own):
 
 ```bash
-python3 -m venv /tmp/n && /tmp/n/bin/pip install --pre "warrant-graph==3.0.0a13"      # n: the published release
+python3 -m venv /tmp/n && /tmp/n/bin/pip install --pre "warrant-graph==3.0.0a14"      # n: the published release
 python3 -m venv /tmp/h && /tmp/h/bin/pip install cryptography                       # the checkout's interpreter
 PYTHONPATH=. /tmp/h/bin/python -P -m warrant.differential --python /tmp/n/bin/python --root . --release 3.0.0a14
 ```
