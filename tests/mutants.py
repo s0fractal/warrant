@@ -158,7 +158,7 @@ MUTANTS = [
     # warrant across: one read over every registered store
     ("X1", "warrant/across.py", '"in": [v for v in (x.verdict(i) for x in readings) if v]}',
      '"in": [v for v in (readings[0].verdict(i) and dict(readings[0].verdict(i), store=x.name) for x in readings if x.verdict(i)) if v]}', AGENT, ["X01", "X02"]),
-    ("X2", "warrant/across.py", "            self.view = E.View(snap, trust, profile)\n",
+    ("X2", "warrant/across.py", "            self.view = snap.reading.view(snap, trust, profile)\n",
      '            Reading.roles = {k: sorted(set(getattr(Reading, "roles", {}).get(k, [])) | set(v)) for k, v in profile["roles"].items()}\n'
      '            self.view = E.View(snap, trust, dict(profile, roles=Reading.roles))\n', AGENT, ["X01"]),
     ("X3", "warrant/across.py", '"in": [v for v in (x.verdict(i) for x in readings) if v]}', '"in": [v for v in (x.verdict(i) for x in readings[:1]) if v]}', AGENT, ["X03"]),
