@@ -1,0 +1,77 @@
+"""WAR-6 at 19e6b0707b0b. From checkout root run python3 <this file>.
+One fresh interpreter per request. Test keys and disposable repositories only.
+The side branch is a mirror. Its store@1 subscription selects only records
+that are already local. The control omits the optional identity field.
+Count the same original assessment as RD10/RD13, excluding candidates and
+post-write states. The second call is before the lock, in home.identity_of.
+This does not show a repeated line parse, signature check or a wrong answer.
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path.cwd() / "tests"))
+from world import Repo, git
+from agent_test import api, cfg_of
+from warrant import engine, gate, home, sources, store, subscriptions
+
+
+def check(mode, op):
+    r = Repo(git_init=True)
+    r.put("alice", "schema", gate.RULES_SCHEMA)
+    identity = r.put("alice", "entity", dict(json.loads((r.dot / "v3.json").read_text()),
+                                             state="in force"), gate.RULES)
+    target = r.entity("alice", "goal@1", dict(key="G1", state="open", text="local"))
+    r.attest("alice", r.put("bob", "schema", subscriptions.STORE_SCHEMA))
+    body = dict(state="read", where=["refs/heads/side"], name="side", actors=["alice"])
+    if mode == "named":
+        body["identity"] = identity
+    r.put("alice", "entity", body, subscriptions.SCHEMA)
+    cfg = cfg_of(r)
+
+    def call(action, **kw):
+        out = api.call(cfg, action, dict(workspace="w", **kw))
+        assert "ok" in out, out
+        return out["ok"]
+
+    # Build the request before the mirror ref exists, so its identity is cold.
+    args = dict(kind="attest", target=target, body={"verdict": "seen"})
+    if op == "commit":
+        args = dict(record=call("prepare", **args)["record"])
+    if op == "act":
+        args = dict(act="accept", records=call("act", act="accept", target=target)["records"])
+    git(r.root, "branch", "side", r.commit("mirror"))
+    snap = r.store.snapshot()
+    assert not home._IDENTITY_CACHE
+    view, locked, union = engine.View, store.Store.locked, sources.with_sources
+    seen, locks, reads = [], [], []
+
+    def assess(s, t, p, *a, **kw):
+        if s.digest == snap.digest:
+            assert (s.raw, s.canonical, s.blobs, t, p) == (snap.raw, True, snap.blobs, r.trust, r.profile)
+            assert s.own is None or s.own == set(snap.lines)
+            seen.append((sys._getframe(1).f_code.co_name, len(locks)))
+        return view(s, t, p, *a, **kw)
+
+    def read(*a, **kw):
+        out, info = union(*a, **kw)
+        assert len(info) == 1 and not sources.unread(info) and info[0]["records"] > 0
+        reads.append(out.digest)
+        return out, info
+
+    with patch.object(store.Store, "locked", lambda s: (locks.append(1), locked(s))[1]), \
+            patch.object(sources, "with_sources", read), patch.object(engine, "View", assess):
+        call(op, **args)
+    assert reads[0] == snap.digest and len(locks) == int(op != "prepare")
+    assert seen and (mode == "named" or len(seen) == 1)
+    print(mode, op, len(seen), seen)
+    return len(seen) != 1
+
+
+if len(sys.argv) == 3:
+    sys.exit(1 if check(*sys.argv[1:]) else 0)
+results = [subprocess.run([sys.executable, __file__, mode, op]).returncode
+           for mode in ("plain", "named") for op in ("prepare", "commit", "act")]
+sys.exit(int(any(results)))
