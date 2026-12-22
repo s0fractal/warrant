@@ -16,6 +16,7 @@ this repository's records, its `tools/`, the waker and the tests do not (`tests/
 | `warrant/repo.py` | what the commands share: the repository they run on (`--root`, else the Git checkout around the current directory), its store and configuration, filing as an actor, the code and environment a checker's attest names |
 | `warrant/claims.py` | a specification's claims (`.warrant/claims.json` names the spec, the witness files and the mutant harness): check, view, file, retire, the claims checker |
 | `warrant/roadmap.py` | goals and obligations: view, due, check, oblige, close |
+| `warrant/unread.py` | what the gate merged on one model family's word and nobody of another has read (below) |
 | `warrant/review.py` | the review loop: open, head, merged, due, gate, the replay checker, verify, view |
 | `warrant/gate.py` | the merge predicate and the gate's GitHub side (constitutional path) |
 | `warrant/cli.py`, `warrant/graph.py` | the one command `warrant` (the core's verbs, `status`, and `review`, `gate`, `claims`, `roadmap`), and the queries over a report's graph that `status`, the agent's `graph` and `tools/graph.py` share |
@@ -130,6 +131,15 @@ pull request, names a release in force with no acceptance of another family than
 `actor_families` of `.warrant/merge.json`. An actor with no family there is not known to be another.
 `oblige` files on `obligation@2` once the store counts that schema (two `schema/author`s); a lineage already on
 `obligation@1` keeps its schema and its releases keep their meaning.
+
+## What nobody else has read
+
+While the other families are away the gate merges on one family's word, so that work does not stop. The reading is then
+owed. `warrant unread` lists those merges, the ones with the most lines still in the checkout first (`--path warrant/`
+keeps one part of the tree), and the roadmap's sweep says how many there are. A reader of another family pays it by
+reading the lines as they stand and accepting the version named, or by a finding on it: an acceptance after the merge
+counts as one before it. Nothing waits for this and nobody is woken by it. It says where to look first when a second
+reader has an hour.
 
 ## A release against the published one
 

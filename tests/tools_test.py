@@ -2209,7 +2209,7 @@ def git_merge_cases():
     bare = Repo()
     _, none = cli(bare.root, "roadmap", "--root", str(bare.root), "reconcile", "--now", str(bare.t))
     check("P06h `reconcile` says how far it saw: the merges read from Git and the newest one's time, or that there were none",
-          newest == {"git": 2, "newest": t0 + 10 * hour} and json.loads(two)["merges"] == {"git": 2, "newest": r.t} and f"; 2 merge(s) read from Git, newest {time.strftime('%Y-%m-%d', time.gmtime(r.t))}" in out
+          newest == {"git": 2, "newest": t0 + 10 * hour, "unread": 0} and json.loads(two)["merges"] == {"git": 2, "newest": r.t, "unread": 0} and f"; 2 merge(s) read from Git, newest {time.strftime('%Y-%m-%d', time.gmtime(r.t))}" in out
           and "; 0 merge(s) read from Git, none" in none, (newest, two, out[-200:], none))
 
 
@@ -4361,6 +4361,46 @@ def bridge_step_cases():
           (rc_bad, rc_again, rc_none, rc_other, a_bad[:60], a_again[:80], a_none[:60], a_other, o_other[-200:]))
 
 
+def unread_cases():
+    """What the gate merged on one family's word and nobody of another has read, by the lines still there."""
+    r = Repo(roles={"pr/acceptor": ["bob", "carol", "eve"], "schema/author": ["alice"]})
+    git(r.root, "init", "-q", "-b", "master")
+    (r.dot / "merge.json").write_text(json.dumps({"actor_families": {"alice": "a", "bob": "b", "carol": "a"}}))
+    r.commit("base")
+    heads, solo = {}, "merge-on-acceptance: solo: head version v by alice at x, one model family"
+    for n, name, text, msg in ((1, "nobody", "1\n2\n3\n", solo), (2, "another family", "1\n", solo), (3, "own family", "1\n2\n", solo),
+                               (4, "no known family", "1\n", solo), (5, "accepted", "1\n", "merge-on-acceptance: head version v accepted by bob at x"),
+                               (6, "rewritten", "old\n", solo), (7, "by hand", "1\n", "Merge branch 'f7'"), (8, "rewrites", "new\n", solo)):
+        git(r.root, "checkout", "-q", "-b", f"f{n}")
+        (r.root / ("f6.txt" if n == 8 else f"f{n}.txt")).write_text(text)
+        if n == 1:
+            (r.root / "f1.bin").write_bytes(b"\0\n\0\n\0\n")
+        c = r.commit(f"change {n}")
+        git(r.root, "checkout", "-q", "master")
+        git(r.root, "merge", "-q", "--no-ff", f"f{n}", "-m", msg)
+        top = r.entity("alice", "pr-head@1", {"state": "open", "pr": n, "title": name, "serves": []})
+        heads[name] = r.entity("alice", "pr-head@1", {"state": "head", "commit": c, "tree": git(r.root, "rev-parse", c + "^{tree}")}, lineage=top)
+
+    def told(*args):
+        code, out = cli(r.root, "unread", "--root", str(r.root), *args, "--json")
+        return ({x["title"]: x["lines"] for x in json.loads(out)["unread"]}, json.loads(out)["lines"]) if code == 0 else (code, out)
+    before = told()
+    for who, name in (("bob", "another family"), ("carol", "own family"), ("eve", "no known family")):
+        r.attest(who, heads[name])
+    after, one = told(), told("--path", "f3")
+    code, text = cli(r.root, "unread", "--root", str(r.root), "--limit", "1")
+    _, sweep = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--now", str(r.t))
+    want = {"nobody": 3, "own family": 2, "no known family": 1, "rewritten": 0, "rewrites": 1}
+    check("UR1 `warrant unread`: a merge the gate made on one family's word stays unread until an actor of another declared family "
+          "accepts the version merged, then or later; its own family's word, or one of no declared family, does not read it",
+          before[0] == dict(want, **{"another family": 1}) and after[0] == want, (before, after))
+    check("UR2 a merge weighs by the lines HEAD still holds of it: what later work replaced weighs nothing, bytes are no lines, "
+          "records are not counted, and `--path` keeps the files asked for",
+          after[1] == {"unread": 7, "all": 10} and one == ({**dict.fromkeys(want, 0), "own family": 2}, {"unread": 2, "all": 2}), (after, one))
+    check("UR3 the most lines are printed first, and the roadmap's sweep names the debt", code == 0 and text.startswith("     3 lines  #1 ")
+          and "unread: 5 merge(s)" in text and "#3" not in text and "5 of them on one model family's word" in sweep, (text, sweep))
+
+
 def merged_cases():
     """The observation of a merge says how it came about: a solo merge says that no second family reviewed it."""
     import argparse
@@ -5601,7 +5641,7 @@ def rebuild_cases():
 
 
 if __name__ == "__main__":
-    sys.exit(run_sections([
+    sys.exit(run_sections([unread_cases, 
         claims_cases,
         preflight_cases,
         drift_cases,
