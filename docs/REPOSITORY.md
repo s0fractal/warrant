@@ -161,7 +161,13 @@ made in this order:
    lines name a version PyPI already holds (`>=` n): until the tag, n+1 is not there;
 2. once merged, `python -m warrant.roadmap close --obligation ID --ref warrant-graph==VERSION --evidence ...`,
    which the roadmap acceptor accepts (the waker wakes Codex for it);
-3. the owner tags `vVERSION` on master after that acceptance merged.
+3. an agent tags `vVERSION` on master after that acceptance merged (AGENTS.md rule 6).
+
+A reviewer is sometimes away (a token limit, a week without a subscription), and a pre-release does not stop for it:
+when the closure has stood on master for 24 hours and no record challenges it, whoever filed the challenge,
+`--release` admits the version and says so (`release.silent`: the closure and when the base branch got it). Silence
+accepts nothing: the closure stays PENDING and due for its reviewer, and a finding made later is repaired in the next
+version. A stable release waits for the acceptance.
 
 ## The owner as observer: who merges what
 

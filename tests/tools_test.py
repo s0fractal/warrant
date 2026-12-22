@@ -2902,6 +2902,7 @@ def differential_cases():
         """main --release 1.0 with N_PYTHON's answers made here: the reports of this store, `accepted`, version `n`."""
         out = io.StringIO()
         answers = {DF.RELEASE_SCRIPT: lambda args: {"release": args[0], "accepted": accepted},
+                   DF.WAITING_SCRIPT: lambda args: {"release": args[0], "waiting": []},
                    DF.VERSION_SCRIPT: lambda args: n, DF.SCRIPT: lambda args: as_n(DF.head_report(r.root))}
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             old_pr = DF.published
@@ -3031,6 +3032,99 @@ def differential_cases():
           "cannot be run makes no verdict (UNMADE, exit 2)", got["good"] == ["lineages"]
           and all(v is None for k, v in got.items() if k != "good") and code == 2
           and json.loads(out.getvalue())["verdict"] == "UNMADE", (got, code))
+    silence_cases(here)
+
+
+def silence_cases(here):
+    """A pre-release whose reviewer is away (warrant/differential.py `silent`): a day unanswered on the base branch."""
+    from warrant import differential as DF
+    r, hour, t0 = Repo(git_init=True), 3600, 1_790_000_000
+    (r.dot / "merge.json").write_text(json.dumps({"base": "master"}))
+    base = "refs/remotes/origin/master"
+
+    def commit(what, hours):
+        r.commit(what)
+        who = {f"GIT_{w}_DATE": f"{t0 + hours * hour} +0000" for w in ("AUTHOR", "COMMITTER")}
+        subprocess.run(["git", "-C", str(r.root), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--amend",
+                        "--no-edit", "--allow-empty"], check=True, env=dict(os.environ, **who), capture_output=True)
+        return subprocess.run(["git", "-C", str(r.root), "rev-parse", "HEAD"], capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+    def ask(version="9.9a1", at=100):
+        try:
+            got = DF.silent("py", r.root, version, now=t0 + at * hour, run=here)
+        except IndexError as e:
+            return repr(e)
+        return got if isinstance(got, dict) else next((w for w in (
+            "stable", "closures", "holds a record", "is not on", "less than") if w in got), got)
+
+    def close(version, state="done"):
+        root = r.entity("alice", "obligation@1", {"state": "open", "statement": f"release {version}", "serves": []})
+        return r.entity("alice", "obligation@1", {"state": state, "statement": f"release {version}", "serves": [],
+                                                   "refs": [f"warrant-graph=={version}"]}, lineage=root)
+    git(r.root, "update-ref", base, commit("before", 0))
+    got = {"no closure": ask()}
+    closure = close("9.9a1")
+    close("9.9")
+    filed = commit("the closure, on a branch", 1)
+    got["on a branch only"] = ask()
+    # merged at 50 h: the base branch had it then, whatever its own commit (1 h) and its record say
+    tree = subprocess.run(["git", "-C", str(r.root), "rev-parse", f"{filed}^{{tree}}"], capture_output=True, text=True,
+                          check=True).stdout.strip()
+    who = {f"GIT_{w}_{k}": v for w in ("AUTHOR", "COMMITTER")
+           for k, v in (("NAME", "t"), ("EMAIL", "t@t"), ("DATE", f"{t0 + 50 * hour} +0000"))}
+    merge = subprocess.run(["git", "-C", str(r.root), "commit-tree", tree, "-m", "merge", "-p", f"{filed}^", "-p", filed],
+                           capture_output=True, text=True, check=True, env=dict(os.environ, **who)).stdout.strip()
+    git(r.root, "update-ref", base, merge)
+    git(r.root, "reset", "-q", "--hard", merge)
+    got |= {"23 h": ask(at=73), "24 h": ask(at=74), "stable": ask("9.9", at=74), "another": ask("9.10a1", at=74)}
+    # another branch, cut before the closure, merged at 60 h: it brings nothing about it, and starts no new day
+    aside = subprocess.run(["git", "-C", str(r.root), "commit-tree", f"{filed}^^{{tree}}", "-m", "aside", "-p", f"{filed}^"],
+                           capture_output=True, text=True, check=True, env=dict(os.environ, **who)).stdout.strip()
+    who |= {f"GIT_{w}_DATE": f"{t0 + 60 * hour} +0000" for w in ("AUTHOR", "COMMITTER")}
+    merge = subprocess.run(["git", "-C", str(r.root), "commit-tree", tree, "-m", "merge 2", "-p", merge, "-p", aside],
+                           capture_output=True, text=True, check=True, env=dict(os.environ, **who)).stdout.strip()
+    git(r.root, "update-ref", base, merge)
+    git(r.root, "reset", "-q", "--hard", merge)
+    got["after another merge"] = ask(at=74)
+    records = r.dot / "records.jsonl"
+    kept = records.read_bytes()
+    # eve holds no role: her challenge is not counted, and is an answer all the same
+    r.put("eve", "challenge", {"target": closure, "statement": "it does not hold"}, refs=[closure])
+    got["challenged"] = ask(at=200)
+    later = commit("a challenge", 60)
+    git(r.root, "update-ref", base, later)
+    records.write_bytes(kept)                               # the tagged commit is older than the challenge
+    got["challenged after the tag"] = ask(at=200)
+    git(r.root, "update-ref", base, merge)
+    r.attest("bob", closure)
+    got["accepted"] = ask(at=200)
+    records.write_bytes(kept)
+    check("D10 a pre-release whose duty is closed goes on without its acceptance once the closure has stood a day on the "
+          "base branch with no challenge: counted from the merge that brought it, not from the author's commit or record; "
+          "never a stable release, another version, a closure only on a branch, one challenged by anybody (after the "
+          "tagged commit too)", got == {
+              "no closure": "closures", "on a branch only": "is not on", "23 h": "less than",
+              "24 h": {"closure": closure, "since": t0 + 50 * hour}, "stable": "stable", "another": "closures",
+              "after another merge": {"closure": closure, "since": t0 + 50 * hour},
+              "challenged": "closures", "challenged after the tag": "holds a record", "accepted": "closures"}, got)
+    quiet, seen = {"closure": closure, "since": 1}, []
+    same = {"verdict": "SAME", "differs": []}
+    old = DF.published_version, DF.rewritten, DF.release_duties, DF.silent
+    try:
+        DF.published_version, DF.rewritten = lambda p, root: "0.1", lambda root, tag: {"records": [], "blobs": []}
+        for duties, says in (([], quiet), ([], "not yet"), ([closure], quiet)):
+            DF.release_duties, DF.silent = lambda p, root, v, d=duties: d, lambda p, root, v, s=says: s
+            out = DF.admit("py", r.root, "9.9a1", same)
+            seen.append((out["verdict"], out["release"].get("silent"), "not yet" in out.get("why", "")))
+        DF.release_duties, DF.silent = lambda p, root, v: [], lambda p, root, v: quiet
+        worse = DF.admit("py", r.root, "9.9a1", {"verdict": "REFUSED", "differs": ["lineages"], "why": "undeclared"})
+    finally:
+        DF.published_version, DF.rewritten, DF.release_duties, DF.silent = old
+    check("D11 --release says that it goes on by silence, never that the duty was accepted, says why when it does not, "
+          "and silence admits nothing the reports refuse", seen == [("SAME", quiet, False), ("REFUSED", None, True),
+                                                                      ("SAME", None, False)]
+          and worse["verdict"] == "REFUSED", (seen, worse))
 
 
 def ledger_cases():
