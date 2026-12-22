@@ -2957,6 +2957,137 @@ def serve_cases():
           "closure his attest until he filed it", isinstance(w["roles"], list) and "roadmap/acceptor" in w["roles"], w)
 
 
+def question_cases():
+    """Questions to a person with their stakes (warrant_agent/questions.py, WAR-10)."""
+    from warrant_agent import questions as QU
+    from warrant_agent import serve as SV
+    r, me = Repo(), Repo()
+    space = SV.Space({"w": str(r.root), "me": str(me.root)})
+    duty = lambda s, **kw: r.entity("alice", "obligation@1", {"state": "open", "statement": s, "serves": [], **kw})  # noqa: E731
+    a, b, both = duty("work A"), duty("work B"), duty("work both ways")
+    on_a = duty("work on A", evidence=[a])
+    closed = r.entity("alice", "obligation@1", {"state": "done", "statement": "over", "serves": []}, lineage=duty("over"))
+    r.attest("bob", closed)
+    silence = {"act": "I go on with A", "from": "2027-02-01T00:00:00Z", "undo": "revert it"}
+    before, after = QU.instant(silence["from"]) - 1, QU.instant(silence["from"])
+
+    def put(answers, silence=silence, by="alice", to="bob", text="which?", **kw):
+        return r.entity(by, "obligation@1", {"state": "open", "statement": text, "serves": [],
+                                             "opened": {"by": by, "for": to, "answers": answers, "silence": silence}}, **kw)
+
+    def ans(word, act, *moves, **kw):
+        return {"answer": word, "act": act, "moves": list(moves), **kw}
+
+    def read(now=before, **kw):
+        return QU.queue({n: space.report(n) for n in space.roots}, now, **kw)
+    small = put([ans("yes", "do B", b, both), ans("no", "drop B", both)], text="<b>small</b>?")
+    big = put([ans("A", "do A", a, both, closed, undo="stop it"), ans("B", "do B", b, both)], text="big?")
+    elsewhere = put([ans("A", "x", a), ans("B", "y")], to="carol")
+    q = read(person="bob")
+    row = q["waiting"][0] if q["waiting"] else {}
+    check("QU1 the queue holds the open questions for the person, the one whose answers part the most work first: work one "
+          "answer moves and another does not, with what rests on it; not what every answer moves, nor work already done",
+          [x["version"] for x in q["waiting"]] == [big, small] and [x["parts"] for x in q["waiting"]] == [3, 1]
+          and row["answers"][0]["moves"] == sorted([a, both, on_a]) and elsewhere not in str(q), q)
+    check("QU2 silence is dated: before its day the act is to come, from its instant on it is in force",
+          [x["silent"] for x in q["waiting"]] == [False, False] and all(x["silent"] for x in read(after, person="bob")["waiting"]), q)
+    pair = [ans("yes", "one", a), ans("no", "two", b)]
+    bad = {"SAME_ACT": put([ans("yes", "Do  it", a), ans("no", "do it", a)]),
+           "NO_ANSWERS": put([ans("yes", "do it", a)]), "TWICE": put([ans("yes", "one", a), ans("Yes ", "two", b)]),
+           "UNKNOWN_MOVES": put([ans("yes", "one", "0" * 64), ans("no", "two", b)]),
+           "NO_SILENCE": put(pair, {"act": "go on", "from": "2027-02-30T00:00:00Z", "undo": "u"}),
+           "SILENCE_FOR_GOOD": put(pair, {"act": "delete it", "from": silence["from"], "undo": " "})}
+    q = read(person="bob")
+    check("QU3 a question with no stakes to show is not shown and goes back to its author with the reason: one act for every "
+          "answer, no answers, one twice, unknown work, no date of silence, a silence that cannot be undone",
+          {x["why"]: x["version"] for x in q["returned"]} == bad and len(q["waiting"]) == 2
+          and {x["version"] for x in read(author="alice")["returned"]} == set(bad.values()), q["returned"])
+    named = put([ans("yes", "do it", a), ans("no", "do it", b)], text="same words, other work")
+    check("QU4 the same words that move other work are two acts: the question is shown", named in str(read(person="bob")["waiting"]), named)
+
+    app = SV.App(space, "bob", KEYS["bob"], mine="me")
+    form = {"token": app.token, "store": "w", "target": big, "answer": "A", "words": "  так, але <i>обережно</i>\n"}
+    refused = [app.answer(dict(form, token="x"))[0], app.answer(dict(form, answer="C"))[0], app.answer(dict(form, answer="", words=" "))[0],
+               app.answer(dict(form, target=a))[0], SV.App(space).answer(form)[0]]
+    held = len(space.report("w")["_recs"])
+    page = app.page_questions({})
+    code = app.answer(form)
+    his = [(i, x) for i, x in space.report("me")["_recs"].items() if x["body"].get("verdict") == "answer"]
+    q = read(person="bob")
+    check("QU5 he answers from the page: an attest of his in his own store, his words kept byte for byte, only with the run's token "
+          "and an offered answer or words; the question leaves the queue and is the asker's to act on",
+          refused == [403, 400, 400, 400, 403] and code == (303, "/questions") and len(his) == 1
+          and his[0][1]["body"] == {"target": big, "verdict": "answer", "answer": "A", "words": form["words"]}
+          and len(space.report("w")["_recs"]) == held and big not in [x["version"] for x in q["waiting"]]
+          and [(x["version"], x["said"][0]["words"]) for x in q["answered"]] == [(big, form["words"])], (refused, code, q["answered"]))
+    check("QU6 the page shows each act, its undo or that none was named, and the silence; text is escaped; no form without his key",
+          all(s in page for s in ("do A", "stop it", "автор не сказав", "I go on with A", "revert it", "&lt;b&gt;small", 'action="/answer"'))
+          and "<b>small" not in page and 'action="/answer"' not in SV.App(space, reader="bob").page_questions({})
+          and "&lt;i&gt;обережно" in app.page_questions({}), page[:0])
+
+    def heard(version, now=before, **kw):
+        rows = read(now)
+        row = next(x for x in rows["waiting"] + rows["answered"] if x["version"] == version)
+        rec = QU.hearing(row, "alice", **kw)
+        return r.put("alice", "attest", rec["body"], refs=rec["refs"])
+    h1 = heard(big, reading="A, slowly", answer="A", said=his[0][0][:12])
+    h2 = heard(small, reading="he agrees", words="ну ок", where="chat 2026-12-22")
+    q = read(person="bob")
+    told = {x["version"]: x for x in q["answered"]}
+    check("QU7 what an agent makes of his words is the agent's own record: on his record, or on the question with him quoted "
+          "and where; either way his words stand apart from the reading",
+          set(told) == {big, small} and told[big]["heard"][0]["reading"] == "A, slowly" and told[big]["said"][0]["words"] == form["words"]
+          and told[small]["heard"][0]["words"] == "ну ок" and told[small]["said"] == [], q["answered"])
+    r.put("eve", "challenge", {"target": h2, "statement": "not his words"}, refs=[h2])
+    others = small in [x["version"] for x in read(person="bob")["answered"]]
+    no = [app.dispute({"token": app.token, "store": "w", "target": h2, "words": " "})[0],
+          app.dispute({"token": app.token, "store": "w", "target": big, "words": "x"})[0]]
+    yes = [app.dispute({"token": app.token, "store": "w", "target": t, "words": "я казав не це"})[0] for t in (h1, h2)]
+    q = read(person="bob")
+    check("QU8 he disputes a reading and his words stand: the question he answered himself stays answered, one answered only by a "
+          "quotation he disputes is asked again; another's challenge does not do it",
+          others and no == [400, 400] and yes == [303, 303] and [x["version"] for x in q["answered"]] == [big]
+          and q["answered"][0]["heard"][0]["disputed"][0]["words"] == "я казав не це" and q["answered"][0]["said"][0]["words"] == form["words"]
+          and small in [x["version"] for x in q["waiting"]], (others, no, yes, [x["version"] for x in q["answered"]]))
+    bare = r.put("alice", "attest", {"target": named, "verdict": "heard", "question": named, "reading": "he agrees"}, refs=[named])
+    r.put("bob", "attest", {"target": named, "verdict": "react", "agree": 5}, refs=[named])
+    r.put("eve", "attest", {"target": named, "verdict": "answer", "answer": "yes"}, refs=[named])
+    check("QU9 nothing else answers for him: a reading that quotes nothing, a reaction of numbers alone, another's answer",
+          named in [x["version"] for x in read(person="bob")["waiting"]], bare)
+    theirs = Repo()
+    theirs.trust["keys"]["bob"] = [KEYS["eve"].public]
+    theirs.write_config()
+    theirs.store.append(R.record("attest", "bob", theirs.t, {"target": named, "verdict": "answer", "answer": "yes"}, refs=[named]),
+                        KEYS["eve"], theirs.trust)
+    space.roots["theirs"] = str(theirs.root)
+    check("QU10 a record under his name in a store that binds the name to another key is not his answer",
+          [space.report("theirs")["_basis"][i] for i, x in space.report("theirs")["_recs"].items() if x["actor"] == "bob"] == ["SIGNED"] and named in [x["version"] for x in read(person="bob")["waiting"]], None)
+
+    def filed(doc, *args):
+        p = r.home / "q.json"
+        p.write_text(json.dumps(doc))
+        out, er = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(er):
+            code = CLI.main(["ask", str(p), "--root", str(r.root), "--actor", "alice", "--key", str(r.seed("alice")), *args])
+        return code, out.getvalue() + er.getvalue()
+    doc = {"question": "from a file?", "for": "bob", "answers": [ans("yes", "one", a[:12]), ans("no", "two")], "silence": silence}
+    n = len(space.report("w")["_recs"])
+    got = [filed(doc, "--check"), filed(dict(doc, silence=dict(silence, undo=""))), filed(dict(doc, **{"for": "alice"}))]
+    same = len(space.report("w")["_recs"]) == n
+    code, out = filed(doc)
+    new = json.loads(out)["filed"][0] if code == 0 else None
+    rec = space.report("w")["_recs"].get(new, {"body": {}})
+    code2, out2 = filed(dict(doc, question="reworded?", revises=new or "0" * 64))
+    shown = [x["question"] for x in read(person="bob")["waiting"]]
+    check("QU11 `ask` refuses before it signs what could not be put, files an obligation with the full ids of what it moves, and "
+          "a new version replaces the question in the queue",
+          [x[0] for x in got] == [0, 2, 2] and "SILENCE_FOR_GOOD" in got[1][1] and same and rec["body"]["opened"]["answers"][0]["moves"] == [a]
+          and a in rec["refs"] and code2 == 0 and "reworded?" in shown and "from a file?" not in shown, (got, code, out, code2, out2))
+    text = QU.text(read(after, person="bob"))
+    check("QU12 the queue reads as text for a chat: acts, silence in force, what was returned", all(
+        s in text for s in ("**yes** → one", "уже з 2027-02-01T00:00:00Z", "SAME_ACT", "Відповіли, ще не зроблено", "**заперечено**")), text)
+
+
 def lens_cases():
     """Lenses (warrant_agent/lens.py): a lineage page's layout is a `lens@1` record, applied only when the reader
     adopted it; a card is data the interpreter knows or UNSUPPORTED; no lens decides the floor (state, reliance, every
@@ -3878,6 +4009,7 @@ if __name__ == "__main__":
         receiver_cases,
         bench_cases,
         serve_cases,
+        question_cases,
         lens_cases,
         changes_cases,
         reader_mark_race_cases,

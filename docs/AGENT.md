@@ -254,6 +254,38 @@ credits nothing; it is the reader's own signed word, and it leaves that version 
 by the actor). The server listens on 127.0.0.1 only, answers only to its own Host, and refuses a POST without the
 token of its run. agent_test SV1–SV7; mutants A99–A104, A121–A122.
 
+### Questions to a person (`/questions`)
+
+A question put to a person shows what it costs him to answer, or not to. It is an obligation of whoever asks, so it needs no
+schema: `statement` is the question, and `opened` names whom it is `for`, the `answers` (each with the `act` that would
+follow, the obligations it `moves` and how to `undo` it) and the `silence`: the act that follows when he says nothing, `from`
+when, and its `undo`.
+
+```bash
+warrant-agent ask question.json --actor claude --key SEED          # --check: only whether it could be put
+warrant-agent questions --for s0fractal                            # the queue as text, over every store Home registers
+warrant-agent questions --by claude                                # what he answered, what silence decided, what came back
+warrant-agent heard --question ID --words "ну ок" --where "chat, 2026-12-22" --reading "he agrees" --actor claude --key SEED
+```
+
+```json
+{"question": "Which?", "for": "s0fractal",
+ "answers": [{"answer": "yes", "act": "what I do then", "moves": ["8092639a"], "undo": "how"},
+             {"answer": "no", "act": "what I do instead"}],
+ "silence": {"act": "what I do if he says nothing", "from": "2026-12-29T00:00:00Z", "undo": "how"}}
+```
+
+- **Order.** First the question whose answers part the most open work: what one answer moves and another does not, with what
+  rests on it.
+- **Returned, not shown**, with the reason: every answer leads to the same act; no answers; no date of silence; a silence that
+  does not say how it is undone, since silence never consents to an act that cannot be undone; work this store does not hold.
+- **His words are his record**: an attest `{verdict: "answer", answer?, words?}` he signs from the page (`--actor`, `--key`),
+  kept as written. What an agent makes of them is the agent's record, `{verdict: "heard", question, reading, answer?}`, on his
+  record or, when he spoke in a chat, on the question with his `words` and `where`. He disputes a reading («Я казав не це», a
+  challenge of his) and his words stand; a quotation he disputes puts the question back in the queue.
+- **What it does not establish:** that the act described will be the act done, that an `undo` works, or that acts worded apart
+  differ. No guard counts an answer: it is his word, not an acceptance. agent_test QU1–QU12; mutants QN1–QN18.
+
 **A view** («Прочитав»): `{target, verdict: "seen", lens, root}`, the reader's signed word that they saw a version
 under that lens at that root of its store, filed in the reader's own store like a reaction. It credits nothing (no
 guard's match holds `seen`). The floor counts who saw apart from who spoke ("бачили: N · заперечень: M"), so a
