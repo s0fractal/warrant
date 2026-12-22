@@ -1179,6 +1179,16 @@ def replayed(r):
 
 def runner_cases():
     """Claims whose witnesses are not Python (a declared runner): what they run on is held by running them alone with it."""
+    was = tempfile.tempdir
+    if any((p / ".git").exists() for p in Path(tempfile.gettempdir()).resolve().parents):
+        tempfile.tempdir = "/tmp"           # NOSONAR S5443: the mutant harness gives a TMPDIR in the checkout, where no such claim runs
+    try:
+        _runner_cases()
+    finally:
+        tempfile.tempdir = was
+
+
+def _runner_cases():
     r, L, base = runner_repo()
     got, said = replayed(r)
     r.commit("its acceptance")
@@ -1237,6 +1247,28 @@ def runner_cases():
           "else of the tree; it lies outside the checkout, and the run's environment does not name the checkout",
           held == [".warrant/claims.json", "lib/data.txt", "tests/mutants.py", "tests/r_test.sh"] and far
           and cmd == ["sh", "tests/r_test.sh"] and env.get("PWD") == str(d) and "OLDPWD" not in env, (held, cmd, far))
+
+    r, L, _ = runner_repo(files=["tests/*.sh", "mutated.py"], mutants=["Z2"])      # lib/data.txt forgotten, and looked for upward
+    (r.root / "tests" / "r_test.sh").write_text(
+        'd=$PWD; while [ "$d" != / ]; do [ -f "$d/lib/data.txt" ] && cd "$d" && break; d=$(dirname "$d"); done\n' + SH_TEST)
+    r.commit("a witness that looks upward for its data")
+    tree, there, base = r.root.parent / "tree", {}, tempfile.tempdir
+    git(r.root, "worktree", "add", "-q", "--detach", str(tree))
+    for name, at in (("outside", None), ("this checkout", r.root / "build" / "tmp"), ("its .git", r.root / ".git" / "tmp"),
+                     ("another worktree", tree / "tmp")):
+        if at:
+            at.mkdir(parents=True)
+        tempfile.tempdir = str(at) if at else base
+        try:
+            there[name] = replayed(r)
+        finally:
+            tempfile.tempdir = base
+    check("RU11 where the directory for temporary files lies in a checkout, this one, its .git or another worktree, a claim "
+          "of a declared runner is refused and not run: its witness would find the file the list forgot by looking upward; "
+          "outside every checkout the same witness runs and fails (Codex dfd0f4fb)",
+          there["outside"][0] == [] and "HELD" in there["outside"][1]
+          and all(got == [] and said.startswith("RUNNER ") and "TMPDIR" in said for k, (got, said) in there.items() if k != "outside"), there)
+    git(r.root, "worktree", "remove", "--force", str(tree))
 
     bad = []
     for x in ("sh {}", {"run": ["sh"], "files": ["lib/*"]}, {"run": ["{}"], "files": ["lib/*"]}, {"run": ["sh", "{}", "{}"], "files": ["lib/*"]},
@@ -2207,6 +2239,63 @@ def standing_cases():
           and (was["state"], was["reliance"]) == (now["state"], now["reliance"]) and now["state"] == "open", (unmoved, one, both, was["reliance"], now["reliance"]))
 
 
+def unreachable_cases():
+    """What waits for one actor who has gone silent is said to wait for that actor (a98d5c702389): shown, never moved."""
+    from warrant import roadmap as RM
+    s, day = Repo(), 86400
+    s.profile["roles"]["challenger"] = ["carol"]
+    s.write_config()
+    duty = lambda who, what, **kw: s.entity(who, "obligation@1", {"state": "open", "statement": what, "serves": []}, **kw)  # noqa: E731
+    done = lambda who, what, root, **kw: s.entity(who, "obligation@1", {"state": "done", "statement": what, "serves": [], "evidence": []},  # noqa: E731
+                                                  lineage=root, **kw)
+    first, t0 = duty("alice", "hers to close"), s.t
+    argued = duty("alice", "challenged")
+    a2 = done("alice", "challenged", argued)
+    s.put("carol", "challenge", {"target": a2, "statement": "not done"}, refs=[a2])
+    settled = duty("alice", "accepted")
+    s.attest("bob", done("alice", "accepted", settled))
+    s.t = t0 + 15 * day
+    waits = duty("carol", "waits for bob")
+    w2 = done("carol", "waits for bob", waits)
+    after = duty("carol", "after the other")
+    done("carol", "after the other", after, requires=[w2])
+    own = duty("bob", "bob is back")
+    b2 = done("bob", "bob is back", own)
+    def look(now, acceptors=("bob",)):
+        return RM.unreachable(RP.Repo(s.root).report(), {"roles": {"roadmap/acceptor": list(acceptors)}}, now)
+    now = s.t + 14 * day
+    early, late = look(now - 2 * day), look(now)
+    want = {first: ("alice", "close", first), argued: ("alice", "answer", a2), waits: ("bob", "accept", w2)}
+    of = lambda got: {k: (x["actor"], x["act"], x["on"]) for k, x in got.items() if k in (first, argued, settled, waits, after, own)}  # noqa: E731
+    check("P06s an obligation whose next act one actor alone may file, silent here for 14 days, is unreachable, and the act is "
+          "named: to close what is open, to answer a challenge, to accept what waits. Two days short of it the acceptor is not; an accepted "
+          "one, one that waits for another obligation and one nobody else may accept are not listed",
+          {k: v for k, v in of(early).items() if v[0] == "bob"} == {} and set(of(early)) == {first, argued} and of(late) == want
+          and late[waits]["silent"] == 14, (early, late, want))
+    two, never = look(now, ("bob", "dave")), look(now, ("dave",))
+    s.attest("alice", a2, verdict="stand", answers=next(i for i, r in RP.Repo(s.root).report()["_recs"].items() if r["kind"] == "challenge" and r["body"]["target"] == a2),
+             reason="it is done")
+    s.t = now
+    stood = look(s.t + day)
+    check("P06t where a second actor may give the acceptance nobody is waited for alone; one who has never filed here counts from "
+          "the version that waits; an author who stood by a challenged version owes no answer, and the acceptor is waited for",
+          waits not in two and never[waits] == {"actor": "dave", "act": "accept", "on": w2, "silent": None}
+          and waits not in look(RP.Repo(s.root).report()["_recs"][w2]["at"] + 13 * day, ("dave",))
+          and stood[argued]["act"] == "accept" and stood[argued]["actor"] == "bob", (two, never, stood))
+    at = ["--now", str(s.t + day)]
+    seen = cli(s.root, "roadmap", "--root", str(s.root), "view", *at)[1]
+    listed = cli(s.root, "roadmap", "--root", str(s.root), "reconcile", "--days", "40", *at)[1]
+    idle = cli(s.root, "roadmap", "--root", str(s.root), "reconcile", *at, "--json")[1]
+    items = {x["id"]: x for x in json.loads(idle)["reconcile"]}
+    words = f"executor unreachable: bob, who alone may accept {w2[:12]}, has filed nothing for 15 days"
+    check("P06u the view and `reconcile` say so in the obligation's line, with the actor, the act and the days; one no other list "
+          "holds is listed AWAY, once",
+          any(ln.startswith(f"- `{waits[:12]}` **open**") and words in ln for ln in seen.splitlines())
+          and [ln.split()[0] for ln in listed.splitlines() if waits[:12] in ln.split()[1:2]] == ["AWAY"] and words in listed
+          and items[waits]["kind"] == "IDLE" and items[waits].get("unreachable", {}).get("act") == "accept"
+          and b2[:12] not in listed, (seen, listed, items.get(waits)))
+
+
 def reconcile_cases():
     """`warrant roadmap reconcile` (owner, 2026-12-01: the plan lives in the ledger and is reconciled with the work on a
     regular sweep, with the right to drop part of it or take up what was put off): each kind on its own record."""
@@ -2375,7 +2464,7 @@ def reconcile_cases():
           "GOAL, and past the window it is IDLE by the statement in force, naming the version that waits; accepted, it is over",
           soon == [] and [(x["kind"], x["id"], x["text"], x.get("pending")) for x in late]
           == [("IDLE", made[s], f"still open, {s}", [s, made[s, "v"]]) for s in ("done", "released")]
-          and f"[done {made['done', 'v'][:12]} waits for an acceptance]" in shown
+          and f"[done {made['done', 'v'][:12]} waits for an acceptance" in shown
           and over == [("DEFERRED", made["released"]), ("GOAL", goal["done"]), ("GOAL", goal["released"])], (soon, late, shown, over))
     # P06e (found on 044f79ca, 2026-12-15): a revision saying what is still owed answers the merges before it; a later merge asks again
     close_items = lambda: [(x["id"], x["pulls"]) for x in RM.reconcile(RP.Repo(r.root).report(), r.t + day) if x["kind"] == "CLOSE"]
@@ -5505,6 +5594,7 @@ if __name__ == "__main__":
         entry_cases,
         freshness_cases,
         runner_cases,
+        unreachable_cases,
         drift_merge_cases,
         drift_impact_cases, impact_foreign_verdict_cases, view_binding_cases,
         review_cases,

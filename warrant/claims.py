@@ -358,9 +358,15 @@ def _listed(b, root, known, tree, memo):
 @contextlib.contextmanager
 def alone(root, files):
     """A directory outside the checkout `root` that holds `files` (repository paths), the mutant harness and nothing
-    else of the tree, as a Git repository of its own (a harness copies what Git lists)."""
+    else of the tree, as a Git repository of its own (a harness copies what Git lists). Refused when it would lie in
+    any checkout, this one, another worktree or a clone: a witness looking upward for a file finds there the one the
+    list forgot (Codex dfd0f4fba66f on ca781727)."""
     with tempfile.TemporaryDirectory(prefix="warrant-alone-") as tmp:
         d = Path(tmp).resolve()
+        around = next((p for p in d.parents if (p / ".git").exists()), None)
+        if around:
+            raise Failed("RUNNER", f"the directory for temporary files, {d.parent}, lies in the checkout {around}: a witness run there "
+                                   "could read files its runner's list forgot. Set TMPDIR to a directory outside every checkout")
         for f in {*files, os.path.normpath(config(root)["mutants"])}:
             path = confined(root, Path(root) / f)               # a path of the commit's tree, none leading out of it
             if path.is_file() or path.is_symlink():                 # NOSONAR S6549: confined to the checkout
