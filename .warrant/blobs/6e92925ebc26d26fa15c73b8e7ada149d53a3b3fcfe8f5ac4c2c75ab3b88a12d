@@ -1,0 +1,55 @@
+"""WAR-6 at 4220a7dcc5cc. Run python3 <this file> from the checkout root.
+Uses tests/world.py temporary repositories. The act preview is outside the counts.
+Count JSON decodes of each distinct line, including inside one store._parse.
+A strict refusal for noncanonical JSON allows one additional plain read for
+sorting. At warrant/store.py:96 both _line_id and actor_of decode it afresh,
+even in a local store with no sources. The length check skips the strict
+reader for an oversized canonical line but the same two plain reads remain.
+"""
+import json
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path.cwd() / "tests"))
+from world import Repo
+from agent_test import api, cfg_of
+from warrant import jcs, records
+
+r = Repo()
+cfg = cfg_of(r)
+target = r.entity("alice", "goal@1", dict(key="G1", state="open", text="local"))
+control = b'{"extra":0}'
+spaced = b'{"extra": 0}'
+large = jcs.canon({"extra": "x" * records.LINE_MAX})
+assert jcs.loads(large) == json.loads(large) and len(large) > records.LINE_MAX
+assert jcs.canon(json.loads(spaced)) == control
+lines = [control, spaced, large]
+with r.store.file.open("ab") as f:
+    for line in lines:
+        f.write(line + b"\n")
+
+failures = []
+def call(op, **req):
+    out = api.call(cfg, op, dict(workspace="w", **req))
+    assert "ok" in out, out
+    return out["ok"]
+
+def count(op, **req):
+    with patch.object(json, "loads", wraps=json.loads) as loads:
+        out = call(op, **req)
+    seen = [(x.encode() if isinstance(x, str) else x).rstrip(b"\n")
+            for x, *_ in (c.args for c in loads.call_args_list)]
+    counts = [seen.count(line) for line in lines]
+    print(op, "canonical, noncanonical, oversized canonical:", counts)
+    if counts[0] != 1 or counts[1] > 2 or counts[2] > 1:
+        failures.append(op)
+    assert all(line + b"\n" in r.store.lines() for line in lines)
+    return out
+
+p = count("prepare", kind="attest", target=target, body={"verdict": "seen"})
+count("commit", record=p["record"])
+a = call("act", act="accept", target=target)
+count("act", act="accept", records=a["records"])
+if failures:
+    sys.exit("FAIL WAR-6 " + str(failures))
