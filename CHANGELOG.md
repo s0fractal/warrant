@@ -13,7 +13,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   compare one named by imports; an older reader calls it `UNKNOWN`, so its claim reads `STALE` there. Tried on s0fractal/myc's 66
   claims, whose witnesses are Deno tests: all hold.
 - **A source is read once in a call.** A source a `store@1` names by its identity was read, and its signatures checked, once to see
-  whose store it is and again for its records, and once more after a write. A line that is canonical JSON and no record is decoded once.
+  whose store it is and again for its records, and once more after a write. A line that is canonical JSON and no record is decoded once,
+  in a source too, and a source refused for a blob not named by its hash is read once.
 - **`rechain` tells `true` from `1`.** A record was refused as filed already when one filed since differed from it only where Python
   finds the values equal; the canonical bytes are compared now.
 - **An author may stand by a challenged version and say why.** An attest {verdict: "stand", answers: the challenge, reason} by the

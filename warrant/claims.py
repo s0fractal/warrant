@@ -362,9 +362,10 @@ def alone(root, files):
     with tempfile.TemporaryDirectory(prefix="warrant-alone-") as tmp:
         d = Path(tmp).resolve()
         for f in {*files, os.path.normpath(config(root)["mutants"])}:
-            if (Path(root) / f).is_file() or (Path(root) / f).is_symlink():
+            path = confined(root, Path(root) / f)               # a path of the commit's tree, none leading out of it
+            if path.is_file() or path.is_symlink():                 # NOSONAR S6549: confined to the checkout
                 (d / f).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(Path(root) / f, d / f, follow_symlinks=False)
+                shutil.copy2(path, d / f, follow_symlinks=False)    # NOSONAR S6549: confined to the checkout
         git(d, "init", "-q")
         git(d, "add", "-A", "-f")
         yield d
@@ -374,10 +375,11 @@ def runner_of(root):
     """What an acceptance says of the declared runner: {run: its command, program: the SHA-256 of the program that
     command starts on this machine (one of the tree is among the files already)}. Refused when there is none."""
     run = config(root)["runner"]["run"]
-    at = Path(root) / run[0] if "/" in run[0] else shutil.which(run[0])
-    if at is None or not Path(at).is_file():
+    # one of the tree is confined to it; a bare name is one the machine's PATH gives, as the run itself finds it
+    at = confined(root, Path(root) / run[0]) if "/" in run[0] else shutil.which(run[0])
+    if at is None or not Path(at).is_file():                        # NOSONAR S6549: confined, or found by which
         raise Failed("RUNNER", f"{run[0]}, the program .warrant/claims.json runs its witnesses with, is not on this machine")
-    with open(at, "rb") as f:
+    with open(at, "rb") as f:                                       # NOSONAR S2083: confined, or found by which; only hashed
         return {"run": run, "program": hashlib.file_digest(f, "sha256").hexdigest()}
 
 

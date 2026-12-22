@@ -58,7 +58,8 @@ class Reading:
     """What one call has read so far, shared by the snapshots it takes one after another (a store before a write, the
     candidate with the new record, the store after it): each distinct line parsed once, each signature checked once.
     Both are functions of the bytes alone, never of a trust, a profile or a file: a line that changed is another line.
-    `stores`: the stores read at a Git commit, by (repository, commit), which names their bytes (warrant/sources.py).
+    `stores`: the stores read at a Git commit, by (repository, commit), which names their bytes, or why one was refused
+    (warrant/sources.py).
     It lives as long as the snapshots that hold it, and no call hands one to the next."""
 
     def __init__(self):
@@ -68,7 +69,12 @@ class Reading:
         """(envelope, sort key, None) of a raw line, or (None, sort key, why no reader takes it for a record)."""
         if raw not in self.lines:
             self.lines[raw] = _parse(raw)
-        return self.lines[raw]
+        return self.lines[raw][:3]
+
+    def actor(self, raw):
+        """The actor a raw line names, one no reader takes for a record too: None when it names none."""
+        self.line(raw)
+        return self.lines[raw][3]
 
     def key(self, raw):
         return self.line(raw)[1]
@@ -81,12 +87,13 @@ class Reading:
 
 
 def _parse(raw):
+    """(envelope, sort key, why it is no record, the actor it names)."""
     try:
         if len(raw) > R.LINE_MAX:
             raise R.Invalid(f"line longer than {R.LINE_MAX} bytes")
         env = C.loads(raw.rstrip(b"\n"))
     except UNREADABLE as e:                                 # read again, by the plain reader, for its place alone
-        return None, _line_id(raw), f"line: {e}"
+        return None, _line_id(raw), f"line: {e}", actor_of(raw)
     try:
         R.need(isinstance(env, dict) and set(env) == {"record", "sig"}, "a line is {record, sig}")
         R.check(env["record"])
@@ -94,8 +101,19 @@ def _parse(raw):
         R.need(sig is None or (isinstance(sig, dict) and set(sig) == {"key", "ed25519"} and S.hex64(sig["key"])
                                and S.hex128(sig["ed25519"])), "sig is null or {key, ed25519}")
     except UNREADABLE as e:
-        return None, _place(env, raw), f"line: {e}"         # a rejected line sorts by what its record would be
-    return env, (R.rid(env["record"]), raw), None
+        rec = env.get("record") if isinstance(env, dict) else None
+        named = rec.get("actor") if isinstance(rec, dict) else None
+        return None, _place(env, raw), f"line: {e}", named  # a rejected line sorts by what its record would be
+    return env, (R.rid(env["record"]), raw), None, env["record"]["actor"]
+
+
+def actor_of(raw):
+    """The actor a raw line names when it is JSON but not canonical, or None: which of a source's lines are whose
+    (warrant/sources.py) does not wait for them to be records."""
+    try:
+        return C.parse(raw)["record"]["actor"]
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
 class Snapshot:

@@ -1251,6 +1251,18 @@ def runner_cases():
     gone = replayed(r)[1]
     check("RU7 a runner whose program this machine does not have is refused before anything runs, by its name",
           gone.startswith("RUNNER no-such-program-here"), gone)
+    r, L, _ = runner_repo(run=["lib/run", "{}"])
+    (r.home / "outside").write_text("#!/bin/sh\n. ./$1\n")
+    (r.home / "outside").chmod(0o755)
+    (r.root / "lib" / "run").symlink_to(r.home / "outside")
+    r.commit("a runner that is a link out of the repository")
+    out = replayed(r)
+    (r.root / "lib" / "run").unlink()
+    shutil.copy2(r.home / "outside", r.root / "lib" / "run")
+    r.commit("a runner of the tree")
+    within = replayed(r)
+    check("RU10 a runner that is a file of the tree runs from it; one that is a link out of the repository is refused",
+          out == ([], "CONFIG lib/run leads outside the repository") and len(within[0]) == 1, (out, within))
 
     r, L, base = runner_repo()
     body = (replayed(r)[0] or [{"files": {}}])[0]
@@ -3129,7 +3141,7 @@ def foreign_json_cases():
             return type(e).__name__
     got = {"parse": said(lambda: C.parse(deep)), "an acceptance's files": said(lambda: P.resolve_files(h, {h: deep})),
            "a served store's lines": said(lambda: RMT._maps([deep])), "their actor": said(lambda: RMT._actor(deep)),
-           "a source's line": said(lambda: SR._actor(deep)), "a changed line": said(lambda: CH._rid(deep))}
+           "a source's line": said(lambda: SR.actor_of(deep)), "a changed line": said(lambda: CH._rid(deep))}
     check("FJ1 JSON nested past any limit in what another wrote (an acceptance's files, a store's lines served over HTTPS, "
           "a source's) is read as what cannot be read, as malformed JSON is, and stops no reader",
           got == {"parse": "ValueError", "an acceptance's files": h, "a served store's lines": [], "their actor": None,
