@@ -2,6 +2,7 @@
 Read in any order with duplicates (union merge); written in canonical order (distinct lines by id)."""
 import contextlib
 import fcntl
+import copy
 import hashlib
 import json
 import os
@@ -89,14 +90,18 @@ class Reading:
 
     def view(self, snap, trust, profile):
         """The assessment of `snap` under these rules (engine.View): the one this call made before when it assessed the
-        same bytes under the same rules, whoever asks, and under the writers' lock too."""
+        same bytes under the same rules, whoever asks, and under the writers' lock too. Which records are the store's own
+        and which a source's (`own`) decides nothing in an assessment: a view of the same bytes read otherwise shares it
+        and names the snapshot it was asked for."""
         from . import engine as E
-        # a source that added nothing leaves the store's own bytes, all its own: the reading taken before it
-        own = None if snap.own is None or snap.own >= set(snap.lines) else frozenset(snap.own)
-        asked = snap.digest, snap.canonical, own, C.canon([trust, profile])
+        asked = snap.digest, snap.canonical, C.canon([trust, profile])
         if asked not in self.views:
             self.views[asked] = E.View(snap, trust, profile)
-        return self.views[asked]
+        view = self.views[asked]
+        if view.snap.own != snap.own:
+            view = copy.copy(view)
+            view.snap = snap
+        return view
 
 
 def _parse(raw):

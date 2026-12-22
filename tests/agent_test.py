@@ -682,23 +682,32 @@ def odd_line_cases(cfg, target):
 def repeated_reading_cases():
     """Two ways the same work came back under another name (Codex on WAR-6, cdb7c257b2ed): a second copy of a line that
     differs only in the key its signature is labelled with, and a source all of whose records are the store's already."""
-    from warrant import keys as K, subscriptions as SUB
+    from warrant import gate as GT, keys as K, subscriptions as SUB
     from world import git
     got = {}
-    for what in ("a copy with another label", "a source that adds nothing"):
-        r = Repo(git_init=True)
+    named = ("a cold mirror named by its identity", "a cold source named by its identity that adds a record")
+    for what in ("a copy with another label", "a source that adds nothing", *named):
+        r, H._IDENTITY_CACHE = Repo(git_init=True), {}
+        by = {}
+        if what in named:                    # Codex on d87ac65a96d9: the store's own identity, asked for through the source
+            r.put("alice", "schema", GT.RULES_SCHEMA)
+            by["identity"] = r.put("alice", "entity", dict(json.loads((r.dot / "v3.json").read_text()), state="in force"), GT.RULES)
         target = r.entity("alice", "goal@1", {"key": "G1", "state": "open", "text": "local"})
         env = r.store.snapshot().lines[target][0]
         if what.startswith("a copy"):
             r.store.add_lines([JCS.canon(dict(env, sig=dict(env["sig"], key="00" * 32))) + b"\n"])
         else:
-            git(r.root, "branch", "side", r.commit("the source"))
             r.attest("alice", r.put("bob", "schema", SUB.STORE_SCHEMA))
-            r.put("alice", "entity", {"state": "read", "where": ["refs/heads/side"], "name": "side", "actors": ["alice"]}, SUB.SCHEMA)
+            r.put("alice", "entity", {"state": "read", "where": ["refs/heads/side"], "name": "side", "actors": ["alice"], **by}, SUB.SCHEMA)
+            whole = r.store.file.read_bytes()
+            if what == named[1]:
+                r.entity("alice", "goal@1", {"key": "G2", "state": "open", "text": "the source's alone"})
+            git(r.root, "branch", "side", r.commit("the source"))
+            r.store.file.write_bytes(whole)
         cfg, view, verify = cfg_of(r), E.View, K.verify
 
         def call(op, r=r, **req):
-            sigs, views = [], []
+            sigs, views, H._IDENTITY_CACHE = [], [], {}
             with mock.patch.object(K, "verify", lambda *a: (sigs.append(a), verify(*a))[1]), \
                     mock.patch.object(E, "View", lambda s, t, p, *a: (views.append((s.digest, JCS.canon([t, p]))), view(s, t, p, *a))[1]):
                 out = ok(api.call(cfg, op, dict(req, workspace="w")))
@@ -711,8 +720,22 @@ def repeated_reading_cases():
             rep = r.report()
             got[what, "still two lines of one record"] = target in rep["duplicates"] and target in rep["versions"]
     check("RD13 no signature is checked and no bytes are assessed twice in a call when a line stands beside its copy with another "
-          "key's label, or when a source holds only what the store has (Codex on cdb7c257b2ed)",
-          all(v in ((True, 0, 0), True) for v in got.values()) and len(got) == 9, got)
+          "key's label, or when a source holds only what the store has (Codex on cdb7c257b2ed), or is named by the identity its records give "
+          "(Codex on d87ac65a96d9)",
+          all(v in ((True, 0, 0), True) for v in got.values()) and len(got) == 17, got)
+
+
+def shared_view_cases():
+    """An assessment is shared by its bytes and rules; whose the records are stays with the snapshot asked about."""
+    r = Repo()
+    r.entity("alice", "goal@1", {"key": "G1", "state": "open", "text": "local"})
+    a = r.store.snapshot()
+    b = r.store.snapshot(a)
+    b.own = set(sorted(a.lines)[:2])
+    va, vb = (s.reading.view(s, r.trust, r.profile) for s in (a, b))
+    check("RD14 one assessment of the same bytes answers for both readings of them, and each keeps whose records it read: the first "
+          "is not changed by the second", a.reading is b.reading and va.recs is vb.recs and va.report() == vb.report()
+          and (va.snap.own, vb.snap.own) == (None, b.own), (va.snap.own, vb.snap.own))
 
 
 def source_reading_cases(counted):
@@ -761,10 +784,11 @@ def source_reading_cases(counted):
     nobody = dict(trust, keys={k: [] for k in trust["keys"]})
     part = Snapshot(snap.raw, snap.blobs, known=snap)              # the same bytes, of which one record is the store's own
     part.own = {next(iter(snap.lines))}
-    check("RD12 an assessment kept is of those bytes under those rules: other rules are assessed on their own, and so are the same bytes "
-          "when others' records are among them",
+    check("RD12 an assessment kept is of those bytes under those rules: other rules are assessed on their own; the same bytes "
+          "with others' records among them keep the assessment and say whose they are",
           snap.reading.view(snap, trust, profile) is v and snap.reading.view(snap, nobody, profile).recs != v.recs
-          and snap.reading.view(part, trust, profile).snap.own == part.own)
+          and snap.reading.view(part, trust, profile).snap.own == part.own
+          and snap.reading.view(part, trust, profile).recs is v.recs)
     check("RD7 a source named by its identity is read by one git process in a prepare and in a commit, each of its lines decoded once and "
           "each signature checked once, though the call asks both whose store it is and what it holds (Codex 586db0072543)",
           got == {"prepare": (True, True, 1, 1, 1, 1), "commit": (True, True, 1, 1, 1, 1)}, got)
@@ -3995,6 +4019,7 @@ if __name__ == "__main__":
         refusal_cases,
         admission_cases,
         reading_cases,
+        shared_view_cases,
         many_hands_cases,
         init_cases,
         memory_cases,
