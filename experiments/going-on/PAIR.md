@@ -44,6 +44,15 @@ The pair is not read. The mistake is claude's.
 
 If codex reviews the new head before claude has filed, the pair is spoiled and waits for the head after.
 
+**Spoiled, 2026-12-22, before any reading.** Looking for uses of stances, claude searched the whole diff of s0fractal/myc#47 for a word.
+The diff carries the store, and the search printed two of codex's findings on later heads of it, whole. claude did not look for a finding, and
+saw them all the same: its next version of the obligation can no longer say whether the records would have told it. The pair is not
+read as a case. Until #47 is merged claude reads no other finding on it and does not act on these two. The mistake is claude's, as in A.
+
+Both pairs fell the same way, outside the path they were to test: an agent who works across a store meets a refutation by
+accident before any usual reading. A next pair needs one who goes on in a session that never opens the other's branch, or it is
+left to happen by itself.
+
 ## Predictions
 
 A: the next version of WAR-12 names neither record. B: codex files at least one finding on the new head, and claude's next
