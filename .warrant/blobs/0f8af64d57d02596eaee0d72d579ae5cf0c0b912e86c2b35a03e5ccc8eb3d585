@@ -1,0 +1,72 @@
+"""WAR-6 at 042d06dbf3fa. From checkout root run python3 <file>.
+Temporary world.Repo fixtures only. Count actual calls, leaving answers unchanged.
+A: one canonical duplicate-id pair, same signature, same record, one stale key label.
+B: a fixed store@1 source overlaps the local store completely for its selected actor.
+"""
+# RD1 counts (record id, signature bytes, public key). store.py:83 also keys
+# on sig.key. records.py:98 invokes keys.verify before comparing the label.
+# RD10 counts by digest and rules. store.py:92 also separates local from
+# union even when sources.py:253-254 added nothing. The second assessment
+# here is outside the lock. The act preview is excluded from all counts.
+import sys
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0, str(Path.cwd() / "tests"))
+from world import Repo, git
+from agent_test import api, cfg_of
+from warrant import engine, keys, jcs, records, subscriptions
+
+failures = []
+for mode in ("control", "duplicate", "overlap"):
+    r = Repo(git_init=True)
+    target = r.entity("alice", "goal@1", dict(key="G1", state="open", text="local"))
+    env = r.store.snapshot().lines[target][0]
+    actual = (r.trust["keys"]["alice"][0], env["sig"]["ed25519"], records.SIG_DOMAIN + bytes.fromhex(target))
+    if mode == "duplicate":
+        assert env["sig"]["key"] != "00" * 32
+        other = dict(env, sig=dict(env["sig"], key="00" * 32))
+        r.store.add_lines([jcs.canon(other) + b"\n"])
+        report = r.report()
+        assert report["canonical"] and target in report["duplicates"] and target in report["versions"]
+    if mode == "overlap":
+        git(r.root, "branch", "side", r.commit("source"))
+        r.attest("alice", r.put("bob", "schema", subscriptions.STORE_SCHEMA))
+        r.put("alice", "entity", dict(state="read", where=["refs/heads/side"],
+              name="side", actors=["alice"]), subscriptions.SCHEMA)
+        assert subscriptions.sources_from_store(r.store.snapshot(), r.trust, r.profile)[0]["name"] == "side"
+    cfg = cfg_of(r)
+    def call(op, **req):
+        out = api.call(cfg, op, dict(workspace="w", **req))
+        assert "ok" in out, out
+        return out["ok"]
+
+    def count(op, **req):
+        before = r.store.snapshot()
+        views = []
+        view = engine.View
+        def assess(s, t, p, *a, **kw):
+            if s.digest == before.digest:
+                assert (s.raw, s.blobs, s.canonical, t, p) == (before.raw, before.blobs, True, r.trust, r.profile)
+                assert s.own is None or s.own == set(before.lines)
+                views.append("local" if s.own is None else "union")
+            return view(s, t, p, *a, **kw)
+        with patch.object(keys, "verify", wraps=keys.verify) as verify, \
+                patch.object(records, "verifies", wraps=records.verifies) as checks, \
+                patch.object(engine, "View", assess):
+            out = call(op, **req)
+        n = sum(c.args == actual for c in verify.call_args_list)
+        rd1 = sum((i, sig["ed25519"], k) == (target, actual[1], actual[0])
+                  for i, sig, k in (c.args for c in checks.call_args_list))
+        print(mode, op, "RD1", rd1, "identical keys.verify calls", n, "same input assessments", views)
+        assert n == rd1 and n >= 1 and views
+        if mode == "control":
+            assert n == 1 and views == ["local"]
+        if n != 1 or len(views) != 1:
+            failures.append((mode, op))
+        return out
+    p = count("prepare", kind="attest", target=target, body={"verdict": "seen"})
+    count("commit", record=p["record"])
+    a = call("act", act="accept", target=target)
+    count("act", act="accept", records=a["records"])
+if failures:
+    sys.exit("FAIL WAR-6 " + str(failures))
