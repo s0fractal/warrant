@@ -983,7 +983,7 @@ MUTANTS = [
     ('RC40', 'warrant/roadmap.py', '{version_of.get(in_force(O, x).get("answers")) for', '{L for O, x in rep["lineages"].items() for L, g in rep["lineages"].items() if keys.get(L) and keys.get(L) == keys.get(in_force(O, x).get("answers"))} or {0 for', TOOLS, ['P06q']),
     ('RC41', 'warrant/roadmap.py', '    if len(named) > 1:', '    if False:', TOOLS, ['P06q']),
     ('RC42', 'warrant/roadmap.py', 'by_goal.get(L, [])', 'by_goal.get(next((x for x in by_goal if x and recs[x]["body"]["key"] == recs[L]["body"]["key"]), L), [])', TOOLS, ['P06q']),
-    ('A341', 'warrant_agent/remote.py', 'sha = (get or _get)(', 'sha = _get(', AGENT, ['RE8']),
+    ('A341', 'warrant_agent/remote.py', 'sha = get(', 'sha = _get(', AGENT, ['RE8']),
     ('A332', 'warrant_agent/remote.py', '/commits/{ref}", SHA_BYTES, SHA_ONLY)', '/commits/{ref}", 1 << 20, SHA_ONLY)', AGENT, ['RE8']),
     ('GHR1', 'warrant_agent/remote.py', 'if e.code != "REFUSED":', 'if True:', AGENT, ['RE20']),
     ('GHR2', 'warrant_agent/remote.py', 'if e.code != "REFUSED":', 'if False:', AGENT, ['RE20']),
