@@ -227,7 +227,7 @@ def capture_core_worlds():
 
     E.assess, ST.Snapshot.__init__ = assess, init
     try:
-        for fn in (CT.lineage_cases, CT.schema_cases, CT.pin_cases, CT.guard_cases, CT.release_cases, CT.challenge_cases,
+        for fn in (CT.lineage_cases, CT.schema_cases, CT.pin_cases, CT.guard_cases, CT.release_cases, CT.challenge_cases, CT.misread_cases,
                    CT.store_cases, CT.chain_cases, CT.migration_cases):
             label[0] = fn.__name__
             with contextlib.redirect_stdout(io.StringIO()):
@@ -987,6 +987,15 @@ def vectors_check_cases():
           p.stdout.strip().splitlines()[-1] if p.stdout.strip() else "", p.stdout[-600:] + p.stderr[-600:])
 
 
+def misreading_cases():
+    """J42: the vectors see what readers of docs/V3.md took wrongly (tests/misreadings.py): each mistake, made in a copy
+    of the JavaScript engine, disagrees with a committed vector. A rule's words may be misread; the vectors must say so."""
+    from misreadings import seen
+    src = (ROOT / "impl-js" / "warrant.mjs").read_text()
+    blind = seen(src, ROOT / "impl-js", NODE)
+    check("J42 every misreading of a rule disagrees with a vector, and the engine as it is with none", not blind, blind)
+
+
 def frame_parity_cases():
     """J19: warrant.graph.frame (the frame the verifier's `absence` proves over, stage 3) is site/reader.mjs frame(),
     one predicate: on this repository's store, for a lineage of each schema and the widest ones, the reader's --frame
@@ -1024,7 +1033,7 @@ def main():
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
     if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
-        return run_sections([vectors_check_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, readers_agree_cases])
+        return run_sections([vectors_check_cases, misreading_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, readers_agree_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -1092,6 +1101,7 @@ def main():
         size = write_vectors(tally, Path(a.vectors))
         print(f"     vectors: {len(tally.vectors)} cases, {size} bytes gzipped, written to {a.vectors}")
     vectors_current(tally)
+    misreading_cases()
     return finish("impl_js_test")
 
 

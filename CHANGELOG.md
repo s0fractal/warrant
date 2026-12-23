@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **The vectors see what readers of the rules took wrongly.** Another implementation could take a guard with fewer roles for a weaker one, a new role for
+  none, a challenge reproduced by anyone or on another version for a counted one, or another actor's record for a link of a chain, and still
+  agree with all 306 vectors in `impl-js/vectors`. There are 328 now, and each of 27 known misreadings disagrees with one.
 - **`warrant serve` sees a blob that changed.** An open page kept calling a record reliable after the blob that names its accepted files was
   gone or spoiled, and stale after the blob came back, until a record file changed too. A fresh read was right. Found by comparing the
   running server with a fresh read over random changes of a store.

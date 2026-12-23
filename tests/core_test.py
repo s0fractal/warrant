@@ -437,6 +437,37 @@ def challenge_cases():
           rep["challenges"][against]["stands"] and rep["lineages"][first]["reliance"] == "PENDING", rep["lineages"].get(first))
 
 
+def misread_cases():
+    """What readers of docs/V3.md took wrongly (experiments/strangers-read) and no assessed store showed: each world is
+    a vector too (impl-js/vectors), so another implementation that reads the rule so disagrees (impl_js_test J42)."""
+    for quorum, roles, bad in ((1, ["a"], False), (1, ["a", "b"], False), (1, ["a", "c"], True), (1, ["c"], True),
+                               (1, [], False), (0, ["c"], False), (0, [], False)):
+        w = World()
+        w.put("alice", "schema", {"name": "least@1", "fields": {"state": "str"}, "closed": [], "successors": {},
+                                  "states": {"in": R.guard(quorum, ["a", "b"], B.ACCEPT)}})
+        v = w.put("alice", "entity", {"state": "in"}, "least@1", guard=R.guard(quorum, roles, B.ACCEPT))
+        rep = w.report()
+        check(f"L18 a guard of roles {roles} for a minimal one of a and b at quorum {quorum} is "
+              + ("weaker: a role it does not name" if bad else "not weaker"),
+              (v in rep["rejected"]) == bad and (v in rep["versions"]) != bad, rep["rejected"])
+    w = World()
+    c1 = w.claim()
+    c2 = w.claim(lineage=c1, text="y")
+    said = {}
+    for who, on in (("alice", c1), ("carol", c2), ("carol", c1)):
+        x = w.put("eve", "challenge", {"target": c1, "statement": f"{who} {on == c1}"}, refs=[c1])
+        w.attest(who, x, verdict="reproduces", on=on)
+        said[who, on == c1] = w.report()["challenges"][x]["counted"]
+    check("C8 a stranger's challenge counts when a replayer reproduces it on its target: not when another actor says so, "
+          "nor when a replayer does so on another version",
+          said == {("alice", True): False, ("carol", False): False, ("carol", True): True}, said)
+    w = World()
+    first = w.attest("bob", "ab" * 32)
+    w.heads["eve"] = first
+    x = w.attest("eve", "cd" * 32)
+    check("K3 a record whose prev names another actor's record is not chained", x in w.report()["chains"]["unanchored"])
+
+
 def store_cases():
     w = World()
     c = w.claim()
@@ -680,6 +711,7 @@ def main():
     guard_cases()
     release_cases()
     challenge_cases()
+    misread_cases()
     store_cases()
     chain_cases()
     migration_cases()
