@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A merge policy without a veto.** In `.warrant/merge.json` `veto_role` and `hold_label` are optional now. Where a tier names no veto
+  role, nobody's word stops a merge by whose it is: a reviewer's challenge does, or anyone's that a replayer reproduced, before the merge
+  and while its brake is open after it (a finding marked P2 or P3 is left to a next change). `brake: "after"` puts the brake after the merge
+  whoever is there, in place of `presence`; a change to the rules that one model family stands behind still waits its solo window first. A policy written for
+  3.0.0a15 reads as it did. This repository's own policy names no veto role: its owner is a witness who proposes hypotheses.
 - **Several reads of one snapshot, and an act seen before it is filed.** `warrant-agent batch` (MCP `warrant_batch`) answers up to 16
   read-only queries from one reading of the store. `prepare` with `preview: true` also returns which lineages would change
   state or reliance, and writes nothing. `graph op=voices` says which actors accepted the same versions that someone then

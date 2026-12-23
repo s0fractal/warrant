@@ -49,5 +49,5 @@ does not establish.
 - **pr-head, duty, closure**: a pull request is a `pr-head@1` lineage (its duty); each pushed head a version; an obligation's closing version is its closure.
 - **finding, replay**: a reviewer's finding is a challenge with a test; the replay checker reruns it at each head and files what it observed.
 - **gate**: the workflow that merges a pull request on a recorded acceptance and green checks ([REPOSITORY.md](REPOSITORY.md)).
-- **tier, solo, brake**: watched and constitutional paths need more acceptances or a longer window; solo is the gate merging after a window when no second model family reviewed; the owner's brake can revert a merge while its brake is open.
+- **tier, solo, brake**: watched and constitutional paths need more acceptances or a longer window; solo is the gate merging after a window when no second model family reviewed; a challenge that counts makes the gate revert a merge while its brake is open; the owner is a witness, with no veto.
 - **claims checker**: the actor that accepts a claim of the specification when its tests pass and its mutants are killed, naming the files it ran on.

@@ -82,9 +82,10 @@ text is [V3.md](V3.md); the open questions are its §12.
 ## Known limits
 
 - **Repository self-governance.** The merge gate merges a pull request on a
-  recorded acceptance; one model family can merge after a solo window while
-  the owner is away, and the owner's brake can revert a merge only while its
-  files have not changed again. Both are named in the roadmap, not hidden.
+  recorded acceptance; one model family can merge alone (a change to the rules
+  after 72 hours), the owner holds no veto (docs/REPOSITORY.md), and a
+  challenge that counts can revert a merge only while its lines have not
+  changed again. Both are named in the roadmap, not hidden.
 - **One cryptographic dependency.** Ed25519 comes from `cryptography`; a defect
   there is a defect here.
 - **Formats are alpha.** Warrant 3 is a pre-release: record formats and
