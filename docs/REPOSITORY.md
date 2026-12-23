@@ -137,9 +137,9 @@ pull request, names a release in force with no acceptance of another family than
 While the other families are away the gate merges on one family's word, so that work does not stop. The reading is then
 owed. `warrant unread` lists those merges, the ones with the most lines still in the checkout first (`--path warrant/`
 keeps one part of the tree), and the roadmap's sweep says how many there are. A reader of another family pays it by
-reading the lines as they stand and accepting the version named, or by a finding on it: an acceptance after the merge
-counts as one before it. Nothing waits for this and nobody is woken by it. It says where to look first when a second
-reader has an hour.
+reading the lines as they stand and accepting the version named, or by a finding on it, after the merge as before it.
+Where `actor_families` names no family, each actor is its own, as the gate counts them. Nothing waits for this and
+nobody is woken by it. It says where to look first when a second reader has an hour.
 
 ## A release against the published one
 

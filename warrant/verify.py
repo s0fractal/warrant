@@ -18,7 +18,8 @@ The answer is one line of canonical JSON on standard output, and the exit status
 With --witness FILE (a `witness/1`: snapshot@1 lines of one witness and warrant.merkle proofs, warrant.snapshot
 prove), the answer has `absence`: against the reverse index root R of the snapshot it uses, signed by an actor this
 receiver's trust binds and its profile names `witness`, every attest and challenge that store held against an id of the
-asked roots' frame (graph.frame) is in the package, or what is missing. `completeness` stays UNATTESTED: `absence`
+asked roots' frame (graph.frame), and every later version in the roots' lineages and those they require, is in the
+package, or what is missing. `completeness` stays UNATTESTED: `absence`
 says what was not in that root, never that it is nowhere. A package that leaves out what the witnessed store holds is
 not relied on. With --extends HELD (a snapshot id the receiver accepted before), the snapshot used must descend from
 it in the witness's lineage: an older one, or one on another branch, is a rollback, refused.
@@ -386,9 +387,9 @@ def _witness_lines(doc):
 
 def absence(doc, snap, rep, roots, trust, profile, extends=None):
     """The `absence` of an answer (module docstring): {holds, in, records, snapshot, witnessed_by, commit, frame,
-    missing, unproved, equivocation, why}."""
+    missing, later, uncounted, unproved, equivocation, why}."""
     out = {"holds": False, "in": None, "records": None, "snapshot": None, "witnessed_by": None, "commit": None,
-           "frame": 0, "missing": [], "uncounted": [], "unproved": [], "equivocation": [], "why": None}
+           "frame": 0, "missing": [], "later": [], "uncounted": [], "unproved": [], "equivocation": [], "why": None}
     try:
         lines = _witness_lines(doc)
     except Refusal as e:
@@ -406,6 +407,8 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
         return dict(out, why=f"{actor!r} holds no `{WITNESS_ROLE}` role in this receiver's profile")
     if not (isinstance(b, dict) and S.hex64(b.get("records")) and S.hex64(b.get("index"))):
         return dict(out, why="the snapshot names no records and index roots")
+    if b.get("format") != M.FORMAT:
+        return dict(out, why=f"the snapshot's trees are {str(b.get('format'))[:20]!r}, and this reads {M.FORMAT}")
     out.update(**{"in": b["index"], "records": b["records"], "snapshot": doc["use"], "witnessed_by": actor,
                   "commit": b.get("commit")})
     mine = {i: ln["record"] for i, ln in lines.items() if ln["record"]["actor"] == actor
@@ -454,6 +457,18 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     def own_key(x):
         envs = snap.lines.get(x, [])
         return bool(envs) and envs[0]["record"]["actor"] not in trust.get("keys", {}) and not R.named_key(envs[0]["record"])
+    # A later version left out changes the verdict in the roots' own lineages and in those they require closed, there and
+    # further: it is missing. In a lineage the frame only names, it changes none here: it is said (`later`).
+    needs, decides = {}, set()
+    for a, rel, x in rep["graph"]["edges"]:
+        if rel == "requires":
+            needs.setdefault(root_of.get(a, a), set()).add(root_of.get(x, x))
+    todo = [root_of.get(i, i) for i in roots]
+    while todo:
+        L = todo.pop()
+        if L not in decides:
+            decides.add(L)
+            todo += needs.get(L, ())
     for i in ids:
         # read at the witness's root and size, as signed: RFC 9162 binds the size through the root, not through a
         # leaf's path, and the neighbours of an absence are adjacent only in a tree of that size
@@ -462,9 +477,12 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
         if not holds:
             out["unproved"].append(i)
             continue
-        out["missing"] += [x for _, x in said if x not in admitted and not own_key(x)]
-        out["uncounted"] += [x for _, x in said if x not in admitted and own_key(x)]
-    out["missing"], out["uncounted"] = sorted(set(out["missing"])), sorted(set(out["uncounted"]))
+        for kind, x in said:
+            if x not in admitted:
+                only_named = kind == M.VERSION and root_of.get(i, i) not in decides
+                out["uncounted" if own_key(x) else "later" if only_named else "missing"].append(x)
+    for k in ("missing", "later", "uncounted"):
+        out[k] = sorted(set(out[k]))
     out["holds"] = not out["unproved"] and not out["missing"]
     if not out["holds"]:
         out["why"] = (f"{len(out['missing'])} record(s) of the frame, or that the witnessed store holds against it, are not in "
@@ -690,9 +708,12 @@ def _sentences(ans):
     if ab and ab["holds"]:
         yes.append(f"absence: every attest and challenge the store witnessed by {ab['witnessed_by']} at index root "
                    f"{ab['in'][:12]} (snapshot {ab['snapshot'][:12]}) holds against the {_n(ab['frame'], 'record')} of the "
-                   "roots' frame is in the package; a statement about that root, not about every store")
+                   "roots' frame, and every later version of the roots and of what they require, is in the package; a statement about that root, not about every store")
     elif ab:
         no.append(f"absence: not shown: {ab['why']}")
+    if ab and ab["later"]:
+        no.append(f"absence: {_n(len(ab['later']), 'later version')} of records the frame only names, in the witnessed store "
+                  "and not in the package: what those records say now may differ from what you read here")
     if ab and ab["uncounted"]:
         no.append(f"absence: {_n(len(ab['uncounted']), 'record')} the witness saw against the frame "
                   f"{'is' if len(ab['uncounted']) == 1 else 'are'} in the package, of an actor your trust binds no key "

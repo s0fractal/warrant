@@ -4,9 +4,9 @@ A snapshot's `digest` hashes every line in one pass: it lets nobody prove anythi
 replace it for that purpose (the digest stays, as the snapshot's identity):
 
     records   the sorted record ids of the store's lines: a record's inclusion, or its absence;
-    index     the reverse index, sorted by target: each id an `attest` or a `challenge` targets, with the sorted
-              [kind, id] of every one targeting it. Its leaf for X says everything filed against X in this store;
-              its absence says nothing is.
+    index     the reverse index, sorted by target: each id an `attest` or a `challenge` targets, or that a later version
+              names as the one before it, with the sorted [kind, id] of every one (`version` for a later version). Its
+              leaf for X says everything filed on X in this store; its absence says nothing is.
 
 Hashing is RFC 9162's (§2.1): a leaf is SHA-256(0x00 || data), an inner node SHA-256(0x01 || left || right), the tree
 over n leaves split at the largest power of two below n; the empty tree's root is SHA-256 of nothing. A records leaf's
@@ -28,9 +28,10 @@ import hashlib
 from . import jcs as C
 from . import shapes as S
 
-FORMAT = "merkle/1"
+FORMAT = "merkle/2"          # /1 had no `version` in the index: a later version left out was not seen
 EMPTY = hashlib.sha256(b"").hexdigest()
 SAID = ("attest", "challenge")
+VERSION = "version"
 
 
 def _h(b):
@@ -110,13 +111,16 @@ def records_leaves(snap):
 
 
 def index_entries(snap):
-    """[(target, [[kind, id], ...])] sorted by target: every attest and challenge of the snapshot by what it targets."""
+    """[(target, [[kind, id], ...])] sorted by target: every attest and challenge of the snapshot by what it
+    targets, and every later version by the version it names before it."""
     out = {}
     for i, envs in snap.lines.items():
         r = envs[0]["record"]
         t = (r.get("body") or {}).get("target") if isinstance(r.get("body"), dict) else None
         if r.get("kind") in SAID and S.hex64(t):
             out.setdefault(t, []).append([r["kind"], i])
+        elif r.get("kind") == "entity" and S.hex64(r.get("lineage")):
+            out.setdefault(r["lineage"], []).append([VERSION, i])
     return [(t, sorted(v)) for t, v in sorted(out.items())]
 
 
@@ -151,7 +155,7 @@ def prove_record(snap, rid):
 
 
 def prove_said(snap, target):
-    """What the reverse index holds against `target`: its leaf (every attest and challenge targeting it), or that it
+    """What the reverse index holds against `target`: its leaf (every attest, challenge and later version), or that it
     holds none."""
     entries = index_entries(snap)
     return dict(_keyed([t for t, _ in entries], [index_leaf(t, v) for t, v in entries], target, [v for _, v in entries]),
@@ -187,7 +191,7 @@ def check(proof, root_hex=None, size=None):
                 return True, True
             said = proof["in"].get("said")
             if not (isinstance(said, list) and hashlib.sha256(C.canon(said)).digest() == data[32:]
-                    and all(isinstance(x, list) and len(x) == 2 and x[0] in SAID and S.hex64(x[1]) for x in said)):
+                    and all(isinstance(x, list) and len(x) == 2 and x[0] in (*SAID, VERSION) and S.hex64(x[1]) for x in said)):
                 return False, None
             return True, said
         b, a = proof["before"], proof["after"]
