@@ -2445,9 +2445,9 @@ def mcp_cases():
           not pre.is_error and not filed.is_error and not box.is_error
           and (filed.structured_content or {}).get("filed") == (pre.structured_content or {}).get("ids") and len(got) == 2,
           (pre, filed, box, found))
-    check("M01 stdio MCP: fourteen tools; prepare and commit sign as the configured signer; a refusal is a tool error with its JSON",
+    check("M01 stdio MCP: fifteen tools; prepare and commit sign as the configured signer; a refusal is a tool error with its JSON",
           names == sorted(["warrant_" + n for n in ("workspace", "context", "read", "graph", "across", "handoff", "prepare", "commit", "explain",
-                                                         "find", "inbox", "act", "remote", "whatif")])
+                                                         "find", "inbox", "act", "remote", "whatif", "batch")])
           and not c.is_error and (c.structured_content or {}).get("filed", {}).get("actor") == "bob"
           and bad.is_error and "NOT_FOUND" in bad.content[0].text, (names, c, bad))
 
@@ -4226,6 +4226,137 @@ def tails_cases():
           "byte for byte the same (P10)", pages(cold) == first == again, [len(x) for x in first])
 
 
+def harvest_cases():
+    """Who misses the same things (`graph op=voices`), snapshot-pinned `batch`, and zero-risk `prepare preview=true`."""
+    r = Repo()
+    o1 = r.entity("alice", "obligation@1", {"state": "open", "statement": "first", "serves": []})
+    o1_done = r.entity("alice", "obligation@1", {"state": "done", "statement": "first", "serves": []}, lineage=o1)
+    o2 = r.entity("alice", "obligation@1", {"state": "open", "statement": "second", "serves": []})
+    o2_done = r.entity("alice", "obligation@1", {"state": "done", "statement": "second", "serves": []}, lineage=o2)
+    o3 = r.entity("alice", "obligation@1", {"state": "open", "statement": "third", "serves": []})
+    o3_done = r.entity("alice", "obligation@1", {"state": "done", "statement": "third", "serves": []}, lineage=o3)
+    # bob and carol accept both versions alice challenges: they miss the same things
+    r.attest("bob", o1_done)
+    r.attest("carol", o1_done)
+    r.attest("bob", o2_done)
+    r.attest("carol", o2_done)
+    r.put("alice", "challenge", {"target": o1_done, "statement": "disagree 1"}, refs=[o1_done])
+    r.put("alice", "challenge", {"target": o2_done, "statement": "disagree 2"}, refs=[o2_done])
+    cfg = Config({"agent_api": "warrant-agent/3",
+                  "workspaces": {"w": {"repo": str(r.root), "signer": {"actor": "bob", "key": str(r.seed("bob"))}}}})
+
+    from warrant_agent import voices as VO
+    mig_res = VO.behavioral(
+        {"m1": {"kind": "attest", "actor": "ghost", "at": 1, "body": {"target": o1_done, "verdict": "accept"}}},
+        {"m1": "MIGRATED"},
+    )
+    v_res = api.call(cfg, "graph", {"workspace": "w", "op": "voices"})
+    vd = v_res.get("ok", {}).get("data", {})
+    pair_bc = next((p for p in vd.get("pairs", []) if p["actors"] == ["bob", "carol"]), None)
+    pair_ab = next((p for p in vd.get("pairs", []) if p["actors"] == ["alice", "bob"]), None)
+    check("VO5 graph op=voices links two actors that accepted what was challenged (bob=carol rho=1.0), not the challenger alice",
+          "ok" in v_res and "root" in v_res["ok"] and "lens" in v_res["ok"]
+          and mig_res["raw_voices"] == 0
+          and vd.get("raw_voices") == 3 and vd.get("effective_voices") == 2
+          and pair_bc is not None and pair_bc["rho_bps"] == 10000 and pair_bc["correlated"] is True
+          and pair_ab is not None and pair_ab["rho_bps"] == 0 and pair_ab["correlated"] is False
+          and len(vd.get("monoculture_pairs", [])) == 1, v_res)
+
+    att = lambda actor, target, verdict: {"kind": "attest", "actor": actor, "at": 1, "body": {"target": target, "verdict": verdict}}
+    alike = {f"{a}{t}": att(a, t, "accept") for a in ("x", "y") for t in ("t1", "t2", "t3")}
+    alike.update({f"g{t}": att("gate", t, "merged") for t in ("t1", "t2", "t3")})
+    alike["c4"] = {"kind": "challenge", "actor": "z", "at": 1, "body": {"target": "t4", "statement": "wrong"}}
+    alike.update({f"{a}4": att(a, "t4", "accept") for a in "x"})
+    right = VO.behavioral(alike, dict.fromkeys(alike, "SIGNED"))
+    check("VO8 two actors that accepted what nobody challenged are not linked and not called measured; a gate's `merged` is no judgement",
+          right["actors"] == ["x", "y", "z"] and right["monoculture_pairs"] == [] and right["effective_voices"] == 3
+          and [p["actors"] for p in right["pairs"]] == [["x", "z"]] and right["unmeasured_pairs"] == 2, right)
+
+    v_min = api.call(cfg, "graph", {"workspace": "w", "op": "voices", "min_shared": 3}).get("ok", {}).get("data", {})
+    bad_t0 = api.call(cfg, "graph", {"workspace": "w", "op": "voices", "threshold": 0})
+    bad_t2 = api.call(cfg, "graph", {"workspace": "w", "op": "voices", "threshold": 1.5})
+    bad_tb = api.call(cfg, "graph", {"workspace": "w", "op": "voices", "threshold": True})
+    bad_ms = api.call(cfg, "graph", {"workspace": "w", "op": "voices", "min_shared": 0})
+    bad_other = api.call(cfg, "graph", {"workspace": "w", "op": "ledger", "threshold": 0.5})
+    check("VO6 graph op=voices honors min_shared and fails closed on invalid threshold/min_shared/op pairing",
+          v_min.get("pairs") == [] and v_min.get("effective_voices") == 3
+          and all(x.get("error") == "BAD_REQUEST" for x in (bad_t0, bad_t2, bad_tb, bad_ms, bad_other)),
+          (v_min, bad_t0, bad_t2, bad_tb, bad_ms, bad_other))
+
+    cfg_path = r.root.parent / "harvest_cfg.json"
+    cfg_path.write_text(json.dumps({"agent_api": "warrant-agent/3", "workspaces": {"w": {
+        "repo": str(r.root), "signer": {"actor": "bob", "key": str(r.seed("bob"))}}}}))
+
+    def cli_run(op, req):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            rc = CLI.main(["--config", str(cfg_path), op, json.dumps(req)])
+        return rc, json.loads(out.getvalue())
+
+    cli_v = cli_run("graph", {"workspace": "w", "op": "voices"})
+    cli_b = cli_run("batch", {"workspace": "w", "calls": [
+        {"id": "v", "op": "graph", "args": {"op": "voices"}},
+        {"id": "c", "op": "context", "args": {"targets": [o3_done]}},
+    ]})
+    check("VO7 warrant-agent CLI executes graph op=voices and batch end-to-end",
+          cli_v[0] == 0 and cli_v[1]["ok"]["data"]["effective_voices"] == 2
+          and cli_b[0] == 0 and cli_b[1]["ok"]["count"] == 2, (cli_v[0], cli_b[0]))
+
+    b_ok = api.call(cfg, "batch", {"workspace": "w", "calls": [
+        {"id": "ctx", "op": "context", "args": {"targets": [o3_done]}},
+        {"id": "voi", "op": "graph", "args": {"op": "voices"}},
+        {"id": "wi", "op": "whatif", "args": {"accept": [o3_done], "actor": "bob"}},
+    ]})
+    single_ctx = api.call(cfg, "context", {"workspace": "w", "targets": [o3_done]}).get("ok")
+    single_voi = api.call(cfg, "graph", {"workspace": "w", "op": "voices"}).get("ok")
+    b_res = b_ok.get("ok", {})
+    by_id = {x["id"]: x for x in b_res.get("results", [])}
+    check("BA1 batch pins one snapshot root and matches individual context/voices/whatif results byte-for-byte",
+          "ok" in b_ok and b_res.get("count") == 3
+          and by_id["ctx"].get("ok") == single_ctx
+          and by_id["voi"].get("ok") == single_voi
+          and b_res.get("root") == single_voi["root"]
+          and by_id["wi"].get("ok", {}).get("count") == 1, b_ok)
+
+    bad_write = api.call(cfg, "batch", {"workspace": "w", "calls": [{"op": "commit", "args": {}}]})
+    bad_prep = api.call(cfg, "batch", {"workspace": "w", "calls": [{"op": "prepare", "args": {}}]})
+    bad_nest = api.call(cfg, "batch", {"workspace": "w", "calls": [{"op": "batch", "args": {}}]})
+    bad_empty = api.call(cfg, "batch", {"workspace": "w", "calls": []})
+    bad_many = api.call(cfg, "batch", {"workspace": "w", "calls": [{"op": "find"} for _ in range(17)]})
+    bad_ws = api.call(cfg, "batch", {"workspace": "w", "calls": [{"op": "find", "args": {"workspace": "other"}}]})
+    check("BA2 batch fails closed on non-read-only ops, empty/oversized lists, and cross-workspace calls",
+          all(x.get("error") == "BAD_REQUEST" for x in (bad_write, bad_prep, bad_nest, bad_empty, bad_many, bad_ws)),
+          (bad_write, bad_prep, bad_nest, bad_empty, bad_many, bad_ws))
+
+    b_iso = api.call(cfg, "batch", {"workspace": "w", "calls": [
+        {"id": "miss", "op": "context", "args": {"targets": ["0" * 64]}},
+        {"id": "good", "op": "graph", "args": {"op": "voices"}},
+    ]}).get("ok", {})
+    iso_by_id = {x["id"]: x for x in b_iso.get("results", [])}
+    check("BA3 batch isolates a per-item NOT_FOUND error while sibling queries succeed on the pinned root",
+          iso_by_id.get("miss", {}).get("error") == "NOT_FOUND"
+          and iso_by_id.get("good", {}).get("ok", {}).get("data", {}).get("effective_voices") == 2, b_iso)
+
+    rec_bytes_before = (r.root / ".warrant" / "records.jsonl").read_bytes()
+    prv = api.call(cfg, "prepare", {"workspace": "w", "kind": "attest", "target": o3_done,
+                                    "body": {"verdict": "accept"}, "preview": True})
+    rec_bytes_after = (r.root / ".warrant" / "records.jsonl").read_bytes()
+    pv = prv.get("ok", {}).get("preview", {})
+    ch = pv.get("changed", [])
+    check("PRV1 prepare preview=true predicts the reliance change with ledger_mutated=False and touches no bytes",
+          "ok" in prv and pv.get("ledger_mutated") is False and len(ch) == 1
+          and ch[0]["lineage"] == o3 and ch[0]["from"] == ["open", "ELIGIBLE"] and ch[0]["to"] == ["done", "ELIGIBLE"]
+          and rec_bytes_after == rec_bytes_before, prv)
+
+    prv_bad = api.call(cfg, "prepare", {"workspace": "w", "kind": "attest", "target": o3_done,
+                                        "body": {"verdict": "accept"}, "preview": "yes"})
+    prv_off = api.call(cfg, "prepare", {"workspace": "w", "kind": "attest", "target": o3_done,
+                                        "body": {"verdict": "accept"}})
+    check("PRV2 prepare rejects non-boolean preview and omits preview field when not requested",
+          prv_bad.get("error") == "BAD_REQUEST" and "ok" in prv_off and "preview" not in prv_off["ok"],
+          (prv_bad, prv_off))
+
+
 if __name__ == "__main__":
     sys.exit(run_sections([
         operations,
@@ -4266,4 +4397,5 @@ if __name__ == "__main__":
         contract_cases,
         page_contract_cases,
         voices_cases,
+        harvest_cases,
     ]))
