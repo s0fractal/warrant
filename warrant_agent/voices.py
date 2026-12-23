@@ -62,13 +62,15 @@ def notes(gs):
 
 
 def behavioral(recs, basis, *, threshold=0.85, min_shared=1):
-    """Effective voice independence from co-evaluated verdicts rather than declared actor names.
+    """Which actors miss the same things, from what they judged rather than from their declared names.
 
-    For every counted record (basis in SIGNED or PINNED): an `attest` contributes its verdict string on `body.target`,
-    and a `challenge` contributes `"challenge"` on `body.target`; when an actor spoke on the same target more than
-    once, its latest record by `(at, id)` stands. Two actors sharing at least `min_shared` targets are linked when
-    their exact-agreement ratio `rho = agree / shared` meets or exceeds `threshold`; single-linkage union-find
-    collapses correlated actors into one behavioral cluster regardless of names or declared model families."""
+    A judgement is an `attest` of verdict `accept` or a `challenge`, on `body.target`, of a counted record (basis in
+    SIGNED or PINNED); any other verdict (merged, joined, decline) says something else and is no judgement. An actor's
+    latest on a target, by `(at, id)`, stands. Two actors that both accepted what nobody challenged show nothing about
+    each other. So a pair is measured on the targets both judged, at least one of them accepted and someone challenged
+    (`shared`), and agrees where both accepted (`agree`): they missed it together. With at least `min_shared` of them
+    and `rho = agree / shared` at `threshold` or above the two are linked; single-linkage union-find collapses linked
+    actors into one cluster. A pair with fewer is counted in `unmeasured_pairs`: not measured, not independent."""
     if not (isinstance(threshold, (int, float)) and not isinstance(threshold, bool) and 0 < threshold <= 1):
         raise ValueError("threshold must be a number in (0, 1]")
     if not (isinstance(min_shared, int) and not isinstance(min_shared, bool) and min_shared >= 1):
@@ -81,8 +83,8 @@ def behavioral(recs, basis, *, threshold=0.85, min_shared=1):
         target = b.get("target")
         if not isinstance(target, str):
             continue
-        if r.get("kind") == "attest" and isinstance(b.get("verdict"), str):
-            stance = b["verdict"]
+        if r.get("kind") == "attest" and b.get("verdict") == "accept":
+            stance = "accept"
         elif r.get("kind") == "challenge":
             stance = "challenge"
         else:
@@ -108,7 +110,8 @@ def behavioral(recs, basis, *, threshold=0.85, min_shared=1):
             x = parent[x]
         return x
 
-    pairs = []
+    pairs, unmeasured = [], 0
+    challenged = {t for (_, t), (_, stance) in latest.items() if stance == "challenge"}
     threshold_bps = round(threshold * 10000)
     if threshold_bps < 1 or threshold_bps > 10000:
         raise ValueError("threshold_bps must be in [1, 10000]")
@@ -116,8 +119,9 @@ def behavioral(recs, basis, *, threshold=0.85, min_shared=1):
         ta = by_actor[a]
         for b in actors[idx + 1:]:
             tb = by_actor[b]
-            common = sorted(set(ta) & set(tb))
+            common = [t for t in ta.keys() & tb.keys() & challenged if "accept" in (ta[t], tb[t])]
             if len(common) < min_shared:
+                unmeasured += 1
                 continue
             agree = sum(1 for t in common if ta[t] == tb[t])
             rho_bps = (agree * 10000) // len(common)
@@ -143,7 +147,8 @@ def behavioral(recs, basis, *, threshold=0.85, min_shared=1):
         "clusters": clusters,
         "effective_voices": len(clusters),
         "raw_voices": len(actors),
+        "unmeasured_pairs": unmeasured,
         "monoculture_pairs": [p for p in pairs if p["correlated"]],
-        "note": ("Behavioral agreement observes co-evaluated verdicts only; it does not establish shared identity "
-                 "or independence on targets not jointly evaluated."),
+        "note": ("effective_voices is an upper bound: an unmeasured pair is not an independent one. A challenge counts "
+                 "as filed, one later found wrong too; missing together does not establish a shared identity."),
     }

@@ -4227,7 +4227,7 @@ def tails_cases():
 
 
 def harvest_cases():
-    """Behavioral voice independence (`graph op=voices`), snapshot-pinned `batch`, and zero-risk `prepare preview=true`."""
+    """Who misses the same things (`graph op=voices`), snapshot-pinned `batch`, and zero-risk `prepare preview=true`."""
     r = Repo()
     o1 = r.entity("alice", "obligation@1", {"state": "open", "statement": "first", "serves": []})
     o1_done = r.entity("alice", "obligation@1", {"state": "done", "statement": "first", "serves": []}, lineage=o1)
@@ -4235,7 +4235,7 @@ def harvest_cases():
     o2_done = r.entity("alice", "obligation@1", {"state": "done", "statement": "second", "serves": []}, lineage=o2)
     o3 = r.entity("alice", "obligation@1", {"state": "open", "statement": "third", "serves": []})
     o3_done = r.entity("alice", "obligation@1", {"state": "done", "statement": "third", "serves": []}, lineage=o3)
-    # bob and carol agree on every co-evaluated target (clone-like); alice disagrees via challenges
+    # bob and carol accept both versions alice challenges: they miss the same things
     r.attest("bob", o1_done)
     r.attest("carol", o1_done)
     r.attest("bob", o2_done)
@@ -4254,13 +4254,23 @@ def harvest_cases():
     vd = v_res.get("ok", {}).get("data", {})
     pair_bc = next((p for p in vd.get("pairs", []) if p["actors"] == ["bob", "carol"]), None)
     pair_ab = next((p for p in vd.get("pairs", []) if p["actors"] == ["alice", "bob"]), None)
-    check("VO5 graph op=voices clusters behaviorally identical actors (bob=carol rho=1.0) apart from disagreeing alice",
+    check("VO5 graph op=voices links two actors that accepted what was challenged (bob=carol rho=1.0), not the challenger alice",
           "ok" in v_res and "root" in v_res["ok"] and "lens" in v_res["ok"]
           and mig_res["raw_voices"] == 0
           and vd.get("raw_voices") == 3 and vd.get("effective_voices") == 2
           and pair_bc is not None and pair_bc["rho_bps"] == 10000 and pair_bc["correlated"] is True
           and pair_ab is not None and pair_ab["rho_bps"] == 0 and pair_ab["correlated"] is False
           and len(vd.get("monoculture_pairs", [])) == 1, v_res)
+
+    att = lambda actor, target, verdict: {"kind": "attest", "actor": actor, "at": 1, "body": {"target": target, "verdict": verdict}}
+    alike = {f"{a}{t}": att(a, t, "accept") for a in ("x", "y") for t in ("t1", "t2", "t3")}
+    alike.update({f"g{t}": att("gate", t, "merged") for t in ("t1", "t2", "t3")})
+    alike["c4"] = {"kind": "challenge", "actor": "z", "at": 1, "body": {"target": "t4", "statement": "wrong"}}
+    alike.update({f"{a}4": att(a, "t4", "accept") for a in "x"})
+    right = VO.behavioral(alike, dict.fromkeys(alike, "SIGNED"))
+    check("VO8 two actors that accepted what nobody challenged are not linked and not called measured; a gate's `merged` is no judgement",
+          right["actors"] == ["x", "y", "z"] and right["monoculture_pairs"] == [] and right["effective_voices"] == 3
+          and [p["actors"] for p in right["pairs"]] == [["x", "z"]] and right["unmeasured_pairs"] == 2, right)
 
     v_min = api.call(cfg, "graph", {"workspace": "w", "op": "voices", "min_shared": 3}).get("ok", {}).get("data", {})
     bad_t0 = api.call(cfg, "graph", {"workspace": "w", "op": "voices", "threshold": 0})

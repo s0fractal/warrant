@@ -125,8 +125,8 @@ def build(cfg):
                       range: Annotated[str | None, Field(description="impact/delta: BASE..HEAD, two commits of the checkout.")] = None,
                       format: Annotated[Literal["json", "dot"] | None, Field(description="export: json (default) or dot.")] = None,
                       action: Annotated[str | None, Field(description="envelope: the action of the operator's policy you are about to take.")] = None,
-                      threshold: Annotated[float | None, Field(description="voices: agreement threshold in (0, 1] (default 0.85).")] = None,
-                      min_shared: Annotated[int | None, Field(description="voices: minimum co-evaluated targets per pair (default 1).")] = None
+                      threshold: Annotated[float | None, Field(description="voices: share of challenged targets both accepted, in (0, 1] (default 0.85).")] = None,
+                      min_shared: Annotated[int | None, Field(description="voices: how many such targets a pair needs to be measured (default 1).")] = None
                       ) -> dict[str, Any]:
         return run("graph", _req(op=op, workspace=workspace, target=target, actor=actor, range=range, format=format,
                                  action=action, threshold=threshold, min_shared=min_shared))

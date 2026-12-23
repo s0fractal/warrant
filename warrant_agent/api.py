@@ -581,7 +581,7 @@ def prepare(cfg, req):
     why = _refusals(snap, view, trust, profile, r)
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
     out = {"record": r, "id": R.rid(r), "bytes": len(R.line(r)[1]), "next": "commit with this record, unchanged"}
-    if preview:
+    if preview:       # as if committed: a key of this call alone signs it, trusted for the signer in this reading only
         key = K.Key.from_seed_hex(os.urandom(32).hex())
         _, line = R.line(r, key)
         cand_trust = dict(trust, keys=dict(trust["keys"], **{actor: sorted(set(trust["keys"].get(actor, [])) | {key.public})}))
