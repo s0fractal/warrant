@@ -133,9 +133,10 @@ def _stale(root, commit, p, blob, now, at, memo, since):
     has been so when `since`, from `memo` once per (commit, path, blob)."""
     if not since:
         return ("CHANGED", p, "") if now else ("GONE", p, "")
-    if (commit, p, blob) not in memo:
-        memo[commit, p, blob] = first_change(root, commit, p, blob, at, memo)
-    x = memo[commit, p, blob]
+    key = (str(commit), p, blob)                # a record's `commit` may be any JSON value, a list among them
+    if key not in memo:
+        memo[key] = first_change(root, commit, p, blob, at, memo)
+    x = memo[key]
     when = f"since {x[:12]}" if x else f"since {str(commit)[:12]}"
     return ("CHANGED", p, when) if now else ("GONE", p, f"not at HEAD, {when}")
 

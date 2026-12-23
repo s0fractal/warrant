@@ -17,7 +17,7 @@ agree in everything.
 - **One odd record no longer stops the readers.** An attest's body is its author's, and any JSON value may stand in it where a word was expected.
   An attest whose `verdict` was a list or an object left the pages of `warrant serve` and `rely --action` with an exception, also when
   it lay in another store read beside this one, such as the commons, where anyone may file. A list as a challenge's statement, or as
-  the reason a lean was let go, did the same to `/fragile` and `/leans`. Such a value is now read as no word a reader knows. Found by filing random values
+  the reason a lean was let go, did the same to `/fragile` and `/leans`, and one as the commit of an acceptance whose files changed to `warrant drift`. Such a value is now read as no word a reader knows. Found by filing random values
   and reading every page, queue and policy after each (3 000 records); in 3.0.0a14 too.
 - **A store can be read while a blob is put in it.** The unfinished blob lay among the blobs, where a reader takes every file: with two
   processes putting blobs, 73 of 1479 readings were refused or named a file already gone, and a writer killed half way left the store

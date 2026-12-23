@@ -35,7 +35,7 @@ DIGESTS = {
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "ba2bfea9d29e6494b9a973a66bb529011f6c42c57cc2d2ed8011d7d4fca2e3f6",
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
-    "warrant/pins.py": "cf88a25d40ee5ff920680e1911e0fe665d8b927451ff394f646e322f4b8235e4",
+    "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "c54ba7a6710c949b3765e74b4aac900e2e51483a851383b621178370dc90ac6d",
     "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
     "warrant/store.py": "b6e59ee7e1b1c2cdecdfc2efd98ad0b38b352c783f16c7558a62e4a499bbb706",
@@ -1034,9 +1034,10 @@ def _stale(root, commit, p, blob, now, at, memo, since):
     has been so when `since`, from `memo` once per (commit, path, blob)."""
     if not since:
         return ("CHANGED", p, "") if now else ("GONE", p, "")
-    if (commit, p, blob) not in memo:
-        memo[commit, p, blob] = first_change(root, commit, p, blob, at, memo)
-    x = memo[commit, p, blob]
+    key = (str(commit), p, blob)                # a record's `commit` may be any JSON value, a list among them
+    if key not in memo:
+        memo[key] = first_change(root, commit, p, blob, at, memo)
+    x = memo[key]
     when = f"since {x[:12]}" if x else f"since {str(commit)[:12]}"
     return ("CHANGED", p, when) if now else ("GONE", p, f"not at HEAD, {when}")
 
