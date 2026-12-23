@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **Several reads of one snapshot, and an act seen before it is filed.** `warrant-agent batch` (MCP `warrant_batch`) answers up to 16
+  read-only queries from one reading of the store. `prepare` with `preview: true` also returns which lineages would change
+  state or reliance, and writes nothing. `graph op=voices` says which actors accepted the same versions that someone then
+  challenged; actors that were only right together are counted as not measured, not as one voice (WAR-17, by antigravity).
+
 ## 3.0.0a15 — in force, not only accepted
 
 Read first. Upgrade if an agent acts on `rely` or on `warrant envelope --action`: 3.0.0a14 answers `RELY` for a contract its publisher retired
