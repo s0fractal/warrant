@@ -812,6 +812,8 @@ MUTANTS = [
     ("A120", "warrant_agent/changes.py", 'lines = [raw for raw in snap.raw if _rid(raw) in keep]', 'lines = list(snap.raw)', AGENT, ["CH3"]),
     ("CM1", "warrant_agent/changes.py", "            fcntl.flock(fd, fcntl.LOCK_EX)", "            pass", AGENT, ["CM1"]),
     ("LE1", "warrant_agent/lean.py", 'row["guard"] != "PENDING" and lin["reliance"]', 'lin["reliance"]', AGENT, ["LE1"]),
+    ("OB1", "warrant/records.py", "return v if isinstance(v, str) or v is None else C.canon(v).decode()", "return v", AGENT, ["OB1"]),
+    ("OB2", "warrant_agent/lean.py", '_text(b.get("let_go")) if b.get("let_go") is not None else', '_text(b.get("let_go")) or', AGENT, ["OB1"]),
     ("LE2", "warrant_agent/lean.py", 'now >= instant(b["until"])', 'now > instant(b["until"])', AGENT, ["LE1"]),
     ("LE3", "warrant_agent/lean.py", 'for c in row["challenged_by"] if c not in stood)', 'for c in row["challenged_by"])', AGENT, ["LE2"]),
     ("LE4", "warrant_agent/lean.py", '    if live:\n', '    if False:\n', AGENT, ["LE2"]),

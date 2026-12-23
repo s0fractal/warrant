@@ -3159,6 +3159,43 @@ def lean_cases():
           [(x["state"], x["by"], x["on"], x["do"]) for x in new] == [("waits", "alice", "walls", "I roof it")], (p, filed, new))
 
 
+def odd_body_cases():
+    """An attest's and a challenge's body is its author's: whatever JSON stands where a reader looks for a word, the readers
+    go on (found on 2026-12-23 by filing random values: one such record of anyone, in the commons too, left the desk's
+    pages and `rely --action` with an exception)."""
+    from warrant import envelope as EV
+    from warrant_agent import lean as LN
+    from warrant_agent import serve as SV
+    odd, fell = (None, 7, True, [], [[]], {}, {"x": 1}), []
+    for n, far in enumerate((False, True)):
+        r, me = Repo(), Repo()
+        space = SV.Space({"me": str(me.root), "w": str(r.root)})
+        app = SV.App(space, mine="me")
+        own = me.entity("alice", "obligation@1", {"state": "open", "statement": "mine", "serves": []})
+        v = r.entity("alice", "obligation@1", {"state": "done", "statement": "work", "serves": [], "evidence": []})
+        r.attest("bob", v)
+        on = own if far else v
+        for x in odd:
+            r.put("bob", "attest", {"target": on, "verdict": x}, refs=[on])
+            r.put("bob", "challenge", {"target": on, "statement": x}, refs=[on])
+            r.put("bob", "attest", {"target": on, "verdict": "lean", "work": v, "do": "d", "if_it_falls": "f", "let_go": x}, refs=[on])
+        rep = space.report("w")
+        for name, read in {**{p: lambda p=p: getattr(app, "page_" + p)({}) for p in ("changes", "feed", "wait", "leans", "questions", "fragile")},
+                           "all leans": lambda: app.page_leans({"all": "1"}), "overlay": lambda: app.page_overlay({"store": "w"}),
+                           "lineage": lambda: app.page_lineage("me", own) if far else app.page_lineage("w", v),
+                           "scene": lambda: app.page_scene("w", v), "consents": lambda: EV.consents(rep, v, rep["_recs"])}.items():
+            try:
+                read()
+            except Exception as e:                      # each page is its own case: one that fell must not hide the others
+                fell.append((n, name, f"{type(e).__name__}: {e}"[:90]))
+    check("OB1 a page, a queue and a policy read a store in which any JSON value stands where a verdict, a statement or a reason was "
+          "expected, filed there or in another store read beside it", not fell, fell)
+    mixed = LN.leans({"w": rep}, 0, every=True)["leans"]
+    check("OB2 what is no word is no verdict a reader knows: such an attest is no consent, and a lean let go without a reason in words is none",
+          not EV.consents(space.report("w"), v, dict(rep["_recs"], odd=dict(rep["_recs"][v], kind="attest", actor="bob", body={"target": v, "verdict": ["accept"]})))
+          and len(mixed) == 1, len(mixed))
+
+
 def question_cases():
     """Questions to a person with their stakes (warrant_agent/questions.py, WAR-10)."""
     from warrant_agent import questions as QU
@@ -4214,6 +4251,7 @@ if __name__ == "__main__":
         bench_cases,
         serve_cases,
         question_cases,
+        odd_body_cases,
         lean_cases,
         lens_cases,
         changes_cases,

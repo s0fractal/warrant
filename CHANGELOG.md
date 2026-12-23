@@ -6,6 +6,19 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+## 3.0.0a15 — in force, not only accepted
+
+Read first. Upgrade if an agent acts on `rely` or on `warrant envelope --action`: 3.0.0a14 answers `RELY` for a contract its publisher retired
+when its schema closes no state, and the envelope allows an action on an open or a retired record. Upgrade if you read packages with
+`verify --witness`: 3.0.0a14 does not see that a later version, one that withdrew what you rely on, was left out. Upgrade if
+anyone writes to a store while others read it. The engine's rules are unchanged; on this repository's own store it and 3.0.0a14
+agree in everything.
+
+- **One odd record no longer stops the readers.** An attest's body is its author's, and any JSON value may stand in it where a word was expected.
+  An attest whose `verdict` was a list or an object left the pages of `warrant serve` and `rely --action` with an exception, also when
+  it lay in another store read beside this one, such as the commons, where anyone may file. A list as a challenge's statement, or as
+  the reason a lean was let go, did the same to `/fragile` and `/leans`. Such a value is now read as no word a reader knows. Found by filing random values
+  and reading every page, queue and policy after each (3 000 records); in 3.0.0a14 too.
 - **A store can be read while a blob is put in it.** The unfinished blob lay among the blobs, where a reader takes every file: with two
   processes putting blobs, 73 of 1479 readings were refused or named a file already gone, and a writer killed half way left the store
   refused for good. It is now written beside `records.jsonl` and synced before it is renamed, as the records are; none of 1500
