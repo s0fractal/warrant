@@ -1103,7 +1103,7 @@ MUTANTS = [
     ("G50", "warrant/gate.py", 'solo_left is not None and solo_left <= 0)', 'solo_left is not None)', GATE, ["E56"]),
     ("G51", "warrant/gate.py", 'bool(families and not blocking and solo_left', 'bool(families and solo_left', GATE, ["E56"]),
     ("G52", "warrant/gate.py", '    if set(w["paths"]) & set(owner):', '    if False:', GATE, ["E58"]),
-    ("G53", "warrant/gate.py", 'set(GATE_FIELDS) <= set(doc) <= set(GATE_FIELDS) | {*TIERS, SOLO, PRESENCE, AFTER, ACTOR_FAMILIES}', 'set(doc) == set(GATE_FIELDS)', GATE, ["E53"]),
+    ("G53", "warrant/gate.py", 'set(GATE_FIELDS) <= set(doc) <= set(GATE_FIELDS) | {*TIERS, SOLO, PRESENCE, AFTER, ACTOR_FAMILIES, HOLD_LABEL, BRAKE_WHEN}', 'set(doc) == set(GATE_FIELDS)', GATE, ["E53"]),
     ("G54", "warrant/gate.py", 'every = owner_paths(root, b.commit, x, b.gate["owner_paths"] + [p for _, w in tiers for p in w["paths"]])', 'every = owner_paths(root, b.commit, x, b.gate["owner_paths"])', GATE, ["E53", "E59"]),
     ("G59", "warrant/gate.py", '    if a.facts.get("solo_ready") and any(c in ("NO_ACCEPT", "WATCHED_FAMILIES") for c, _ in a.reasons):\n        _solo(a, rep, lin, x)', '    if False:\n        _solo(a, rep, lin, x)', GATE, ["E56", "E62", "E64"]),
     ("G85", "warrant/gate.py", ' and any(c in ("NO_ACCEPT", "WATCHED_FAMILIES") for c, _ in a.reasons):\n        _solo(', ':\n        _solo(', GATE, ["E74"]),
