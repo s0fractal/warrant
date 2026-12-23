@@ -24,7 +24,7 @@ from warrant import public_anchor as PA
 from warrant import shapes as S
 from warrant.repo import Failed, Repo, load_key
 from warrant.snapshot import at_commit
-from warrant.store import Refused, confined
+from warrant.store import Refused, confined, replace_file
 
 DEFAULT_CALENDARS = (
     "https://a.pool.opentimestamps.org",
@@ -150,8 +150,7 @@ def upgrade_file(repo, path, calendars, timeout):
     digest = PA.digest_of(old)
     new = upgrade_proof(digest, old, calendars, timeout)
     if new:
-        Path(f"{path}.new").write_bytes(new)
-        os.replace(f"{path}.new", path)
+        replace_file(path, new, os.path.dirname(path), ".ots.")
     return dict(PA.check_proof(repo, new or old), upgraded=bool(new))
 
 

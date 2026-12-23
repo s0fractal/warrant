@@ -1140,6 +1140,8 @@ MUTANTS = [
     ("MR12", "warrant/engine.py", 'if r["at"] < self.recs[p]["at"]:', 'if r["at"] <= self.recs[p]["at"]:', CORE, ["L20"]),
     ("MR13", "warrant/engine.py", "all(isinstance(x, list) and len(x) == 3 and S.hex64(x[0]) for x in rows)", "any(isinstance(x, list) and len(x) == 3 and S.hex64(x[0]) for x in rows)", CORE, ["M7"]),
     ("MR14", "warrant/store.py", "self.canonical = order and not self.rejected", "self.canonical = order", CORE, ["K5"]),
+    ("MR16", "warrant/store.py", 'replace_file(p, data, self.root, ".blob.")', 'replace_file(p, data, self.blobs, ".blob.")', CORE, ["K41"]),
+    ("MR17", "warrant/store.py", "            os.unlink(tmp)\n", "            pass\n", CORE, ["K41"]),
     ("MR15", "warrant/engine.py", "R.is_int(k) and k >= 1", "R.is_int(k) and k > 1", CORE, ["K4"]),
     ("MR4", "tests/misreadings.py", "zip(MISREADINGS, got) if same]", "zip(MISREADINGS, got) if not same]", IMPL_JS, ["J42"]),
     ("RL3", "warrant/engine.py", 'not set(g["roles"]) <= set(need["roles"]))', 'set(g["roles"]) != set(need["roles"]))', CORE, ["L16"]),

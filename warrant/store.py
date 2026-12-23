@@ -195,6 +195,22 @@ def _place(doc, raw):
         return "", raw
 
 
+def replace_file(path, data, beside, prefix):
+    """Put `data` at `path` whole and durably: written in the directory `beside` (on the same file system) under a name
+    nobody has, then renamed. A write that fails leaves neither."""
+    fd, tmp = tempfile.mkstemp(prefix=prefix, dir=beside)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
 class Store:
     def __init__(self, root):
         self.root = Path(root)
@@ -210,10 +226,7 @@ class Store:
         self.blobs.mkdir(parents=True, exist_ok=True)
         p = confined(self.blobs / h, self.blobs)
         if not os.path.exists(p):
-            fd, tmp = tempfile.mkstemp(prefix=".blob.", dir=self.blobs)     # named apart from the content
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-            os.replace(tmp, p)
+            replace_file(p, data, self.root, ".blob.")      # half a blob is never in blobs/, where readers take every file
         return h
 
     def snapshot(self, known=None):
@@ -290,9 +303,4 @@ class Store:
     def write_lines(self, lines, key=_line_id):
         """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably."""
         out = b"".join(sorted(set(lines), key=key))
-        fd, tmp = tempfile.mkstemp(prefix=".records.", dir=self.root)
-        with os.fdopen(fd, "wb") as f:
-            f.write(out)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, self.file)
+        replace_file(self.file, out, self.root, ".records.")

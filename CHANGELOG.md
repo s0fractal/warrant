@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A store can be read while a blob is put in it.** The unfinished blob lay among the blobs, where a reader takes every file: with two
+  processes putting blobs, 73 of 1479 readings were refused or named a file already gone, and a writer killed half way left the store
+  refused for good. It is now written beside `records.jsonl` and synced before it is renamed, as the records are; none of 1500
+  readings fail. A proof upgraded in place (`warrant_agent.public_anchor upgrade --ots`) no longer goes through `FILE.new`, which may be
+  someone's file.
 - **The vectors see what readers of the rules took wrongly.** Another implementation could take a guard with fewer roles for a weaker one, a new role for
   none, a challenge reproduced by anyone or on another version for a counted one, or another actor's record for a link of a chain, and still
   agree with all 306 vectors in `impl-js/vectors`. It could also ask an actor to hold every role of a guard, let any author change a schema, or refuse

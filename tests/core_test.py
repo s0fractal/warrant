@@ -3,6 +3,7 @@
 
     python3 tests/core_test.py
 """
+import hashlib
 import json
 import sys
 import tempfile
@@ -875,8 +876,42 @@ def main():
     chain_cases()
     migration_cases()
     canon_cases()
+    write_cases()
     print(f"{'FAILED ' + str(len(FAILS)) if FAILS else 'all passed'}")
     return 1 if FAILS else 0
+
+
+def write_cases():
+    """2026-12-23: a store read while two processes put blobs in it was refused, or named a file already gone, in 73 of 1479
+    readings, and a writer killed half way left it refused for good: the unfinished blob lay among the blobs."""
+    import os
+    with tempfile.TemporaryDirectory() as d:
+        st = Store(d).init()
+        st.put_blob(b"first")
+        real, seen = os.replace, []
+
+        def cut(src, dst):                      # the moment a killed writer stops at, and any reader may come at
+            try:
+                seen.append(sorted(st.snapshot().blobs) == [hashlib.sha256(b"first").hexdigest()] and st.lines() == [])
+            except Exception as e:
+                seen.append(str(e))
+            raise OSError("stopped")
+        os.replace = cut
+        try:
+            for write in (lambda: st.put_blob(b"second"), lambda: st.add_lines([b"{}\n"])):
+                try:
+                    write()
+                    seen.append("written")
+                except OSError:
+                    pass
+        finally:
+            os.replace = real
+        left = sorted(p.name for p in Path(d).iterdir())
+        check("K41 a store reads as before while a blob or a line is being written, and a write that fails leaves nothing",
+              seen == [True, True] and left == ["blobs", "records.jsonl"], (seen, left))
+        h = st.put_blob(b"second")
+        check("K42 a blob put is read back, and one held is not written again",
+              st.snapshot().blobs.get(h) == b"second" and st.put_blob(b"second") == h)
 
 
 def unicode_cases():
