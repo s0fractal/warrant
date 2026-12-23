@@ -3194,6 +3194,15 @@ def odd_body_cases():
     check("OB2 what is no word is no verdict a reader knows: such an attest is no consent, and a lean let go without a reason in words is none",
           not EV.consents(space.report("w"), v, dict(rep["_recs"], odd=dict(rep["_recs"][v], kind="attest", actor="bob", body={"target": v, "verdict": ["accept"]})))
           and len(mixed) == 1, len(mixed))
+    from warrant import pins as P
+    rows = []
+    for x in odd:
+        try:
+            rows += P.compare(r.root, x, {"a.txt": "b" * 40}, {}, {}, memo={})
+        except Exception as e:
+            rows.append((type(e).__name__, "", str(e)[:60]))
+    check("OB3 `warrant drift` says of a stale file accepted at a commit that is no commit id that it is gone, whatever stands there",
+          {v for v, _, _ in rows} == {"GONE"}, rows)
 
 
 def question_cases():

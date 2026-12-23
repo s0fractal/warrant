@@ -11,27 +11,28 @@ repository's records, tools, review loop and merge gate).
 
 1. **Never commit to `master`, and never merge under another's name.** Work on a branch and open a pull request.
    `master` advances only by a merge of the merge gate (`tools/gate.py`, the workflow's bot), or by the owner's own
-   merge of a change to an owner path (`.github/`, `.warrant/merge.json`: the brake itself). Agents do not run
-   `gh pr merge`: under this machine's GitHub login that merge is recorded as the owner's act. They file the review
-   lineage and the gate merges (docs/V3.md §14, `.warrant/merge.json`):
+   merge of a change to an owner path (`.github/`, which GitHub lets no workflow's token change, and
+   `.warrant/merge.json`, the limits the agents work under). Agents do not run `gh pr merge`: under this machine's GitHub
+   login that merge is recorded as the owner's act. They file the review lineage and the gate merges (docs/V3.md §14,
+   `.warrant/merge.json`):
    - an accepted change to no listed path: at once;
-   - an unaccepted one whose author holds `pr/acceptor` (`solo`): once its window (`solo.window_hours`, 0 h: as soon as
-     the checks are green) has passed, with no finding and no veto;
-   - a change to a watched path (the core modules) or a constitutional path (these rules, `.warrant/v3.json`,
-     `.warrant/v3/`, the gate), **the owner present** (a merge of his on GitHub within 14 days, `presence`): as soon
-     as the checks are green, and the brake acts after the merge: his `hold` label on the merged pull request, or his
-     challenge on its head version, within the window it would have waited (24/72 h watched, 72/168 h constitutional,
-     two families/one) and the gate reverts it, unless a later change touches its lines or the ones beside them: then it
-     names the files and the revert is made by hand; the gate comments once on the merge, naming him;
-   - the same changes, **the owner away**: the windows come before the merge, as above, and the gate comments once
-     when a constitutional window opens.
+   - an unaccepted one whose author holds `pr/acceptor` (`solo`): as soon as the checks are green, with no finding;
+   - a change to a watched path (the core modules), and one to a constitutional path (these rules, `.warrant/v3.json`,
+     `.warrant/v3/`, the gate) that two model families stand behind: as soon as the checks are green, and the brake acts
+     after the merge (`brake: "after"`): a challenge that counts, filed on its head version within the window it would
+     have waited (24/72 h watched, 72 h constitutional), and the gate reverts it, unless a later change touches its lines
+     or the ones beside them: then it names the files and the revert is made by hand. A finding marked P2 or P3 is
+     repaired by a next change instead;
+   - a constitutional change one family alone stands behind: after 72 h with no finding, and the gate comments once when
+     that window opens.
    No stable release is tagged from a commit with an open brake in its history (`python -m warrant.gate brakes --at C
    --version V`); a pre-release (PEP 440) is, and when a revert names a published version an agent records an
    obligation for it.
-   The owner vetoes with the `hold` label or a challenge on the head version (`pr/owner`, `challenger`). His word
-   can lower reliance, never raise it: he holds no role that accepts. A merge the gate cannot make (its own defect) is
-   an open point to report, not a reason to merge by hand. His own merges on GitHub are the presence signal, so an
-   agent merging under his login would also fake his presence.
+   **The owner is a witness who proposes hypotheses** (owner, 2026-12-24): no veto, no label that stops a merge, no
+   role whose word counts by itself. What he says is a hypothesis: record it as one (a challenge under his key, or an open
+   obligation quoting him), test it, and answer it with what the test showed. It stops a change when a replayer reproduced
+   it, as anyone's does, and nothing waits for his answer or his presence. A merge the gate cannot make (its own defect)
+   is an open point to report, not a reason to merge by hand.
 
 2. **Never claim review authority you do not hold.** A trailer such as `Reviewed-by: X` or a
    sentence saying "independently reviewed" is false provenance unless X filed that review. A review

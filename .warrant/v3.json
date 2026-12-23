@@ -4,9 +4,6 @@
    "schema/author": 2
   },
   "roles": {
-   "challenger": [
-    "s0fractal"
-   ],
    "claim/verifier": [
     "checker sha256:eed989f372ca13d5638f7b16cc936f22f11f2fde602662c21385400c4d41a619",
     "claims-checker",
@@ -16,6 +13,7 @@
     "checker sha256:dd56e635635051d550e0fd8a9d8074ce0fb989df48d6b7c3da9769f8cff8826f"
    ],
    "pr/acceptor": [
+    "antigravity",
     "claude",
     "codex"
    ],
@@ -27,6 +25,7 @@
     "review-replayer"
    ],
    "roadmap/acceptor": [
+    "antigravity",
     "codex"
    ],
    "roadmap/owner": [

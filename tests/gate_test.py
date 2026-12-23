@@ -804,12 +804,12 @@ def constitution_cases():
            dict(CONST, constitutional=dict(c, notify=["@owner"])),
            dict(CONST, constitutional={k: v for k, v in c.items() if k != "notify"}),
            dict(CONST, solo={"window_hours": 73, "veto_role": "pr/owner"}),
-           dict(CONST, solo={"window_hours": 4}),
+           dict(CONST, solo={"window_hours": 4, "fuse_hours": 24}),
            dict(MERGE, solo={"window_hours": 721, "veto_role": "pr/owner"})]
     refused = [codes(PR(merge=m).assess()) for m in bad]
     check("E63 a constitutional tier without a watched one, with a window or a solo window shorter than the watched one, "
           "naming a watched or an owner path, a login that is not one, or no notify; a solo rule longer than the watched "
-          "solo window or without its veto role: each is refused as the base's configuration",
+          "solo window or with a fuse and no veto role: each is refused as the base's configuration",
           all(x == {"BASE_CONFIG"} for x in refused), refused)
     SOLO = dict(MERGE, solo={"window_hours": 4, "veto_role": "pr/owner"})
     q = PR(merge=SOLO, accept=False, before_base=acceptors("bob", "alice"))
@@ -2004,6 +2004,18 @@ def rules_cases():
             p.n1 = p.r.put(by, "entity", dict(body or doc_of(p.r), state="in force"), RULES, lineage=lineage or p.g)
     ok = PR(before_base=genesis, before_x=change).assess()
     bare = PR(before_base=genesis, before_x=lambda p: change(p, version=False)).assess()
+    novote = {k: v for k, v in dict(CONST, constitutional={k: v for k, v in CONST["constitutional"].items() if k != "veto_role"}).items()}
+
+    def said_by(who, merge):
+        def said(p):
+            change(p)
+            p.r.put(who, "challenge", {"target": p.n1, "statement": "not these rules"}, refs=[p.n1])
+        return rcodes(PR(before_base=genesis, before_x=said, merge=merge).assess())
+    voices = {(who, m is novote): said_by(who, m) for who in ("bob", "alice", "dave") for m in (CONST, novote)}
+    check("E127 a challenge on the new version of the rules stops it by the veto role where the policy names one, and by a "
+          "reviewer where it names none: there the word of pr/owner alone stops nothing",
+          voices[("dave", False)] == {"RULES_VETO"} and voices[("bob", True)] == {"RULES_VETO"}
+          and voices[("dave", True)] == set(), voices)
     other = PR(before_base=genesis, before_x=lambda p: change(p, body={**doc_of(p.r), "repository": "x/y"})).assess()
     def eve_replays(p):                                   # eve holds a role at the base, but not one that files rules
         p.r.profile["roles"]["replayer"] = sorted(set(p.r.profile["roles"]["replayer"]) | {"eve"})
@@ -2310,6 +2322,128 @@ def prerelease_cases():
           held == (["v3.0.0a7"], []) and far == ([], ["v3.0.0a7"]), (held, far))
 
 
+def witness_cases():
+    """The owner a witness (2026-12-24: «шоб я не був типу "гальмо" з правом вето»): a policy that names no veto role lets
+    no word stop a merge by whose it is. What counts does: a reviewer's challenge, or anyone's a replayer reproduced."""
+    drop = lambda w: {k: v for k, v in w.items() if k != "veto_role"}
+    NOVETO = {k: v for k, v in dict(CONST, watched=drop(CONST["watched"]), constitutional=drop(CONST["constitutional"]),
+                                    solo={"window_hours": 0}, brake="after").items() if k != "hold_label"}
+
+    def setup(s):
+        s.r.profile["roles"].update({"pr/acceptor": ["alice", "bob"], "replayer": ["eve"]})
+        s.r.profile["roles"].pop("challenger", None)
+        s.r.write_config()
+
+    def rules(s):
+        (s.r.root / "AGENTS.md").write_text("rules, amended\n")
+
+    def core(s):
+        (s.r.root / "core.py").write_text("x = 9\n")
+    head = lambda p: git(p.r.root, "rev-parse", "HEAD")
+    read = lambda p, h=1, **k: p.assess(checks=green(head(p), completed=NOW - h * 3600), now=NOW, present=GT.brake_after(
+        GT.Base(p.r.root, p.base), None, now=NOW), **k)
+
+    # his word before a merge: a hypothesis; the same word with its test reproduced: a finding
+    said = PR(merge=NOVETO, before_x=core, before_base=setup)
+    c = said.r.put("dave", "challenge", {"target": said.head_v, "statement": "I would not do this"}, refs=[said.head_v])
+    said.r.commit("the owner's word")
+    word = read(said, labels=["hold"])
+    said.r.put("eve", "attest", {"target": c, "on": said.head_v, "verdict": "reproduces"}, refs=[c, said.head_v])
+    said.r.commit("its test, reproduced")
+    shown = read(said)
+    check("E120 with no veto role and no hold label in the policy, a challenge by pr/owner whose test nobody reproduced "
+          "stops no merge, and neither does the label; once a replayer reproduced it, it stands as any finding does",
+          word.eligible and "OPEN_FINDING" in codes(shown), (word.reasons, shown.reasons))
+    r = PR(merge=NOVETO, before_x=core, before_base=setup)
+    r.r.put("bob", "challenge", {"target": r.head_v, "statement": "a reviewer's objection"}, refs=[r.head_v])
+    r.r.commit("a reviewer's challenge")
+    check("E121 a reviewer's challenge still stops the merge there", codes(read(r)) == {"OPEN_FINDING"}, read(r).reasons)
+
+    # nobody's presence is asked; the author of a constitutional change alone still waits
+    alone = PR(merge=NOVETO, before_x=rules, accept=False, before_base=setup)
+    two = PR(merge=NOVETO, before_x=rules, before_base=setup)
+    solo = PR(merge=NOVETO, before_x=core, accept=False, before_base=setup)
+    a1, a2, s1 = read(alone), read(two), read(solo)
+    late = read(alone, h=169)
+    check("E122 the brake `after`: a watched change merges with no window whoever is there, one family's too, and a "
+          "constitutional one when two families stand behind it; one family's constitutional change waits its solo window "
+          "first", s1.eligible and s1.facts.get("brake_hours") == 72 and a2.eligible and a2.facts.get("brake_hours") == 72
+          and not a1.eligible and {"NO_ACCEPT", "WATCHED_FAMILIES"} <= codes(a1) and late.eligible and late.facts.get("solo"),
+          (s1.reasons, a2.reasons, a1.reasons, late.reasons))
+
+    # after the merge: evidence pulls it back, a word or a follow-up does not
+    class GH:
+        def pull(self, n):
+            return {"number": n, "labels": ["hold"]}
+
+    def after(who, body, reproduced=False):
+        p = PR(merge=NOVETO, before_x=core, before_base=setup)
+        x = p.r.put(who, "challenge", dict(body, target=p.head_v), refs=[p.head_v])
+        if reproduced:
+            p.r.put("eve", "attest", {"target": x, "on": p.head_v, "verdict": "reproduces"}, refs=[x, p.head_v])
+        p.r.commit("said after the merge")
+        b = GT.Base(p.r.root, p.base)
+        rep = GT.assess_snapshot(b, GT.store_at(p.r.root, head(p))[0])
+        return GT.vetoed(b, rep, GH(), {"pr": 7, "version": p.head_v, "merge": p.base, "until": NOW + 9}, now=NOW)
+    got = {"word": after("dave", {"statement": "I do not like it"}),
+           "shown": after("dave", {"statement": "it loses records"}, reproduced=True),
+           "reviewer": after("bob", {"statement": "it loses records", "severity": "P1"}),
+           "small": after("bob", {"statement": "a wrong word", "severity": "P2"})}
+    check("E123 after a merge with no veto role the gate pulls back on a challenge that counts and stands, a reviewer's or a "
+          "reproduced one; not on a word, a label, or a finding a next change repairs (P2, P3)",
+          got["word"] is None and got["small"] is None and "dave" in (got["shown"] or "") and "bob" in (got["reviewer"] or ""), got)
+
+    b = GT.Base(two.r.root, two.base)
+    note = GT.brake_text(b, a2, NOW + 3600)
+    a1.facts.setdefault("notice", None)
+    warn = GT.notice_text(a1, b) if a1.facts["notice"] else ""
+    check("E124 the gate's comments there name what stops a merge as it is: a challenge that counts; no label, no pr/owner, "
+          "nobody present", all("a challenge that counts" in t and "`hold`" not in t and "pr/owner" not in t and "present" not in t
+                                for t in (note, warn)), (note, warn))
+    bad = [dict(NOVETO, brake="before"), dict(NOVETO, presence=PRES["presence"]),
+           dict(NOVETO, watched=dict(NOVETO["watched"], fuse_hours=24)), dict(NOVETO, hold_label=7),
+           {k: v for k, v in NOVETO.items() if k not in ("watched", "constitutional")}]
+    refused = [codes(PR(merge=m).assess()) for m in bad]
+    check("E125 a brake that is not `after`, one beside `presence` or without a watched tier, a fuse with no veto role and a "
+          "hold label that is none are refused as the base's configuration", all(x == {"BASE_CONFIG"} for x in refused), refused)
+    here = json.loads((ROOT / ".warrant" / "merge.json").read_text())
+    roles = json.loads((ROOT / ".warrant" / "v3.json").read_text())["profile"]["roles"]
+    holds = [k for k in ("challenger", "pr/acceptor", "roadmap/acceptor", "schema/author", "claim/verifier") if "s0fractal" in roles.get(k, [])]
+    check("E126 this repository's policy names no veto role, no hold label and nobody's presence, and its owner holds no role "
+          "whose word counts by itself", GT.gate_config(here).get("brake") == "after" and "veto_role" not in json.dumps(here)
+          and "hold_label" not in here and not holds, (sorted(here), holds))
+
+
+def crossed_cases():
+    """Two branches that took each other in have two merge bases, and git names one (myc#60, 2026-12-24: the owner's own
+    change, held by main and by the pull request alike, was read as the pull request's, and the gate waited for him)."""
+    def crossed(last):
+        r = Repo(git_init=False)
+        (r.root / ".github").mkdir()
+        (r.root / ".github" / "a.yml").write_text("1\n")
+        git(r.root, "init", "-q", "-b", "master")
+        r.commit("base")
+        git(r.root, "checkout", "-q", "-b", "feature")
+        (r.root / "code.py").write_text("x = 1\n")
+        f1 = r.commit("the pull request's own")
+        git(r.root, "checkout", "-q", "master")
+        (r.root / ".github" / "a.yml").write_text("2\n")
+        m1 = r.commit("the owner's change")
+        git(r.root, "merge", "-q", "--no-ff", "-m", "the first part merged", f1)
+        git(r.root, "checkout", "-q", "feature")
+        git(r.root, "merge", "-q", "--no-ff", "-m", "main taken in", m1)
+        (r.root / "code.py").write_text("x = 2\n")
+        if last is not None:
+            (r.root / ".github" / "a.yml").write_text(last)
+        x = r.commit("more")
+        base = git(r.root, "rev-parse", "master")
+        return len(git(r.root, "merge-base", "--all", base, x).split()), GT.owner_paths(r.root, base, x, [".github/"])
+    same, other, back = crossed(None), crossed("3\n"), crossed("1\n")
+    check("E128 with two merge bases a path the head holds as the base does is no change of the pull request; one it changed, "
+          "or put back to what an older merge base held, is", same == (2, []) and other == (2, [".github/a.yml"])
+          and back == (2, [".github/a.yml"]), (same, other, back))
+
+
 def selection_gate_cases():
     """Asymmetric selection controls in gate.py: actor_families collapses same-family acceptors into one voice, and
     fuse_hours turns unconfirmed veto_role challenges into expiring fuses while reproduced ones stay blocking."""
@@ -2475,4 +2609,5 @@ if __name__ == "__main__":
         prerelease_cases,
         revert_pending_cases, take_back_cases,
         selection_gate_cases,
+        witness_cases, crossed_cases,
     ]))

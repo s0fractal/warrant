@@ -180,18 +180,23 @@ is met), has stood on master for 24 hours and no record challenges it, whoever f
 accepts nothing: the closure stays PENDING and due for its reviewer, and a finding made later is repaired in the next
 version. A stable release waits for the acceptance.
 
-## The owner as observer: who merges what
+## The owner as a witness: who merges what
 
-Since 2026-11-13 the owner is an observer with a brake: nothing waits for his signature, and he can stop anything.
-In `.warrant/v3.json` he holds `challenger` and `pr/owner` (his challenge counts against any record; it vetoes a
-merge), and stays `roadmap/owner` beside `claude` and `codex` (the profile has no time: removing him would make
-his 26 earlier releases `LINEAGE_NOT_AUTHOR`). `tests/tools_test.py` OB1 assesses the store as of that day under
-his former roles and his present ones: no lineage changes state or reliance. A known hole, recorded as an
+From 2026-11-13 the owner was an observer with a brake; since 2026-12-24 (his words: «шоб я не був типу "гальмо" з правом
+вето», «понизити мене до "свідка який пропонує гіпотези"») he is a witness. In `.warrant/v3.json` he holds no
+`challenger` role: a challenge of his counts when a replayer reproduced it, as anyone's does, and until then it is a
+hypothesis the reader sees and nothing waits for. `pr/owner` names him and gives no right here, since
+`.warrant/merge.json` names no `veto_role`. He stays `roadmap/owner` beside `claude` and `codex` (the profile has no time:
+removing him would make his 26 earlier releases `LINEAGE_NOT_AUTHOR`). `tests/tools_test.py` OB1 and OB2 assess the store
+as of each day under his roles before and after: no lineage changes state or reliance. A known hole, recorded as an
 obligation, not closed here: the engine does not forbid an actor releasing its own obligation.
-Named too (an obligation under G3): after this profile `roadmap/acceptor` is `codex` alone and the `schema/author`
-quorum is `claude` and `codex`, 2 of 2. Without Codex no roadmap closure becomes effective and no new schema
-(`obligation@2` among them) is admitted; with one family the only way out is a constitutional pull request on
-`.warrant/v3.json`, merged after the 168 h solo window. A schema short of its quorum is due for each schema/author
+`antigravity` holds `pr/acceptor` and, beside `codex`, `roadmap/acceptor`, so that a second family is there when one is
+out of budget; nobody's acceptance of its own version counts (docs/V3.md §4). The `schema/author` quorum is still `claude`
+and `codex`, 2 of 2: without Codex no new schema is admitted.
+
+What stays his is what no record can carry: the GitHub account and its settings, secrets and keys, money, the license, DOI
+deposits and legal responsibility. With the account he can still stop everything (the repository variable
+`WARRANT_MERGE_GATE=hold`, or the workflow disabled): an emergency stop for the whole gate, not a veto on one change. A schema short of its quorum is due for each schema/author
 who may back it (`gate.schemas_due`, in `roadmap due`), so the review waker wakes Codex on it as on a question asked
 of him, and the gate merges his acceptance as verdicts only (rules@1 `e8aacad8` had waited with no duty naming him).
 
@@ -200,16 +205,14 @@ gate's (the workflow's bot), never an agent's `gh pr merge` under the owner's lo
 
 | tier | paths | two families | one family (`solo_ready`) |
 |---|---|---|---|
-| owner | `.github/`, `.warrant/merge.json` (the brake itself) | the owner merges | the owner merges |
-| constitutional | `AGENTS.md`, `.warrant/v3.json`, `.warrant/v3/`, `warrant/gate.py`, `tools/gate.py` | after 72 h | after 168 h (7 days) |
-| watched | the modules the gate imports (engine, store, records, keys, jcs, shapes, `__init__`); what a receiver's `rely` rests on (`warrant/verify.py` and the single-file `warrant_verify.py`, `graph`, `pins`, `merkle`, `snapshot`); and the norm, `docs/V3.md` | after 24 h | after 72 h |
+| owner | `.github/` (GitHub lets no workflow's token change a workflow), `.warrant/merge.json` (the limits the agents work under) | the owner merges | the owner merges |
+| constitutional | `AGENTS.md`, `.warrant/v3.json`, `.warrant/v3/`, `warrant/gate.py`, `tools/gate.py` | once the checks are green, the brake 72 h after it | after 72 h |
+| watched | the modules the gate imports (engine, store, records, keys, jcs, shapes, `__init__`); what a receiver's `rely` rests on (`warrant/verify.py` and the single-file `warrant_verify.py`, `graph`, `pins`, `merkle`, `snapshot`); and the norm, `docs/V3.md` | once the checks are green, the brake 24 h after it | once the checks are green, the brake 72 h after it |
 | everything else | | at once, when accepted | `solo`: once the checks are green (`window_hours` 0), its author a `pr/acceptor` |
 
-The table's windows apply while the owner is away. While he is present (`presence`: a merge of his made on GitHub,
-author his login and committer GitHub's web-flow, within 14 days and since #350's merge, when agents stopped merging
-under his login), a watched or constitutional change merges as soon as its checks are green, and its merge commit
-carries its brake (`warrant-gate brake until T: #N head version V`) for the window it would have waited. Within it, his
-`hold` label on the merged pull request or his challenge on its head version makes the gate open the merge's exact
+Nobody's presence is asked (`brake: "after"`): a merge with a brake says so in its commit (`warrant-gate brake until T: #N
+head version V`). Until then a challenge that counts on its head version (a reviewer's, or anyone's a replayer
+reproduced; not a finding marked P2 or P3, which a next change repairs) makes the gate open the merge's exact
 revert from `gate/revert/` (the store's records kept), which it merges once its checks are green. A file changed again
 since loses the merge's own lines and keeps the later ones; where a later change touched those same lines or the ones
 beside them the gate makes no revert and its summary names the files, as `warrant status` does for every open brake: that
@@ -221,9 +224,9 @@ the package declares) goes with brakes open (owner, 2026-11-13: «в нас не
 майбутнє»); a revert of a merge a published version holds names that version in its pull request, an agent records an
 obligation for it (closed by the next pre-release), and a yank is the owner's act if he wants one.
 
-A window counts from when the required checks completed at the head; no `hold` label and no challenge by
-`pr/owner` on the head version may stand. When a constitutional window opens the gate comments once on the pull
-request, naming `@s0fractal` (`constitutional.notify`), with the paths, the end of each window and how to stop it.
+A window counts from when the required checks completed at the head; no challenge that counts may stand on the head
+version. When the window of a constitutional change opens the gate comments once on the pull request, naming `@s0fractal`
+(`constitutional.notify`: news for a witness, no duty), with the paths, the end of each window and what stops it.
 The pull request needs its review lineage (`tools/review.py open --pr N --title T`, then `head --pr N`); the gate's
 reading of it:
 
@@ -233,7 +236,7 @@ python3 tools/gate.py gate --base "$(git rev-parse origin/master)" --pr N --json
 
 (`facts.solo_ready`, `facts.solo_from`: when the solo window opens). A place a listed file implies (a package of its
 module's name, a module added where the interpreter searches) is still the owner's. The owner reads every merge on
-`warrant serve`'s «Що змінилось» and vetoes with the `hold` label or a challenge.
+`warrant serve`'s «Що змінилось» and says what he doubts; an agent files it as a hypothesis and tests it.
 
 The claims checker runs on a runner (`.github/workflows/claims-replay.yml`, started by the gate after each of its merges but one of verdicts only (`after_merge` in `.warrant/merge.json`; a merge with the workflow's token starts no push workflow), on each push to master, and on a schedule GitHub mostly skips), under a key
 made there (`claims-key.yml`, the environment `claims`); its acceptances arrive as a pull request of verdicts only

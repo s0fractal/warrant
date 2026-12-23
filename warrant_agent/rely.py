@@ -170,11 +170,10 @@ def _grounding_and_families(lineages, versions, repro_targets, ext_roles, owner_
 
 
 def _veto_actors(roles, merge_cfg):
-    veto_roles = {"pr/owner"}
-    for tier in ("watched", "constitutional", "solo"):
-        w = (merge_cfg or {}).get(tier)
-        if isinstance(w, dict) and isinstance(w.get("veto_role"), str):
-            veto_roles.add(w["veto_role"])
+    tiers = [w for w in ((merge_cfg or {}).get(t) for t in ("watched", "constitutional", "solo")) if isinstance(w, dict)]
+    veto_roles = {w["veto_role"] for w in tiers if isinstance(w.get("veto_role"), str)}
+    if veto_roles or not tiers:         # tiers that name no veto role give no one's word that weight
+        veto_roles.add("pr/owner")
     out = set()
     for vr in veto_roles:
         out.update(roles.get(vr) or ())

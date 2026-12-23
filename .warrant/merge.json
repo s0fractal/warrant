@@ -7,7 +7,6 @@
       "workflow": ".github/workflows/ci.yml"
     }
   ],
-  "hold_label": "hold",
   "owner_paths": [
     ".github/",
     ".warrant/merge.json"
@@ -17,6 +16,7 @@
     "claude": "anthropic",
     "codex": "openai"
   },
+  "brake": "after",
   "watched": {
     "paths": [
       "docs/V3.md",
@@ -36,9 +36,7 @@
     ],
     "window_hours": 24,
     "solo_window_hours": 72,
-    "families": 2,
-    "veto_role": "pr/owner",
-    "fuse_hours": 72
+    "families": 2
   },
   "constitutional": {
     "paths": [
@@ -49,23 +47,14 @@
       "warrant/gate.py"
     ],
     "window_hours": 72,
-    "solo_window_hours": 168,
+    "solo_window_hours": 72,
     "families": 2,
-    "veto_role": "pr/owner",
-    "fuse_hours": 168,
     "notify": [
       "s0fractal"
     ]
   },
   "solo": {
-    "window_hours": 0,
-    "veto_role": "pr/owner",
-    "fuse_hours": 72
-  },
-  "presence": {
-    "login": "s0fractal",
-    "days": 14,
-    "since": 1794527025
+    "window_hours": 0
   },
   "after_merge": [
     {

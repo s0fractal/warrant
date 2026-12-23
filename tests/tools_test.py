@@ -4441,7 +4441,10 @@ OBSERVER_AT = 1_794_522_625          # 2026-11-13: the owner leaves every guard 
 OWNER_ROLES = {"before": {"roadmap/acceptor": ["codex", "s0fractal"], "schema/author": ["claude", "codex", "s0fractal"],
                           "roadmap/owner": ["s0fractal"], "challenger": None},
                "after": {"roadmap/acceptor": ["codex"], "schema/author": ["claude", "codex"],
-                         "roadmap/owner": ["claude", "codex", "s0fractal"], "challenger": ["s0fractal"]}}
+                         "roadmap/owner": ["claude", "codex", "s0fractal"], "challenger": ["s0fractal"]},
+               "witness": {"roadmap/acceptor": ["antigravity", "codex"], "schema/author": ["claude", "codex"],
+                           "roadmap/owner": ["claude", "codex", "s0fractal"]}}
+WITNESS_AT = 1_798_070_400           # 2026-12-24: the owner holds no veto and no role whose word counts by itself
 
 
 def observer_cases():
@@ -4451,18 +4454,23 @@ def observer_cases():
     rp = RP.Repo(ROOT)
     trust, profile, _ = rp.config()
 
-    def under(which):
-        roles = {k: v for k, v in profile["roles"].items() if k not in OWNER_ROLES[which]}
+    def under(which, as_of=OBSERVER_AT):
+        roles = {k: v for k, v in profile["roles"].items() if k not in {*OWNER_ROLES[which], "challenger"}}
         roles.update({k: v for k, v in OWNER_ROLES[which].items() if v is not None})
-        rep = E.View(rp.store.snapshot(), trust, dict(profile, roles=roles), as_of=OBSERVER_AT).report()
+        rep = E.View(rp.store.snapshot(), trust, dict(profile, roles=roles), as_of=as_of).report()
         return ({L: (x["state"], x["reliance"]) for L, x in rep["lineages"].items()}, {v: x["guard"] for v, x in rep["versions"].items()},
                 {c: x["counted"] for c, x in rep["challenges"].items()})
     before, after = under("before"), under("after")
-    now = {k: v for k, v in profile["roles"].items() if k in OWNER_ROLES["after"]}
+    now = {k: v for k, v in profile["roles"].items() if k in OWNER_ROLES["witness"]}
     check("OB1 the owner leaves roadmap/acceptor and schema/author, holds challenger, and claude and codex join him as "
           "roadmap/owner: assessed as of the transition, no lineage changes state or reliance, no version its guard",
-          now == OWNER_ROLES["after"] and before == after and len(before[0]) > 600,
-          (now, [L for L in before[0] if before[0][L] != after[0].get(L)][:5]))
+          before == after and len(before[0]) > 600, [L for L in before[0] if before[0][L] != after[0].get(L)][:5])
+    # 2026-12-24: a witness. His challenge counts by its evidence, as anyone's; antigravity may accept beside codex.
+    was, witness = under("after", WITNESS_AT), under("witness", WITNESS_AT)
+    check("OB2 the owner leaves challenger and antigravity joins roadmap/acceptor: assessed as of that day no lineage "
+          "changes state or reliance, no version its guard, no challenge whether it counts",
+          now == OWNER_ROLES["witness"] and "challenger" not in profile["roles"] and was == witness and len(was[0]) > 1000,
+          (now, [L for L in was[0] if was[0][L] != witness[0].get(L)][:5]))
 
 
 def roadmap_render_stale_cases():
