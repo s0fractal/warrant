@@ -51,6 +51,29 @@ committed first. Of six, by truth value:
 - **minds 08:** "a key sealed both" was read as exactly one. With "at least one key" 8 of 14 are right; four overlook that chains of different
   genesis are no fork.
 
+## Said by what must hold, 2026-12-23 (`positive/`)
+
+Seven models that had read none of this (Zhipu, TII, LG, Cohere, 01.AI, Shanghai AI Lab, Alibaba) read each of the two rules three times: as it
+stands, turned round to say what must hold, and as a control that gives the reference in the coding's own names. The plan was committed first.
+
+| rule | control | as it stands | turned round |
+| --- | --- | --- | --- |
+| 05 weaker guard (§6) | 7 of 7 | 0 | 1 |
+| 06 schema counts (§4) | 3 of 7 | 0 | 0 |
+
+- **Not taken**, and docs/V3.md stays: 05 asked for more than half of seven. Every reader can write that function, and six of the seven still took a
+  role left out for a fault, "though it may name fewer" notwithstanding. I had expected the new words to win.
+- **06 is not decided:** three readers passed its control, and the plan asked for four.
+- **So the words cannot be what holds another implementation to these rules.** The vectors are, and they were asked next: each of 27 misreadings, those
+  above and those the askers foretold, was made in a copy of impl-js. **Seven agreed with every vector**, all four of the weaker guard among them: that
+  rule was tested only by calling the function, never by assessing a store. They have worlds now (`L18`, `C8`, `K3` of tests/core_test.py), and
+  `J42` of tests/impl_js_test.py keeps asking (tests/misreadings.py).
+- **Then the same was asked of changes nobody had read into the rules:** 907 small generated changes of impl-js (a comparison turned, a condition
+  dropped). Of those in the assessment rules 68 agreed with every vector. Among them: a guard of two roles met only by an actor who holds both, a
+  schema changed by another author, a forked schema dropped in silence, an optional member that may not be null, one closed requirement
+  taken for all. New worlds (`unseen_cases` of tests/core_test.py) leave 41, which by reading change no answer, or stand at the size limits
+  or in the signature code, whose vectors are others. The Python engine answered every new world as docs/V3.md says.
+
 ## Limits
 
 One author wrote the questions, the references and the new words. The same models answered both times, once each, so a difference of one or

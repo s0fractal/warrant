@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "cf88a25d40ee5ff920680e1911e0fe665d8b927451ff394f646e322f4b8235e4",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
     "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
-    "warrant/store.py": "5ee50cfaf3f1cc2d04cdbe9effe8eae7b5bf90f3551ce02132ef7841f58b1f82",
+    "warrant/store.py": "b6e59ee7e1b1c2cdecdfc2efd98ad0b38b352c783f16c7558a62e4a499bbb706",
     "warrant/engine.py": "47a674e51382efa377540081866483069a07f30a8b41b8f27ffc34da155ed5c6",
     "warrant/verify.py": "323bd881e3503a49a241b0ccadd92c1a34c6ce72f319d72112a09af531d2e801",
 }
@@ -2135,6 +2135,22 @@ def _place(doc, raw):
         return "", raw
 
 
+def replace_file(path, data, beside, prefix):
+    """Put `data` at `path` whole and durably: written in the directory `beside` (on the same file system) under a name
+    nobody has, then renamed. A write that fails leaves neither."""
+    fd, tmp = tempfile.mkstemp(prefix=prefix, dir=beside)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
 class Store:
     def __init__(self, root):
         self.root = Path(root)
@@ -2150,10 +2166,7 @@ class Store:
         self.blobs.mkdir(parents=True, exist_ok=True)
         p = confined(self.blobs / h, self.blobs)
         if not os.path.exists(p):
-            fd, tmp = tempfile.mkstemp(prefix=".blob.", dir=self.blobs)     # named apart from the content
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-            os.replace(tmp, p)
+            replace_file(p, data, self.root, ".blob.")      # half a blob is never in blobs/, where readers take every file
         return h
 
     def snapshot(self, known=None):
@@ -2230,12 +2243,7 @@ class Store:
     def write_lines(self, lines, key=_line_id):
         """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably."""
         out = b"".join(sorted(set(lines), key=key))
-        fd, tmp = tempfile.mkstemp(prefix=".records.", dir=self.root)
-        with os.fdopen(fd, "wb") as f:
-            f.write(out)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, self.file)
+        replace_file(self.file, out, self.root, ".records.")
 '''
 
 SOURCES["engine"] = r'''"""Assessment (docs/V3.md §§3-7, 10): one pure pass over a snapshot under the receiver's trust and

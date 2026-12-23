@@ -4929,6 +4929,23 @@ def serve_source_cases():
     moved = set(space.report("w")["_recs"])
     check("SR7b so is a source only a signed store@1 names: its ref advancing is seen with no local file changed",
           first not in unnamed and {first, second} <= named and third not in named and third in moved, (len(unnamed), len(named), len(moved)))
+    # a claim whose acceptance pins its files by a blob: the blob gone, back, and spoiled, with no record file touched
+    r = checker_repo()
+    o = claim(r, id="BL-1")
+    r.commit("a claim")
+    with contextlib.redirect_stdout(io.StringIO()):
+        CL.replay(RP.Repo(r.root), CHECKER_KEY)
+    r.commit("accepted, its files in a blob")
+    blob = next((r.dot / "blobs").iterdir())
+    held = blob.read_bytes()
+    space, read = SV.Space({"w": str(r.root)}), []
+    for act in (lambda: None, blob.unlink, lambda: blob.write_bytes(held), lambda: blob.write_bytes(held[:-1] + b" ")):
+        act()
+        reps = [x.report("w") for x in (space, SV.Space({"w": str(r.root)}))]
+        read.append([x["_error"][:7] if "_error" in x else x["lineages"][o]["reliance"] for x in reps])
+    check("SR7c so is a blob: an acceptance that pins its files by one is not relied on once the blob is gone, is again once "
+          "it is back, and a spoiled blob refuses the store, with no record file changed; each as a fresh read says",
+          read == [["ELIGIBLE"] * 2, [D.STALE] * 2, ["ELIGIBLE"] * 2, ["Refused"] * 2], read)
 
 
 def sources_cases():
