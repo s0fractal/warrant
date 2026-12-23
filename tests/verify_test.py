@@ -26,6 +26,7 @@ from world import KEYS, ROLES, ROOT, Repo, check, finish, git
 
 from warrant import anchor as AN
 from warrant import engine as E
+from warrant import graph as G
 from warrant import jcs as C
 from warrant import keys as K
 from warrant import merkle as M
@@ -884,7 +885,8 @@ def merkle_cases():
                                           "after": near(p + 1) if p + 1 < len(keys) else None})
     above = dict(M.prove_said(snap, d), **{"in": None, "before": near(p + 1), "after": near(p + 2)}) if p + 2 < len(keys) \
         else dict(M.prove_said(snap, d), **{"in": None, "before": near(p - 2), "after": near(p - 1)})
-    none = M.check(M.prove_said(snap, o), roots["index"])
+    none = M.check(M.prove_said(snap, a), roots["index"])
+    after = M.check(M.prove_said(snap, o), roots["index"])
     rec_in, rec_out = M.check(M.prove_record(snap, d), roots["records"]), M.check(M.prove_record(snap, "f" * 64), roots["records"])
     forged = dict(M.prove_said(snap, d), **{"in": None, "before": None, "after": M.prove_said(snap, d)["in"]})
     other = M.check(M.prove_said(snap, d), "0" * 64)
@@ -895,12 +897,12 @@ def merkle_cases():
     not_last = dict(high, before=near(len(keys) - 2))    # "above the last leaf", shown with the one before it
     lied = M.prove_said(snap, d)
     lied["in"]["said"] = [x for x in lied["in"]["said"] if x[1] != c]   # the leaf's bytes kept, its list edited
-    check("WT2 the reverse index's leaf for a version says every attest and challenge against it; a version nothing "
-          "targets is proved absent by its neighbours; a record is proved in or out of the records tree; a leaf passed "
+    check("WT2 the reverse index's leaf for a version says every attest and challenge against it, and that of a version that has a "
+          "later one names it; a record nothing targets is proved absent by its neighbours; a record is proved in or out of the records tree; a leaf passed "
           "off as a neighbour of itself, neighbours that skip its leaf (not adjacent), two on the same side of it, a list that is not the "
           "one the leaf's digest names, a key below the first leaf or above the last shown by a leaf that is not the "
           "first or the last, or a proof against another root, proves nothing; at the ends the one neighbour does",
-          said == (True, sorted([["attest", a], ["challenge", c]])) and none == (True, []) and rec_in == (True, True)
+          said == (True, sorted([["attest", a], ["challenge", c]])) and none == (True, []) and after == (True, [["version", d]]) and rec_in == (True, True)
           and rec_out == (True, False) and M.check(forged, roots["index"])[0] is False and other[0] is False
           and 0 < p < len(keys) - 1 and M.check(skip, roots["index"])[0] is False and M.check(above, roots["index"])[0] is False
           and M.check(lied, roots["index"])[0] is False and M.check(M.prove_said(snap, d), roots["index"], len(keys) + 1)[0] is False
@@ -1121,6 +1123,91 @@ def anchor_init_cases():
           (ids, ident, rep["schemas"], rep["rejected"], held, again))
     check("AN8 the command `warrant anchor check --of CLONE` answers what check() does: HELD, exit 0, each anchor named",
           cli == 0 and ": HELD" in cli_text and "anchored records held" in cli_text, (cli, cli_text))
+
+
+def witness_walk_cases():
+    """A package its maker cut, over stores no one chose: with the witness, relied on only where the whole store is."""
+    goal = lambda k, st: {"state": st, "key": k, "text": "q", "established": ["e"]}
+    guard = lambda *needs: {"roles": ["roadmap/acceptor"], "quorum": 1, "match": {"verdict": "accept"}, "requires": sorted(needs)}
+    wrong, seen = [], {"both": 0, "refused": 0, "own version hidden": 0, "required version hidden": 0, "said hidden": 0}
+    for seed in range(4):
+        rnd = random.Random(seed)
+        r, _, _, _, T, Pf = witness_repo()
+        made = []
+        for i in range(9):
+            needs = [rnd.choice(made)] if made and rnd.random() < .6 else []
+            v = L = r.entity("alice", "goal@1", goal(f"W{i}", "met"), guard=guard(*needs), refs=needs)
+            made.append(L)
+            for _ in range(3):
+                act = rnd.random()
+                if act < .5:
+                    r.attest("bob", v)
+                elif act < .7:
+                    v = r.entity("alice", "goal@1", goal(f"W{i}", rnd.choice(["met", "open", "withdrawn"])), lineage=v,
+                                 guard=rnd.choice([None, guard(*needs)]))
+                elif act < .8:
+                    r.put("eve", "challenge", {"target": v, "statement": "no"}, refs=[v])
+        r.commit("a history")
+        rp = RP.Repo(r.root)
+        s = SN.witness(rp, "carol", KEYS["carol"])
+        rep = rp.report()
+        of = {v: L for L, x in rep["lineages"].items() for v in x["versions"]}
+        for v in [v for v in of if of[v] in made]:
+            w = SN.prove(rp, s, [v])
+            whole = V.verify(package_of(r, [v]), T, Pf, witness=w)["rely"]
+            mine = [i for i in G.frame(rep, [of[v]]) if i != v]
+            rest = [i for i in of if i not in mine and of[i] in made and i != v]          # what the root does not rest on
+            for k in range(5):
+                of_these = rest if k == 0 else mine
+                drop = set(rnd.sample(of_these, min(len(of_these), rnd.choice([1, 1, 2]))))
+                got = V.verify(package_of(r, [v], drop), T, Pf, witness=w)
+                if got["rely"] and not whole:
+                    wrong.append((seed, v[:12], sorted(x[:12] for x in drop)))
+                seen["both" if got["rely"] else "refused"] += 1
+                hidden = [x for x in drop if x in got["absence"]["missing"]]
+                seen["said hidden"] += any(x not in of for x in hidden)
+                seen["own version hidden"] += any(of.get(x) == of[v] for x in hidden)
+                seen["required version hidden"] += any(x in of and of[x] != of[v] for x in hidden)
+    check("WT13 over random stores, a package its maker took records out of is relied on with the witness only where the whole "
+          "store's is, whatever was taken out: a challenge, an acceptance, a later version of the root or of what it requires",
+          not wrong and min(seen.values()) > 2, (wrong[:3], seen))
+
+
+def witness_later_cases():
+    """A later version left out of the package (found by a random walk, 2026-12-23: the index held attests and challenges only)."""
+    r, _, _, _, T, Pf = witness_repo()
+    met = {"state": "met", "key": "Q", "text": "q", "established": ["e"]}
+    guard = lambda *needs: {"roles": ["roadmap/acceptor"], "quorum": 1, "match": {"verdict": "accept"}, "requires": sorted(needs)}
+    need, named = (r.entity("alice", "goal@1", dict(met, key=k), guard=guard()) for k in ("N", "M"))
+    root = r.entity("alice", "goal@1", met, guard=guard(need), refs=[named, need])
+    for v in (need, named, root):
+        r.attest("bob", v)
+    r.commit("a goal that requires one and names another")
+    rp = RP.Repo(r.root)
+    ask = lambda s, drop=(), w=None: V.verify(package_of(r, [root], drop), T, Pf, witness=w or SN.prove(rp, s, [root]))
+    before = ask(SN.witness(rp, "carol", KEYS["carol"]))
+    out = {}
+    for k, v in (("named", named), ("need", need), ("root", root)):
+        later = r.entity("alice", "goal@1", dict(met, state="withdrawn", key=k), lineage=v, guard=None)
+        r.commit(f"{k} withdrawn")
+        s = SN.witness(rp, "carol", KEYS["carol"])
+        r.commit("seen")
+        out[k] = (later, ask(s, {out[x][0] for x in out} | {later}))
+    old = json.loads(json.dumps(SN.prove(rp, s, [root])))
+    env = next(x for x in old["lines"] if R.rid(x["record"]) == old["use"])
+    env["record"]["body"]["format"] = "merkle/1"
+    old["use"] = R.rid(env["record"])
+    env["sig"]["ed25519"] = KEYS["carol"].sign(R.SIG_DOMAIN + bytes.fromhex(old["use"]))
+    old = ask(None, w=old)
+    n, q, z = (out[k][1]["absence"] for k in ("named", "need", "root"))
+    check("WT12 a later version left out of the package is missing when it is of the root's lineage or of one the root "
+          "requires, and the package is not relied on; one of a lineage the frame only names is said (`later`) and changes "
+          "nothing; a snapshot of the older index, which held no later versions, shows no absence",
+          before["rely"] and out["named"][1]["rely"] and n["later"] == [out["named"][0]] and not n["missing"]
+          and any("later version" in x and x.startswith("absence:") for x in out["named"][1]["not_established"])
+          and not out["need"][1]["rely"] and q["missing"] == [out["need"][0]]
+          and not out["root"][1]["rely"] and z["missing"] == sorted([out["need"][0], out["root"][0]])
+          and not old["absence"]["holds"] and "merkle/1" in old["absence"]["why"], (before["rely"], n, q, z, old["absence"]))
 
 
 def package_of(r, roots, drop=()):
@@ -2044,6 +2131,8 @@ def main():
         merkle_cases()
         witness_cases()
         witness_frame_cases()
+        witness_later_cases()
+        witness_walk_cases()
         anchor_cases()
         public_anchor_cases()
         public_anchor_history_cases()

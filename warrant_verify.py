@@ -33,14 +33,14 @@ DIGESTS = {
     "warrant/jcs.py": "2f0d8abc6a9f9e4282adda3907fe0966b36c1d6e13ea4bcaa0ac58dabf0cb6d6",
     "warrant/shapes.py": "290685204b8457314661d2055ab973115a4c1356f6e03ed8b5cae2ad6f0a4761",
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
-    "warrant/merkle.py": "2864fb67dfb255ce59df7805b99d0e8f7ea85bf5833a366606d1bcf72eb90fa3",
+    "warrant/merkle.py": "ba2bfea9d29e6494b9a973a66bb529011f6c42c57cc2d2ed8011d7d4fca2e3f6",
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "cf88a25d40ee5ff920680e1911e0fe665d8b927451ff394f646e322f4b8235e4",
     "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
     "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
     "warrant/store.py": "5ee50cfaf3f1cc2d04cdbe9effe8eae7b5bf90f3551ce02132ef7841f58b1f82",
     "warrant/engine.py": "47a674e51382efa377540081866483069a07f30a8b41b8f27ffc34da155ed5c6",
-    "warrant/verify.py": "a380c642417caaeea91d0dd169f3913a5fc0fe3ab803e1d2863cc5508eed6913",
+    "warrant/verify.py": "323bd881e3503a49a241b0ccadd92c1a34c6ce72f319d72112a09af531d2e801",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -456,9 +456,9 @@ A snapshot's `digest` hashes every line in one pass: it lets nobody prove anythi
 replace it for that purpose (the digest stays, as the snapshot's identity):
 
     records   the sorted record ids of the store's lines: a record's inclusion, or its absence;
-    index     the reverse index, sorted by target: each id an `attest` or a `challenge` targets, with the sorted
-              [kind, id] of every one targeting it. Its leaf for X says everything filed against X in this store;
-              its absence says nothing is.
+    index     the reverse index, sorted by target: each id an `attest` or a `challenge` targets, or that a later version
+              names as the one before it, with the sorted [kind, id] of every one (`version` for a later version). Its
+              leaf for X says everything filed on X in this store; its absence says nothing is.
 
 Hashing is RFC 9162's (§2.1): a leaf is SHA-256(0x00 || data), an inner node SHA-256(0x01 || left || right), the tree
 over n leaves split at the largest power of two below n; the empty tree's root is SHA-256 of nothing. A records leaf's
@@ -480,9 +480,10 @@ import hashlib
 from . import jcs as C
 from . import shapes as S
 
-FORMAT = "merkle/1"
+FORMAT = "merkle/2"          # /1 had no `version` in the index: a later version left out was not seen
 EMPTY = hashlib.sha256(b"").hexdigest()
 SAID = ("attest", "challenge")
+VERSION = "version"
 
 
 def _h(b):
@@ -562,13 +563,16 @@ def records_leaves(snap):
 
 
 def index_entries(snap):
-    """[(target, [[kind, id], ...])] sorted by target: every attest and challenge of the snapshot by what it targets."""
+    """[(target, [[kind, id], ...])] sorted by target: every attest and challenge of the snapshot by what it
+    targets, and every later version by the version it names before it."""
     out = {}
     for i, envs in snap.lines.items():
         r = envs[0]["record"]
         t = (r.get("body") or {}).get("target") if isinstance(r.get("body"), dict) else None
         if r.get("kind") in SAID and S.hex64(t):
             out.setdefault(t, []).append([r["kind"], i])
+        elif r.get("kind") == "entity" and S.hex64(r.get("lineage")):
+            out.setdefault(r["lineage"], []).append([VERSION, i])
     return [(t, sorted(v)) for t, v in sorted(out.items())]
 
 
@@ -603,7 +607,7 @@ def prove_record(snap, rid):
 
 
 def prove_said(snap, target):
-    """What the reverse index holds against `target`: its leaf (every attest and challenge targeting it), or that it
+    """What the reverse index holds against `target`: its leaf (every attest, challenge and later version), or that it
     holds none."""
     entries = index_entries(snap)
     return dict(_keyed([t for t, _ in entries], [index_leaf(t, v) for t, v in entries], target, [v for _, v in entries]),
@@ -639,7 +643,7 @@ def check(proof, root_hex=None, size=None):
                 return True, True
             said = proof["in"].get("said")
             if not (isinstance(said, list) and hashlib.sha256(C.canon(said)).digest() == data[32:]
-                    and all(isinstance(x, list) and len(x) == 2 and x[0] in SAID and S.hex64(x[1]) for x in said)):
+                    and all(isinstance(x, list) and len(x) == 2 and x[0] in (*SAID, VERSION) and S.hex64(x[1]) for x in said)):
                 return False, None
             return True, said
         b, a = proof["before"], proof["after"]
@@ -2832,7 +2836,8 @@ The answer is one line of canonical JSON on standard output, and the exit status
 With --witness FILE (a `witness/1`: snapshot@1 lines of one witness and warrant.merkle proofs, warrant.snapshot
 prove), the answer has `absence`: against the reverse index root R of the snapshot it uses, signed by an actor this
 receiver's trust binds and its profile names `witness`, every attest and challenge that store held against an id of the
-asked roots' frame (graph.frame) is in the package, or what is missing. `completeness` stays UNATTESTED: `absence`
+asked roots' frame (graph.frame), and every later version in the roots' lineages and those they require, is in the
+package, or what is missing. `completeness` stays UNATTESTED: `absence`
 says what was not in that root, never that it is nowhere. A package that leaves out what the witnessed store holds is
 not relied on. With --extends HELD (a snapshot id the receiver accepted before), the snapshot used must descend from
 it in the witness's lineage: an older one, or one on another branch, is a rollback, refused.
@@ -3200,9 +3205,9 @@ def _witness_lines(doc):
 
 def absence(doc, snap, rep, roots, trust, profile, extends=None):
     """The `absence` of an answer (module docstring): {holds, in, records, snapshot, witnessed_by, commit, frame,
-    missing, unproved, equivocation, why}."""
+    missing, later, uncounted, unproved, equivocation, why}."""
     out = {"holds": False, "in": None, "records": None, "snapshot": None, "witnessed_by": None, "commit": None,
-           "frame": 0, "missing": [], "uncounted": [], "unproved": [], "equivocation": [], "why": None}
+           "frame": 0, "missing": [], "later": [], "uncounted": [], "unproved": [], "equivocation": [], "why": None}
     try:
         lines = _witness_lines(doc)
     except Refusal as e:
@@ -3220,6 +3225,8 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
         return dict(out, why=f"{actor!r} holds no `{WITNESS_ROLE}` role in this receiver's profile")
     if not (isinstance(b, dict) and S.hex64(b.get("records")) and S.hex64(b.get("index"))):
         return dict(out, why="the snapshot names no records and index roots")
+    if b.get("format") != M.FORMAT:
+        return dict(out, why=f"the snapshot's trees are {str(b.get('format'))[:20]!r}, and this reads {M.FORMAT}")
     out.update(**{"in": b["index"], "records": b["records"], "snapshot": doc["use"], "witnessed_by": actor,
                   "commit": b.get("commit")})
     mine = {i: ln["record"] for i, ln in lines.items() if ln["record"]["actor"] == actor
@@ -3268,6 +3275,18 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     def own_key(x):
         envs = snap.lines.get(x, [])
         return bool(envs) and envs[0]["record"]["actor"] not in trust.get("keys", {}) and not R.named_key(envs[0]["record"])
+    # A later version left out changes the verdict in the roots' own lineages and in those they require closed, there and
+    # further: it is missing. In a lineage the frame only names, it changes none here: it is said (`later`).
+    needs, decides = {}, set()
+    for a, rel, x in rep["graph"]["edges"]:
+        if rel == "requires":
+            needs.setdefault(root_of.get(a, a), set()).add(root_of.get(x, x))
+    todo = [root_of.get(i, i) for i in roots]
+    while todo:
+        L = todo.pop()
+        if L not in decides:
+            decides.add(L)
+            todo += needs.get(L, ())
     for i in ids:
         # read at the witness's root and size, as signed: RFC 9162 binds the size through the root, not through a
         # leaf's path, and the neighbours of an absence are adjacent only in a tree of that size
@@ -3276,9 +3295,12 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
         if not holds:
             out["unproved"].append(i)
             continue
-        out["missing"] += [x for _, x in said if x not in admitted and not own_key(x)]
-        out["uncounted"] += [x for _, x in said if x not in admitted and own_key(x)]
-    out["missing"], out["uncounted"] = sorted(set(out["missing"])), sorted(set(out["uncounted"]))
+        for kind, x in said:
+            if x not in admitted:
+                only_named = kind == M.VERSION and root_of.get(i, i) not in decides
+                out["uncounted" if own_key(x) else "later" if only_named else "missing"].append(x)
+    for k in ("missing", "later", "uncounted"):
+        out[k] = sorted(set(out[k]))
     out["holds"] = not out["unproved"] and not out["missing"]
     if not out["holds"]:
         out["why"] = (f"{len(out['missing'])} record(s) of the frame, or that the witnessed store holds against it, are not in "
@@ -3504,9 +3526,12 @@ def _sentences(ans):
     if ab and ab["holds"]:
         yes.append(f"absence: every attest and challenge the store witnessed by {ab['witnessed_by']} at index root "
                    f"{ab['in'][:12]} (snapshot {ab['snapshot'][:12]}) holds against the {_n(ab['frame'], 'record')} of the "
-                   "roots' frame is in the package; a statement about that root, not about every store")
+                   "roots' frame, and every later version of the roots and of what they require, is in the package; a statement about that root, not about every store")
     elif ab:
         no.append(f"absence: not shown: {ab['why']}")
+    if ab and ab["later"]:
+        no.append(f"absence: {_n(len(ab['later']), 'later version')} of records the frame only names, in the witnessed store "
+                  "and not in the package: what those records say now may differ from what you read here")
     if ab and ab["uncounted"]:
         no.append(f"absence: {_n(len(ab['uncounted']), 'record')} the witness saw against the frame "
                   f"{'is' if len(ab['uncounted']) == 1 else 'are'} in the package, of an actor your trust binds no key "
