@@ -227,7 +227,7 @@ def capture_core_worlds():
 
     E.assess, ST.Snapshot.__init__ = assess, init
     try:
-        for fn in (CT.lineage_cases, CT.schema_cases, CT.pin_cases, CT.guard_cases, CT.release_cases, CT.challenge_cases, CT.misread_cases,
+        for fn in (CT.lineage_cases, CT.schema_cases, CT.pin_cases, CT.guard_cases, CT.release_cases, CT.challenge_cases, CT.misread_cases, CT.unseen_cases,
                    CT.store_cases, CT.chain_cases, CT.migration_cases):
             label[0] = fn.__name__
             with contextlib.redirect_stdout(io.StringIO()):

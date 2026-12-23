@@ -1,6 +1,7 @@
 """What readers of docs/V3.md took a rule to say and it does not (experiments/strangers-read), each as the change that makes
 impl-js/warrant.mjs read it so: name -> (text of the engine, the text in its place). The number is the experiment's.
-tests/impl_js_test.py J42 runs the vectors against each: one that agrees with every vector is a mistake another
+Those named with a section of docs/V3.md no reader made: they are small changes of the engine that every vector agreed with
+until 2026-12-23. tests/impl_js_test.py J42 runs the vectors against each: one that agrees with every vector is a mistake another
 implementation can make unnoticed. Add the mistake here when a reader makes a new one, and a world to tests/core_test.py when no
 vector sees it."""
 import os
@@ -40,6 +41,28 @@ MISREADINGS = {
     "07 another actor's record as prev": ("p && p.actor === r.actor && p", "p && p"),
     "08 a challenge of any version lowers it": ("(standing.get(eff) || []).length ?", "lin.path.some((v) => (standing.get(v) || []).length) ?"),
     "08 CHALLENGED before PENDING": ('eff === null ? "PENDING" : (standing.get(eff) || []).length ?', 'lin.path.some((v) => (standing.get(v) || []).length) && eff === null ? "CHALLENGED" : eff === null ? "PENDING" : (standing.get(eff) || []).length ?'),
+    "§8 the order of one record's copies is not looked at": ("order[i - 1] < order[i])", "true)"),
+    "§4 a member is never null": ("if (v === null) return true; t = t.slice(0, -1);", "t = t.slice(0, -1);"),
+    "§4 any value is a bool": ('return typeof v === "boolean";', "return true;"),
+    "§4 a field's type is not looked at": (" && Object.values(b.fields).every((t) => isStr(t) && TYPES.includes(rstripQ(t)))", ""),
+    "§4 a minimal guard is not looked at": (" && Object.values(b.states).every((g) => g === null || guardProblem(g) === null)", ""),
+    "§4 closed in any order": ("isStates && isStr(s) && has(b.states, s), true)", "isStates && isStr(s) && has(b.states, s))"),
+    "§4 successors of a state that is none": ("isStates && has(b.states, st) && isList(b.succ", "isStates && isList(b.succ"),
+    "§4 any author changes a schema": ("this.lineagesOf(cand, (r, root) => r.actor === root.actor)", "this.lineagesOf(cand, () => true)"),
+    "§4 a forked schema is dropped in silence": ('this.problem("SCHEMA_CONFLICT", root, "its lineage forks"); continue;', "continue;"),
+    "§6 one match member of the minimal guard is enough": ("keysOf(req.match).some(", "keysOf(req.match).every("),
+    "§6 a match member with another value is as good": (" || !pyEq(g.match[k], req.match[k]))", ")"),
+    "§6 the minimal guard's requires are not compared": ("    || !req.requires.every((x) => g.requires.includes(x));", "    ;"),
+    "§6 an actor needs every role of the guard": ("holds(actor, roles) { return roles.some(", "holds(actor, roles) { return roles.every("),
+    "§6 one closed requirement is enough": ("if (short.get(u) === 0 && !part", "if (!part"),
+    "§6 closed requirements stand for the attests": ("short.get(u) === 0 && !part.get(u)[1].length", "short.get(u) === 0"),
+    "§6 what is met last is effective": (" && (eff.get(U) === null || at.get(u) > at.get(eff.get(U)))", ""),
+    "§6 a fork has an effective version": ("if (at.has(u) && (", "if ((!at.has(u)) || ("),
+    "§3 a version of the same second is backdated": ("if (r.at < this.recs.get(p).at)", "if (r.at <= this.recs.get(p).at)"),
+    "§9 one good row makes a map": ("rows.every((x) => Array.isArray(x)", "rows.some((x) => Array.isArray(x)"),
+    "§10 a quorum of one is none": ('typeof q[k] !== "boolean" && q[k] >= 1', 'typeof q[k] !== "boolean" && q[k] > 1'),
+    "§2 second 0 is no time": ("isInt(r.at) && r.at >= 0", "isInt(r.at) && r.at > 0"),
+    "§2 a body at its bound is over it": ("canon(r.body).length <= BODY_MAX", "canon(r.body).length < BODY_MAX"),
 }
 
 

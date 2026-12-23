@@ -68,6 +68,11 @@ stands, turned round to say what must hold, and as a control that gives the refe
   above and those the askers foretold, was made in a copy of impl-js. **Seven agreed with every vector**, all four of the weaker guard among them: that
   rule was tested only by calling the function, never by assessing a store. They have worlds now (`L18`, `C8`, `K3` of tests/core_test.py), and
   `J42` of tests/impl_js_test.py keeps asking (tests/misreadings.py).
+- **Then the same was asked of changes nobody had read into the rules:** 907 small generated changes of impl-js (a comparison turned, a condition
+  dropped). Of those in the assessment rules 68 agreed with every vector. Among them: a guard of two roles met only by an actor who holds both, a
+  schema changed by another author, a forked schema dropped in silence, an optional member that may not be null, one closed requirement
+  taken for all. New worlds (`unseen_cases` of tests/core_test.py) leave 41, which by reading change no answer, or stand at the size limits
+  or in the signature code, whose vectors are others. The Python engine answered every new world as docs/V3.md says.
 
 ## Limits
 
