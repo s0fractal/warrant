@@ -1,0 +1,43 @@
+{
+ "source": "docs/V3.md §6",
+ "words": "if the version's state is in its schema's `closed`, every lineage in the accumulated `requires` (this version's and every earlier version's in its lineage: requires only grow) has an effective state in its own schema's `closed`.\nOtherwise it is `PENDING`, with what it waits for. Rule 2 holds for every version entering a closed state, with or without a guard: a guardless closure whose requirements are open is `PENDING`, never effective. Any other version without a guard is effective as filed.",
+ "name": "effective",
+ "params": [
+  "closes",
+  "has_guard",
+  "attested",
+  "open_now",
+  "open_before"
+ ],
+ "coding": "The first sentence is rule 2; rule 1 asks for the attests. closes: 1 when the version's state is in its schema's `closed`. has_guard: 1 when the version has a guard. attested: 1 when the attests its guard asks for are there (it says nothing when has_guard is 0). open_now: how many of the lineages this version requires are not closed. open_before: how many of the lineages an earlier version of its lineage requires are not closed. Return 1 when the version is met or effective as filed, and 0 when it is PENDING.",
+ "tests": [
+  "effective(0, 0, 0, 0, 0) == 1",
+  "effective(1, 1, 1, 1, 0) == 0"
+ ],
+ "reference": "def effective(closes, has_guard, attested, open_now, open_before):\n    if has_guard == 1 and attested == 0:\n        return 0\n    if closes == 1 and open_now + open_before > 0:\n        return 0\n    return 1\n",
+ "grid": [
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ]
+ ],
+ "expected": "What an earlier version requires forgotten, or open requirements stopping a version that closes nothing."
+}

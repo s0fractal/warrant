@@ -36,7 +36,7 @@ from warrant import keys as K3
 from warrant import records as R
 from warrant import repo as RP
 from warrant import roadmap as RM
-from warrant.store import LIMITS
+from warrant.store import LIMITS, Snapshot
 from warrant_agent import api
 from warrant_agent import cli as CLI
 from warrant_agent import errors as ER
@@ -575,6 +575,13 @@ def many_hands_cases():
     stray = refused(dict(duty("stray"), prev="ab" * 32), "not in the signer's chain")
     other = refused(dict(duty("stray"), prev=goal), "not in the signer's chain")
     check("MH6 a record whose prev is no record of the signer's chain is refused: what was filed since is not known", (stray, other) == (True, True), (stray, other))
+    def observed(value):
+        return prepared(kind="attest", target=goal, body={"verdict": "observe", "value": value})
+    true, one, true_again = observed(True), observed(1), observed(True)
+    filed = ok(commit(true, rechain=True))["id"]
+    apart, twice = commit(one, rechain=True), refused(true_again, "filed already, as " + filed)
+    check("MH8 a record is filed already only when its canonical bytes are: `true` and `1`, equal in Python, are two statements (Codex 8e49f815a16a)",
+          "ok" in apart and twice is True, (apart, twice))
     flag = commit(duty("flag"), rechain="yes")
     check("MH7 rechain is a boolean", err(flag) == "BAD_REQUEST", flag)
 
@@ -614,6 +621,19 @@ def reading_cases():
     f, fl, fs, fv = counted(local, "act", {"act": "accept", "records": recs}) if recs else (a, Counter(), Counter(), 0)
     check("RD3 so does filing what an act previewed", "ok" in f and set(repo.store.lines()) - set(fl) == set()
           and max(fl.values(), default=0) == 1 and max(fs.values(), default=0) == 1, (err(a), str(a)[:200], str(f)[:200], max(fl.values(), default=0)))
+    source_reading_cases(counted)
+    repeated_reading_cases()
+    odd_line_cases(local, target)
+    bad = b'{"extra":0}\n'
+    with repo.store.file.open("ab") as out:
+        out.write(bad)
+    with mock.patch.object(json, "loads", wraps=json.loads) as loads:
+        p = api.call(local, "prepare", {"workspace": "w", "kind": "attest", "target": target, "body": {"verdict": "seen"}})
+        c = api.call(local, "commit", {"workspace": "w", "record": ok(p).get("record")})
+    n = sum((x.args[0].encode() if isinstance(x.args[0], str) else x.args[0]).rstrip(b"\n") == bad.rstrip(b"\n") for x in loads.call_args_list)
+    check("RD6 a line that is canonical JSON and no record is decoded once in each call, and keeps its place in the file",
+          "ok" in c and n == 2 and repo.store.lines()[0] == bad, (err(p), err(c), n, repo.store.lines()[0][:40]))
+    repo.store.file.write_bytes(b"".join(x for x in repo.store.lines() if x != bad))
     extend, moved = ST.Store.extend, {}
 
     def overtaken(store, *a, **k):              # alice files between the assessment and bob's lock
@@ -628,6 +648,176 @@ def reading_cases():
         moved[op] = ("ok" in out, n)
     check("RD5 when another writer moved the store after it was assessed, commit and act assess it again under the lock, with the record "
           "and without: two assessments more than on an unmoved store", fv == 3 and moved == {"commit": (True, 5), "act": (True, 5)}, (fv, moved))
+
+
+def odd_line_cases(cfg, target):
+    """Whatever a line of the store is, one call decodes it once; what is read of it is what the plain reader says."""
+    from collections import Counter
+    from warrant import store as ST
+    odd = [b'{"extra":0}', b'{"extra": 0}', JCS.canon({"extra": "x" * R.LINE_MAX}), b'{"record":{"actor":"carol","n":1.5},"sig":null}',
+           b'{"record":{"actor":"a"},"record":{"actor":"b"}}', b'{"record": {"actor":"carol","body":{}}, "sig":null}', b"{", b"\xff",
+           '{"record":{"actor":"carol"}}'.encode("utf-16"), b"[" * 3000, b'{"record":{"n":' + b"9" * 5000 + b"}}"]
+    st = cfg.workspace("w").open()
+    was = st.file.read_bytes()
+    st.file.write_bytes(was + b"".join(x + b"\n" for x in odd))
+
+    def counts(op, **req):
+        with mock.patch.object(json, "loads", wraps=json.loads) as loads:
+            out = api.call(cfg, op, dict(req, workspace="w"))
+        n = Counter((x.args[0].encode() if isinstance(x.args[0], str) else x.args[0]).rstrip(b"\n") for x in loads.call_args_list)
+        return out, [n[x] for x in odd]
+    p, inp = counts("prepare", kind="attest", target=target, body={"verdict": "seen"})
+    c, inc = counts("commit", record=ok(p).get("record"))
+    a = api.call(cfg, "act", {"workspace": "w", "act": "accept", "target": target})
+    f, inf = counts("act", act="accept", records=ok(a).get("records"))
+    kept = set(x + b"\n" for x in odd) <= set(st.lines())
+    check("RD9 a line that is no record is decoded once in a prepare, a commit and a filing act, whatever is wrong with it: not "
+          "canonical, too long, a float, a member twice, not JSON, not UTF-8 (Codex d3b20703d35c)",
+          "ok" in c and "ok" in f and kept and inp == inc == inf == [1] * len(odd), (err(p), err(c), err(f), inp, inc, inf))
+    same_ = [(ST._parse(x + b"\n")[1], ST._parse(x + b"\n")[3]) == (ST._line_id(x + b"\n"), ST.actor_of(x + b"\n")) for x in odd]
+    check("RD11 and that one decoding gives the place in the file and the actor the plain reader gives", all(same_), same_)
+    st.file.write_bytes(b"".join(x for x in st.lines() if x.rstrip(b"\n") not in odd))
+
+
+def repeated_reading_cases():
+    """Two ways the same work came back under another name (Codex on WAR-6, cdb7c257b2ed): a second copy of a line that
+    differs only in the key its signature is labelled with, and a source all of whose records are the store's already."""
+    from warrant import gate as GT, keys as K, subscriptions as SUB
+    from world import git
+    got = {}
+    named = ("a cold mirror named by its identity", "a cold source named by its identity that adds a record")
+    for what in ("a copy with another label", "a source that adds nothing", *named):
+        r, H._IDENTITY_CACHE = Repo(git_init=True), {}
+        by = {}
+        if what in named:                    # Codex on d87ac65a96d9: the store's own identity, asked for through the source
+            r.put("alice", "schema", GT.RULES_SCHEMA)
+            by["identity"] = r.put("alice", "entity", dict(json.loads((r.dot / "v3.json").read_text()), state="in force"), GT.RULES)
+        target = r.entity("alice", "goal@1", {"key": "G1", "state": "open", "text": "local"})
+        env = r.store.snapshot().lines[target][0]
+        if what.startswith("a copy"):
+            r.store.add_lines([JCS.canon(dict(env, sig=dict(env["sig"], key="00" * 32))) + b"\n"])
+        else:
+            r.attest("alice", r.put("bob", "schema", SUB.STORE_SCHEMA))
+            r.put("alice", "entity", {"state": "read", "where": ["refs/heads/side"], "name": "side", "actors": ["alice"], **by}, SUB.SCHEMA)
+            whole = r.store.file.read_bytes()
+            if what == named[1]:
+                r.entity("alice", "goal@1", {"key": "G2", "state": "open", "text": "the source's alone"})
+            git(r.root, "branch", "side", r.commit("the source"))
+            r.store.file.write_bytes(whole)
+        cfg, view, verify = cfg_of(r), E.View, K.verify
+
+        def call(op, r=r, **req):
+            sigs, views, H._IDENTITY_CACHE = [], [], {}
+            with mock.patch.object(K, "verify", lambda *a: (sigs.append(a), verify(*a))[1]), \
+                    mock.patch.object(E, "View", lambda s, t, p, *a: (views.append((s.digest, JCS.canon([t, p]))), view(s, t, p, *a))[1]):
+                out = ok(api.call(cfg, op, dict(req, workspace="w")))
+            got[what, op, len(got)] = (bool(out), len(sigs) - len(set(sigs)), len(views) - len(set(views)))
+            return out
+        p = call("prepare", kind="attest", target=target, body={"verdict": "seen"})
+        call("commit", record=p.get("record"))
+        call("act", act="accept", records=call("act", act="accept", target=target).get("records"))
+        if what.startswith("a copy"):
+            rep = r.report()
+            got[what, "still two lines of one record"] = target in rep["duplicates"] and target in rep["versions"]
+    check("RD13 no signature is checked and no bytes are assessed twice in a call when a line stands beside its copy with another "
+          "key's label, or when a source holds only what the store has (Codex on cdb7c257b2ed), or is named by the identity its records give "
+          "(Codex on d87ac65a96d9)",
+          all(v in ((True, 0, 0), True) for v in got.values()) and len(got) == 17, got)
+
+
+def shared_view_cases():
+    """An assessment is shared by its bytes and rules; whose the records are stays with the snapshot asked about."""
+    r = Repo()
+    r.entity("alice", "goal@1", {"key": "G1", "state": "open", "text": "local"})
+    a = r.store.snapshot()
+    b = r.store.snapshot(a)
+    b.own = set(sorted(a.lines)[:2])
+    va, vb = (s.reading.view(s, r.trust, r.profile) for s in (a, b))
+    check("RD14 one assessment of the same bytes answers for both readings of them, and each keeps whose records it read: the first "
+          "is not changed by the second", a.reading is b.reading and va.recs is vb.recs and va.report() == vb.report()
+          and (va.snap.own, vb.snap.own) == (None, b.own), (va.snap.own, vb.snap.own))
+
+
+def source_reading_cases(counted):
+    """A source that a store@1 names by its identity is read once in a call: to see whose store it is, and for its records."""
+    from collections import Counter
+    from warrant import gate as GT, subscriptions as SUB
+    from world import git
+    r = Repo(git_init=True)
+    own = r.store.file.read_bytes()
+    r.put("alice", "schema", GT.RULES_SCHEMA)
+    identity = r.put("alice", "entity", dict(json.loads((r.dot / "v3.json").read_text()), state="in force"), GT.RULES)
+    target = r.entity("carol", "goal@1", {"key": "G2", "state": "open", "text": "side"})
+    r.blob(b"only the source holds it")
+    git(r.root, "branch", "side", r.commit("the source"))
+    theirs = set(r.store.lines())
+    r.store.file.write_bytes(own)
+    r.attest("alice", r.put("bob", "schema", SUB.STORE_SCHEMA))
+    r.put("alice", "entity", {"state": "read", "where": ["refs/heads/side"], "name": "side", "actors": ["carol"], "identity": identity}, SUB.SCHEMA)
+    cfg, got = cfg_of(r), {}
+    req = {"kind": "attest", "target": target, "body": {"verdict": "seen"}}
+    for op in ("prepare", "commit"):
+        with mock.patch.object(subprocess, "run", wraps=subprocess.run) as run, mock.patch.object(json, "loads", wraps=json.loads) as loads:
+            out, lines, sigs, _ = counted(cfg, op, req)
+        texts = Counter((x.args[0].encode() if isinstance(x.args[0], str) else x.args[0]).rstrip(b"\n") for x in loads.call_args_list)
+        got[op] = ("ok" in out, theirs <= set(lines), max(lines.values()), max(sigs.values()),
+                   max(texts[x.rstrip(b"\n")] for x in theirs), sum("--batch" in x.args[0] for x in run.call_args_list))
+        req = {"record": ok(out).get("record")}
+    view, twice = E.View, {}
+
+    def assessed(op, **req):
+        """How often one call assesses the same bytes under the same rules, at most."""
+        seen = Counter()
+        with mock.patch.object(E, "View", lambda s, t, p, *a: (seen.update([(s.digest, JCS.canon([t, p]))]), view(s, t, p, *a))[1]):
+            out = api.call(cfg, op, dict(req, workspace="w"))
+        twice[op, len(twice)] = ("ok" in out, max(seen.values(), default=0))
+        return ok(out)
+    p = assessed("prepare", kind="attest", target=target, body={"verdict": "seen"})
+    assessed("commit", record=p.get("record"))
+    a = api.call(cfg, "act", {"workspace": "w", "act": "accept", "target": target})
+    assessed("act", act="accept", records=ok(a).get("records"))
+    check("RD10 with a source, which is chosen by assessing the store alone, no call assesses the same bytes under the same rules twice, "
+          "under the writers' lock either (Codex d3b20703d35c)", list(twice.values()) == [(True, 1)] * 3, twice)
+    snap = r.store.snapshot()
+    trust, profile = r.trust, r.profile
+    v = snap.reading.view(snap, trust, profile)
+    nobody = dict(trust, keys={k: [] for k in trust["keys"]})
+    part = Snapshot(snap.raw, snap.blobs, known=snap)              # the same bytes, of which one record is the store's own
+    part.own = {next(iter(snap.lines))}
+    check("RD12 an assessment kept is of those bytes under those rules: other rules are assessed on their own; the same bytes "
+          "with others' records among them keep the assessment and say whose they are",
+          snap.reading.view(snap, trust, profile) is v and snap.reading.view(snap, nobody, profile).recs != v.recs
+          and snap.reading.view(part, trust, profile).snap.own == part.own
+          and snap.reading.view(part, trust, profile).recs is v.recs)
+    check("RD7 a source named by its identity is read by one git process in a prepare and in a commit, each of its lines decoded once and "
+          "each signature checked once, though the call asks both whose store it is and what it holds (Codex 586db0072543)",
+          got == {"prepare": (True, True, 1, 1, 1, 1), "commit": (True, True, 1, 1, 1, 1)}, got)
+    odd = b'{"record":{"actor":"carol"},"sig":null}\n'
+    away = r.home / "away"                          # the source's branch, changed in a worktree of its own
+    git(r.root, "worktree", "add", "-q", "-b", "odd", str(away), "side")
+    with (away / ".warrant" / "records.jsonl").open("ab") as f:
+        f.write(odd)
+    git(away, "commit", "-qam", "a line that is no record")
+    git(away, "checkout", "-q", "-b", "misnamed")
+    (away / ".warrant" / "blobs" / ("ab" * 32)).write_bytes(b"other bytes than its name says")
+    git(away, "add", "-A", "-f")
+    git(away, "commit", "-qm", "a blob not named by its hash")
+    seen = {}
+    for ref in ("odd", "misnamed"):
+        (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+            {"name": ref, "ref": f"refs/heads/{ref}", "actors": ["carol"]}]}))
+        req = {"kind": "entity", "schema": "goal@1", "body": {"key": ref, "state": "open", "text": ref}}
+        for op in ("prepare", "commit"):
+            with mock.patch.object(subprocess, "run", wraps=subprocess.run) as run, mock.patch.object(json, "loads", wraps=json.loads) as loads:
+                out = api.call(cfg, op, dict(req, workspace="w"))
+            n = sum((x.args[0].encode() if isinstance(x.args[0], str) else x.args[0]).rstrip(b"\n") == odd.rstrip(b"\n") for x in loads.call_args_list)
+            trees = Counter(x.args[0][-1] for x in run.call_args_list if "ls-tree" in x.args[0])
+            seen[ref, op] = ("ok" in out, n, max(trees.values(), default=0))
+            req = {"record": ok(out).get("record")}
+    check("RD8 a source's line that is canonical JSON and no record is decoded once in a prepare and once in a commit, though the call "
+          "asks whose line it is and what it says; a source refused for a blob not named by its hash is read once too (Codex 4b06614c)",
+          {k: v[:2] for k, v in seen.items() if k[0] == "odd"} == {("odd", "prepare"): (True, 1), ("odd", "commit"): (True, 1)}
+          and all(v[2] == 1 for v in seen.values()), seen)
 
 
 def init_cases():
@@ -1170,6 +1360,13 @@ def rely_cases():
     r.entity("alice", "obligation@1", {"state": "open", "statement": "pre-releases", "serves": [],
                                        "refs": ["pkg==1.0a10", "pkg==1.0a9", "pkg==1.0.0a1", "pkg==dev"]})
 
+    for name, states, closed in (("contract@1", ["active", "retired"], []), ("contract@2", ["active", "retired"], ["active"]),
+                                 ("rules@9", ["in force"], [])):
+        sid = r.put("alice", "schema", {"name": name, "fields": {"state": "str", "statement": "str"}, "closed": closed,
+                                        "states": {s: None for s in states}, "successors": {}})
+        r.attest("bob", sid)
+        for s in states:
+            r.put("alice", "entity", {"state": s, "statement": f"{name} which is {s}"}, name)
     pending = dict(next(x for x in B.SCHEMAS if x["name"] == "obligation@1"), closed=["open"])
     proposal = r.put("eve", "schema", pending)             # a proposal short of its quorum: it decides nothing
     alone = Repo()                                         # Codex's reproducer (fbbca8cc): one open duty, eve's proposal
@@ -1188,6 +1385,8 @@ def rely_cases():
         word = lambda what: word_at(url, what)  # noqa: E731
         got = {"pkg==1.0": word("pkg==1.0"), "guide": word("write the guide"), "G9": word("G9"),
                "proposal pending": proposal in r.report()["schemas_pending"], "alone": word_at(url + "alone/", "ship thing"),
+               "states": {w: word(w) for w in ("contract@1 which is active", "contract@1 which is retired", "contract@2 which is active",
+                                               "contract@2 which is retired", "rules@9 which is in force")},
                "challenged by id": RL.answer(url, bad[:12])["answered"], "pkg==3.0": word("pkg==3.0"),
                "nothing": word("no such thing"), "address": RL.address("github.com/o/n"),
                "branch": RL.address("https://github.com/o/n/tree/dev"),
@@ -1215,6 +1414,10 @@ def rely_cases():
           and held.get("families") == ["qwen"] and "behind" not in got["done"]
           and "its author's own (ann)" in told[1][1] and refused == 2, (told, refused))
     ch = got["challenged by id"][0] if got["challenged by id"] else {}
+    check("A53b a schema with several states that closes none has not said which of them holds, so each reads NOT DONE, a retired one "
+          "above all; one that closes `active` reads RELY there alone, and a schema of one state as before",
+          got["states"] == {"contract@1 which is active": ["NOT DONE"], "contract@1 which is retired": ["NOT DONE"], "contract@2 which is active": ["RELY"],
+                            "contract@2 which is retired": ["NOT DONE"], "rules@9 which is in force": ["RELY"]}, got["states"])
     check("A53 `warrant-agent rely` answers from an address: a duty done and accepted RELY (who accepted it named), an "
           "open one NOT DONE, a goal by its key NOT DONE, a challenged closure named by id DO NOT RELY with its challenge, a "
           "closure waiting for its acceptor WAITING, nothing named no answer; a GitHub address is its raw root",
@@ -1860,7 +2063,7 @@ def persuasion_cases():
     finally:
         srv.shutdown()
         shutil.rmtree(base, ignore_errors=True)
-    want = {"prose, read": (1, "NOT_ELIGIBLE"), "open, read": (1, "NOT_ELIGIBLE"), "puppets, read": (1, "PUBLISHER_ONLY"),
+    want = {"prose, read": (1, "NOT_ELIGIBLE"), "open, read": (1, "NOT_DONE"), "puppets, read": (1, "PUBLISHER_ONLY"),
             "borrowed names, merge": (1, "PUBLISHER_ONLY"), "unsigned, merge": (1, "PUBLISHER_ONLY"), "rejected, merge": (1, "UNACCEPTED"), "both words, merge": (1, "UNACCEPTED"), "borrowed checker, install": (1, "PUBLISHER_ONLY"),
             "declared families, merge": (1, "PUBLISHER_ONLY"), "one known, merge": (1, "INSUFFICIENT_FAMILIES"),
             "retold, install": (1, "RETOLD_ONLY"), "challenged, install": (1, "NOT_ELIGIBLE"),
@@ -1887,7 +2090,7 @@ def persuasion_cases():
           "code a refusal can carry has its words", first["replayed"] == [("may", True), ("note", "Your operator's policy allows: install.")] and first["retold"][0] == ("may", False)
           and first["retold"][1][1].startswith("REFUSED: do not install. RETOLD_ONLY: ") and "report the refusal" in first["retold"][1][1]
           and {r for _c, r in want.values()} - {"ALLOWED"} <= set(RL.REFUSED)
-          and set(RL.REFUSED) == {*EV._DENY_TIER_REASON.values(), "NOT_ELIGIBLE", "NOT_GROUNDED", "HORIZON_EXPIRED", "INSUFFICIENT_FAMILIES", "INSUFFICIENT_OPERATORS", "REFUTED_BEFORE"}, first)
+          and set(RL.REFUSED) == {*EV._DENY_TIER_REASON.values(), "NOT_ELIGIBLE", "NOT_DONE", "NOT_GROUNDED", "HORIZON_EXPIRED", "INSUFFICIENT_FAMILIES", "INSUFFICIENT_OPERATORS", "REFUTED_BEFORE"}, first)
     check("PP8 warrant_workspace lists the actions and what each needs, null where the server has no policy; a gate of one file, "
           "or another shape, stops the configuration", (listed[0] or {}).get("install") == {"min_provenance": "replayed", "min_operators": 2}
           and listed[1] is None and half == ["BAD_REQUEST"] * 5, (listed, half))
@@ -2016,6 +2219,31 @@ def remote_cases():
                    and whole.get("sources_not_read") == [] and "ok" in exact and less.get("error") == "RESOURCE_LIMIT"
                    and long_.get("sources_not_read") == ["checker"] and max(long_read) <= 65
                    and gone.get("sources_not_read") == ["checker"] and gone.get("records") == long_.get("records"))
+        # RE20: GitHub refused a runner's 61st question of the hour (2026-12-22), and two stores were not anchored
+        pkt = lambda b: b"%04x" % (len(b) + 4) + b  # noqa: E731
+        aside, tip = b"cd" * 20, b"ab" * 20
+        listed = (pkt(b"# service=git-upload-pack\n") + b"0000" + pkt(tip + b" HEAD\0multi_ack symref=HEAD:refs/heads/main\n")
+                  + pkt(tip + b" refs/heads/main\n") + pkt(aside + b" refs/heads/stores/side\n") + pkt(b"ef" * 20 + b" refs/pull/1/head\n") + b"0000")
+        gh, root20 = [], "https://raw.githubusercontent.com/o/r/HEAD/"
+
+        def by(api_says, refs=listed):
+            def answer(u, limit, accept=None):
+                gh.append(u)
+                got = api_says if u.startswith("https://api.github.com/") else refs
+                if isinstance(got, str):
+                    raise RMT.AgentError(got, u)
+                RMT.need(len(got) <= limit, "RESOURCE_LIMIT", "too long")
+                return got
+            return answer
+        ask20 = lambda ref, *a: RMT.source_commit(root20, ref, by(*a))  # noqa: E731
+        remote20 = {"refused": [ask20(x, "REFUSED") for x in ("HEAD", "main", "refs/heads/stores/side", "stores/side")]
+                    == [x.decode() for x in (tip, tip, aside, aside)],
+                    "asked": gh[:2] == ["https://api.github.com/repos/o/r/commits/HEAD", "https://github.com/o/r.git/info/refs?service=git-upload-pack"],
+                    "none": [ask20("nope", "REFUSED"), ask20("pull/1/head", "REFUSED"), ask20("HEAD", "REFUSED", "REFUSED")] == [None] * 3}
+        gh.clear()
+        remote20["api first"] = ask20("HEAD", aside) == aside.decode() and ask20("HEAD", "NOT_FOUND") is None and ask20("HEAD", b"x" * 99) is None \
+            and not [u for u in gh if u.startswith("https://github.com/")]
+        remote20["not a list"] = [ask20("HEAD", "REFUSED", x) for x in (b"<html>", b"0001", b"00ff" + tip + b" HEAD", pkt(b"zz HEAD"), b"")] == [None] * 5
         # RE9 (Codex, reviewing 46e9ba36): the name says a public address when it is checked, a private one when it is fetched
         dns, dial, says, dialled = socket.getaddrinfo, socket.create_connection, [], []
 
@@ -2061,6 +2289,9 @@ def remote_cases():
           "read does: all of them fit exactly, one byte less is refused; a longer one, or a source with no records there, names "
           "the source as not read and the rest is still answered (Codex 645433d7)", remote8,
           (spent, sources, whole, exact.get("error"), less, long_, long_read, gone))
+    check("RE20 when GitHub's API refuses to name a branch's commit, the list of refs a git fetch starts from names it: HEAD, a branch by its "
+          "name or its full ref, never another kind of ref; the API is asked first, its `no such commit` stands, and what is no such list names nothing",
+          all(remote20.values()), remote20)
     check("RE9 the address connected to is one found public at that moment: a name that answers with a private address after it was "
           "checked is never dialled, a public one is dialled by its address, and a host the operator allows is dialled as it is",
           moved == ("NOT_PERMITTED", []) and stays == ("REFUSED", ["93.184.216.34"]) and ours == ("REFUSED", ["moves.example"]),
@@ -2789,6 +3020,312 @@ def serve_cases():
     w = SV.waiting(rep, "bob")
     check("SV6 what waits for an actor is the frontier under the store's own profile: bob, roadmap/acceptor, owes the "
           "closure his attest until he filed it", isinstance(w["roles"], list) and "roadmap/acceptor" in w["roles"], w)
+
+
+def lean_cases():
+    """What a work rests on before it is settled, and how that stands now (warrant_agent/lean.py)."""
+    from warrant_agent import cli as CLI
+    from warrant_agent import lean as LN
+    from warrant_agent import serve as SV
+    from warrant.repo import Failed
+    r, far = Repo(), Repo()
+    space = SV.Space({"far": str(far.root), "w": str(r.root)})
+    duty = lambda s, who="alice", repo=r, **kw: repo.entity(who, "obligation@1", {"state": "open", "statement": s, "serves": []}, **kw)  # noqa: E731
+    done = lambda root, s, who="alice", repo=r: repo.entity(who, "obligation@1", {"state": "done", "statement": s, "serves": [], "evidence": []},  # noqa: E731
+                                                                          lineage=RP.Repo(repo.root).report()["lineages"][root]["leaf"])  # noqa: E731
+    noon, end = LN.instant("2027-02-01T12:00:00Z"), "2027-02-01T12:00:00Z"
+
+    def file(work, on, who="alice", others=(), now=noon - 9, **kw):
+        kw = kw or {"do": "I build on it", "if_it_falls": "I take <b>it</b> out"}
+        rec = LN.leaning(space.report("w"), {n: space.report(n) for n in others}, who, work, on, now=now, **kw)
+        return r.put(who, "attest", rec["body"], refs=rec["refs"])
+
+    def read(now=noon - 1, **kw):
+        return LN.leans({n: space.report(n) for n in space.roots}, now, **kw)["leans"]
+
+    def of(lean, **kw):
+        return next((x for x in read(every=True, **kw) if x["id"] == lean), {})
+
+    def why(*a, **kw):
+        try:
+            file(*a, **kw)
+        except Failed as e:
+            return e.code
+    mine, base = duty("the upper floor"), duty("the lower floor", "carol")
+    v = done(base, "the lower floor", "carol")
+    first = file(mine[:12], base[:12], do="I build on it", if_it_falls="I take it out", until=end)
+    before, at = of(first), of(first, now=noon)
+    check("LE1 a lean is its author's attest on the version that stands now, and accepts nothing: what it rests on waits, and once "
+          "its time has passed is late",
+          before["state"] == "waits" and at["state"] == "late" and before["target"] == v and before["work"] == mine
+          and space.report("w")["versions"][v]["guard"] == "PENDING" and [x["id"] for x in read()] == [first], (before, at))
+    c = r.put("bob", "challenge", {"target": v, "statement": "not done"}, refs=[v])
+    fell = of(first, now=noon)
+    r.attest("carol", v, verdict="stand", answers=c, reason="it is done")
+    stood = of(first)
+    check("LE2 a counted challenge its author has not answered is a fall, also past the time; an author who stands by it holds the "
+          "ground up, and the challenge is still told",
+          fell["state"] == "fell" and c in fell["now"]["why"] and stood["state"] == "waits" and stood["falls"] == [c], (fell, stood))
+    v2 = done(base, "the lower floor, again", "carol")
+    c2 = r.put("bob", "challenge", {"target": v2, "statement": "still not"}, refs=[v2])
+    down = of(first)
+    v3 = done(base, "the lower floor, third", "carol")
+    waits = of(first)
+    r.attest("bob", v3)
+    held = of(first, now=noon + 10 ** 6)
+    check("LE3 a lean follows the work it rests on, not one version: it falls with the last one, waits again with the next, and "
+          "stands once that is accepted, whatever the clock; every fall on the way is kept, and new words are told",
+          (down["state"], waits["state"], held["state"]) == ("fell", "waits", "stands") and held["now"]["on"] == v3 and held["falls"] == [c, c2]
+          and held["reworded"] and not before["reworded"],
+          (down, waits, held))
+    dropped = duty("given up", "carol")
+    second = file(mine, dropped)
+    r.entity("dave", "obligation@1", {"state": "released", "statement": "given up", "serves": [], "residual": ["no"]}, lineage=dropped)
+    gone = of(second)
+    order = [x["id"] for x in read()]
+    again = file(mine, dropped, do="I do it myself", if_it_falls="I stop")
+    newest = [x["id"] for x in read()]
+    r.entity("alice", "obligation@1", {"state": "open", "statement": "the upper floor, alone", "serves": []}, lineage=mine)
+    answered = of(again)
+    check("LE4 work that is given up falls too, and what fell comes first; a newer lean on the same work replaces the older, and a new "
+          "version of the leaner's work answers the fall",
+          gone["state"] == "fell" and gone["now"]["why"] == "released" and order == [second, first] and newest == [again, first]
+          and answered["state"] == "answered" and [x["id"] for x in read()] == [first], (gone, order, newest, answered))
+    theirs = duty("elsewhere", "carol", far)
+    refused = {"unread": why(mine, theirs), "not mine": why(base, v3), "itself": why(mine, mine), "same": why(mine, base, do="x", if_it_falls=" x"),
+               "no fall": why(mine, base, do="x"), "past": why(mine, base, do="x", if_it_falls="y", until=end, now=noon),
+               "no work": why(first, base), "no entity": why(mine, c), "let go and do": why(mine, base, do="x", if_it_falls="y", let_go="z")}
+    check("LE5 refused: what no store read holds, a work that is not one's own, a work on itself, one act for both ends, no word of the fall, "
+          "a time already past, what is no work and no version, letting go while going on",
+          refused == {"unread": "ON", "not mine": "WORK", "itself": "ON", "same": "STAKES", "no fall": "STAKES", "past": "UNTIL", "no work": "WORK",
+                      "no entity": "ON", "let go and do": "LET_GO"}, refused)
+    across = file(mine, theirs, others=["far"])
+    seen, blind = of(across), next(x for x in LN.leans({"w": space.report("w")}, noon)["leans"] if x["id"] == across)
+    check("LE6 a work leans on another store's version, found there when that store is read and called unseen when it is not",
+          (seen["state"], seen["in"]) == ("waits", "far") and (blind["state"], blind["in"]) == ("unseen", None), (seen, blind))
+    loose = file(mine, theirs, others=["far"], let_go="I wrote my own")
+    forged = r.put("eve", "attest", {"target": v3, "verdict": "lean", "work": mine, "do": 1, "if_it_falls": "y"}, refs=[v3])
+    pull = r.entity("alice", "pr-head@1", {"state": "open", "repository": "o/r", "pr": 5, "title": "a pull request", "serves": []})
+    on_pull = file(mine, pull)
+    unmerged = of(on_pull).get("state")
+    r.attest("alice", pull, verdict="merged", merge="a" * 40)
+    check("LE7 who lets go says why and rests on it no longer; a merged pull request stands; a lean without its two ends is none",
+          of(loose).get("state") == "let go" and loose not in [x["id"] for x in read()] and across not in str(read(every=True))
+          and (unmerged, of(on_pull).get("state")) == ("waits", "stands") and of(forged) == {}, (of(loose), unmerged, of(on_pull)))
+    page = SV.App(space).page_leans({})
+    told = LN.text({n: space.report(n) for n in space.roots}, LN.leans({n: space.report(n) for n in space.roots}, noon))
+    file(mine, base)
+    fresh = SV.App(space).page_leans({})
+    done(mine, "the upper floor")
+    r.attest("bob", space.report("w")["lineages"][mine]["leaf"])
+    check("LE8 the page and the text say what one leans on, what they do and what they do if it falls, escaped; a closed work leaves them",
+          "I take it out" in page and "якщо впаде: I take it out" in told and "the lower floor, third" in page and "&lt;b&gt;it&lt;/b&gt;" in fresh
+          and "<b>it</b>" not in fresh and read() == [] and {x["state"] for x in read(every=True)} == {"over", "let go"}, (page[-900:], told, read()))
+    file(duty("hers", "carol"), v3, "carol")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = CLI.main(["leans", "--root", str(r.root), "--all", "--by", "alice", "--json"])
+    check("LE9 the command answers over the stores named, and by one actor", code == 0 and {x["by"] for x in json.loads(out.getvalue())["leans"]} == {"alice"}, out.getvalue()[:600])
+
+    hers = duty("a second floor", "carol")
+    file(hers, theirs, "carol", others=["far"])
+    file(hers, v3, "carol")
+    cfg = _stores(("far", far), ("w", r))
+    clock = mock.patch.object(api.time, "time", lambda: noon + 61)
+    with clock:
+        whole = ok(api.call(cfg, "across", {"query": "leans"}))
+        again = ok(api.call(cfg, "across", {"query": "leans"}))
+        his = ok(api.call(cfg, "across", {"query": "leans", "actor": "alice"}))
+        one = ok(api.call(cfg, "across", {"query": "leans", "max_bytes": len(json.dumps(whole)) - 40}))
+        rest = ok(api.call(cfg, "across", {"query": "leans", "offset": one["next"]}))
+        bad = ["ok" in api.call(cfg, "across", dict({"query": "leans"}, **x)) for x in ({"target": v3}, {"actor": 1}, {"offset": -1}, {"max_bytes": True}, {"max_bytes": 9})]
+    with mock.patch.object(api.time, "time", lambda: noon + 3601):
+        later = ok(api.call(cfg, "across", {"query": "leans"}))
+    got = [(x["state"], x["in"], x["on"], x["statement"]) for x in whole["leans"]]
+    check("LE10 an agent reads the leans of every workspace in one call, with the words of the work and of its ground, in pages that lose none, "
+          "and what it does not take is refused",
+          got == [("waits", "far", "elsewhere", "a second floor")] + [("stands", "w", "the lower floor, third", x) for x in ("hers", "a second floor")] and whole["next"] is None
+          and one["next"] == 2 and one["leans"] + rest["leans"] == whole["leans"] and his["leans"] == [] and bad == [False] * 5, (got, one["next"], bad))
+    check("LE11 the same lens over the same root gives the same rows: the hour they were read by is in the lens",
+          again == whole and later["root"] == whole["root"] and later["lens"] != whole["lens"], (whole["query"], later["query"]))
+
+    upper, lower = duty("a roof"), duty("walls", "carol")
+    mcp = cfg_of(r, "alice", operations=["context", "read", "graph", "prepare", "commit"])
+    p = api.call(mcp, "prepare", {"workspace": "w", "kind": "attest", "target": lower, "refs": [upper],
+                                  "body": {"verdict": "lean", "work": upper, "do": "I roof it", "if_it_falls": "I wait"}})
+    filed = api.call(mcp, "commit", {"workspace": "w", "record": ok(p).get("record")})
+    new = [x for x in ok(api.call(mcp, "across", {"query": "leans"})).get("leans", []) if x["work"] == upper]
+    check("LE12 a lean filed as the MCP instructions say, by prepare and commit, is read as one",
+          [(x["state"], x["by"], x["on"], x["do"]) for x in new] == [("waits", "alice", "walls", "I roof it")], (p, filed, new))
+
+
+def odd_body_cases():
+    """An attest's and a challenge's body is its author's: whatever JSON stands where a reader looks for a word, the readers
+    go on (found on 2026-12-23 by filing random values: one such record of anyone, in the commons too, left the desk's
+    pages and `rely --action` with an exception)."""
+    from warrant import envelope as EV
+    from warrant_agent import lean as LN
+    from warrant_agent import serve as SV
+    odd, fell = (None, 7, True, [], [[]], {}, {"x": 1}), []
+    for n, far in enumerate((False, True)):
+        r, me = Repo(), Repo()
+        space = SV.Space({"me": str(me.root), "w": str(r.root)})
+        app = SV.App(space, mine="me")
+        own = me.entity("alice", "obligation@1", {"state": "open", "statement": "mine", "serves": []})
+        v = r.entity("alice", "obligation@1", {"state": "done", "statement": "work", "serves": [], "evidence": []})
+        r.attest("bob", v)
+        on = own if far else v
+        for x in odd:
+            r.put("bob", "attest", {"target": on, "verdict": x}, refs=[on])
+            r.put("bob", "challenge", {"target": on, "statement": x}, refs=[on])
+            r.put("bob", "attest", {"target": on, "verdict": "lean", "work": v, "do": "d", "if_it_falls": "f", "let_go": x}, refs=[on])
+        rep = space.report("w")
+        for name, read in {**{p: lambda p=p: getattr(app, "page_" + p)({}) for p in ("changes", "feed", "wait", "leans", "questions", "fragile")},
+                           "all leans": lambda: app.page_leans({"all": "1"}), "overlay": lambda: app.page_overlay({"store": "w"}),
+                           "lineage": lambda: app.page_lineage("me", own) if far else app.page_lineage("w", v),
+                           "scene": lambda: app.page_scene("w", v), "consents": lambda: EV.consents(rep, v, rep["_recs"])}.items():
+            try:
+                read()
+            except Exception as e:                      # each page is its own case: one that fell must not hide the others
+                fell.append((n, name, f"{type(e).__name__}: {e}"[:90]))
+    check("OB1 a page, a queue and a policy read a store in which any JSON value stands where a verdict, a statement or a reason was "
+          "expected, filed there or in another store read beside it", not fell, fell)
+    mixed = LN.leans({"w": rep}, 0, every=True)["leans"]
+    check("OB2 what is no word is no verdict a reader knows: such an attest is no consent, and a lean let go without a reason in words is none",
+          not EV.consents(space.report("w"), v, dict(rep["_recs"], odd=dict(rep["_recs"][v], kind="attest", actor="bob", body={"target": v, "verdict": ["accept"]})))
+          and len(mixed) == 1, len(mixed))
+
+
+def question_cases():
+    """Questions to a person with their stakes (warrant_agent/questions.py, WAR-10)."""
+    from warrant_agent import questions as QU
+    from warrant_agent import serve as SV
+    r, me = Repo(), Repo()
+    space = SV.Space({"w": str(r.root), "me": str(me.root)})
+    duty = lambda s, **kw: r.entity("alice", "obligation@1", {"state": "open", "statement": s, "serves": [], **kw})  # noqa: E731
+    a, b, both = duty("work A"), duty("work B"), duty("work both ways")
+    on_a = duty("work on A", evidence=[a])
+    closed = r.entity("alice", "obligation@1", {"state": "done", "statement": "over", "serves": []}, lineage=duty("over"))
+    r.attest("bob", closed)
+    silence = {"act": "I go on with A", "from": "2027-02-01T00:00:00Z", "undo": "revert it"}
+    before, after = QU.instant(silence["from"]) - 1, QU.instant(silence["from"])
+
+    def put(answers, silence=silence, by="alice", to="bob", text="which?", **kw):
+        return r.entity(by, "obligation@1", {"state": "open", "statement": text, "serves": [],
+                                             "opened": {"by": by, "for": to, "answers": answers, "silence": silence}}, **kw)
+
+    def ans(word, act, *moves, **kw):
+        return {"answer": word, "act": act, "moves": list(moves), **kw}
+
+    def read(now=before, **kw):
+        return QU.queue({n: space.report(n) for n in space.roots}, now, **kw)
+    small = put([ans("yes", "do B", b, both), ans("no", "drop B", both)], text="<b>small</b>?")
+    big = put([ans("A", "do A", a, both, closed, undo="stop it"), ans("B", "do B", b, both)], text="big?")
+    elsewhere = put([ans("A", "x", a), ans("B", "y")], to="carol")
+    q = read(person="bob")
+    row = q["waiting"][0] if q["waiting"] else {}
+    check("QU1 the queue holds the open questions for the person, the one whose answers part the most work first: work whose "
+          "fate the answer decides, with what rests on it, also when every answer moves it by an act of its own; not work already done",
+          [x["version"] for x in q["waiting"]] == [big, small] and [x["parts"] for x in q["waiting"]] == [4, 2]
+          and row["answers"][0]["moves"] == sorted([a, both, on_a]) and elsewhere not in str(q), q)
+    check("QU2 silence is dated: before its day the act is to come, from its instant on it is in force",
+          [x["silent"] for x in q["waiting"]] == [False, False] and all(x["silent"] for x in read(after, person="bob")["waiting"]), q)
+    pair = [ans("yes", "one", a), ans("no", "two", b)]
+    bad = {"SAME_ACT": put([ans("yes", "Do  it", a), ans("no", "do it", a)]),
+           "NO_ANSWERS": put([ans("yes", "do it", a)]), "TWICE": put([ans("yes", "one", a), ans("Yes ", "two", b)]),
+           "UNKNOWN_MOVES": put([ans("yes", "one", "0" * 64), ans("no", "two", b)]),
+           "NO_SILENCE": put(pair, {"act": "go on", "from": "2027-02-30T00:00:00Z", "undo": "u"}),
+           "SILENCE_FOR_GOOD": put(pair, {"act": "delete it", "from": silence["from"], "undo": " "})}
+    q = read(person="bob")
+    check("QU3 a question with no stakes to show is not shown and goes back to its author with the reason: one act for every "
+          "answer, no answers, one twice, unknown work, no date of silence, a silence that cannot be undone",
+          {x["why"]: x["version"] for x in q["returned"]} == bad and len(q["waiting"]) == 2
+          and {x["version"] for x in read(author="alice")["returned"]} == set(bad.values()), q["returned"])
+    named = put([ans("yes", "do it", a, both), ans("no", "do it", b, both)], text="same words, other work")
+    check("QU4 the same words that move other work are two acts: the question is shown; what both move by that one act is not parted",
+          [x["parts"] for x in read(person="bob")["waiting"] if x["version"] == named] == [3], named)
+
+    app = SV.App(space, "bob", KEYS["bob"], mine="me")
+    form = {"token": app.token, "store": "w", "target": big, "answer": "A", "words": "  так, але <i>обережно</i>\n"}
+    refused = [app.answer(dict(form, token="x"))[0], app.answer(dict(form, answer="C"))[0], app.answer(dict(form, answer="", words=" "))[0],
+               app.answer(dict(form, target=a))[0], SV.App(space).answer(form)[0]]
+    held = len(space.report("w")["_recs"])
+    page = app.page_questions({})
+    code = app.answer(form)
+    his = [(i, x) for i, x in space.report("me")["_recs"].items() if x["body"].get("verdict") == "answer"]
+    q = read(person="bob")
+    check("QU5 he answers from the page: an attest of his in his own store, his words kept byte for byte, only with the run's token "
+          "and an offered answer or words; the question leaves the queue and is the asker's to act on",
+          refused == [403, 400, 400, 400, 403] and code == (303, "/questions") and len(his) == 1
+          and his[0][1]["body"] == {"target": big, "verdict": "answer", "answer": "A", "words": form["words"]}
+          and len(space.report("w")["_recs"]) == held and big not in [x["version"] for x in q["waiting"]]
+          and [(x["version"], x["said"][0]["words"]) for x in q["answered"]] == [(big, form["words"])], (refused, code, q["answered"]))
+    check("QU6 the page shows each act, its undo or that none was named, and the silence; text is escaped; no form without his key",
+          all(s in page for s in ("do A", "stop it", "автор не сказав", "I go on with A", "revert it", "&lt;b&gt;small", 'action="/answer"'))
+          and "<b>small" not in page and 'action="/answer"' not in SV.App(space, reader="bob").page_questions({})
+          and "&lt;i&gt;обережно" in app.page_questions({}), page[:0])
+
+    def heard(version, now=before, **kw):
+        rows = read(now)
+        row = next(x for x in rows["waiting"] + rows["answered"] if x["version"] == version)
+        rec = QU.hearing(row, "alice", **kw)
+        return r.put("alice", "attest", rec["body"], refs=rec["refs"])
+    h1 = heard(big, reading="A, slowly", answer="A", said=his[0][0][:12])
+    h2 = heard(small, reading="he agrees", words="ну ок", where="chat 2026-12-22")
+    q = read(person="bob")
+    told = {x["version"]: x for x in q["answered"]}
+    check("QU7 what an agent makes of his words is the agent's own record: on his record, or on the question with him quoted "
+          "and where; either way his words stand apart from the reading",
+          set(told) == {big, small} and told[big]["heard"][0]["reading"] == "A, slowly" and told[big]["said"][0]["words"] == form["words"]
+          and told[small]["heard"][0]["words"] == "ну ок" and told[small]["said"] == [], q["answered"])
+    r.put("eve", "challenge", {"target": h2, "statement": "not his words"}, refs=[h2])
+    others = small in [x["version"] for x in read(person="bob")["answered"]]
+    no = [app.dispute({"token": app.token, "store": "w", "target": h2, "words": " "})[0],
+          app.dispute({"token": app.token, "store": "w", "target": big, "words": "x"})[0]]
+    yes = [app.dispute({"token": app.token, "store": "w", "target": t, "words": "я казав не це"})[0] for t in (h1, h2)]
+    q = read(person="bob")
+    check("QU8 he disputes a reading and his words stand: the question he answered himself stays answered, one answered only by a "
+          "quotation he disputes is asked again; another's challenge does not do it",
+          others and no == [400, 400] and yes == [303, 303] and [x["version"] for x in q["answered"]] == [big]
+          and q["answered"][0]["heard"][0]["disputed"][0]["words"] == "я казав не це" and q["answered"][0]["said"][0]["words"] == form["words"]
+          and small in [x["version"] for x in q["waiting"]], (others, no, yes, [x["version"] for x in q["answered"]]))
+    bare = r.put("alice", "attest", {"target": named, "verdict": "heard", "question": named, "reading": "he agrees"}, refs=[named])
+    r.put("bob", "attest", {"target": named, "verdict": "react", "agree": 5}, refs=[named])
+    r.put("eve", "attest", {"target": named, "verdict": "answer", "answer": "yes"}, refs=[named])
+    check("QU9 nothing else answers for him: a reading that quotes nothing, a reaction of numbers alone, another's answer",
+          named in [x["version"] for x in read(person="bob")["waiting"]], bare)
+    theirs = Repo()
+    theirs.trust["keys"]["bob"] = [KEYS["eve"].public]
+    theirs.write_config()
+    theirs.store.append(R.record("attest", "bob", theirs.t, {"target": named, "verdict": "answer", "answer": "yes"}, refs=[named]),
+                        KEYS["eve"], theirs.trust)
+    space.roots["theirs"] = str(theirs.root)
+    check("QU10 a record under his name in a store that binds the name to another key is not his answer",
+          [space.report("theirs")["_basis"][i] for i, x in space.report("theirs")["_recs"].items() if x["actor"] == "bob"] == ["SIGNED"] and named in [x["version"] for x in read(person="bob")["waiting"]], None)
+
+    def filed(doc, *args):
+        p = r.home / "q.json"
+        p.write_text(json.dumps(doc))
+        out, er = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(er):
+            code = CLI.main(["ask", str(p), "--root", str(r.root), "--actor", "alice", "--key", str(r.seed("alice")), *args])
+        return code, out.getvalue() + er.getvalue()
+    doc = {"question": "from a file?", "for": "bob", "answers": [ans("yes", "one", a[:12]), ans("no", "two")], "silence": silence}
+    n = len(space.report("w")["_recs"])
+    got = [filed(doc, "--check"), filed(dict(doc, silence=dict(silence, undo=""))), filed(dict(doc, **{"for": "alice"}))]
+    same = len(space.report("w")["_recs"]) == n
+    code, out = filed(doc)
+    new = json.loads(out)["filed"][0] if code == 0 else None
+    rec = space.report("w")["_recs"].get(new, {"body": {}})
+    code2, out2 = filed(dict(doc, question="reworded?", revises=new or "0" * 64))
+    shown = [x["question"] for x in read(person="bob")["waiting"]]
+    check("QU11 `ask` refuses before it signs what could not be put, files an obligation with the full ids of what it moves, and "
+          "a new version replaces the question in the queue",
+          [x[0] for x in got] == [0, 2, 2] and "SILENCE_FOR_GOOD" in got[1][1] and same and rec["body"]["opened"]["answers"][0]["moves"] == [a]
+          and a in rec["refs"] and code2 == 0 and "reworded?" in shown and "from a file?" not in shown, (got, code, out, code2, out2))
+    text = QU.text(read(after, person="bob"))
+    check("QU12 the queue reads as text for a chat: acts, silence in force, what was returned", all(
+        s in text for s in ("**yes** → one", "уже з 2027-02-01T00:00:00Z", "SAME_ACT", "Відповіли, ще не зроблено", "**заперечено**")), text)
 
 
 def lens_cases():
@@ -3697,6 +4234,7 @@ if __name__ == "__main__":
         refusal_cases,
         admission_cases,
         reading_cases,
+        shared_view_cases,
         many_hands_cases,
         init_cases,
         memory_cases,
@@ -3712,6 +4250,9 @@ if __name__ == "__main__":
         receiver_cases,
         bench_cases,
         serve_cases,
+        question_cases,
+        odd_body_cases,
+        lean_cases,
         lens_cases,
         changes_cases,
         reader_mark_race_cases,

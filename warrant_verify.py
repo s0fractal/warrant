@@ -30,17 +30,17 @@ import types
 
 # Built by tools/build_verify.py from the files below, each byte for byte; edit those and build again.
 DIGESTS = {
-    "warrant/jcs.py": "8f0391a1e270302a75d3399fef257f3e808e176e904c1338277a5bde7a3f44fb",
+    "warrant/jcs.py": "2f0d8abc6a9f9e4282adda3907fe0966b36c1d6e13ea4bcaa0ac58dabf0cb6d6",
     "warrant/shapes.py": "290685204b8457314661d2055ab973115a4c1356f6e03ed8b5cae2ad6f0a4761",
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
-    "warrant/merkle.py": "2864fb67dfb255ce59df7805b99d0e8f7ea85bf5833a366606d1bcf72eb90fa3",
+    "warrant/merkle.py": "ba2bfea9d29e6494b9a973a66bb529011f6c42c57cc2d2ed8011d7d4fca2e3f6",
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
-    "warrant/pins.py": "e00bc6f5510baabd6227c32d7df4445f188433f9ffa37862826027d7c0fa48c3",
-    "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
-    "warrant/graph.py": "48d74ec43094284a51da09cd4c90406eafef5c494eda062e379142b6259439b2",
-    "warrant/store.py": "f220495f7a174b6d2a5ac93e849bb83dd1bb0340e16945c29ef027ddf6e15275",
+    "warrant/pins.py": "cf88a25d40ee5ff920680e1911e0fe665d8b927451ff394f646e322f4b8235e4",
+    "warrant/records.py": "c54ba7a6710c949b3765e74b4aac900e2e51483a851383b621178370dc90ac6d",
+    "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
+    "warrant/store.py": "b6e59ee7e1b1c2cdecdfc2efd98ad0b38b352c783f16c7558a62e4a499bbb706",
     "warrant/engine.py": "47a674e51382efa377540081866483069a07f30a8b41b8f27ffc34da155ed5c6",
-    "warrant/verify.py": "edc907399bbff95688d5771adb3e86ba7d050989c5bd2f2d215a92f4d40d0a45",
+    "warrant/verify.py": "323bd881e3503a49a241b0ccadd92c1a34c6ce72f319d72112a09af531d2e801",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -178,17 +178,49 @@ def loads(raw):
     """Parse bytes that MUST be the canonical encoding of what they parse to."""
     if not isinstance(raw, (bytes, bytearray)):
         raise NotCanonical("bytes expected")
-    raw = bytes(raw)
-    if raw.count(b"[") + raw.count(b"{") > MAX_DEPTH * 4 and _depth(raw) > MAX_DEPTH:
-        raise NotCanonical("nested too deep")
-    try:
-        text = raw.decode("utf-8")
-        value = json.loads(text, object_pairs_hook=_pairs, parse_constant=_constant, parse_float=_float)
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as e:
-        raise NotCanonical(f"not JSON: {type(e).__name__}") from None
-    if canon(value) != raw:
-        raise NotCanonical("bytes are not canonical")
+    value, why = decoded(bytes(raw))
+    if why is not None:
+        raise why
     return value
+
+
+def decoded(raw, end=b""):
+    """(value, why the bytes are not the canonical encoding of it, or None) of one line of JSON, decoded once. The value
+    is the one `json.loads` gives, None when it gives none: a reader that refuses a line and still needs its place or
+    its author (warrant/store.py) has both from this one decoding. `end`: the line's end, white space the value is read with
+    (it tells UTF-16 apart) and the canonical bytes are not."""
+    why = []
+
+    def told(strict, plain):
+        def hook(x):
+            try:
+                return strict(x)
+            except NotCanonical as e:
+                why.append(e)
+                return plain(x)
+        return hook
+    if raw.count(b"[") + raw.count(b"{") > MAX_DEPTH * 4 and _depth(raw) > MAX_DEPTH:
+        why.append(NotCanonical("nested too deep"))
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError:
+        why.append(NotCanonical("not JSON: UnicodeDecodeError"))
+    if json.detect_encoding(raw + end) != "utf-8":                # json.loads reads UTF-16, UTF-32 and a byte order mark too
+        why.append(NotCanonical("not JSON: JSONDecodeError"))
+    try:
+        value = json.loads(raw + end, object_pairs_hook=told(_pairs, dict), parse_constant=told(_constant, float),
+                           parse_float=told(_float, float))
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as e:
+        return None, (why or [NotCanonical(f"not JSON: {type(e).__name__}")])[0]
+    except ValueError as e:                                 # an integer past CPython's digit limit
+        return None, (why or [e])[0]
+    if not why:
+        try:
+            if canon(value) != raw:
+                why.append(NotCanonical("bytes are not canonical"))
+        except (ValueError, RecursionError) as e:
+            why.append(e)
+    return value, why[0] if why else None
 
 
 def parse(raw):
@@ -424,9 +456,9 @@ A snapshot's `digest` hashes every line in one pass: it lets nobody prove anythi
 replace it for that purpose (the digest stays, as the snapshot's identity):
 
     records   the sorted record ids of the store's lines: a record's inclusion, or its absence;
-    index     the reverse index, sorted by target: each id an `attest` or a `challenge` targets, with the sorted
-              [kind, id] of every one targeting it. Its leaf for X says everything filed against X in this store;
-              its absence says nothing is.
+    index     the reverse index, sorted by target: each id an `attest` or a `challenge` targets, or that a later version
+              names as the one before it, with the sorted [kind, id] of every one (`version` for a later version). Its
+              leaf for X says everything filed on X in this store; its absence says nothing is.
 
 Hashing is RFC 9162's (§2.1): a leaf is SHA-256(0x00 || data), an inner node SHA-256(0x01 || left || right), the tree
 over n leaves split at the largest power of two below n; the empty tree's root is SHA-256 of nothing. A records leaf's
@@ -448,9 +480,10 @@ import hashlib
 from . import jcs as C
 from . import shapes as S
 
-FORMAT = "merkle/1"
+FORMAT = "merkle/2"          # /1 had no `version` in the index: a later version left out was not seen
 EMPTY = hashlib.sha256(b"").hexdigest()
 SAID = ("attest", "challenge")
+VERSION = "version"
 
 
 def _h(b):
@@ -530,13 +563,16 @@ def records_leaves(snap):
 
 
 def index_entries(snap):
-    """[(target, [[kind, id], ...])] sorted by target: every attest and challenge of the snapshot by what it targets."""
+    """[(target, [[kind, id], ...])] sorted by target: every attest and challenge of the snapshot by what it
+    targets, and every later version by the version it names before it."""
     out = {}
     for i, envs in snap.lines.items():
         r = envs[0]["record"]
         t = (r.get("body") or {}).get("target") if isinstance(r.get("body"), dict) else None
         if r.get("kind") in SAID and S.hex64(t):
             out.setdefault(t, []).append([r["kind"], i])
+        elif r.get("kind") == "entity" and S.hex64(r.get("lineage")):
+            out.setdefault(r["lineage"], []).append([VERSION, i])
     return [(t, sorted(v)) for t, v in sorted(out.items())]
 
 
@@ -571,7 +607,7 @@ def prove_record(snap, rid):
 
 
 def prove_said(snap, target):
-    """What the reverse index holds against `target`: its leaf (every attest and challenge targeting it), or that it
+    """What the reverse index holds against `target`: its leaf (every attest, challenge and later version), or that it
     holds none."""
     entries = index_entries(snap)
     return dict(_keyed([t for t, _ in entries], [index_leaf(t, v) for t, v in entries], target, [v for _, v in entries]),
@@ -607,7 +643,7 @@ def check(proof, root_hex=None, size=None):
                 return True, True
             said = proof["in"].get("said")
             if not (isinstance(said, list) and hashlib.sha256(C.canon(said)).digest() == data[32:]
-                    and all(isinstance(x, list) and len(x) == 2 and x[0] in SAID and S.hex64(x[1]) for x in said)):
+                    and all(isinstance(x, list) and len(x) == 2 and x[0] in (*SAID, VERSION) and S.hex64(x[1]) for x in said)):
                 return False, None
             return True, said
         b, a = proof["before"], proof["after"]
@@ -886,6 +922,11 @@ from . import shapes as S
 FRESH = ("UNCHANGED", "MOVED")
 
 
+# how a claims checker's acceptance named its `files` (docs/V3.md §15): the import closure of each file that ran, or the
+# files a declared runner ran alone with. An acceptance under any other word may leave out a file its witness read
+RULES = ("imports/1", "alone/1")
+
+
 def git(root, *a, raw=False):
     # NOSONAR S8705: every option is a caller's literal; a commit or object id read from a record is checked as a full
     # hex id before it reaches Git (shapes.hex_of), and a path read from one follows "--" under --literal-pathspecs
@@ -1039,6 +1080,13 @@ class Invalid(ValueError):
 def need(ok, why):
     if not ok:
         raise Invalid(why)
+
+
+def word(v):
+    """A member of a body that readers look up by, as a word. An attest's and a challenge's body is its author's: any JSON
+    value may stand where a word is expected, and one such record must not stop a reader. A string is itself; another
+    value is its canonical text, so it is no word a reader knows."""
+    return v if isinstance(v, str) or v is None else C.canon(v).decode()
 
 
 def is_list(v, item, sorted_=False):
@@ -1656,13 +1704,13 @@ def identity(rep, snap):
         return {"identity": None, "why": f"{len(roots)} {RULES} lineages: the store names its rules by none" if roots
                 else f"no {RULES} genesis: the store is named only by where it is read"}
     root = roots[0]
-    if not any(_self_signed(root, env) for env in snap.lines.get(root, [])):
+    if not any(_self_signed(root, env, snap.reading.verifies) for env in snap.lines.get(root, [])):
         return {"identity": None, "why": f"the {RULES} genesis {root[:12]} is signed by no key its body binds to its "
                                          f"author: a copy re-signed elsewhere names no store"}
     return {"identity": root, "by": RULES}
 
 
-def _self_signed(i, env):
+def _self_signed(i, env, verifies=None):
     """Whether envelope `env` of record `i` is signed by a key the record's own body binds to its actor (a rules body's
     trust.keys)."""
     rec, sig = env.get("record") or {}, env.get("sig")
@@ -1671,12 +1719,12 @@ def _self_signed(i, env):
     keys = keys.get(rec.get("actor")) if isinstance(keys, dict) else None
     if not isinstance(sig, dict) or not isinstance(keys, list):
         return False
-    return any(isinstance(k, str) and _verifies(i, sig, k) for k in keys)
+    return any(isinstance(k, str) and _verifies(i, sig, k, verifies) for k in keys)
 
 
-def _verifies(i, sig, public):
+def _verifies(i, sig, public, verifies):
     try:
-        return R.verifies(i, sig, public)
+        return (verifies or R.verifies)(i, sig, public)
     except (ValueError, TypeError, KeyError):
         return False
 
@@ -1901,6 +1949,7 @@ SOURCES["store"] = r'''"""The store (docs/V3.md §8): `records.jsonl`, one canon
 Read in any order with duplicates (union merge); written in canonical order (distinct lines by id)."""
 import contextlib
 import fcntl
+import copy
 import hashlib
 import json
 import os
@@ -1910,6 +1959,7 @@ from pathlib import Path
 from warrant import jcs as C
 from warrant import shapes as S
 
+from . import keys as K
 from . import records as R
 
 LIMITS = {"records": 200_000, "bytes": 256 << 20, "refs": 4096, "depth": 4096, "requires": 128}
@@ -1957,16 +2007,23 @@ class Reading:
     """What one call has read so far, shared by the snapshots it takes one after another (a store before a write, the
     candidate with the new record, the store after it): each distinct line parsed once, each signature checked once.
     Both are functions of the bytes alone, never of a trust, a profile or a file: a line that changed is another line.
+    `stores`: the stores read at a Git commit, by (repository, commit), which names their bytes, or why one was refused
+    (warrant/sources.py). `views`: the assessments, by the snapshot's digest and the rules it was assessed under.
     It lives as long as the snapshots that hold it, and no call hands one to the next."""
 
     def __init__(self):
-        self.lines, self.signatures = {}, {}
+        self.lines, self.signatures, self.stores, self.views = {}, {}, {}, {}
 
     def line(self, raw):
         """(envelope, sort key, None) of a raw line, or (None, sort key, why no reader takes it for a record)."""
         if raw not in self.lines:
             self.lines[raw] = _parse(raw)
-        return self.lines[raw]
+        return self.lines[raw][:3]
+
+    def actor(self, raw):
+        """The actor a raw line names, one no reader takes for a record too: None when it names none."""
+        self.line(raw)
+        return self.lines[raw][3]
 
     def key(self, raw):
         return self.line(raw)[1]
@@ -1974,23 +2031,54 @@ class Reading:
     def verifies(self, i, sig, public):
         asked = (i, sig["key"], sig["ed25519"], public)
         if asked not in self.signatures:
-            self.signatures[asked] = R.verifies(i, sig, public)
+            # a line labelled with another key fails by its label, before the signature is computed a second time
+            self.signatures[asked] = S.hex64(public) and sig["key"] == K.key_id(public) and R.verifies(i, sig, public)
         return self.signatures[asked]
+
+    def view(self, snap, trust, profile):
+        """The assessment of `snap` under these rules (engine.View): the one this call made before when it assessed the
+        same bytes under the same rules, whoever asks, and under the writers' lock too. Which records are the store's own
+        and which a source's (`own`) decides nothing in an assessment: a view of the same bytes read otherwise shares it
+        and names the snapshot it was asked for."""
+        from . import engine as E
+        asked = snap.digest, snap.canonical, C.canon([trust, profile])
+        if asked not in self.views:
+            self.views[asked] = E.View(snap, trust, profile)
+        view = self.views[asked]
+        if view.snap.own != snap.own:
+            view = copy.copy(view)
+            view.snap = snap
+        return view
 
 
 def _parse(raw):
+    """(envelope, sort key, why it is no record, the actor it names), all from one decoding of the line."""
+    text = raw.rstrip(b"\n")
+    env, why = C.decoded(text, raw[len(text):])
+    if len(raw) > R.LINE_MAX:
+        why = f"line longer than {R.LINE_MAX} bytes"
+    if why is None:
+        try:
+            R.need(isinstance(env, dict) and set(env) == {"record", "sig"}, "a line is {record, sig}")
+            R.check(env["record"])
+            sig = env["sig"]
+            R.need(sig is None or (isinstance(sig, dict) and set(sig) == {"key", "ed25519"} and S.hex64(sig["key"])
+                                   and S.hex128(sig["ed25519"])), "sig is null or {key, ed25519}")
+            return env, (R.rid(env["record"]), raw), None, env["record"]["actor"]
+        except UNREADABLE as e:
+            why = e
+    rec = env.get("record") if isinstance(env, dict) else None
+    named = rec.get("actor") if isinstance(rec, dict) else None
+    return None, _place(env, raw), f"line: {why}", named    # a rejected line sorts by what its record would be
+
+
+def actor_of(raw):
+    """The actor a raw line names when it is JSON but not canonical, or None: which of a source's lines are whose
+    (warrant/sources.py) does not wait for them to be records."""
     try:
-        if len(raw) > R.LINE_MAX:
-            raise R.Invalid(f"line longer than {R.LINE_MAX} bytes")
-        env = C.loads(raw.rstrip(b"\n"))
-        R.need(isinstance(env, dict) and set(env) == {"record", "sig"}, "a line is {record, sig}")
-        R.check(env["record"])
-        sig = env["sig"]
-        R.need(sig is None or (isinstance(sig, dict) and set(sig) == {"key", "ed25519"} and S.hex64(sig["key"])
-                               and S.hex128(sig["ed25519"])), "sig is null or {key, ed25519}")
-    except UNREADABLE as e:
-        return None, _line_id(raw), f"line: {e}"            # a rejected line sorts by what its record would be
-    return env, (R.rid(env["record"]), raw), None
+        return C.parse(raw)["record"]["actor"]
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
 class Snapshot:
@@ -2040,11 +2128,34 @@ class Snapshot:
 def _line_id(raw):
     """The sort key of a line: its record's id, or "" for a line that holds no record object (it is rejected)."""
     try:
-        doc = json.loads(raw)
+        return _place(json.loads(raw), raw)
+    except UNREADABLE:
+        return "", raw
+
+
+def _place(doc, raw):
+    """_line_id of a line already decoded as `doc`."""
+    try:
         rec = doc.get("record") if isinstance(doc, dict) else None
         return (R.rid(rec), raw) if isinstance(rec, dict) else ("", raw)
     except UNREADABLE:
         return "", raw
+
+
+def replace_file(path, data, beside, prefix):
+    """Put `data` at `path` whole and durably: written in the directory `beside` (on the same file system) under a name
+    nobody has, then renamed. A write that fails leaves neither."""
+    fd, tmp = tempfile.mkstemp(prefix=prefix, dir=beside)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
 
 
 class Store:
@@ -2062,10 +2173,7 @@ class Store:
         self.blobs.mkdir(parents=True, exist_ok=True)
         p = confined(self.blobs / h, self.blobs)
         if not os.path.exists(p):
-            fd, tmp = tempfile.mkstemp(prefix=".blob.", dir=self.blobs)     # named apart from the content
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-            os.replace(tmp, p)
+            replace_file(p, data, self.root, ".blob.")      # half a blob is never in blobs/, where readers take every file
         return h
 
     def snapshot(self, known=None):
@@ -2142,12 +2250,7 @@ class Store:
     def write_lines(self, lines, key=_line_id):
         """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably."""
         out = b"".join(sorted(set(lines), key=key))
-        fd, tmp = tempfile.mkstemp(prefix=".records.", dir=self.root)
-        with os.fdopen(fd, "wb") as f:
-            f.write(out)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, self.file)
+        replace_file(self.file, out, self.root, ".records.")
 '''
 
 SOURCES["engine"] = r'''"""Assessment (docs/V3.md §§3-7, 10): one pure pass over a snapshot under the receiver's trust and
@@ -2748,7 +2851,8 @@ The answer is one line of canonical JSON on standard output, and the exit status
 With --witness FILE (a `witness/1`: snapshot@1 lines of one witness and warrant.merkle proofs, warrant.snapshot
 prove), the answer has `absence`: against the reverse index root R of the snapshot it uses, signed by an actor this
 receiver's trust binds and its profile names `witness`, every attest and challenge that store held against an id of the
-asked roots' frame (graph.frame) is in the package, or what is missing. `completeness` stays UNATTESTED: `absence`
+asked roots' frame (graph.frame), and every later version in the roots' lineages and those they require, is in the
+package, or what is missing. `completeness` stays UNATTESTED: `absence`
 says what was not in that root, never that it is nowhere. A package that leaves out what the witnessed store holds is
 not relied on. With --extends HELD (a snapshot id the receiver accepted before), the snapshot used must descend from
 it in the witness's lineage: an older one, or one on another branch, is a rollback, refused.
@@ -2789,7 +2893,7 @@ PACKAGE = "package/3"
 PUBLIC_ANCHOR, ANCHOR, ANCHOR_BUNDLE = "public-anchor@1", "anchor@1", "anchor/1"
 # warrant.claims' own words (it reads the repository, so this verifier does not import it; tests/verify_test VP3 holds
 # them equal): the claims checker's actor, the claim schema and the closure its files are compared under
-CHECKER, CLAIM, CLOSURE = "claims-checker", "claim@1", "imports/1"
+CHECKER, CLAIM = "claims-checker", "claim@1"
 ANSWER = "verify/3"
 MAX_BYTES = 64 << 20
 MEMBERS = {"warrant", "roots", "lines", "blobs"}
@@ -3116,9 +3220,9 @@ def _witness_lines(doc):
 
 def absence(doc, snap, rep, roots, trust, profile, extends=None):
     """The `absence` of an answer (module docstring): {holds, in, records, snapshot, witnessed_by, commit, frame,
-    missing, unproved, equivocation, why}."""
+    missing, later, uncounted, unproved, equivocation, why}."""
     out = {"holds": False, "in": None, "records": None, "snapshot": None, "witnessed_by": None, "commit": None,
-           "frame": 0, "missing": [], "uncounted": [], "unproved": [], "equivocation": [], "why": None}
+           "frame": 0, "missing": [], "later": [], "uncounted": [], "unproved": [], "equivocation": [], "why": None}
     try:
         lines = _witness_lines(doc)
     except Refusal as e:
@@ -3136,6 +3240,8 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
         return dict(out, why=f"{actor!r} holds no `{WITNESS_ROLE}` role in this receiver's profile")
     if not (isinstance(b, dict) and S.hex64(b.get("records")) and S.hex64(b.get("index"))):
         return dict(out, why="the snapshot names no records and index roots")
+    if b.get("format") != M.FORMAT:
+        return dict(out, why=f"the snapshot's trees are {str(b.get('format'))[:20]!r}, and this reads {M.FORMAT}")
     out.update(**{"in": b["index"], "records": b["records"], "snapshot": doc["use"], "witnessed_by": actor,
                   "commit": b.get("commit")})
     mine = {i: ln["record"] for i, ln in lines.items() if ln["record"]["actor"] == actor
@@ -3157,6 +3263,20 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     root_of = {v: L for L, lin in rep["lineages"].items() for v in lin["versions"]}
     ids = G.frame(rep, sorted({root_of.get(i, i) for i in roots}))
     ids = sorted(set(ids) | {i for i in roots if i in snap.lines})
+    # What the frame leads to and the package does not hold. A version's own earlier version is of the same store, and a
+    # root is what was asked: either one left out takes what stands against it out of the frame unseen, so it is missing.
+    # Another record a member names may lie in another store: it is read when the witness proves it, and else it is the
+    # answer's completeness that names it.
+    admitted = {n[0] for n in rep["graph"]["nodes"]}
+    inside, back = set(ids), {a: b for a, rel, b in rep["graph"]["edges"] if rel == "lineage"}
+    for i in ids:                                 # a broken lineage is no lineage of the report: its versions are walked here
+        while i in back and back[i] in admitted and back[i] not in inside:
+            i = back[i]
+            inside.add(i)
+    led = {(rel, b) for a, rel, b in rep["graph"]["edges"] if a in inside and rel in G.WALK and b not in admitted}
+    out["missing"] = sorted({b for rel, b in led if rel == "lineage"} | {i for i in roots if i not in admitted})
+    proofs = doc["said"].get("proofs")
+    ids = sorted(inside | set(out["missing"]) | {b for _, b in led if isinstance(proofs, dict) and b in proofs})
     out["frame"] = len(ids)
     size = (b.get("size") or {}).get("index")
     # In the package is what its assessment admitted, not a line with that id: a line whose signature does not verify is
@@ -3167,10 +3287,21 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     # admit, is missing: its signature was not delivered, and a line signed again under another key is no less missing.
     # A line of an actor it binds no key to is uncounted: present, and a signature this receiver cannot check (a line
     # names its key by id, not the key).
-    admitted = {n[0] for n in rep["graph"]["nodes"]}
     def own_key(x):
         envs = snap.lines.get(x, [])
         return bool(envs) and envs[0]["record"]["actor"] not in trust.get("keys", {}) and not R.named_key(envs[0]["record"])
+    # A later version left out changes the verdict in the roots' own lineages and in those they require closed, there and
+    # further: it is missing. In a lineage the frame only names, it changes none here: it is said (`later`).
+    needs, decides = {}, set()
+    for a, rel, x in rep["graph"]["edges"]:
+        if rel == "requires":
+            needs.setdefault(root_of.get(a, a), set()).add(root_of.get(x, x))
+    todo = [root_of.get(i, i) for i in roots]
+    while todo:
+        L = todo.pop()
+        if L not in decides:
+            decides.add(L)
+            todo += needs.get(L, ())
     for i in ids:
         # read at the witness's root and size, as signed: RFC 9162 binds the size through the root, not through a
         # leaf's path, and the neighbours of an absence are adjacent only in a tree of that size
@@ -3179,13 +3310,16 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
         if not holds:
             out["unproved"].append(i)
             continue
-        out["missing"] += [x for _, x in said if x not in admitted and not own_key(x)]
-        out["uncounted"] += [x for _, x in said if x not in admitted and own_key(x)]
-    out["missing"], out["uncounted"] = sorted(set(out["missing"])), sorted(set(out["uncounted"]))
+        for kind, x in said:
+            if x not in admitted:
+                only_named = kind == M.VERSION and root_of.get(i, i) not in decides
+                out["uncounted" if own_key(x) else "later" if only_named else "missing"].append(x)
+    for k in ("missing", "later", "uncounted"):
+        out[k] = sorted(set(out[k]))
     out["holds"] = not out["unproved"] and not out["missing"]
     if not out["holds"]:
-        out["why"] = (f"{len(out['missing'])} record(s) the witnessed store holds against the frame are not in the "
-                      f"package" if out["missing"] else f"{len(out['unproved'])} id(s) of the frame have no proof against {b['index'][:12]}")
+        out["why"] = (f"{len(out['missing'])} record(s) of the frame, or that the witnessed store holds against it, are not in "
+                      f"the package" if out["missing"] else f"{len(out['unproved'])} id(s) of the frame have no proof against {b['index'][:12]}")
     return out
 
 
@@ -3275,7 +3409,7 @@ def _pins(view, v, accepted, checkout):
             continue
         pinning.add(a["actor"])
         commit = b.get("commit") if S.hex_of(b.get("commit"), 40) or S.hex_of(b.get("commit"), 64) else None
-        if checker and (files is None or b.get("closure") != CLOSURE):
+        if checker and (files is None or b.get("closure") not in P.RULES):
             # the claims checker's acceptance signed before it named files, or naming only its test and mutated files:
             # pinned all the same (warrant.drift.pinned), nothing to compare (Codex a9aa65e7)
             word, listed = ("UNKNOWN" if read else "NOT_CHECKED"), []
@@ -3407,9 +3541,12 @@ def _sentences(ans):
     if ab and ab["holds"]:
         yes.append(f"absence: every attest and challenge the store witnessed by {ab['witnessed_by']} at index root "
                    f"{ab['in'][:12]} (snapshot {ab['snapshot'][:12]}) holds against the {_n(ab['frame'], 'record')} of the "
-                   "roots' frame is in the package; a statement about that root, not about every store")
+                   "roots' frame, and every later version of the roots and of what they require, is in the package; a statement about that root, not about every store")
     elif ab:
         no.append(f"absence: not shown: {ab['why']}")
+    if ab and ab["later"]:
+        no.append(f"absence: {_n(len(ab['later']), 'later version')} of records the frame only names, in the witnessed store "
+                  "and not in the package: what those records say now may differ from what you read here")
     if ab and ab["uncounted"]:
         no.append(f"absence: {_n(len(ab['uncounted']), 'record')} the witness saw against the frame "
                   f"{'is' if len(ab['uncounted']) == 1 else 'are'} in the package, of an actor your trust binds no key "

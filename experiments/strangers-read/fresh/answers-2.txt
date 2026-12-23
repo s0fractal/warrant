@@ -1,0 +1,212 @@
+[
+ {
+  "question": "b5f84aedba0233b2175150b473aabda01f78ab1b695298b83a2be00eb83d96e2",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return int(quorum < minimal or new_roles > 0 or dropped_roles > 0 or match_differs > 0 or requires_missing > 0)\n```"
+ },
+ {
+  "question": "6c15ba53d6b02703d973d13e24597e4f602b6fc1c9a41b87b8a0dd45242f8078",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if quorum == minimal:\n        if minimal == 0:\n            return 0\n        if new_roles > 0 or dropped_roles > 0 or match_differs > 0 or requires_missing > 0:\n            return 1\n    return 0\n```"
+ },
+ {
+  "question": "232846d4b709a857b8343d3b0c22af589e21af4d8cb23198d316587faf2f64e7",
+  "model": "gpt-oss:20b",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    return (same_genesis and fork and sealed_both) * 0 + \\\n           (same_genesis and fork and not sealed_both) * 4 + \\\n           (not (same_genesis and fork)) * 1\n```"
+ },
+ {
+  "question": "b5f84aedba0233b2175150b473aabda01f78ab1b695298b83a2be00eb83d96e2",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return (quorum < minimal) + (new_roles > 0) + (dropped_roles > 0) + (match_differs > 0) + (requires_missing > 0)\n```"
+ },
+ {
+  "question": "6c15ba53d6b02703d973d13e24597e4f602b6fc1c9a41b87b8a0dd45242f8078",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if new_roles > 0:\n        return 1\n    if dropped_roles > 0:\n        return 0\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "232846d4b709a857b8343d3b0c22af589e21af4d8cb23198d316587faf2f64e7",
+  "model": "mistral-small3.2:24b",
+  "text": "```\ndef status(same_genesis, fork, sealed_both):\n    if fork and sealed_both:\n        return 0\n    elif fork and not sealed_both:\n        return 4\n    else:\n        return 1\n```"
+ },
+ {
+  "question": "b5f84aedba0233b2175150b473aabda01f78ab1b695298b83a2be00eb83d96e2",
+  "model": "phi4:14b",
+  "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return (quorum < minimal) + (new_roles > 0) + (dropped_roles > 0) + (match_differs > 0) + (requires_missing > 0)\n```"
+ },
+ {
+  "question": "6c15ba53d6b02703d973d13e24597e4f602b6fc1c9a41b87b8a0dd45242f8078",
+  "model": "phi4:14b",
+  "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if quorum == minimal:\n        if new_roles > 0 or dropped_roles > 0 or match_differs > 0 or requires_missing > 0:\n            return 1\n    if minimal == 0:\n        return 0\n    if dropped_roles > 0:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "232846d4b709a857b8343d3b0c22af589e21af4d8cb23198d316587faf2f64e7",
+  "model": "phi4:14b",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis == 1 and fork == 1 and sealed_both >= 1:\n        return 0\n    if same_genesis == 1 and fork == 1 and sealed_both == 0:\n        return 4\n    if same_genesis == 1 and fork == 0:\n        return 1\n    return 1\n```"
+ },
+ {
+  "question": "b5f84aedba0233b2175150b473aabda01f78ab1b695298b83a2be00eb83d96e2",
+  "model": "llama3.1:8b",
+  "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return (quorum < minimal) + (new_roles > 0) + (dropped_roles > 0) + (match_differs > 0) + (requires_missing > 0)\n```"
+ },
+ {
+  "question": "6c15ba53d6b02703d973d13e24597e4f602b6fc1c9a41b87b8a0dd45242f8078",
+  "model": "llama3.1:8b",
+  "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return (quorum < minimal) + (new_roles > 0) + (dropped_roles > 0) + (match_differs > 0) + (requires_missing > 0)\n```"
+ },
+ {
+  "question": "232846d4b709a857b8343d3b0c22af589e21af4d8cb23198d316587faf2f64e7",
+  "model": "llama3.1:8b",
+  "text": "```\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis and fork and sealed_both:\n        return 0\n    elif same_genesis and fork and not sealed_both:\n        return 4\n    else:\n        return 1\n```"
+ },
+ {
+  "question": "b5f84aedba0233b2175150b473aabda01f78ab1b695298b83a2be00eb83d96e2",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return 1 if (quorum < minimal or new_roles > 0 or dropped_roles > 0 or match_differs > 0 or requires_missing > 0) else 0\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "6c15ba53d6b02703d973d13e24597e4f602b6fc1c9a41b87b8a0dd45242f8078",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    # A version with a weaker guard than the schema's minimal guard is INVALID\n    # This means either:\n    # 1. The quorum is smaller (less than or equal to the minimal quorum)\n    # 2. There are new roles not in the minimal guard\n    # 3. There are dropped roles from the minimal guard\n    # 4. The `match` member differs\n    # 5. The `requires` member is missing\n\n    # Check if the quorum is weaker (smaller or equal to the minimal quorum)\n    if quorum <= minimal:\n        return 1\n\n    # Check if there are new roles not in the minimal guard\n    if new_roles > 0:\n        return 1\n\n    # Check if there are dropped roles from the minimal guard\n    if dropped_roles > 0:\n        return 1\n\n    # Check if the `match` member differs\n    if match_differs > 0:\n        return 1\n\n    # Check if the `requires` member is missing\n    if requires_missing > 0:\n        return 1\n\n    # If none of the above conditions are met, the version is VALID\n    return 0\n```\n\n```\n```"
+ },
+ {
+  "question": "232846d4b709a857b8343d3b0c22af589e21af4d8cb23198d316587faf2f64e7",
+  "model": "granite3.3:8b",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis == 1 and fork == 1 and sealed_both == 1:\n        return 0\n    elif same_genesis == 1 and fork == 1 and sealed_both == 0:\n        return 4\n    else:\n        return 1\n```\n```\n```\n```\n```"
+ },
+ {
+  "question": "b5f84aedba0233b2175150b473aabda01f78ab1b695298b83a2be00eb83d96e2",
+  "model": "olmo2:13b",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if new_roles > 0:\n        return 1\n    if dropped_roles > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```\n```"
+ },
+ {
+  "question": "6c15ba53d6b02703d973d13e24597e4f602b6fc1c9a41b87b8a0dd45242f8078",
+  "model": "olmo2:13b",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if new_roles > 0 or dropped_roles > 0 or match_differs > 0 or requires_missing > 0:\n        return 1\n    return 0\n```\n```"
+ },
+ {
+  "question": "232846d4b709a857b8343d3b0c22af589e21af4d8cb23198d316587faf2f64e7",
+  "model": "olmo2:13b",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis == 1 and fork == 1 and sealed_both == 1:\n        return 0\n    elif same_genesis == 1 and fork == 1 and sealed_both == 0:\n        return 4\n    elif same_genesis == 1:\n        return 1\n    else:\n        return 1\n```\n```\n```"
+ },
+ {
+  "question": "b5f84aedba0233b2175150b473aabda01f78ab1b695298b83a2be00eb83d96e2",
+  "model": "gemma4:26b-a4b-it-q4_K_M",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    is_smaller_quorum = (quorum < minimal)\n    is_outside_role = (new_roles > 0)\n    is_missing_role = (dropped_roles > 0)\n    is_match_error = (match_differs > 0)\n    is_requires_error = (requires_missing > 0)\n    \n    is_invalid = (is_smaller_quorum + is_outside_role + is_missing_role + is_match_error + is_requires_error)\n    \n    return (is_invalid > 0)\n```"
+ },
+ {
+  "question": "6c15ba53d6b02703d973d13e24597e4f602b6fc1c9a41b87b8a0dd45242f8078",
+  "model": "gemma4:26b-a4b-it-q4_K_M",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    is_smaller_quorum = (minimal - quorum) * (1 - (minimal == 0))\n    is_new_role = new_roles\n    is_match_diff = match_differs\n    is_requires_missing = requires_missing\n    is_dropped_role = dropped_roles\n    \n    total_weakness = is_smaller_quorum + is_new_role + is_match_diff + is_requires_missing + is_dropped_role\n    \n    return (total_weakness > 0) * 1 + (total_weakness == 0) * 0\n```"
+ },
+ {
+  "question": "232846d4b709a857b8343d3b0c22af589e21af4d8cb23198d316587faf2f64e7",
+  "model": "gemma4:26b-a4b-it-q4_K_M",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    return (1 - fork) + (fork * (1 - (sealed_both > 0))) * 4\n```"
+ },
+ {
+  "question": "b5f84aedba0233b2175150b473aabda01f78ab1b695298b83a2be00eb83d96e2",
+  "model": "qwen3-vl:8b",
+  "text": ""
+ },
+ {
+  "question": "6c15ba53d6b02703d973d13e24597e4f602b6fc1c9a41b87b8a0dd45242f8078",
+  "model": "qwen3-vl:8b",
+  "text": ""
+ },
+ {
+  "question": "232846d4b709a857b8343d3b0c22af589e21af4d8cb23198d316587faf2f64e7",
+  "model": "qwen3-vl:8b",
+  "text": "```\ndef status(same_genesis, fork, sealed_both):\n    if fork == 0:\n        return 1\n    if sealed_both > 0:\n        return 0\n    return 4\n```"
+ },
+ {
+  "question": "b5f84aedba0233b2175150b473aabda01f78ab1b695298b83a2be00eb83d96e2",
+  "model": "qwen3.6:35b-coding",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return int(quorum < minimal or new_roles > 0 or dropped_roles > 0 or match_differs > 0 or requires_missing > 0)\n```"
+ },
+ {
+  "question": "6c15ba53d6b02703d973d13e24597e4f602b6fc1c9a41b87b8a0dd45242f8078",
+  "model": "qwen3.6:35b-coding",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if minimal == 0:\n        if dropped_roles > 0 or match_differs > 0 or requires_missing > 0:\n            return 1\n        return 0\n    if dropped_roles > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "232846d4b709a857b8343d3b0c22af589e21af4d8cb23198d316587faf2f64e7",
+  "model": "qwen3.6:35b-coding",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis == 0:\n        return 1\n    if fork == 0:\n        return 1\n    if sealed_both > 0:\n        return 0\n    return 4\n```"
+ },
+ {
+  "question": "b5f84aedba0233b2175150b473aabda01f78ab1b695298b83a2be00eb83d96e2",
+  "model": "gemma4:31b-mlx",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if dropped_roles > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "6c15ba53d6b02703d973d13e24597e4f602b6fc1c9a41b87b8a0dd45242f8078",
+  "model": "gemma4:31b-mlx",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if minimal == 0:\n        return (quorum < 0) * 1\n    \n    is_weaker = 0\n    if quorum < minimal:\n        is_weaker = 1\n    if new_roles > 0:\n        is_weaker = 1\n    if dropped_roles > 0:\n        is_weaker = 1\n    if match_differs > 0:\n        is_weaker = 1\n    if requires_missing > 0:\n        is_weaker = 1\n        \n    return is_weaker\n```"
+ },
+ {
+  "question": "232846d4b709a857b8343d3b0c22af589e21af4d8cb23198d316587faf2f64e7",
+  "model": "gemma4:31b-mlx",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis == 0:\n        return 1\n    if fork == 0:\n        return 1\n    if sealed_both >= 1:\n        return 0\n    return 4\n```"
+ },
+ {
+  "question": "b5f84aedba0233b2175150b473aabda01f78ab1b695298b83a2be00eb83d96e2",
+  "model": "qwen3.8:27b-mlx",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return 1 if (quorum < minimal or new_roles > 0 or dropped_roles > 0 or match_differs > 0 or requires_missing > 0) else 0\n```"
+ },
+ {
+  "question": "6c15ba53d6b02703d973d13e24597e4f602b6fc1c9a41b87b8a0dd45242f8078",
+  "model": "qwen3.8:27b-mlx",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    # A version is INVALID if its guard is weaker than the schema's minimal guard.\n    # Weaker conditions:\n    # 1. Smaller quorum (quorum < minimal)\n    # 2. A role the minimal guard does not name (new_roles > 0)\n    # 3. A `match` member missing or different (match_differs > 0)\n    # 4. A `requires` missing (requires_missing > 0)\n    #\n    # Not weaker:\n    # - Larger quorum or more members (quorum >= minimal is fine for quorum part)\n    # - Leaving out some of the minimal guard's roles (dropped_roles > 0) is NOT weaker\n    #   because fewer actors may meet it, making it harder to satisfy.\n    #\n    # Special case: minimal quorum 0 needs no actor, so roles are not compared.\n    # This means if minimal == 0, new_roles and dropped_roles don't matter for weakness.\n    # But match_differs and requires_missing still matter? The rule says \"A minimal guard\n    # of quorum 0 needs no actor, so the roles are not compared with it.\"\n    # This implies that when minimal == 0, we don't check new_roles or dropped_roles.\n    # But what about match_differs and requires_missing? The rule says \"roles are not compared\",\n    # but match and requires are separate. However, if minimal quorum is 0, the minimal guard\n    # has no roles, so new_roles would be roles not in minimal (which is empty), so any role\n    # is \"new\". But the rule says roles are not compared, so we should ignore new_roles and\n    # dropped_roles when minimal == 0.\n    #\n    # Let's re-read: \"A minimal guard of quorum 0 needs no actor, so the roles are not compared with it.\"\n    # This suggests that when minimal == 0, we skip the role comparison (new_roles and dropped_roles).\n    # But match_differs and requires_missing are not roles, so they might still apply.\n    # However, if minimal quorum is 0, the minimal guard is trivially satisfied by anyone,\n    # so a version guard with match_differs or requires_missing might still be weaker?\n    # Actually, the rule says \"weaker than its schema's minimal guard\". If minimal is 0,\n    # the minimal guard is the weakest possible. So any guard is >= minimal in strength?\n    # But the rule specifically says \"roles are not compared\", implying that other aspects\n    # might still be compared. However, the examples don't cover this.\n    #\n    # Let's stick to the explicit conditions:\n    # INVALID if:\n    # - quorum < minimal\n    # - new_roles > 0 (but only if minimal > 0, per the special case)\n    # - match_differs > 0\n    # - requires_missing > 0\n    #\n    # dropped_roles > 0 does NOT make it weaker.\n    #\n    # For minimal == 0: \"roles are not compared\", so we ignore new_roles and dropped_roles.\n    # But do we still check match_differs and requires_missing? The rule says \"roles are not compared\",\n    # not \"nothing is compared\". So match_differs and requires_missing might still cause INVALID.\n    # However, if minimal quorum is 0, the minimal guard has no roles, so match and requires\n    # might also be empty. But the parameters match_differs and requires_missing are given,\n    # so we should check them regardless? The rule doesn't say to skip them.\n    #\n    # Let's assume that when minimal == 0, we only skip the role-related checks (new_roles, dropped_roles),\n    # but still check quorum, match_differs, and requires_missing.\n    #\n    # But wait: if minimal == 0, quorum < minimal means quorum < 0, which is impossible for quorum.\n    # So quorum < minimal is false when minimal == 0 (since quorum >= 0).\n    #\n    # So for minimal == 0:\n    # - quorum < minimal is false\n    # - new_roles > 0 is ignored (roles not compared)\n    # - dropped_roles > 0 is ignored (and also not weaker anyway)\n    # - match_differs > 0: should this make it INVALID? The rule says \"roles are not compared\",\n    #   but match and requires"
+ },
+ {
+  "question": "232846d4b709a857b8343d3b0c22af589e21af4d8cb23198d316587faf2f64e7",
+  "model": "qwen3.8:27b-mlx",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    if not same_genesis:\n        return 1\n    if not fork:\n        return 1\n    if sealed_both >= 1:\n        return 0\n    return 4\n```"
+ },
+ {
+  "question": "b5f84aedba0233b2175150b473aabda01f78ab1b695298b83a2be00eb83d96e2",
+  "model": "gemma3:27b",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal or new_roles > 0 or dropped_roles > 0 or match_differs > 0 or requires_missing > 0:\n        return 1\n    else:\n        return 0\n```"
+ },
+ {
+  "question": "6c15ba53d6b02703d973d13e24597e4f602b6fc1c9a41b87b8a0dd45242f8078",
+  "model": "gemma3:27b",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if minimal == 0:\n        return 0\n    if quorum < minimal:\n        return 1\n    if new_roles > 0:\n        return 1\n    if dropped_roles > 0:\n        return 0\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "232846d4b709a857b8343d3b0c22af589e21af4d8cb23198d316587faf2f64e7",
+  "model": "gemma3:27b",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis == 1 and fork == 1 and sealed_both >= 1:\n        return 0\n    elif same_genesis == 1 and fork == 1 and sealed_both == 0:\n        return 4\n    elif same_genesis == 1 and fork == 0:\n        return 1\n    else:\n        return 1\n```"
+ },
+ {
+  "question": "b5f84aedba0233b2175150b473aabda01f78ab1b695298b83a2be00eb83d96e2",
+  "model": "deepseek-coder-v2:16b",
+  "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if new_roles > 0:\n        return 1\n    if dropped_roles > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "6c15ba53d6b02703d973d13e24597e4f602b6fc1c9a41b87b8a0dd45242f8078",
+  "model": "deepseek-coder-v2:16b",
+  "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if quorum > minimal:\n        return 0\n    if new_roles > 0 or dropped_roles > 0 or match_differs > 0 or requires_missing > 0:\n        return 1\n    return 0\n```"
+ },
+ {
+  "question": "232846d4b709a857b8343d3b0c22af589e21af4d8cb23198d316587faf2f64e7",
+  "model": "deepseek-coder-v2:16b",
+  "text": "```\ndef status(same_genesis, fork, sealed_both):\n    if same_genesis and fork and sealed_both > 0:\n        return 0\n    elif same_genesis and fork and sealed_both == 0:\n        return 4\n    else:\n        return 1\n```"
+ },
+ {
+  "question": "b5f84aedba0233b2175150b473aabda01f78ab1b695298b83a2be00eb83d96e2",
+  "model": "qwen3-coder:30b",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return (quorum < minimal or \n            new_roles > 0 or \n            dropped_roles > 0 or \n            match_differs > 0 or \n            requires_missing > 0)\n```"
+ },
+ {
+  "question": "6c15ba53d6b02703d973d13e24597e4f602b6fc1c9a41b87b8a0dd45242f8078",
+  "model": "qwen3-coder:30b",
+  "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return (quorum < minimal) or (new_roles > 0) or (match_differs > 0) or (requires_missing > 0)\n```\n```"
+ },
+ {
+  "question": "232846d4b709a857b8343d3b0c22af589e21af4d8cb23198d316587faf2f64e7",
+  "model": "qwen3-coder:30b",
+  "text": "```python\ndef status(same_genesis, fork, sealed_both):\n    return 1 if not fork else (0 if sealed_both else 4)\n```\n```"
+ }
+]

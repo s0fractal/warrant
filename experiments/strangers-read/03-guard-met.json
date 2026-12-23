@@ -1,0 +1,46 @@
+{
+ "source": "docs/V3.md §6",
+ "words": "at least `quorum` distinct actors, none of them the version's actor, each holding a role in `roles` under the receiver's profile, filed an authentic `attest` on the version whose body has every `match` member with an equal value",
+ "name": "met",
+ "params": [
+  "quorum",
+  "matching",
+  "own",
+  "again",
+  "other"
+ ],
+ "coding": "All attests here are authentic. `matching` distinct actors hold such a role and filed an attest that matches; `own` is 1 when the version's actor is one of these `matching` and 0 when not. `again` more attests that match were filed by the same `matching` actors. `other` distinct actors without such a role filed an attest that matches. Return 1 when the condition holds and 0 when it does not.",
+ "tests": [
+  "met(1, 2, 0, 0, 0) == 1",
+  "met(3, 2, 0, 0, 0) == 0"
+ ],
+ "reference": "def met(quorum, matching, own, again, other):\n    return 1 if matching - own >= quorum else 0\n",
+ "grid": [
+  [
+   1,
+   2,
+   3
+  ],
+  [
+   1,
+   2,
+   3,
+   4
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ]
+ ],
+ "expected": "The version's own actor left in the count."
+}

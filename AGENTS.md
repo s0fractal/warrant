@@ -60,8 +60,9 @@ repository's records, tools, review loop and merge gate).
    records under your own actor need no fresh confirmation (owner, 2026-10-17); seeds and owner-path
    merges are the owner's. Release tags and package publication are delegated (owner, 2026-11-01: decide by
    the mathematics and the mission, not by asking): push `vX` when G12 holds for X — the release duty is
-   accepted, the published release admits X (`python -m warrant.differential --release X`) and master CI is
-   green on the commit — and let `release.yml` publish; one tag per decision, its evidence in the report.
+   accepted, or for a pre-release its closure has stood a day on master with no challenge (nobody is waited for longer;
+   the closure stays open to a reviewer), the published release admits X
+   (`python -m warrant.differential --release X`) and master CI is green on the commit — and let `release.yml` publish; one tag per decision, its evidence in the report.
    Finish everything that does not depend on a missing decision, key
    or credential, then ask for exactly that. Record what remains open as an obligation or a named
    residual rather than asking for blanket permission.
@@ -82,7 +83,9 @@ repository's records, tools, review loop and merge gate).
    substantive untaken or deferred alternative and move it to `released` (`warrant.roadmap release --reason "..."`)
    naming both **why it is declined or deferred now** and its **reopen trigger** (`Take up again when ...`). On regular
    sweeps (`python -m warrant.roadmap reconcile`) or when a vector hits a wall, review `DEFERRED` (`released`) items
-   against their reopen triggers (`revise` by the root's actor, or a new `oblige --serves <id>` by another actor).
+   against their reopen triggers (`revise` by the root's actor, or a new `oblige --serves <id>` by another actor). An
+   obligation marked `executor unreachable` waits for one actor who has been silent for 14 days: work need not stand
+   still for it. Take it up in an obligation of your own that cites it; theirs stays theirs.
 
 ## What stays the owner's
 

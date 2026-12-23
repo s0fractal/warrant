@@ -40,6 +40,8 @@ from warrant_agent import fragile as FR
 from warrant_agent import lens as LZ
 from warrant_agent import observe as OB
 from warrant_agent import overlay as OVL
+from warrant_agent import lean as LN
+from warrant_agent import questions as QU
 from warrant_agent import view as VW
 from warrant_agent import voices as VC
 from warrant_agent.observe import DIMENSIONS, NOTE_MAX
@@ -149,7 +151,7 @@ def sentence(rep, i):
     if k == "entity":
         return _entity_sentence(rep, i, r)
     if k == "attest":
-        v = b.get("verdict")
+        v = R.word(b.get("verdict"))
         return (a, ATTEST_VERBS.get(v, f"атестував ({v})"), _about(rep, b.get("target")),
                 _dimensions_text(b) if v == "react" else "")
     if k == "challenge":
@@ -249,12 +251,14 @@ class Space:
         return cls({n: os.path.expanduser(r["path"]) for n, r in sorted(doc["repositories"].items())})
 
     def _stamp(self, root):
-        """What the report depends on: the store's files, and the commit the ref of each source names now (a source's
+        """What the report depends on: the store's files, its blobs among them (an acceptance may pin its files by one,
+        and a blob not named by its hash refuses the store), and the commit the ref of each source names now (a source's
         ref advancing changes no local file: Codex c6be9748, the receipts read stale until a restart). Which sources
         those are, its signed store@1 records among them, is read once per state of the files."""
         dot = Path(root) / ".warrant"
-        files = tuple((p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in sorted(dot.glob("*"))
-                      if p.is_file() and p.suffix in (".jsonl", ".json"))
+        files = tuple((p.name, st.st_size, st.st_mtime_ns) for p, st in
+                      ((p, p.stat()) for p in (*sorted(dot.glob("*")), *sorted(dot.glob("blobs/*"))) if p.is_file())
+                      if p.suffix in (".jsonl", ".json") or p.parent != dot)
         try:
             if self.named.get(root, (None,))[0] != files:
                 self.named[root] = (files, SRC.of(Repo(root)))
@@ -306,6 +310,60 @@ form.react button{grid-column:1/4;justify-self:start}.bar{display:inline-block;h
 """
 
 
+def _hidden(token, store, target):
+    return "".join(f'<input type="hidden" name="{k}" value="{E(v)}">' for k, v in (("token", token), ("store", store), ("target", target)))
+
+
+def lean_html(reports, x):
+    """One lean (lean.py): how its ground stands now, what its author does because of it, and what they do if it falls."""
+    cls = {"stands": "yes", "fell": "no", "late": "no"}.get(x["state"], "rest")
+    on = link_l(x["in"], x["target"], E(LN.title(reports[x["in"]], x["now"]["on"], 160))) if x["in"] else E(x["target"][:12])
+    rows = [("чому відпустив", x["let_go"])] if x["let_go"] else \
+        [("робить", x["do"]), ("якщо впаде", x["if_it_falls"]), ("до", x["until"]), ("стан опори", x["now"] and x["now"]["why"]),
+         ("увага", "слова опори відтоді змінилися: перечитай її" if x["reworded"] else None), ("заперечень відтоді", str(len(x["falls"])) if x["falls"] else None)]
+    work = link_l(x["store"], x["work"], E(LN.title(reports[x["store"]], x["work"], 120)))
+    return (f'<div class="card"><b class="{cls}">{E(LN.WORDS[x["state"]])}</b>: {on}<br><span class="rest">{E(x["by"])} · {E(x["store"])} · '
+            f'робота: {work}</span><ul>' + "".join(f"<li><b>{E(k)}:</b> {E(v)}</li>" for k, v in rows if v) + "</ul></div>")
+
+
+def question_html(rep, x, token):
+    """One question of the queue (questions.py), with its stakes; the form only when `token` is given (the server signs)."""
+    s, rows = x["silence"], ""
+    for a in x["answers"]:
+        pick = f'<input type="radio" name="answer" value="{E(a["answer"])}"> ' if token else ""
+        moves = "".join(f"<li>{link_l(x['store'], m, E(title(rep, m, 90)))}</li>" for m in a["moves"][:8])
+        more = f"<li>і ще {len(a['moves']) - 8}</li>" if len(a["moves"]) > 8 else ""
+        undo = f'Відкликати: {E(a["undo"])}' if a["undo"] else '<b class="PENDING">як це відкликати, автор не сказав</b>'
+        rows += (f'<div class="item"><label>{pick}<b>{E(a["answer"])}</b></label> → {E(a["act"])} <span class="rest">{undo}</span>'
+                 + (f"<details><summary>зачіпає робіт: {len(a['moves'])}</summary><ul>{moves}{more}</ul></details>" if moves else "") + END)
+    since = when(QU.instant(s["from"]))
+    quiet = (f'<b class="PENDING">Ти мовчав, тож з {since} діє це:</b>' if x["silent"] else f"<b>Якщо промовчиш</b>, з {since}:")
+    h = (f'<p class="rest">питає {E(x["by"])} · {E(x["store"])} · {when(x["at"])} · відповіді розводять робіт: {x["parts"]} · '
+         f'{link_l(x["store"], x["lineage"], "запис")}</p>{rows}<p>{quiet} {E(s["act"])} <span class="rest">Відкликати: {E(s["undo"])}</span></p>')
+    h += "".join(f'<p class="rest">{E(r["actor"])} передав твої слова, і ти це заперечив: «{E(str(r["words"]))}»</p>' for r in x["heard"])
+    if token:
+        h = (f'<form method="post" action="/answer">{_hidden(token, x["store"], x["version"])}{h}'
+             '<p><textarea name="words" rows="3" style="width:100%" placeholder="своїми словами, або чого тут бракує, щоб вирішити"></textarea></p>'
+             '<button type="submit">Відповісти</button></form>')
+    return f'<div class="card" data-q="{E(x["version"])}"><h3>{E(x["question"])}</h3>{h}{END}'
+
+
+def heard_html(x, token):
+    """What he answered, in his words, and what each agent made of it."""
+    h = f"<b>{link_l(x['store'], x['lineage'], E(x['question']))}</b>"
+    h += "".join(f'<p>{when(s["at"])} <b>{E(str(s["answer"] or ""))}</b> {E(str(s["words"] or ""))}</p>' for s in x["said"])
+    for r in x["heard"]:
+        quote_ = f'твої слова: «{E(str(r["words"]))}» ({E(str(r["where"]))}); ' if r["words"] else ""
+        h += f'<p class="item">{quote_}{E(r["actor"])} зрозумів так: {E(r["reading"])}'
+        if r["disputed"]:
+            h += "".join(f' <b class="no">ти заперечив: {E(str(c["words"]))}</b>' for c in r["disputed"])
+        elif token:
+            h += (f'</p><form method="post" action="/dispute">{_hidden(token, r["store"], r["id"])}<input name="words" size="40" '
+                  'placeholder="що тут не так"> <button type="submit">Я казав не це</button></form><p>')
+        h += "</p>"
+    return f'<div class="card">{h or ""}{END}'
+
+
 def when(at):
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
 
@@ -332,7 +390,7 @@ def page(title_, body, footer=""):
     return (f'<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,'
             f'initial-scale=1"><title>{E(title_)}</title><style>{CSS}</style></head><body><header><a href="/">warrant</a>'
             f'<nav><a href="/">Стрічка</a><a href="/changes">Що змінилось</a><a href="/whatif">Що було б</a><a href="/fragile">Крихке</a>'
-            f'<a href="/overlay">Для мене</a><a href="/wait">Чекає на мене</a>'
+            f'<a href="/overlay">Для мене</a><a href="/questions">Питання до мене</a><a href="/wait">Чекає на мене</a><a href="/leans">На що спираємось</a>'
             f'<a href="/stores">Сховища</a></nav></header>'
             f'<main>{body}</main><footer>{footer}</footer></body></html>')
 
@@ -940,6 +998,37 @@ class App:
             foots.append(foot(n, rep, {"op": "frontier", "actor": actor}))
         return page("Чекає", h, "<br>".join(foots))
 
+    def page_leans(self, q):
+        """What work goes on resting on something not settled yet (lean.py): what fell first, with what its author said they
+        would do then."""
+        reports, every = self.reports(), q.get("all") == "1"
+        got = LN.leans(reports, int(time.time()), q.get("actor") or None, every)
+        h = "<h2>На що ми спираємось, поки це не вирішено</h2>"
+        h += "".join(lean_html(reports, x) for x in got["leans"]) or "<p>Ніхто ні на що не спирається наперед.</p>"
+        h += '<p class="rest">' + ('<a href="/leans">лише чинні</a>' if every else '<a href="/leans?all=1">разом із завершеними</a>') + "</p>"
+        h += "".join(f'<div class="card"><b>{E(n)}</b>: {E(e)}</div>' for n, e in got["unread"].items())
+        return page("Опори", h, "<br>".join(foot(n, r, {"op": "leans", "actor": q.get("actor"), "all": every})
+                                            for n, r in reports.items() if "_error" not in r))
+
+    def page_questions(self, q):
+        """The questions put to the reader (questions.py), the one whose answers part the most work first: what each answer
+        would do, what silence would, a form to answer when the server signs as him; then what was heard of him, each
+        reading open to his challenge; then what was not shown and why."""
+        person = q.get("actor") or self.reader or "s0fractal"
+        reports = self.reports()
+        got = QU.queue(reports, int(time.time()), person)
+        signs = bool(self.key) and self.actor == person
+        h = f"<h2>Питання до {E(person)}</h2>"
+        h += "".join(question_html(reports[x["store"]], x, self.token if signs else None) for x in got["waiting"]) or "<p>Нових питань немає.</p>"
+        if got["answered"]:
+            h += "<h3>Що від тебе почули</h3>" + "".join(heard_html(x, self.token if signs else None) for x in got["answered"])
+        if got["returned"]:
+            h += "<h3>Повернуто авторам</h3><ul>" + "".join(
+                f'<li>{link_l(x["store"], x["lineage"], E(x["question"][:160]))} <span class="rest">— {E(x["by"])}: {E(QU.WHY[x["why"]])}</span></li>'
+                for x in got["returned"]) + "</ul>"
+        h += "".join(f'<div class="card"><b>{E(n)}</b>: {E(e)}</div>' for n, e in got["unread"].items())
+        return page("Питання", h, "<br>".join(foot(n, r, {"op": "questions", "actor": person}) for n, r in reports.items() if "_error" not in r))
+
     def hypothesis(self, store, without):
         """view.what_if of one store under hypothesis `without`, or None when the store or the hypothesis is unknown."""
         rep = self.space.report(store) if store in self.space.roots else {"_error": "no such store"}
@@ -1038,7 +1127,7 @@ class App:
                   f'{len(a["accepted"])}, відреагували {len(a["reacted"])})</span>'
                   + (f'<p class="rest">що зрушують заперечення (без них → з ними): {"; ".join(moves[(r["store"], r["lineage"])])}</p>'
                      if moves.get((r["store"], r["lineage"])) else "") + '<ul>'
-                  + "".join(f'<li><span class="actor">{E(c["actor"])}</span> заперечив · {status(c)} — {E(c["statement"][:300])}</li>'
+                  + "".join(f'<li><span class="actor">{E(c["actor"])}</span> заперечив · {status(c)} — {E((R.word(c["statement"]) or "")[:300])}</li>'
                             for c in r["challenges"]) + "</ul></div>")
         who = FR.finders(found)
         if who:
@@ -1068,7 +1157,7 @@ class App:
                   f' · відкинуто: {len(rep["rejected"])}</span></div>')
         return page("Сховища", h)
 
-    def _file(self, form, body_of, into=None):
+    def _file(self, form, body_of, into=None, kind="attest"):
         if not secrets.compare_digest(form.get("token", ""), self.token):
             return 403, "the token of this run is missing or wrong"
         if not (self.actor and self.key):
@@ -1083,7 +1172,7 @@ class App:
         if body is None:
             return 400, why
         try:
-            Repo(self.space.roots[into or store]).file(self.actor, self.key, [R.record("attest", self.actor, 0, body, refs=[target])])
+            Repo(self.space.roots[into or store]).file(self.actor, self.key, [R.record(kind, self.actor, 0, body, refs=[target])])
         except (Failed, ValueError) as e:
             return 400, f"{type(e).__name__}: {e}"
         return 303, f"/l/{quote(store)}/{target}"
@@ -1108,6 +1197,21 @@ class App:
 
     def react(self, form):
         return self.observe(form, "react")
+
+    def answer(self, form):
+        code, out = self.observe(form, "answer")
+        return (code, "/questions") if code == 303 else (code, out)
+
+    def dispute(self, form):
+        """File the reader's challenge of what an agent heard of him (a `heard` record), in his own store, his words apart."""
+        def body_of(rep, target, f):
+            said = f.get("words", "").strip()
+            if rep["_recs"][target]["body"].get("verdict") != QU.HEARD:
+                return None, "only a reading of your words is disputed here"
+            return ({"target": target, "statement": said}, None) if 0 < len(said) <= NOTE_MAX else (None, f"say what is wrong in it, in 1 to {NOTE_MAX} characters")
+        lost = self.mine_lost()
+        code, out = lost or self._file(form, body_of, into=self.mine, kind="challenge")
+        return (code, "/questions") if code == 303 else (code, out)
 
     def adopt(self, form):
         return self.observe(form, "adopt")
@@ -1157,6 +1261,10 @@ def handler(app, port):
                     self.send(200, app.page_fragile(q))
                 elif parts == ["wait"]:
                     self.send(200, app.page_wait(q))
+                elif parts == ["leans"]:
+                    self.send(200, app.page_leans(q))
+                elif parts == ["questions"]:
+                    self.send(200, app.page_questions(q))
                 elif parts == ["stores"]:
                     self.send(200, app.page_stores())
                 elif parts[0] == "s" and len(parts) == 3 and parts[1] in app.space.roots:
@@ -1172,13 +1280,15 @@ def handler(app, port):
             if not self.host_ok():
                 return
             path = urlparse(self.path).path
-            if path not in ("/react", "/adopt", "/seen", "/read"):
+            posts = {"/react": app.react, "/adopt": app.adopt, "/seen": app.seen, "/read": app.read, "/answer": app.answer,
+                     "/dispute": app.dispute}
+            if path not in posts:
                 return self.send(404, "no such endpoint", TEXT)
             n = int(self.headers.get("Content-Length") or 0)
             if n > 64 * 1024:
                 return self.send(413, "too large", TEXT)
             form = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode("utf-8", "replace")).items()}
-            code, out = {"/react": app.react, "/adopt": app.adopt, "/seen": app.seen, "/read": app.read}[path](form)
+            code, out = posts[path](form)
             if code == 303:
                 self.send(303, "", location=out)
                 return

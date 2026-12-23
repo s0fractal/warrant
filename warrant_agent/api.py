@@ -58,6 +58,7 @@ from warrant.store import Inadmissible, Refused, Snapshot
 from . import AGENT_API, adapter_id
 from . import gate as GT
 from . import glossary as GL
+from . import lean as LN
 from . import remote as RM_
 from . import whatif as WI
 from . import work as W
@@ -86,7 +87,7 @@ def _assess(ws, snap=None, known=None):
             if ws.repo is not None:
                 snap, read = SRC.with_sources(ws.repo, snap, SRC.config_doc(ws.repo), trust=trust, profile=profile)
                 missed = SRC.unread(read)
-        view = E.View(snap, trust, profile)
+        view = snap.reading.view(snap, trust, profile)
         view.sources_not_read = missed
         return snap, view, trust, profile
     except Refused as e:
@@ -320,8 +321,11 @@ def _reading(ws):
 
 def across(cfg, req):
     budget = min(ws.limits["context_bytes"] for ws in cfg.workspaces.values())
+    readings = [_reading(ws) for _, ws in sorted(cfg.workspaces.items())]
     try:
-        return A.answer([_reading(ws) for _, ws in sorted(cfg.workspaces.items())], req, budget, adapter_id())
+        if isinstance(req, dict) and req.get("query") == "leans":            # an agent's word, so read here and not in the core
+            return LN.answer(readings, req, int(time.time()), budget, adapter_id())
+        return A.answer(readings, req, budget, adapter_id())
     except A.Refusal as e:
         raise AgentError(e.code, str(e)) from None
 
@@ -546,6 +550,11 @@ def _chain_since(snap, new, prev):
     return out
 
 
+def _says(r):
+    """The canonical bytes of a record but for its place in the chain: in Python True == 1, and they are two statements."""
+    return C.canon({k: v for k, v in r.items() if k not in ("prev", "at")})
+
+
 def _not_rechained(snap, r, new):
     """Why `r`, prepared on an earlier head, may not be filed as `new` on the present one, or None: only its place in the
     signer's chain moved, and nothing the signer filed since says it again or takes its place."""
@@ -554,8 +563,9 @@ def _not_rechained(snap, r, new):
     since = _chain_since(snap, new, r["prev"])
     if since is None:
         return "its prev is not in the signer's chain"
+    says = _says(r)
     for i, x in since:
-        if {k: v for k, v in x.items() if k not in ("prev", "at")} == {k: v for k, v in r.items() if k not in ("prev", "at")}:
+        if _says(x) == says:
             return f"it is filed already, as {i}"
         if r["lineage"] is not None and x["lineage"] == r["lineage"]:
             return f"{i} succeeds {r['lineage'][:12]} already, and a second successor would fork it"
@@ -596,7 +606,7 @@ def commit(cfg, req):
         if now.digest == snap.digest and signed == r:      # the very bytes assessed above, sources and all: the same operands, the same answer
             return []
         try:
-            return _refusals(now, E.View(now, trust, profile), trust, profile, recs[0])
+            return _refusals(now, now.reading.view(now, trust, profile), trust, profile, recs[0])
         except (Refused, R.Invalid) as e:
             return [f"the store cannot be assessed: {e}"]
     try:

@@ -24,6 +24,13 @@ def need(ok, why):
         raise Invalid(why)
 
 
+def word(v):
+    """A member of a body that readers look up by, as a word. An attest's and a challenge's body is its author's: any JSON
+    value may stand where a word is expected, and one such record must not stop a reader. A string is itself; another
+    value is its canonical text, so it is no word a reader knows."""
+    return v if isinstance(v, str) or v is None else C.canon(v).decode()
+
+
 def is_list(v, item, sorted_=False):
     return isinstance(v, list) and all(item(x) for x in v) and (not sorted_ or v == sorted(set(v)))
 

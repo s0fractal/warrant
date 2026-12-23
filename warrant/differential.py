@@ -18,6 +18,11 @@ history must still be here: every record line and every blob of the store at n's
 warrant-graph names) is in this checkout's store. Release n+1 may challenge a record of n's history (a challenge, a new
 version: the receiver's reliance answers it), never rewrite it; a missing line or blob is REFUSED, a missing tag UNMADE.
 
+A pre-release (PEP 440) does not wait for a reviewer who is away (G19, G20): its duty's closure, filed and still
+waiting for the word of an acceptor who is not its author and for nothing else, is enough once it has stood on the base branch for SILENCE_HOURS with no challenge by anyone.
+Silence is not acceptance: the closure stays PENDING, a reviewer is still asked for it, and the verdict names it under
+`release.silent`. What it needs is in `silent`. A stable release waits for the acceptance.
+
 Prints the verdict as JSON; exit 0 SAME or DECLARED, 1 REFUSED, 2 when a report could not be made."""
 import argparse
 import json
@@ -26,11 +31,14 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from . import engine as E
 from . import jcs as C
+from . import records as R
 from . import sources
+from .gate import PRERELEASE
 from .store import Refused, Store, dot_of, read_inside
 
 FORMAT = "differential/1"
@@ -62,6 +70,33 @@ found = sorted(lin["effective"] for lin in rep["lineages"].values()
                and lin["reliance"] == "ELIGIBLE" and want in (recs.get(lin["effective"], {}).get("body", {}).get("refs") or []))
 sys.stdout.write(json.dumps({"release": want, "accepted": found}))
 """
+# run by N_PYTHON: the closures of one version's release duty that wait for nothing but a reviewer's word, by n's own
+# assessment, and that no record of the store challenges, counted or not. PENDING alone is not that (Codex
+# 69fca01b36d6): nothing it requires is open, and somebody but its author may accept it and has not spoken of it yet
+WAITING_SCRIPT = """import json, sys
+from warrant import engine as E, records as R
+from warrant.store import Store
+dot, receiver, want = sys.argv[1], json.loads(sys.argv[2]), sys.argv[3]
+rep = E.assess(Store(dot).snapshot(), receiver["trust"], receiver["profile"], None)
+recs = {}
+with open(dot + "/records.jsonl", "rb") as f:
+    for line in f:
+        if line.strip():
+            r = json.loads(line)["record"]
+            recs[R.rid(r)] = r
+against = {r["body"].get("target") for r in recs.values() if r["kind"] == "challenge"}
+spoke = {(r["actor"], r["body"].get("target")) for r in recs.values() if r["kind"] == "attest"}
+def asked(leaf):
+    row = rep["versions"][leaf]
+    could = {a for role in row["roles"] for a in receiver["profile"]["roles"].get(role, []) if (a, leaf) not in spoke} - {recs[leaf]["actor"]}
+    return row["guard"] == "PENDING" and not row["open"] and bool(could)
+found = sorted(lin["leaf"] for lin in rep["lineages"].values()
+               if lin["schema"] in ("obligation@1", "obligation@2") and lin["reliance"] == "ELIGIBLE" and lin["leaf"] in recs
+               and recs[lin["leaf"]]["body"].get("state") == "done" and want in (recs[lin["leaf"]]["body"].get("refs") or [])
+               and lin["leaf"] not in against and asked(lin["leaf"]))
+sys.stdout.write(json.dumps({"release": want, "waiting": found}))
+"""
+SILENCE_HOURS = 24                       # a day: every reviewer's usual limit ends within it
 RELEASE_REF = "warrant-graph=={}"
 # run by N_PYTHON: the version of the warrant-graph it imports, whose tag holds n's history
 VERSION_SCRIPT = """import importlib.metadata, json, sys
@@ -112,6 +147,42 @@ def release_duties(python, root, version, run=subprocess.run):
     if not (isinstance(got, dict) and isinstance(got.get("accepted"), list)):
         raise Unmade(f"{python} printed no release duties")
     return got["accepted"]
+
+
+def silent(python, root, version, now=None, run=subprocess.run):
+    """{closure, since} of a pre-release whose closed duty nobody answered, or the reason it is none (a str).
+
+    `since` is when the commit that brought the closure to the base branch was made: of its first-parent history, so a
+    merge made on GitHub and dated there, never the record's own `at`, which its author writes. The base branch is
+    read as this clone last fetched it: a record there that names the closure and is not in this checkout (a challenge
+    filed after the tagged commit) is an answer this checkout has not assessed, and refuses."""
+    if not PRERELEASE.fullmatch(version):
+        return "a stable release waits for the acceptance"
+    got = published(python, root, WAITING_SCRIPT, RELEASE_REF.format(version), run=run)
+    waiting = got.get("waiting") if isinstance(got, dict) else None
+    if not (isinstance(waiting, list) and all(isinstance(x, str) for x in waiting)):
+        raise Unmade(f"{python} printed no waiting closures")
+    if len(waiting) != 1:
+        return f"{len(waiting)} unchallenged closures of its duty wait for an acceptance, and one is needed"
+    closure, = waiting
+    dot = dot_of(root)
+    base = "refs/remotes/origin/" + json.loads(read_inside(dot / "merge.json", dot))["base"]
+    here = {x for x in (dot / "records.jsonl").read_bytes().split(b"\n") if x.strip()}
+    there = [x for x in git_bytes(root, "show", f"{base}:.warrant/records.jsonl").split(b"\n") if x.strip()]
+    if any(closure.encode() in x and x not in here for x in there):
+        return f"{base} holds a record about its closure {closure[:12]} that this checkout does not"
+    line = [x for x in there if R.rid(json.loads(x)["record"]) == closure]
+    if not line:
+        return f"its closure {closure[:12]} is not on {base}"
+    when = git_bytes(root, "log", base, "--", ".warrant/records.jsonl",
+                     options=("-m", "--first-parent", "--max-count=1", "--format=%ct", "-S" + line[0].decode())).split()
+    if not when:
+        raise Unmade(f"no commit of {base} brings the closure {closure[:12]}")
+    since = int(when[0])
+    left = SILENCE_HOURS * 3600 - ((time.time() if now is None else now) - since)
+    if left > 0:
+        return f"its closure {closure[:12]} has stood unanswered on {base} for less than {SILENCE_HOURS} h ({left / 3600:.1f} h left)"
+    return {"closure": closure, "since": since}
 
 
 def published_version(python, root, run=subprocess.run):
@@ -213,8 +284,12 @@ def admit(python, root, version, out):
                              "history": {"of": tag, **{k: len(v) for k, v in gone.items()}}})
     why = [out["why"]] if out["verdict"] == "REFUSED" else []
     if not out["release"]["accepted"]:
-        why.append(f"no release duty of {version} is closed and accepted, as n assesses the store (an "
-                   f"obligation@1 or @2 closure with the ref {RELEASE_REF.format(version)})")
+        quiet = silent(python, root, version)
+        if isinstance(quiet, dict):
+            out["release"]["silent"] = quiet
+        else:
+            why.append(f"no release duty of {version} is closed and accepted, as n assesses the store (an "
+                       f"obligation@1 or @2 closure with the ref {RELEASE_REF.format(version)}), and {quiet}")
     if gone["records"] or gone["blobs"]:
         why.append(f"the store at {tag} holds {len(gone['records'])} record line(s) and "
                    f"{len(gone['blobs'])} blob(s) this one does not: n's history is challenged, never rewritten")

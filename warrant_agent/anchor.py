@@ -4,7 +4,7 @@
     warrant-agent anchor check   --of ADDRESS [--commit C] [--json] [--root DIR] [--allow-host H ...]
 
 warrant.anchor does the rest (the core reads no network); this reads the store. A GitHub address is read at one commit,
-`--commit` or the one its branch names now (GitHub's commits API), at raw.githubusercontent.com/OWNER/NAME/COMMIT/, so
+`--commit` or the one its branch names now (GitHub's commits API, or its list of refs), at raw.githubusercontent.com/OWNER/NAME/COMMIT/, so
 an anchor by address names the bytes an anchor by clone of that commit would; another HTTPS root has no commit (`""`)
 and takes none. Reading is warrant_agent.remote's: its host rules (no private host unless `--allow-host` names it) and
 its budget. Only the store's own records.jsonl is anchored, never a source it declares."""

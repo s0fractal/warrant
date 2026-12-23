@@ -80,18 +80,46 @@ RAW = re.compile(r"https://raw\.githubusercontent\.com/([A-Za-z0-9_.-]{1,100})/(
 SHA_ONLY, SHA_BYTES = "application/vnd.github.sha", 64        # GitHub answers a commit's id alone, 40 bytes
 
 
+REFS_BYTES = 1 << 20
+
+
 def source_commit(url, ref, get=None):
     """The commit `ref` names now in the repository a raw.githubusercontent.com root serves, by GitHub's commits API,
-    asked for the id alone; None elsewhere or when GitHub names none (the source is then named as not read, never read
-    as empty). `get`: a Remote's own reader, so that the answer counts against its budget (Codex 645433d7)."""
-    m = RAW.match(url)
+    asked for the id alone; when GitHub refuses that, by the list of refs a `git fetch` starts from. None elsewhere or
+    when neither names one (the source is then named as not read, never read as empty). `get`: a Remote's own reader, so
+    that the answer counts against its budget (Codex 645433d7).
+    The API gives a caller without a token 60 answers an hour for each address, and runners share theirs: on 2026-12-22
+    it refused the daily anchor of two stores. The list costs more bytes and has no such count."""
+    m, get = RAW.match(url), get or _get
     if not m:
         return None
     try:
-        sha = (get or _get)(f"https://api.github.com/repos/{m[1]}/{m[2]}/commits/{ref}", SHA_BYTES, SHA_ONLY).decode().strip()
-    except (AgentError, UnicodeDecodeError):
+        sha = get(f"https://api.github.com/repos/{m[1]}/{m[2]}/commits/{ref}", SHA_BYTES, SHA_ONLY).decode().strip()
+    except UnicodeDecodeError:
         return None
+    except AgentError as e:
+        if e.code != "REFUSED":                    # no such commit, or more than was asked for: the list would not help
+            return None
+        try:
+            sha = _advertised(get(f"https://github.com/{m[1]}/{m[2]}.git/info/refs?service=git-upload-pack", REFS_BYTES, None), ref)
+        except AgentError:
+            return None
     return sha if S.hex_of(sha, 40) else None
+
+
+def _advertised(data, ref):
+    """The id a smart HTTP ref advertisement (gitprotocol-http: pkt-lines, the first ref's followed by NUL and what the
+    server can do) gives `ref`: HEAD, a full ref, or a branch by its name. None when it names none or is not one."""
+    names, at, found = {ref.encode(), b"refs/heads/" + ref.encode()}, 0, None
+    while at < len(data):
+        size = data[at:at + 4]
+        if not re.fullmatch(rb"[0-9a-f]{4}", size) or 0 < int(size, 16) < 4 or at + int(size, 16) > len(data):
+            return None
+        line, at = data[at + 4:at + int(size, 16)], at + (int(size, 16) or 4)
+        sha, _, name = line.split(b"\0")[0].rstrip(b"\n").partition(b" ")
+        if name in names and found is None:
+            found = sha.decode("ascii", "replace")
+    return found
 
 
 def source_base(url, commit):

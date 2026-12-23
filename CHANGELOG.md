@@ -6,6 +6,91 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+## 3.0.0a15 — in force, not only accepted
+
+Read first. Upgrade if an agent acts on `rely` or on `warrant envelope --action`: 3.0.0a14 answers `RELY` for a contract its publisher retired
+when its schema closes no state, and the envelope allows an action on an open or a retired record. Upgrade if you read packages with
+`verify --witness`: 3.0.0a14 does not see that a later version, one that withdrew what you rely on, was left out. Upgrade if
+anyone writes to a store while others read it. The engine's rules are unchanged; on this repository's own store it and 3.0.0a14
+agree in everything.
+
+- **One odd record no longer stops the readers.** An attest's body is its author's, and any JSON value may stand in it where a word was expected.
+  An attest whose `verdict` was a list or an object left the pages of `warrant serve` and `rely --action` with an exception, also when
+  it lay in another store read beside this one, such as the commons, where anyone may file. A list as a challenge's statement, or as
+  the reason a lean was let go, did the same to `/fragile` and `/leans`. Such a value is now read as no word a reader knows. Found by filing random values
+  and reading every page, queue and policy after each (3 000 records); in 3.0.0a14 too.
+- **A store can be read while a blob is put in it.** The unfinished blob lay among the blobs, where a reader takes every file: with two
+  processes putting blobs, 73 of 1479 readings were refused or named a file already gone, and a writer killed half way left the store
+  refused for good. It is now written beside `records.jsonl` and synced before it is renamed, as the records are; none of 1500
+  readings fail. A proof upgraded in place (`warrant_agent.public_anchor upgrade --ots`) no longer goes through `FILE.new`, which may be
+  someone's file.
+- **The vectors see what readers of the rules took wrongly.** Another implementation could take a guard with fewer roles for a weaker one, a new role for
+  none, a challenge reproduced by anyone or on another version for a counted one, or another actor's record for a link of a chain, and still
+  agree with all 306 vectors in `impl-js/vectors`. It could also ask an actor to hold every role of a guard, let any author change a schema, or refuse
+  a null where a member may be null. There are 438 vectors now, and each of 49 such mistakes disagrees with one (`tests/misreadings.py`).
+- **`warrant serve` sees a blob that changed.** An open page kept calling a record reliable after the blob that names its accepted files was
+  gone or spoiled, and stale after the blob came back, until a record file changed too. A fresh read was right. Found by comparing the
+  running server with a fresh read over random changes of a store.
+- **`warrant verify --witness` sees a later version that was left out.** A package could hold an accepted version and not the one that
+  withdrew or replaced it, and be relied on: the witnessed index held attests and challenges only. It now holds each version's successors
+  too (`merkle/2`), and one left out of the root's lineage, or of what the root requires, is missing by name. Found by a random walk over
+  packages with records taken out, now a test. No store had filed a snapshot of the older form; one is read as showing no absence.
+- **`rely` does not call a retired record reliable.** Where a schema has several states and closes none, every accepted version read
+  `RELY`, a retired contract as well as one in force. Each now reads `NOT DONE`, with the state named. A publisher whose schema names
+  the states that hold in `closed` is answered as before.
+- **`warrant unread`** lists what the gate merged on one model family's word and no other family has accepted since, by the lines
+  the checkout still holds of it. `warrant roadmap reconcile` says how many there are. An acceptance filed after the merge pays it.
+- **No action rests on an open or a retired record.** `warrant envelope --min-provenance` and `--action`, and the same over MCP,
+  allowed an action on any accepted version, whatever its state; `rely --action` already refused. All refuse now, with the code
+  `NOT_DONE`. The card says it before any gate: `lineage.holds` is true, false, or null where the schema tells no states apart.
+- **`warrant verify --witness` reads real stores.** A witness signed the histories of four repositories day by day. A whole package was
+  refused where its frame held a record a migration carried, or one a source keeps: `warrant snapshot prove` now proves over the frame a
+  reader walks. `absence` held where a package left out an earlier version together with the challenge against it, or the root itself; both
+  are now missing by name (`rely` was false for these already).
+- **Seven rules of docs/V3.md said more plainly; what the engine and the gate do is unchanged.** Eight local models wrote ten core rules
+  as programs (experiments/strangers-read). Reliance falls by a challenge of the effective version, not of any version; the reading most
+  of them had was another. The owner's reaction to a comment of the gate, a sign of presence since 2026-11, is now in the rule too.
+  Six models of other families then read both wordings: three of the seven rules gained, none is shown to by the bar set beforehand for all.
+  What a weaker guard is (section 6) is said in one sentence again, and its claim quotes the whole rule.
+- **Going on before it is settled, said aloud.** `warrant-agent lean` files what your work rests on, what you do because of it, until when, and
+  what you do if it falls; `warrant-agent leans` and the page `/leans` of `warrant serve` show how each ground stands now, what fell first.
+  It accepts nothing and blocks nobody, and the ground may lie in another store (docs/AGENT.md). Over MCP: `warrant_across` query=leans.
+- **A question to a person carries its stakes.** `warrant-agent ask` files a question that says, for each answer, the act that would
+  follow, what it moves and how it is undone, and what happens if the person says nothing and from when. `warrant-agent questions` and
+  the page `/questions` of `warrant serve` show them over every store, the one whose answers part the most work first. A question whose
+  every answer leads to the same act is not shown and goes back to its author, and so is one whose silence cannot be undone. The person's words are kept as written; an agent's reading of them (`warrant-agent heard`) is a record of its own that he can dispute (docs/AGENT.md).
+- **A source named by its identity costs no second assessment.** A store read through a `store@1` that names it by identity was assessed
+  once to see whose it is and once for its records, when both held the same bytes. An assessment is now shared by its bytes and rules
+  alone, whoever asks. About time, not answers.
+- **A store on GitHub is found when GitHub's API refuses.** Reading a store by its address (`rely`, `remote`, `anchor`) asks the API which
+  commit a branch names, and the API gives a caller without a token 60 answers an hour for each address, shared by everyone behind it.
+  When it refuses, the commit is now read from the list of refs a `git fetch` starts from. The browser's reader cannot do this.
+- **Who may still accept a debt is read as the guard reads it.** An acceptor who had noted a closing, or challenged it and was
+  answered, was left out of the 14-day mark, though their acceptance would count.
+
+## 3.0.0a14 — witnesses in any language, and one reading for one write
+
+Read first. Upgrade if your witnesses are not Python: their claims could not be accepted before. If a claim is accepted by a declared
+runner (below), 3.0.0a13 and older readers call it `STALE`: upgrade the readers first. Upgrade too if several sessions sign as one
+actor. The engine's rules are unchanged; on this repository's own store it and 3.0.0a13 agree in everything.
+
+- **Claims whose witnesses are not Python can be accepted.** `.warrant/claims.json` may declare a `runner`: the command that runs one
+  witness file and the patterns of the files such a run reads. The list is not taken on trust: the claims checker runs the witnesses and
+  the mutants in a directory that holds those files only, names them in the acceptance (`"closure": "alone/1"`) and says which file is
+  missing when a witness cannot start. `warrant drift`, `warrant verify` and the browser's reader compare such an acceptance as they
+  compare one named by imports; an older reader calls it `UNKNOWN`, so its claim reads `STALE` there. Tried on s0fractal/myc's 66
+  claims, whose witnesses are Deno tests: all hold. It refuses to run when the directory for temporary files lies
+  in a checkout: a witness looking upward would find there the file the list forgot. Set `TMPDIR` outside every checkout.
+- **A debt that waits for somebody silent says so.** `warrant roadmap view` and `reconcile` mark an obligation whose next act one actor
+  alone may file (close it, answer its challenge, accept it) when that actor has filed nothing in the store for 14 days, and name the
+  act. Nothing is moved: another actor takes the work up in an obligation of its own.
+- **A source is read once in a call.** A source a `store@1` names by its identity was read, and its signatures checked, once to see
+  whose store it is and again for its records, and once more after a write. A line that is no record is decoded once, and a source refused
+  for a blob not named by its hash is read once. With a `store@1` source, the store was assessed before the write and again under the
+  writers' lock: a call now keeps the assessment, also when the source added nothing. This is about time, not answers, and it is what
+  the tests count (tests/agent_test.py RD1 to RD13) in `prepare`, `commit` and `act`, not a promise for every store.
+- **`rechain` tells `true` from `1`.** A record was refused as filed already when one filed since differed from it only where Python
+  finds the values equal; the canonical bytes are compared now.
 - **An author may stand by a challenged version and say why.** An attest {verdict: "stand", answers: the challenge, reason} by the
   version's author is an answer for `roadmap reconcile`, as it was for `inbox`; the roadmap's view shows the reason. The challenge
   and the version's reliance stay as they are for whoever counts it.
@@ -13,9 +98,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   before another session of the same actor filed is signed on the present head, not refused with `CHAIN_MOVED`; the answer names
   its new `prev` and `at`. It is refused still when it names what its signer had seen, was filed already, or would fork its lineage.
 - **An agent's write reads the store's lines once.** `prepare`, `commit` and `act` parsed every record and checked every signature
-  up to seven times for one new record. Each line is now parsed once and each signature checked once per call; the store is still
+  up to seven times for one new record. Each line is now parsed once and its signature checked once per call; the store is still
   read again under the writers' lock, and assessed again there when its bytes moved. One prepare and commit over 3747 records:
-  2.24 s before, 0.9 s now; eight agents at once: 1.2 records a second before, 5.4 now (M4 Pro). Answers and bytes are the same.
+  2.24 s before, 0.9 s now (without the store's sources; with them 1.5 to 1.6 s); eight agents at once: 1.2 records a second before, 5.4 now (M4 Pro). Answers and bytes are the same.
+- **An act's preview assesses the store once, not three times:** 1.8 s before, 0.65 s now on a copy of this repository's store and its sources.
 - `warrant status` and every reader of a source start one git process for its blobs, not one for each: 5.3 s before, 2 s now here.
 - **`warrant review head` files no `joined` attests.** After a merge of the base that forked its writer's chain it filed them with the
   head, and the merge gate refused the pull request for it (`TAIL_RECORD_UNREVIEWED`): what is filed after the commit a head names may
@@ -25,6 +111,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   oldest that fit, the next act the rest; the answer says how many are left (`loose`).
 - **`warrant-agent rely OWNER/NAME ID` reads that GitHub repository.** A cold agent typed `s0fractal/warrant` and was refused: the
   address had to begin with `github.com/` or `https://` (experiments/cold-claim).
+- The release check (`python -m warrant.differential --release`) no longer waits without end for a reviewer who is away: a pre-release is
+  admitted once its closed duty has stood a day on the base branch with no challenge, and the verdict says it was silence. A stable
+  release still waits for the acceptance.
 - README said that `pip install warrant-graph` finds nothing without `--pre`. It installs the newest pre-release, as there is no
   other release yet.
 

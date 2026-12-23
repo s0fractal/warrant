@@ -53,7 +53,7 @@ from pathlib import Path
 
 from . import claims as C
 from . import graph as G
-from .pins import FRESH, blobs, compare, paths_of, resolve_files, still, unreadable
+from .pins import FRESH, RULES, blobs, compare, paths_of, resolve_files, still, unreadable
 from .pins import verdict as _verdict
 from . import shapes as S
 from .repo import Failed, Repo, dump, env_root, git, main
@@ -78,7 +78,7 @@ def pinned(rep):
     """{version: [(commit, files, rule, actor)]} of the pinned acceptances (above): every signed `attest` accepting a version
     that names `files` (inline map or 64-hex blob ref resolved from `_blobs`; in any other form it is fresh in no tree,
     as `warrant_verify` reads it, and is not taken for one that names none) and that the version's guard counts, and
-    the claims checker's even when it names none (`files` None). `rule` is CLOSURE for any other actor's (its files are
+    the claims checker's even when it names none (`files` None). `rule` is one of RULES for any other actor's (its files are
     what it says it rests on) and the claims checker's own `closure` for its."""
     out, _blobs = {}, rep.get("_blobs")
     for i, r in sorted(rep["_recs"].items()):
@@ -135,7 +135,7 @@ def drift(rep, root, at="HEAD", since=True):
         eff = rep["lineages"][L]["effective"]
         # the freshest acceptance is chosen by verdicts alone, which read no history: only its rows read when each
         # file changed (first_change), the costly part, and not those of the acceptances it outranks
-        seen = [(x, files, rule, compare(root, x, files, head, where, at, memo, since=False) if rule == C.CLOSURE else
+        seen = [(x, files, rule, compare(root, x, files, head, where, at, memo, since=False) if rule in RULES else
                  [("UNKNOWN", "", "the acceptance names its test and mutated files, not the import closure they ran")])
                 for x, files, rule, _ in done[eff]]
         actors = [a[3] for a in done[eff]]
@@ -143,7 +143,7 @@ def drift(rep, root, at="HEAD", since=True):
         if fresh and not held(rep, eff, actors, fresh):
             seen = [s for a, s in zip(actors, seen) if a not in fresh] or seen
         x, files, rule, rows = min(seen, key=lambda s: RANK[_verdict(s[3])])
-        if rule == C.CLOSURE and since:
+        if rule in RULES and since:
             rows = compare(root, x, files, head, where, at, memo)
         out[L] = {"id": _name(rep, L, eff), "version": eff, "verdict": _verdict(rows), "commit": x,
                   "files": [{"verdict": v, "path": p, "detail": d} for v, p, d in rows]}
@@ -182,7 +182,7 @@ def pins_of(rep, versions):
     acceptances name, {id} of the blobs that hold such a map and are not in `rep`'s `_blobs`)."""
     done = pinned(rep)
     asked = {rep["lineages"][L]["effective"] for L in covered(rep, done)} & set(versions)
-    maps = [files for v in sorted(asked) for _, files, rule, _ in done[v] if rule == C.CLOSURE]
+    maps = [files for v in sorted(asked) for _, files, rule, _ in done[v] if rule in RULES]
     return ({p for files in maps if not unreadable(files) for p, blob in files.items() if S.hex_of(blob, 40)},
             {h for h in maps if S.hex64(h)} - set(rep.get("_blobs") or {}))
 
@@ -190,9 +190,9 @@ def pins_of(rep, versions):
 def _served(files, rule, tree):
     """(verdict, the paths not fresh) of one acceptance against `tree`: UNCHANGED when every file is those bytes,
     NOT_COMPARED when none is known not to be and one was not fetched, else STALE."""
-    if rule == C.CLOSURE and S.hex64(files):
+    if rule in RULES and S.hex64(files):
         return "NOT_COMPARED", []                  # the map itself was not fetched
-    if rule != C.CLOSURE or unreadable(files):
+    if rule not in RULES or unreadable(files):
         return STALE, []
     other = sorted(p for p, b in files.items() if not S.hex_of(b, 40) or (p in tree and tree[p] != b))
     if other:

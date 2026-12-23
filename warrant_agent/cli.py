@@ -3,6 +3,8 @@
     warrant-agent [--config CONFIG.json | --repo DIR --actor A [--seed SEED]] <operation> [REQUEST.json | - | '{...}']
     warrant-agent rely ADDRESS WHAT [--json]       # may I rely on WHAT in the store at ADDRESS? (no workspace needed)
     warrant-agent anchor witness|check --of ADDRESS  # anchor a store read by its address in this one (warrant_agent/anchor.py)
+    warrant-agent questions|ask|heard ...          # questions to a person, with their stakes (warrant_agent/questions.py)
+    warrant-agent lean|leans ...                   # what a work rests on before it is settled (warrant_agent/lean.py)
 
 Operations: workspace, context, read, graph, across, handoff, prepare, commit, explain. The request is the same
 JSON object the Python API and the MCP tools take; the output is the same result object. Exit status 0
@@ -30,6 +32,12 @@ def main(argv=None):
         from . import anchor
         from warrant.repo import main as run_main
         return run_main(anchor.run, args[1:])
+    if args[:1] and args[0] in ("questions", "ask", "heard"):
+        from . import questions
+        return questions.main(args)
+    if args[:1] and args[0] in ("lean", "leans"):
+        from . import lean
+        return lean.main(args)
     if args[:1] == ["rely"]:                  # needs no workspace: an address and a question (warrant_agent/rely.py)
         from . import rely
         return rely.main(args[1:])

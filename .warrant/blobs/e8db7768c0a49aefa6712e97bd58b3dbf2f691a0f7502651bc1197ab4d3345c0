@@ -1,0 +1,66 @@
+WAR-13 at 514709e2eb546f0268ba0e1f59959ef8d76e86fe, PR #818
+
+V3 §15 and evidence V3-15-4 require a run outside the checkout.
+warrant/claims.py:359-371 relies on tempfile's default parent. With
+TMPDIR set to the checkout's ignored build directory, alone() creates
+build/warrant-alone-* inside the checkout. An ordinary upward search for
+project configuration then finds a file absent from the acceptance map.
+
+I used the runner_repo shell fixture in tests/tools_test.py. I added a
+tracked project.cfg containing "one" at the root and replaced the R1 check
+with a search in the current directory and its parents for project.cfg.
+R1 passes exactly when that file's value equals lib/data.txt. The lookup
+uses only relative paths. The fixture harness reports Z1 killed in all
+three runs. No checker signature was made for this experiment.
+
+On one fixture commit, in fresh Python processes, check returned no
+problems. files_of named exactly .warrant/claims.json, lib/data.txt and
+tests/r_test.sh under alone/1. run_claims and held gave these results.
+
+TMPDIR                      inside checkout    R1       held
+fixture parent              no                 missing  False
+<checkout>/build            yes                passed   True
+fixture parent              no                 missing  False
+
+To reproduce from M with PYTHONPATH set to the checkout and its tests
+directory, run this Python script from a scratch file. It only changes
+a temporary test repository.
+
+from pathlib import Path
+import os
+import subprocess
+import sys
+
+from warrant import claims, pins, repo
+
+if len(sys.argv) == 1:
+    import tools_test
+    r, lineage, _ = tools_test.runner_repo()
+    (r.root / "build").mkdir(exist_ok=True)
+    (r.root / "project.cfg").write_text("one\n")
+    (r.root / "tests/r_test.sh").write_text("""# check("R1"
+for d in . .. ../.. ../../..
+do
+    if [ -f "$d/project.cfg" ]; then break; fi
+done
+if [ "$(cat "$d/project.cfg" 2>/dev/null)" = "$(cat lib/data.txt)" ]
+then echo "ok   R1 configured"
+else echo "FAIL R1 missing config"
+fi
+""")
+    r.commit("fixture for parent config discovery")
+    for tmp in (r.home, r.root / "build", r.home):
+        subprocess.run([sys.executable, __file__, str(r.root), lineage],
+                       env=dict(os.environ, TMPDIR=str(tmp)), check=True)
+else:
+    root = Path(sys.argv[1])
+    rep, problems = claims.check(repo.Repo(root))
+    assert not problems, problems
+    body = claims.live(rep)[sys.argv[2]]
+    known = claims.harness(root)
+    files = claims.files_of(body, root, known, pins.blobs(root, "HEAD"))
+    assert "project.cfg" not in files
+    with claims.alone(root, files) as d:
+        print("inside checkout", d.is_relative_to(root), sorted(files))
+    ran, killed = claims.run_claims(root, [body], [files], known)
+    print(claims.rule_of(body, root, known), ran, killed, claims.held(body, ran, killed))

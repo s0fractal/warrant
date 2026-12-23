@@ -3,6 +3,7 @@
 
     python3 tests/core_test.py
 """
+import hashlib
 import json
 import sys
 import tempfile
@@ -107,6 +108,17 @@ def lineage_cases():
     rep = w2.report()
     check("L9 a guard weaker than the schema's for its state makes the record INVALID",
           weak in rep["rejected"] and weak not in rep["versions"])
+    least = {"quorum": 1, "roles": ["a", "b"], "match": {"verdict": "accept"}, "requires": []}
+    asks = [dict(least, quorum=2), dict(least, roles=["a"]), dict(least, match={"verdict": "accept", "on": "x"})]
+    lacks = [dict(least, quorum=0), dict(least, roles=["a", "c"]), dict(least, match={})]
+    check("L16 a guard that asks for more is not weaker: a larger quorum, fewer roles, more members",
+          [E._weaker(g, least) for g in [least] + asks + lacks] == [False] * 4 + [True] * 3)
+    needs = dict(least, requires=["ab" * 32])
+    nobody = dict(least, quorum=0)
+    check("L17 what a minimal guard names must be there and equal: a match member, a requires; at quorum 0 no roles are compared",
+          [E._weaker(g, m) for g, m in ((dict(least, match={"verdict": "refuse"}), least), (least, needs), (needs, needs),
+                                        (needs, least), (dict(nobody, roles=["c"]), nobody), (dict(nobody, match={}), nobody))]
+          == [True, True, False, False, False, True])
     broken = w2.put("alice", "entity", {"state": "unbacked", "id": "S", "source": "s", "section": "1", "text": "t",
                                         "witnesses": [], "mutants": []}, "claim@1", lineage="ab" * 32)
     check("L10 a successor of a record not in the view is excluded (LINEAGE_BROKEN)",
@@ -237,8 +249,9 @@ def schema_cases():
           not rep["schemas"] and c in rep["rejected"] and len(rep["schemas_pending"]) == len(B.SCHEMAS))
     for i in list(rep["schemas_pending"]):
         w.attest("eve", i)
+        w.attest("alice", i)
     rep = E.assess(Snapshot(w.lines, {}), w.trust, {"warrant": "profile/3", "roles": two, "quorum": {"schema/author": 2}})
-    check("S6 an attest by an actor outside schema/author does not make up the quorum", not rep["schemas"])
+    check("S6 neither an attest by an actor outside schema/author nor the filer's own makes up the quorum", not rep["schemas"])
     for i in list(rep["schemas_pending"]):
         w.attest("bob", i)
     rep = E.assess(Snapshot(w.lines, {}), w.trust, {"warrant": "profile/3", "roles": two, "quorum": {"schema/author": 2}})
@@ -407,6 +420,211 @@ def challenge_cases():
     rep = w.report()
     check("C4 an effective successor answers the challenges against its predecessor",
           not rep["challenges"][counted]["stands"] and rep["lineages"][h]["reliance"] == "ELIGIBLE")
+    h3 = w.put("alice", "entity", {"state": "head", "commit": "a" * 40, "tree": "b" * 40, "answers": []},
+               "pr-head@1", h2, guard=B.SCHEMAS[3]["states"]["head"])
+    later = w.put("bob", "challenge", dict(f, target=h3), "finding@1", refs=[h3])
+    rep = w.report()
+    check("C5 a challenge that stands against a later version still waiting leaves reliance on the effective one",
+          rep["challenges"][later]["stands"] and rep["lineages"][h]["effective"] == h2
+          and rep["lineages"][h]["reliance"] == "ELIGIBLE", (rep["challenges"][later], rep["lineages"][h]))
+    w.attest("bob", h3)
+    rep = w.report()
+    check("C6 ... and lowers it once that version is effective",
+          rep["lineages"][h]["effective"] == h3 and rep["lineages"][h]["reliance"] == "CHALLENGED", rep["lineages"][h])
+    first = w.claim()
+    against = w.put("alice", "challenge", dict(f, target=first), "finding@1", refs=[first])
+    rep = w.report()
+    check("C7 nothing effective is PENDING, whatever stands against what waits",
+          rep["challenges"][against]["stands"] and rep["lineages"][first]["reliance"] == "PENDING", rep["lineages"].get(first))
+
+
+def misread_cases():
+    """What readers of docs/V3.md took wrongly (experiments/strangers-read) and no assessed store showed: each world is
+    a vector too (impl-js/vectors), so another implementation that reads the rule so disagrees (impl_js_test J42)."""
+    for quorum, roles, bad in ((1, ["a"], False), (1, ["a", "b"], False), (1, ["a", "c"], True), (1, ["c"], True),
+                               (1, [], False), (0, ["c"], False), (0, [], False)):
+        w = World()
+        w.put("alice", "schema", {"name": "least@1", "fields": {"state": "str"}, "closed": [], "successors": {},
+                                  "states": {"in": R.guard(quorum, ["a", "b"], B.ACCEPT)}})
+        v = w.put("alice", "entity", {"state": "in"}, "least@1", guard=R.guard(quorum, roles, B.ACCEPT))
+        rep = w.report()
+        check(f"L18 a guard of roles {roles} for a minimal one of a and b at quorum {quorum} is "
+              + ("weaker: a role it does not name" if bad else "not weaker"),
+              (v in rep["rejected"]) == bad and (v in rep["versions"]) != bad, rep["rejected"])
+    w = World()
+    c1 = w.claim()
+    c2 = w.claim(lineage=c1, text="y")
+    said = {}
+    for who, on in (("alice", c1), ("carol", c2), ("carol", c1)):
+        x = w.put("eve", "challenge", {"target": c1, "statement": f"{who} {on == c1}"}, refs=[c1])
+        w.attest(who, x, verdict="reproduces", on=on)
+        said[who, on == c1] = w.report()["challenges"][x]["counted"]
+    check("C8 a stranger's challenge counts when a replayer reproduces it on its target: not when another actor says so, "
+          "nor when a replayer does so on another version",
+          said == {("alice", True): False, ("carol", False): False, ("carol", True): True}, said)
+    w = World()
+    first = w.attest("bob", "ab" * 32)
+    w.heads["eve"] = first
+    x = w.attest("eve", "cd" * 32)
+    check("K3 a record whose prev names another actor's record is not chained", x in w.report()["chains"]["unanchored"])
+
+
+def unseen_cases():
+    """Rules a small change of an implementation broke with every vector still agreeing (2026-12-23: generated changes of
+    impl-js/warrant.mjs): each is a world here, so a vector, and the changes stand in tests/misreadings.py."""
+    w = World()
+    ref = w.claim()
+    types = {"s": "str", "i": "int", "b": "bool", "l": "strs", "r": "ref", "m": "refs", "o": "obj"}
+    good = {"s": "", "i": -1, "b": False, "l": ["z", "a", "a"], "r": ref, "m": [ref], "o": [1, None]}
+    bad = {"s": 1, "i": True, "b": 0, "l": ["a", 1], "r": ref[:-1], "m": ref}
+    w.put("alice", "schema", {"name": "needs@1", "fields": dict(types, state="str"), "states": {"open": None}, "closed": [], "successors": {}})
+    w.put("alice", "schema", {"name": "may@1", "fields": dict({k: t + "?" for k, t in types.items()}, state="str"), "states": {"open": None},
+                              "closed": [], "successors": {}})
+    want, ids = {}, {}
+    for schema, full in (("needs@1", good), ("may@1", {})):
+        for what, body, ok in ([("good", good, True)] + [(f"{k} null", dict(full, **{k: None}), schema == "may@1" or k == "o") for k in types]
+                               + [(f"{k} wrong", dict(full, **{k: v}), False) for k, v in bad.items()]
+                               + [(f"{k} missing", {x: v for x, v in good.items() if x != k}, schema == "may@1") for k in types]):
+            i = w.put("alice", "entity", dict(body, state="open"), schema, refs=[ref])
+            ids[i], want[schema, what] = (schema, what), ok
+    rep = w.report()
+    got = {k: i in rep["versions"] for i, k in ids.items()}
+    check("S13 each field type takes its own values alone; `?` adds null and leaving the member out, and nothing else does", got == want,
+          [k for k in want if got[k] != want[k]])
+
+    shape = {"name": "x@1", "fields": {"state": "str", "o": "obj", "l": "strs?"}, "states": {"open": None, "done": R.guard(1, ["a"], B.ACCEPT)},
+             "closed": ["done"], "successors": {"done": ["a", "b"]}}
+    odd = {"a member too many": {"x": 1}, "a name that is empty": {"name": ""}, "a name of 101 characters": {"name": "n" * 101},
+           "the core's own name": {"name": R.MIGRATION}, "a name that is a number": {"name": 1}, "fields a list": {"fields": ["state"]},
+           "an unknown type": {"fields": {"state": "str", "o": "obj", "x": "float"}}, "a type that is a number": {"fields": {"state": "str", "o": 1}},
+           **{f"no {k}": {k: None} for k in shape},
+           "states and no state field": {"fields": {"o": "obj"}}, "a state field that may be null": {"fields": {"state": "str?"}},
+           "states a list": {"states": ["open", "done"]}, "a guard that is none": {"states": {"open": None, "done": {"quorum": 1}}},
+           "closed unsorted": {"closed": ["open", "done"]}, "closed names no state": {"closed": ["done", "gone"]},
+           "successors a list": {"successors": ["done"]}, "successors of no state": {"successors": {"done": ["a"], "gone": ["a"]}},
+           "successors unsorted": {"successors": {"done": ["b", "a"]}}, "a role that is empty": {"successors": {"done": [""]}},
+           "pinned to no field": {"pinned": "x"}, "pinned to a list": {"pinned": "l"}, "pinned null": {"pinned": None}}
+    fine = {"as it is": {}, "a name of 100 characters": {"name": "\U0001F600" * 100}, "states null": {"states": None, "closed": [], "successors": {}},
+            "pinned": {"pinned": "o"}, "nothing closes": {"closed": []}}
+    got = {}
+    for what, change in {**odd, **fine}.items():
+        w = World()
+        i = w.put("alice", "schema", {k: v for k, v in {**shape, **change}.items() if what != f"no {k}"})
+        rep = w.report()
+        got[what] = (["SCHEMA_NOT_COUNTED", i] in [p[:2] for p in rep["problems"]], i in rep["schemas"].values())
+    check("S14 a schema record whose body departs from a schema body in one place is not counted, and one that only looks odd is",
+          got == {**{k: (True, False) for k in odd}, **{k: (False, True) for k in fine}}, got)
+
+    w = World()
+    w.roles = dict(w.roles, **{"schema/author": ["alice", "bob"]})
+    base = {"name": "mine@1", "fields": {"state": "str"}, "states": {"open": None}, "closed": [], "successors": {}}
+    m = w.put("alice", "schema", base)
+    b = w.put("bob", "schema", dict(base, closed=["open"]), lineage=m)
+    rep = w.report()
+    check("S15 a schema is changed by its root's actor alone: another author's successor is not used",
+          rep["schemas"]["mine@1"] == m and ["LINEAGE_NOT_AUTHOR", b] in [p[:2] for p in rep["problems"]], rep["problems"])
+    m2 = w.put("alice", "schema", dict(base, closed=["open"]), lineage=m)
+    check("S16 its actor's own successor is", w.report()["schemas"]["mine@1"] == m2)
+    w.put("alice", "schema", dict(base, successors={"open": ["a"]}), lineage=m)
+    rep = w.report()
+    check("S17 a forked schema lineage is SCHEMA_CONFLICT and counts for nothing",
+          "mine@1" not in rep["schemas"] and ["SCHEMA_CONFLICT", m] in [p[:2] for p in rep["problems"]], rep["problems"])
+
+    need = "ab" * 32
+    least = R.guard(1, ["a"], {"verdict": "accept", "on": "x"}, [need])
+    w = World()
+    w.put("alice", "schema", {"name": "least@1", "fields": {"state": "str"}, "closed": [], "successors": {}, "states": {"in": least}})
+    got = [w.put("alice", "entity", {"state": "in", }, "least@1", guard=dict(least, **g))
+           for g in ({}, {"match": {"verdict": "accept", "on": "x", "more": 1}}, {"requires": sorted([need, "cd" * 32])},
+                     {"match": {"verdict": "accept"}}, {"match": {"verdict": "accept", "on": "y"}}, {"requires": []}, {"requires": ["cd" * 32]})]
+    rep = w.report()
+    check("L19 every match member and every requires of the minimal guard must be there and equal, and more may be",
+          [i in rep["versions"] for i in got] == [True] * 3 + [False] * 4, rep["rejected"])
+
+    w = World()
+    either = w.put("alice", "entity", {"state": "open", "statement": "x", "serves": []}, "obligation@1",
+                   guard=R.guard(1, ["claim/verifier", "replayer"], B.ACCEPT))
+    w.attest("carol", either)
+    check("G9 one of a guard's roles is enough: an actor who holds the second and not the first meets it",
+          w.report()["versions"][either]["accepted_by"] == ["carol"])
+
+    w = World()
+    first = w.put("alice", "entity", {"state": "open", "statement": "1", "serves": []}, "obligation@1", at=500)
+    same = w.put("alice", "entity", {"state": "open", "statement": "2", "serves": []}, "obligation@1", first, at=500)
+    before = w.put("alice", "entity", {"state": "open", "statement": "3", "serves": []}, "obligation@1", same, at=499)
+    late = [p[1] for p in w.report()["problems"] if p[0] == "LINEAGE_BACKDATED"]
+    check("L20 a version of the same second as the one it succeeds is in order; one dated before it is LINEAGE_BACKDATED", late == [before], late)
+
+    w = World()
+    w.put("alice", "schema", {"name": "two@1", "fields": {"state": "str"}, "states": {"open": None, "done": None}, "closed": ["done"], "successors": {}})
+    x, y = (w.put("alice", "entity", {"state": "open"}, "two@1", at=n) for n in (300, 301))
+    v1 = w.put("alice", "entity", {"state": "done"}, "two@1", guard=R.guard(requires=sorted([x, y])))
+    v2 = w.put("alice", "entity", {"state": "open"}, "two@1", v1)
+    v = w.put("alice", "entity", {"state": "done"}, "two@1", guard=R.guard(requires=sorted([x, y])))
+    u = w.put("alice", "entity", {"state": "done"}, "two@1", guard=R.guard(1, ["replayer"], B.ACCEPT, [x]))
+    none = w.report()
+    w.put("alice", "entity", {"state": "done"}, "two@1", x)
+    one = w.report()
+    w.put("alice", "entity", {"state": "done"}, "two@1", y)
+    both = w.report()
+    check("G10 a closing version waits for every lineage it requires and for its attests, not for one of them",
+          [r["versions"][v1]["guard"] for r in (none, one, both)] == ["PENDING", "PENDING", "MET"]
+          and [r["versions"][u]["guard"] for r in (none, one, both)] == ["PENDING"] * 3
+          and [r["lineages"][v]["effective"] for r in (none, one, both)] == [None, None, v]
+          and [r["lineages"][u]["effective"] for r in (none, one, both)] == [None] * 3, [r["versions"][v1] for r in (none, one, both)])
+    check("G11 a version met after a later one is effective does not take its place",
+          both["lineages"][v1]["effective"] == v2 and both["lineages"][v1]["state"] == "open", both["lineages"][v1])
+    z = w.put("alice", "entity", {"state": "open"}, "two@1")
+    f = w.put("alice", "entity", {"state": "done"}, "two@1", guard=R.guard(requires=[z]))
+    for _ in range(2):
+        w.put("alice", "entity", {"state": "open"}, "two@1", f)
+    w.put("alice", "entity", {"state": "done"}, "two@1", z)
+    rep = w.report()
+    check("G12 a requirement met in a forked lineage leaves it with no effective version",
+          rep["versions"][f]["guard"] == "MET" and rep["lineages"][f]["effective"] is None and rep["lineages"][f]["reliance"] == "FORK",
+          rep["lineages"][f])
+
+    w = World()
+    w.lines = []
+    w.heads = {}
+    zero = w.put("bob", "attest", {"target": "ab" * 32, "verdict": "x"}, refs=["ab" * 32], at=0)
+    room = R.BODY_MAX - len(C.canon({"target": "ab" * 32, "verdict": ""}))
+    full = w.put("bob", "attest", {"target": "ab" * 32, "verdict": "x" * room}, refs=["ab" * 32])
+    try:
+        rep = E.assess(Snapshot(w.lines, {}), w.trust, {"warrant": "profile/3", "roles": w.roles, "quorum": {"schema/author": 1}})
+    except R.Invalid as e:
+        rep = {"rejected": str(e)}
+    check("K4 what is at a bound is within it: a record at second 0, a body of 16384 bytes, a quorum of 1",
+          not rep["rejected"] and {n[0] for n in rep["graph"]["nodes"]} == {zero, full}, rep["rejected"])
+
+    w = World()
+    w.lines = []
+    i = w.put("bob", "attest", {"target": "ab" * 32, "verdict": "x"}, refs=["ab" * 32])
+    w.put("carol", "attest", {"target": "cd" * 32, "verdict": "x"}, refs=["cd" * 32])
+    r = C.loads(w.lines[0].rstrip(b"\n"))["record"]
+    copies = sorted(R.line(r, w.keys[a])[1] for a in ("bob", "eve"))          # one record under two signatures: two lines of one id
+    one = sorted(copies + w.lines[1:], key=lambda x: (R.rid(C.loads(x.rstrip(b"\n"))["record"]), x))
+    turned = [copies[1 - copies.index(x)] if x in copies else x for x in one]
+    got = {}
+    for what, lines in {"in order": one, "reversed": one[::-1], "copies of one record turned": turned, "a line twice": one + one[-1:],
+                        "a line that is none": one + [b"x\n"], "such a line first": [b"x\n"] + one}.items():
+        rep = E.assess(Snapshot(lines, {}), w.trust, {"warrant": "profile/3", "roles": w.roles})
+        got[what] = (rep["canonical"], rep["basis"]["SIGNED"], i in rep["rejected"])
+    check("K5 a store is canonical when its lines stand by id, then by their bytes, each once, with nothing else; any order says the same",
+          got == {k: (k == "in order", 2, False) for k in got}, got)
+
+    row = ["ab" * 32, ["11" * 32], []]
+    got = {}
+    for what, rows in {"whole": [row], "empty": [], "a row of two": [row, row[:2]], "a row that is text": [row, "abc"], "no id": [row, ["x", [], []]],
+                       "an object": {"0": row}}.items():
+        w = World()
+        w.roles["migrator"] = ["carol"]
+        blob = C.canon({"map": rows})
+        h = __import__("hashlib").sha256(blob).hexdigest()
+        w.blobs[h] = blob
+        i = w.put("carol", "attest", {"target": h, "verdict": "migrated"}, R.MIGRATION, refs=[h])
+        got[what] = ["MIGRATION_MAP", i] in [p[:2] for p in w.report()["problems"]]
+    check("M7 a migration map with one row that is no row is no map", got == {k: k not in ("whole", "empty") for k in got}, got)
 
 
 def store_cases():
@@ -652,12 +870,48 @@ def main():
     guard_cases()
     release_cases()
     challenge_cases()
+    misread_cases()
+    unseen_cases()
     store_cases()
     chain_cases()
     migration_cases()
     canon_cases()
+    write_cases()
     print(f"{'FAILED ' + str(len(FAILS)) if FAILS else 'all passed'}")
     return 1 if FAILS else 0
+
+
+def write_cases():
+    """2026-12-23: a store read while two processes put blobs in it was refused, or named a file already gone, in 73 of 1479
+    readings, and a writer killed half way left it refused for good: the unfinished blob lay among the blobs."""
+    import os
+    with tempfile.TemporaryDirectory() as d:
+        st = Store(d).init()
+        st.put_blob(b"first")
+        real, seen = os.replace, []
+
+        def cut(src, dst):                      # the moment a killed writer stops at, and any reader may come at
+            try:
+                seen.append(sorted(st.snapshot().blobs) == [hashlib.sha256(b"first").hexdigest()] and st.lines() == [])
+            except Exception as e:
+                seen.append(str(e))
+            raise OSError("stopped")
+        os.replace = cut
+        try:
+            for write in (lambda: st.put_blob(b"second"), lambda: st.add_lines([b"{}\n"])):
+                try:
+                    write()
+                    seen.append("written")
+                except OSError:
+                    pass
+        finally:
+            os.replace = real
+        left = sorted(p.name for p in Path(d).iterdir())
+        check("K41 a store reads as before while a blob or a line is being written, and a write that fails leaves nothing",
+              seen == [True, True] and left == ["blobs", "records.jsonl"], (seen, left))
+        h = st.put_blob(b"second")
+        check("K42 a blob put is read back, and one held is not written again",
+              st.snapshot().blobs.get(h) == b"second" and st.put_blob(b"second") == h)
 
 
 def unicode_cases():

@@ -16,6 +16,7 @@ this repository's records, its `tools/`, the waker and the tests do not (`tests/
 | `warrant/repo.py` | what the commands share: the repository they run on (`--root`, else the Git checkout around the current directory), its store and configuration, filing as an actor, the code and environment a checker's attest names |
 | `warrant/claims.py` | a specification's claims (`.warrant/claims.json` names the spec, the witness files and the mutant harness): check, view, file, retire, the claims checker |
 | `warrant/roadmap.py` | goals and obligations: view, due, check, oblige, close |
+| `warrant/unread.py` | what the gate merged on one model family's word and nobody of another has read (below) |
 | `warrant/review.py` | the review loop: open, head, merged, due, gate, the replay checker, verify, view |
 | `warrant/gate.py` | the merge predicate and the gate's GitHub side (constitutional path) |
 | `warrant/cli.py`, `warrant/graph.py` | the one command `warrant` (the core's verbs, `status`, and `review`, `gate`, `claims`, `roadmap`), and the queries over a report's graph that `status`, the agent's `graph` and `tools/graph.py` share |
@@ -131,6 +132,15 @@ pull request, names a release in force with no acceptance of another family than
 `oblige` files on `obligation@2` once the store counts that schema (two `schema/author`s); a lineage already on
 `obligation@1` keeps its schema and its releases keep their meaning.
 
+## What nobody else has read
+
+While the other families are away the gate merges on one family's word, so that work does not stop. The reading is then
+owed. `warrant unread` lists those merges, the ones with the most lines still in the checkout first (`--path warrant/`
+keeps one part of the tree), and the roadmap's sweep says how many there are. A reader of another family pays it by
+reading the lines as they stand and accepting the version named, or by a finding on it, after the merge as before it.
+Where `actor_families` names no family, each actor is its own, as the gate counts them. Nothing waits for this and
+nobody is woken by it. It says where to look first when a second reader has an hour.
+
 ## A release against the published one
 
 Roadmap G12: release n+1 is admitted by the published release n. `python -m warrant.differential --python N_PYTHON`
@@ -161,7 +171,14 @@ made in this order:
    lines name a version PyPI already holds (`>=` n): until the tag, n+1 is not there;
 2. once merged, `python -m warrant.roadmap close --obligation ID --ref warrant-graph==VERSION --evidence ...`,
    which the roadmap acceptor accepts (the waker wakes Codex for it);
-3. the owner tags `vVERSION` on master after that acceptance merged.
+3. an agent tags `vVERSION` on master after that acceptance merged (AGENTS.md rule 6).
+
+A reviewer is sometimes away (a token limit, a week without a subscription), and a pre-release does not stop for it:
+when the closure waits only for the word of an acceptor who is not its author and has not spoken of it (all it requires
+is met), has stood on master for 24 hours and no record challenges it, whoever filed the challenge,
+`--release` admits the version and says so (`release.silent`: the closure and when the base branch got it). Silence
+accepts nothing: the closure stays PENDING and due for its reviewer, and a finding made later is repaired in the next
+version. A stable release waits for the acceptance.
 
 ## The owner as observer: who merges what
 
@@ -365,8 +382,11 @@ CLI commands only). `warrant status` on such a store says that no actor holds a 
   "mutants", "coverage"?}` (`python -m warrant.claims` says what each is). `source` is one specification or a list of them; each
   claim names its own and its sentence is checked there. With `coverage` (a list of RFC 2119 keywords),
   `check` also refuses a keyword outside a heading that lies in no live claim's sentence (`UNCLAIMED_KEYWORD`);
-  a sentence that states no rule is filed as an `informative` claim with its reason. The claims checker and the review
-  replay run Python test files (W-2, a declared runner, is not done).
+  a sentence that states no rule is filed as an `informative` claim with its reason. The claims checker runs Python witnesses
+  as they are, and those of another language through a declared runner, e.g. for Deno
+  `"runner": {"run": ["deno", "test", "--allow-read", "{}"], "files": ["src/**/*.ts", "tests/**/*", "deno.*"]}`:
+  they run in a directory that holds the listed files only (docs/V3.md §15), so when `replay` prints that a file printed no case,
+  its last words name what the list forgot. The review replay runs Python test files only.
 
 A writer who filed on two branches takes the other one in with `warrant join`, committed before `warrant review head`: the gate admits
 no `joined` attest in the tail of a head.

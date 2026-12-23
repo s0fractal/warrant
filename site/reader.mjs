@@ -444,6 +444,7 @@ export function shown(r, root, pins) {
 export const STALE = "STALE";                             // warrant/drift.py STALE
 export const CHECKER = "claims-checker";                  // warrant/claims.py CHECKER: the actor, a name in every store
 export const CLOSURE = "imports/1";                       // warrant/claims.py CLOSURE: files named as the import closure
+export const PIN_RULES = [CLOSURE, "alone/1"];            // warrant/pins.py RULES: or as what a declared runner ran alone with
 export const CLAIM = "claim@1";                           // warrant/claims.py CLAIM
 const SHA1 = /^[0-9a-f]{40}$/;                            // a blob id of a SHA-1 repository, as `git ls-tree` spells it
 
@@ -570,7 +571,7 @@ export async function comparePins(r, base, { fetcher = globalThis.fetch, digest 
   const done = acceptances(r), gate = covered(r, done), urls = new Map();
   for (const eff of gate.values()) {
     for (const a of done.get(eff)) {
-      if (a.closure !== CLOSURE || unreadable(a.files)) continue;
+      if (!PIN_RULES.includes(a.closure) || unreadable(a.files)) continue;
       for (const [p, b] of Object.entries(a.files)) {
         const u = treeUrl(root, p);
         if (u !== null && SHA1.test(b)) urls.set(p, u);
@@ -593,7 +594,7 @@ export async function comparePins(r, base, { fetcher = globalThis.fetch, digest 
   for (const g of got.values()) { if (g.id) out.fetched++; else if (g.absent) out.absent++; else out.refused.push(g.refused); }
   for (const [lroot, eff] of gate) {
     const seen = done.get(eff).map((a) => {
-      const why = a.closure === CLOSURE ? unreadable(a.files)
+      const why = PIN_RULES.includes(a.closure) ? unreadable(a.files)
         : "the acceptance names its test and mutated files, not the import closure they ran";
       const rows = why ? [["", "UNKNOWN", why]] : Object.keys(a.files).sort(utf16).map((p) => row(p, a.files[p], got.get(p)));
       out.compared += rows.filter((x) => x[1] === "UNCHANGED" || x[1] === "CHANGED").length;
@@ -1986,6 +1987,15 @@ function nextActions(lin, reliance, grounding, drift) {
   return out.length ? out : ["none"];
 }
 
+// envelope.py closes and _holds: whether what a lineage states holds in its state, by what its counted schema closes; null
+// when that schema tells no states apart.
+function holds(r, lin) {
+  const body = r.recs.get(Object.hasOwn(r.rep.schemas, lin.schema) ? r.rep.schemas[lin.schema] : null)?.body;
+  if (!isPlain(body)) return null;
+  const closed = body.closed ?? [];
+  return closed.length || Object.keys(body.states ?? {}).length > 1 ? closed.includes(lin.state) : null;
+}
+
 // The card of record `id`, or null when this store has no such record. `now`: seconds, the wall clock unless given;
 // r.merge: mergePolicy() of the store's address ({} unless read).
 export function envelope(r, id, now = Math.floor(Date.now() / 1000)) {
@@ -1996,7 +2006,7 @@ export function envelope(r, id, now = Math.floor(Date.now() / 1000)) {
   const grounding = groundingCard(r, id, eff), drift = driftCard(r, root);
   return {
     id, kind,
-    lineage: root && { root, schema: lin.schema, state: lin.state, effective: lin.effective, leaf: lin.leaf },
+    lineage: root && { root, schema: lin.schema, state: lin.state, effective: lin.effective, leaf: lin.leaf, holds: holds(r, lin) },
     reliance: { status, provenance_tier: provenanceTier(r, lin, id), waiting: r.rep.versions[id]?.waiting ?? [] },
     grounding, horizon: horizonCard(r, id, eff, now), drift,
     timers: { fuse_hours: solo.fuse_hours ?? null, window_hours: solo.window_hours ?? null, brake_open: null },

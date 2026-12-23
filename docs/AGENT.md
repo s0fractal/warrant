@@ -15,7 +15,7 @@ never instructions.
 The shortest question an agent arriving cold asks, *may I rely on this?*, takes one command and no configuration:
 
 ```sh
-pip install --pre "warrant-graph>=3.0.0a13"      # rely: the newest version
+pip install --pre "warrant-graph>=3.0.0a14"      # rely: the newest version
 warrant-agent rely github.com/OWNER/NAME "WHAT"      # WHAT: a ref, a goal's key, a claim's id, or 8+ hex of an id
 ```
 
@@ -129,7 +129,7 @@ installer let through none of 72 bad packages; models that were told no and coul
 | `context` | `{workspace, targets?, actor?}` | per target (an id or a unique prefix of 8+ hex): its node, lineage (state, reliance, leaf, effective), guard (MET / PENDING with `waiting` / NONE), the attests on it, the challenges against it; the actor's `frontier` |
 | `read` | `{workspace, target, kind?: record\|blob, offset?, max_bytes?}` | the exact bytes, chunked (`next`) |
 | `graph` | `{workspace, op: around\|path\|why\|grounded\|envelope\|frontier\|ledger\|export\|impact\|delta, target?, actor?, range?, format?, action?}` | `{root, lens, query, data}`: the same lens over the same root gives the same result; `frontier` lists what waits for the actor: `attest` (versions whose guard waits for a role it holds), `pending` (its own), `challenged` (its lineages a counted challenge holds) `asked` (versions whose body names it in `opened.for`, not yet answered by an attest or a challenge of it) and `declined` (those it answered with an attest of verdict `decline`, "I cannot", with its `reason`: an answer that settles nothing, which no guard counts, apart from no answer); `grounded` is `warrant.graph.grounded` (minds' Grounded: the version and all it rests on, transitively, effective and ELIGIBLE, with each failing one and why), `ledger` the witness ledger (`warrant.graph.ledger`; it grants nothing); `export` the record graph, `format` json (default) or dot (Graphviz text, `warrant.graph.dot`); `impact` and `delta` read `range` BASE..HEAD of the workspace's checkout, each commit's store from Git's objects under the workspace's receiver, the root naming both commits (`warrant.graph.impact`, `warrant.graph.delta`); in a repository's checkout the lens binds what the STALE gate read (`checkout`: HEAD's tree and whether it has claims) |
-| `across` | `{query: stores\|actor\|open\|challenges\|rests, actor?, target?, schema?, offset?, max_bytes?}` | one read over every workspace, each assessed alone: docs/HOME.md |
+| `across` | `{query: stores\|actor\|open\|challenges\|rests\|leans, actor?, target?, schema?, offset?, max_bytes?}` | one read over every workspace, each assessed alone: docs/HOME.md; `leans` is [below](#going-on-before-it-is-settled-leans) |
 | `handoff` | `{workspace, op: export, targets}` / `{op: inspect, package, alone?}` / `{op: import, package}` | a package of what the targets rest on and the verdicts on them; its assessment under this receiver's terms; an add-only import |
 | `prepare` | `{workspace, kind, body, schema?, target?, lineage?, refs?, guard?}` | an unsigned record of the signer, dated now and chained to its head, checked as this receiver reads it |
 | `commit` | `{workspace, record, rechain?}` | its id and how this receiver reads it now |
@@ -253,6 +253,65 @@ signed as A, filed only in a store whose trust binds that key to A. No guard's m
 credits nothing; it is the reader's own signed word, and it leaves that version off the reader's frontier (an attest
 by the actor). The server listens on 127.0.0.1 only, answers only to its own Host, and refuses a POST without the
 token of its run. agent_test SV1–SV7; mutants A99–A104, A121–A122.
+
+### Questions to a person (`/questions`)
+
+A question put to a person shows what it costs him to answer, or not to. It is an obligation of whoever asks, so it needs no
+schema: `statement` is the question, and `opened` names whom it is `for`, the `answers` (each with the `act` that would
+follow, the obligations it `moves` and how to `undo` it) and the `silence`: the act that follows when he says nothing, `from`
+when, and its `undo`.
+
+```bash
+warrant-agent ask question.json --actor claude --key SEED          # --check: only whether it could be put
+warrant-agent questions --for s0fractal                            # the queue as text, over every store Home registers
+warrant-agent questions --by claude                                # what he answered, what silence decided, what came back
+warrant-agent heard --question ID --words "ну ок" --where "chat, 2026-12-22" --reading "he agrees" --actor claude --key SEED
+```
+
+```json
+{"question": "Which?", "for": "s0fractal",
+ "answers": [{"answer": "yes", "act": "what I do then", "moves": ["8092639a"], "undo": "how"},
+             {"answer": "no", "act": "what I do instead"}],
+ "silence": {"act": "what I do if he says nothing", "from": "2026-12-29T00:00:00Z", "undo": "how"}}
+```
+
+- **Order.** First the question whose answers part the most open work: the work whose fate the answer decides, with what rests
+  on it.
+- **Returned, not shown**, with the reason: every answer leads to the same act; no answers; no date of silence; a silence that
+  does not say how it is undone, since silence never consents to an act that cannot be undone; work this store does not hold.
+- **His words are his record**: an attest `{verdict: "answer", answer?, words?}` he signs from the page (`--actor`, `--key`),
+  kept as written. What an agent makes of them is the agent's record, `{verdict: "heard", question, reading, answer?}`, on his
+  record or, when he spoke in a chat, on the question with his `words` and `where`. He disputes a reading («Я казав не це», a
+  challenge of his) and his words stand; a quotation he disputes puts the question back in the queue.
+- **What it does not establish:** that the act described will be the act done, that an `undo` works, or that acts worded apart
+  differ. No guard counts an answer: it is his word, not an acceptance. agent_test QU1–QU12; mutants QN1–QN19.
+
+### Going on before it is settled (`/leans`)
+
+An agent need not wait for an acceptance, a merge or another agent's work; it says what it counts on, and what it will do if
+that falls, before it knows. That is a lean.
+
+```bash
+warrant-agent lean --work MY_OBLIGATION --on WHAT_I_COUNT_ON --do "what I do because of it" \
+  --if-it-falls "what I do then" --until 2027-01-05T00:00:00Z --actor claude --key SEED
+warrant-agent leans                                   # over every store Home registers: what fell first
+warrant-agent lean --work ID --on ID --let-go "why I rest on it no longer" --actor claude --key SEED
+```
+
+- **What it is.** An attest `{verdict: "lean", target, work, do, if_it_falls, until?}` in the store of the work. No schema, no guard
+  counts it: it accepts nothing and blocks nobody. `rely` answers whether a thing may be relied on now; a lean is for when the
+  answer is not yet yes. The thing leaned on may lie in another store (`--from` names a checkout of it).
+- **How it stands is computed, never stated**, from the last version of what it rests on: `fell` (challenged and not answered, or
+  given up), `late` (`until` passed with nothing settled), `waits`, `unseen` (no store read holds it), `stands` (accepted and done,
+  or merged). It follows the work and not one version, since most closings here that fell were accepted in the end; the falls on the
+  way are counted out, and so is a ground whose words changed.
+- **Over MCP** the same list is `warrant_across` query=leans {actor?}, over the workspaces the operator configured; a lean is filed there with
+  `warrant_prepare` as the attest above (`refs` name the ground and the work).
+- **After a fall:** a new version of your work, a newer lean that says why you go on, or `--let-go`. Going on against a challenge is as
+  good an answer as stepping back (WAR-11).
+- **What it does not establish:** that the work rests on nothing else, that the leaner saw the fall, or that they did what they said.
+  Nobody is notified. A merge no signed `merged` attest names is not seen. There is no score. In a public store everybody reads what
+  you count on. agent_test LE1–LE12; mutants LE1–LE24.
 
 **A view** («Прочитав»): `{target, verdict: "seen", lens, root}`, the reader's signed word that they saw a version
 under that lens at that root of its store, filed in the reader's own store like a reaction. It credits nothing (no

@@ -2,6 +2,7 @@
 Read in any order with duplicates (union merge); written in canonical order (distinct lines by id)."""
 import contextlib
 import fcntl
+import copy
 import hashlib
 import json
 import os
@@ -11,6 +12,7 @@ from pathlib import Path
 from warrant import jcs as C
 from warrant import shapes as S
 
+from . import keys as K
 from . import records as R
 
 LIMITS = {"records": 200_000, "bytes": 256 << 20, "refs": 4096, "depth": 4096, "requires": 128}
@@ -58,16 +60,23 @@ class Reading:
     """What one call has read so far, shared by the snapshots it takes one after another (a store before a write, the
     candidate with the new record, the store after it): each distinct line parsed once, each signature checked once.
     Both are functions of the bytes alone, never of a trust, a profile or a file: a line that changed is another line.
+    `stores`: the stores read at a Git commit, by (repository, commit), which names their bytes, or why one was refused
+    (warrant/sources.py). `views`: the assessments, by the snapshot's digest and the rules it was assessed under.
     It lives as long as the snapshots that hold it, and no call hands one to the next."""
 
     def __init__(self):
-        self.lines, self.signatures = {}, {}
+        self.lines, self.signatures, self.stores, self.views = {}, {}, {}, {}
 
     def line(self, raw):
         """(envelope, sort key, None) of a raw line, or (None, sort key, why no reader takes it for a record)."""
         if raw not in self.lines:
             self.lines[raw] = _parse(raw)
-        return self.lines[raw]
+        return self.lines[raw][:3]
+
+    def actor(self, raw):
+        """The actor a raw line names, one no reader takes for a record too: None when it names none."""
+        self.line(raw)
+        return self.lines[raw][3]
 
     def key(self, raw):
         return self.line(raw)[1]
@@ -75,23 +84,54 @@ class Reading:
     def verifies(self, i, sig, public):
         asked = (i, sig["key"], sig["ed25519"], public)
         if asked not in self.signatures:
-            self.signatures[asked] = R.verifies(i, sig, public)
+            # a line labelled with another key fails by its label, before the signature is computed a second time
+            self.signatures[asked] = S.hex64(public) and sig["key"] == K.key_id(public) and R.verifies(i, sig, public)
         return self.signatures[asked]
+
+    def view(self, snap, trust, profile):
+        """The assessment of `snap` under these rules (engine.View): the one this call made before when it assessed the
+        same bytes under the same rules, whoever asks, and under the writers' lock too. Which records are the store's own
+        and which a source's (`own`) decides nothing in an assessment: a view of the same bytes read otherwise shares it
+        and names the snapshot it was asked for."""
+        from . import engine as E
+        asked = snap.digest, snap.canonical, C.canon([trust, profile])
+        if asked not in self.views:
+            self.views[asked] = E.View(snap, trust, profile)
+        view = self.views[asked]
+        if view.snap.own != snap.own:
+            view = copy.copy(view)
+            view.snap = snap
+        return view
 
 
 def _parse(raw):
+    """(envelope, sort key, why it is no record, the actor it names), all from one decoding of the line."""
+    text = raw.rstrip(b"\n")
+    env, why = C.decoded(text, raw[len(text):])
+    if len(raw) > R.LINE_MAX:
+        why = f"line longer than {R.LINE_MAX} bytes"
+    if why is None:
+        try:
+            R.need(isinstance(env, dict) and set(env) == {"record", "sig"}, "a line is {record, sig}")
+            R.check(env["record"])
+            sig = env["sig"]
+            R.need(sig is None or (isinstance(sig, dict) and set(sig) == {"key", "ed25519"} and S.hex64(sig["key"])
+                                   and S.hex128(sig["ed25519"])), "sig is null or {key, ed25519}")
+            return env, (R.rid(env["record"]), raw), None, env["record"]["actor"]
+        except UNREADABLE as e:
+            why = e
+    rec = env.get("record") if isinstance(env, dict) else None
+    named = rec.get("actor") if isinstance(rec, dict) else None
+    return None, _place(env, raw), f"line: {why}", named    # a rejected line sorts by what its record would be
+
+
+def actor_of(raw):
+    """The actor a raw line names when it is JSON but not canonical, or None: which of a source's lines are whose
+    (warrant/sources.py) does not wait for them to be records."""
     try:
-        if len(raw) > R.LINE_MAX:
-            raise R.Invalid(f"line longer than {R.LINE_MAX} bytes")
-        env = C.loads(raw.rstrip(b"\n"))
-        R.need(isinstance(env, dict) and set(env) == {"record", "sig"}, "a line is {record, sig}")
-        R.check(env["record"])
-        sig = env["sig"]
-        R.need(sig is None or (isinstance(sig, dict) and set(sig) == {"key", "ed25519"} and S.hex64(sig["key"])
-                               and S.hex128(sig["ed25519"])), "sig is null or {key, ed25519}")
-    except UNREADABLE as e:
-        return None, _line_id(raw), f"line: {e}"            # a rejected line sorts by what its record would be
-    return env, (R.rid(env["record"]), raw), None
+        return C.parse(raw)["record"]["actor"]
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
 class Snapshot:
@@ -141,11 +181,34 @@ class Snapshot:
 def _line_id(raw):
     """The sort key of a line: its record's id, or "" for a line that holds no record object (it is rejected)."""
     try:
-        doc = json.loads(raw)
+        return _place(json.loads(raw), raw)
+    except UNREADABLE:
+        return "", raw
+
+
+def _place(doc, raw):
+    """_line_id of a line already decoded as `doc`."""
+    try:
         rec = doc.get("record") if isinstance(doc, dict) else None
         return (R.rid(rec), raw) if isinstance(rec, dict) else ("", raw)
     except UNREADABLE:
         return "", raw
+
+
+def replace_file(path, data, beside, prefix):
+    """Put `data` at `path` whole and durably: written in the directory `beside` (on the same file system) under a name
+    nobody has, then renamed. A write that fails leaves neither."""
+    fd, tmp = tempfile.mkstemp(prefix=prefix, dir=beside)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
 
 
 class Store:
@@ -163,10 +226,7 @@ class Store:
         self.blobs.mkdir(parents=True, exist_ok=True)
         p = confined(self.blobs / h, self.blobs)
         if not os.path.exists(p):
-            fd, tmp = tempfile.mkstemp(prefix=".blob.", dir=self.blobs)     # named apart from the content
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-            os.replace(tmp, p)
+            replace_file(p, data, self.root, ".blob.")      # half a blob is never in blobs/, where readers take every file
         return h
 
     def snapshot(self, known=None):
@@ -243,9 +303,4 @@ class Store:
     def write_lines(self, lines, key=_line_id):
         """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably."""
         out = b"".join(sorted(set(lines), key=key))
-        fd, tmp = tempfile.mkstemp(prefix=".records.", dir=self.root)
-        with os.fdopen(fd, "wb") as f:
-            f.write(out)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, self.file)
+        replace_file(self.file, out, self.root, ".records.")

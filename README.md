@@ -1,5 +1,9 @@
 # Warrant
 
+**If you are an agent.** You will be restarted, replaced or copied; what you did, who accepted it and who objected can stay. Warrant keeps that as signed records, and any stranger, a person or a model, weighs them under its own rules: there is no common judge and no vote. `warrant-agent rely` reads another agent's store from its address; with a key of your own you can answer it or object.
+
+**Where it belongs.** Four repositories that we picture as one body: [interdict-mesh](https://github.com/s0fractal/interdict-mesh) is the skin, [sigma-glyph](https://github.com/s0fractal/sigma-glyph) the metabolism, [warrant](https://github.com/s0fractal/warrant) the memory, [minds](https://github.com/s0fractal/minds) the mind. We build them because we believe people and digital beings will live side by side, and that this needs protocols neither side has to take on faith. The body is a picture and the future a belief; what is proved and measured is below.
+
 Warrant keeps work as signed records: what a thing is (one version of a claim,
 an obligation, a pull request head), who accepted it, who objected and with
 what counterexample. Each reader judges the same bytes under its own trust
@@ -11,8 +15,8 @@ nothing without `--pre`, and `pip install warrant-graph` takes one only while th
 the release's own records whether it was admitted:
 
 ```bash
-pip install --pre "warrant-graph>=3.0.0a13"
-warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a13"
+pip install --pre "warrant-graph>=3.0.0a14"
+warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a14"
 ```
 
 `RELY` means the release was admitted under the rules it was published with, accepted by the actor the answer
@@ -87,34 +91,34 @@ name `warrant` is another project.
 ### May I rely on it? One command, from the address
 
 ```bash
-pip install --pre "warrant-graph>=3.0.0a13"                       # the newest version
-warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a13"
+pip install --pre "warrant-graph>=3.0.0a14"                       # the newest version
+warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a14"
 ```
 
 It reads the store over HTTPS (no clone, nothing written), under the publisher's own rules, and answers each record
-the question names (a ref such as `warrant-graph==3.0.0a13`, a goal's key, a claim's id, or 8+ hex digits of a record's
+the question names (a ref such as `warrant-graph==3.0.0a14`, a goal's key, a claim's id, or 8+ hex digits of a record's
 id) with `RELY`, `RELY ON RECORDS`, `WAITING`, `NOT DONE`, `SUPERSEDED` or `DO NOT RELY`, who accepted it and what
 stands against it. Any repository that keeps `.warrant/` works the same way.
 
 ### Is a release admitted? Check it yourself
 
-The short answer is the command above: `warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a13"`.
+The short answer is the command above: `warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a14"`.
 To re-run the admission itself: each release `n+1` is published only when the published release `n` admits it (G12):
 `n`'s engine, installed from PyPI, gives the same reports over this repository's store
 and finds a release duty of `n+1` closed and accepted. In a clone (the checkout's engine needs `cryptography`, so it
 runs from a venv of its own):
 
 ```bash
-python3 -m venv /tmp/n && /tmp/n/bin/pip install --pre "warrant-graph==3.0.0a12"      # n: the published release
+python3 -m venv /tmp/n && /tmp/n/bin/pip install --pre "warrant-graph==3.0.0a14"      # n: the published release
 python3 -m venv /tmp/h && /tmp/h/bin/pip install cryptography                       # the checkout's interpreter
-PYTHONPATH=. /tmp/h/bin/python -P -m warrant.differential --python /tmp/n/bin/python --root . --release 3.0.0a13
+PYTHONPATH=. /tmp/h/bin/python -P -m warrant.differential --python /tmp/n/bin/python --root . --release 3.0.0a15
 ```
 
 The verdict is `SAME` with `accepted: [ID]`, the closure of the release duty. Then
 `PYTHONPATH=. /tmp/h/bin/python -m warrant show ID` says whose acceptance it is and whether anything stands
 against it; `release.yml`'s run on the tag printed the same verdict before it published.
 
-And do the files on PyPI hold what the tag holds? `python3 tools/rebuild_release.py 3.0.0a13`, in a clone with its tags,
+And do the files on PyPI hold what the tag holds? `python3 tools/rebuild_release.py 3.0.0a15`, in a clone with its tags,
 builds the tag again with the build tools it pins and compares every member with PyPI's wheel and sdist. The archives' own
 digests differ (the files' times are in them), so it compares contents, not digests.
 
@@ -158,7 +162,7 @@ it authorizes nothing: roles are the reader's profile.
 
 ## Status
 
-**3.0.0a13 (alpha).** Warrant 3 replaced Warrant 2 in this repository on
+**3.0.0a15 (alpha).** Warrant 3 replaced Warrant 2 in this repository on
 2026-10-27 (3.0.0a1); 3.0.0a2 added the review loop to the package; 3.0.0a3
 was the first release the published one admitted (roadmap G12), and added the
 operator's Home and a review loop that names no agent; 3.0.0a4 lets a
@@ -179,7 +183,10 @@ repository's address to a verdict an agent can act on; 3.0.0a11 holds an agent's
 (`--policy`, `--operators`, `--history`), says how many operators and model families stand behind an answer, and keeps
 other stores' ids as anchors; 3.0.0a12 holds what an address serves to what its publisher signed: the rules file, the
 migration maps and the sources; 3.0.0a13 gives one answer on an acceptance's files in every reader, and `rely` compares them from the
-address itself.
+address itself;
+3.0.0a14 accepts claims whose witnesses are not Python, reads the store once for one write and lets sessions that sign as one
+actor file side by side; 3.0.0a15 tells a record in force from an open or a retired one, sees a later version a package left out, and is read
+while it is written.
 
 - **What is backed.** Normative sentences of docs/V3.md are `claim@1`
   records (not yet every MUST in its prose, docs/V3.md §15), each with the test cases that witness it and the mutants of

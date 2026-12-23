@@ -26,6 +26,7 @@ from world import KEYS, ROLES, ROOT, Repo, check, finish, git
 
 from warrant import anchor as AN
 from warrant import engine as E
+from warrant import graph as G
 from warrant import jcs as C
 from warrant import keys as K
 from warrant import merkle as M
@@ -478,7 +479,7 @@ def pin_cases():
     import tools_test as TT
     q.trust["keys"][CL.CHECKER] = [TT.CHECKER_KEY.public]
     q.write_config()
-    TT.put_as(q, CL.CHECKER, {"target": qd, "verdict": "accept", "commit": qy, "closure": CL.CLOSURE,
+    TT.put_as(q, CL.CHECKER, {"target": qd, "verdict": "accept", "commit": qy, "closure": CL.ALONE,
                               "files": {"lib/other.py": other}}, [qd])
     (q.root / "lib" / "code.py").write_text("X = 4\n")
     q.commit("bob's file changes")
@@ -488,7 +489,7 @@ def pin_cases():
           and {x["actor"]: x["verdict"] for x in pins_of(ans, qd).get("acceptances", [])}
           == {"bob": "CHANGED", "carol": "UNCHANGED", CL.CHECKER: "UNCHANGED"},
           "a guard of two, one of its acceptances stale, beside a fresh one by the claims checker, which holds none of its "
-          "roles: the checker's word is listed and fills no place in the quorum, exit 1", (code, ans))
+          "roles: the checker's word (named by a declared runner's rule, `alone/1`) is listed and fills no place in the quorum, exit 1", (code, ans))
 
     e, ex, _, ed = pinned()
     ea = e.attest("bob", ed, commit=ex, files={})
@@ -884,7 +885,8 @@ def merkle_cases():
                                           "after": near(p + 1) if p + 1 < len(keys) else None})
     above = dict(M.prove_said(snap, d), **{"in": None, "before": near(p + 1), "after": near(p + 2)}) if p + 2 < len(keys) \
         else dict(M.prove_said(snap, d), **{"in": None, "before": near(p - 2), "after": near(p - 1)})
-    none = M.check(M.prove_said(snap, o), roots["index"])
+    none = M.check(M.prove_said(snap, a), roots["index"])
+    after = M.check(M.prove_said(snap, o), roots["index"])
     rec_in, rec_out = M.check(M.prove_record(snap, d), roots["records"]), M.check(M.prove_record(snap, "f" * 64), roots["records"])
     forged = dict(M.prove_said(snap, d), **{"in": None, "before": None, "after": M.prove_said(snap, d)["in"]})
     other = M.check(M.prove_said(snap, d), "0" * 64)
@@ -895,12 +897,12 @@ def merkle_cases():
     not_last = dict(high, before=near(len(keys) - 2))    # "above the last leaf", shown with the one before it
     lied = M.prove_said(snap, d)
     lied["in"]["said"] = [x for x in lied["in"]["said"] if x[1] != c]   # the leaf's bytes kept, its list edited
-    check("WT2 the reverse index's leaf for a version says every attest and challenge against it; a version nothing "
-          "targets is proved absent by its neighbours; a record is proved in or out of the records tree; a leaf passed "
+    check("WT2 the reverse index's leaf for a version says every attest and challenge against it, and that of a version that has a "
+          "later one names it; a record nothing targets is proved absent by its neighbours; a record is proved in or out of the records tree; a leaf passed "
           "off as a neighbour of itself, neighbours that skip its leaf (not adjacent), two on the same side of it, a list that is not the "
           "one the leaf's digest names, a key below the first leaf or above the last shown by a leaf that is not the "
           "first or the last, or a proof against another root, proves nothing; at the ends the one neighbour does",
-          said == (True, sorted([["attest", a], ["challenge", c]])) and none == (True, []) and rec_in == (True, True)
+          said == (True, sorted([["attest", a], ["challenge", c]])) and none == (True, []) and after == (True, [["version", d]]) and rec_in == (True, True)
           and rec_out == (True, False) and M.check(forged, roots["index"])[0] is False and other[0] is False
           and 0 < p < len(keys) - 1 and M.check(skip, roots["index"])[0] is False and M.check(above, roots["index"])[0] is False
           and M.check(lied, roots["index"])[0] is False and M.check(M.prove_said(snap, d), roots["index"], len(keys) + 1)[0] is False
@@ -1123,6 +1125,91 @@ def anchor_init_cases():
           cli == 0 and ": HELD" in cli_text and "anchored records held" in cli_text, (cli, cli_text))
 
 
+def witness_walk_cases():
+    """A package its maker cut, over stores no one chose: with the witness, relied on only where the whole store is."""
+    goal = lambda k, st: {"state": st, "key": k, "text": "q", "established": ["e"]}
+    guard = lambda *needs: {"roles": ["roadmap/acceptor"], "quorum": 1, "match": {"verdict": "accept"}, "requires": sorted(needs)}
+    wrong, seen = [], {"both": 0, "refused": 0, "own version hidden": 0, "required version hidden": 0, "said hidden": 0}
+    for seed in range(4):
+        rnd = random.Random(seed)
+        r, _, _, _, T, Pf = witness_repo()
+        made = []
+        for i in range(9):
+            needs = [rnd.choice(made)] if made and rnd.random() < .6 else []
+            v = L = r.entity("alice", "goal@1", goal(f"W{i}", "met"), guard=guard(*needs), refs=needs)
+            made.append(L)
+            for _ in range(3):
+                act = rnd.random()
+                if act < .5:
+                    r.attest("bob", v)
+                elif act < .7:
+                    v = r.entity("alice", "goal@1", goal(f"W{i}", rnd.choice(["met", "open", "withdrawn"])), lineage=v,
+                                 guard=rnd.choice([None, guard(*needs)]))
+                elif act < .8:
+                    r.put("eve", "challenge", {"target": v, "statement": "no"}, refs=[v])
+        r.commit("a history")
+        rp = RP.Repo(r.root)
+        s = SN.witness(rp, "carol", KEYS["carol"])
+        rep = rp.report()
+        of = {v: L for L, x in rep["lineages"].items() for v in x["versions"]}
+        for v in [v for v in of if of[v] in made]:
+            w = SN.prove(rp, s, [v])
+            whole = V.verify(package_of(r, [v]), T, Pf, witness=w)["rely"]
+            mine = [i for i in G.frame(rep, [of[v]]) if i != v]
+            rest = [i for i in of if i not in mine and of[i] in made and i != v]          # what the root does not rest on
+            for k in range(5):
+                of_these = rest if k == 0 else mine
+                drop = set(rnd.sample(of_these, min(len(of_these), rnd.choice([1, 1, 2]))))
+                got = V.verify(package_of(r, [v], drop), T, Pf, witness=w)
+                if got["rely"] and not whole:
+                    wrong.append((seed, v[:12], sorted(x[:12] for x in drop)))
+                seen["both" if got["rely"] else "refused"] += 1
+                hidden = [x for x in drop if x in got["absence"]["missing"]]
+                seen["said hidden"] += any(x not in of for x in hidden)
+                seen["own version hidden"] += any(of.get(x) == of[v] for x in hidden)
+                seen["required version hidden"] += any(x in of and of[x] != of[v] for x in hidden)
+    check("WT13 over random stores, a package its maker took records out of is relied on with the witness only where the whole "
+          "store's is, whatever was taken out: a challenge, an acceptance, a later version of the root or of what it requires",
+          not wrong and min(seen.values()) > 2, (wrong[:3], seen))
+
+
+def witness_later_cases():
+    """A later version left out of the package (found by a random walk, 2026-12-23: the index held attests and challenges only)."""
+    r, _, _, _, T, Pf = witness_repo()
+    met = {"state": "met", "key": "Q", "text": "q", "established": ["e"]}
+    guard = lambda *needs: {"roles": ["roadmap/acceptor"], "quorum": 1, "match": {"verdict": "accept"}, "requires": sorted(needs)}
+    need, named = (r.entity("alice", "goal@1", dict(met, key=k), guard=guard()) for k in ("N", "M"))
+    root = r.entity("alice", "goal@1", met, guard=guard(need), refs=[named, need])
+    for v in (need, named, root):
+        r.attest("bob", v)
+    r.commit("a goal that requires one and names another")
+    rp = RP.Repo(r.root)
+    ask = lambda s, drop=(), w=None: V.verify(package_of(r, [root], drop), T, Pf, witness=w or SN.prove(rp, s, [root]))
+    before = ask(SN.witness(rp, "carol", KEYS["carol"]))
+    out = {}
+    for k, v in (("named", named), ("need", need), ("root", root)):
+        later = r.entity("alice", "goal@1", dict(met, state="withdrawn", key=k), lineage=v, guard=None)
+        r.commit(f"{k} withdrawn")
+        s = SN.witness(rp, "carol", KEYS["carol"])
+        r.commit("seen")
+        out[k] = (later, ask(s, {out[x][0] for x in out} | {later}))
+    old = json.loads(json.dumps(SN.prove(rp, s, [root])))
+    env = next(x for x in old["lines"] if R.rid(x["record"]) == old["use"])
+    env["record"]["body"]["format"] = "merkle/1"
+    old["use"] = R.rid(env["record"])
+    env["sig"]["ed25519"] = KEYS["carol"].sign(R.SIG_DOMAIN + bytes.fromhex(old["use"]))
+    old = ask(None, w=old)
+    n, q, z = (out[k][1]["absence"] for k in ("named", "need", "root"))
+    check("WT12 a later version left out of the package is missing when it is of the root's lineage or of one the root "
+          "requires, and the package is not relied on; one of a lineage the frame only names is said (`later`) and changes "
+          "nothing; a snapshot of the older index, which held no later versions, shows no absence",
+          before["rely"] and out["named"][1]["rely"] and n["later"] == [out["named"][0]] and not n["missing"]
+          and any("later version" in x and x.startswith("absence:") for x in out["named"][1]["not_established"])
+          and not out["need"][1]["rely"] and q["missing"] == [out["need"][0]]
+          and not out["root"][1]["rely"] and z["missing"] == sorted([out["need"][0], out["root"][0]])
+          and not old["absence"]["holds"] and "merkle/1" in old["absence"]["why"], (before["rely"], n, q, z, old["absence"]))
+
+
 def package_of(r, roots, drop=()):
     lines = [x for x in (r.dot / "records.jsonl").read_text().splitlines() if R.rid(json.loads(x)["record"]) not in drop]
     return json.dumps({"warrant": "package/3", "roots": roots, "lines": lines, "blobs": {}}).encode()
@@ -1231,6 +1318,47 @@ def witness_cases():
           "does; two snapshots of one witness after the same one are equivocation, exit 4",
           not back["absence"]["holds"] and "ROLLBACK" in back["absence"]["why"] and ahead["absence"]["holds"] and code == 4,
           (back["absence"]["why"], ahead["absence"]["why"], code))
+
+
+def witness_frame_cases():
+    """The frame a witness proves over is the one a reader walks, and a gap in it is said (found by a witness signing
+    four repositories' real histories day by day, 2026-12-22)."""
+    r, _, _, _, T, Pf = witness_repo()
+    cfg = json.loads((r.dot / "v3.json").read_text())
+    cfg["profile"]["roles"]["migrator"] = ["carol"]
+    (r.dot / "v3.json").write_text(json.dumps(cfg))
+    Pf = cfg["profile"]
+    rp = RP.Repo(r.root)
+    a = r.entity("alice", "obligation@1", {"state": "open", "statement": "h", "serves": []})
+    b = r.entity("alice", "obligation@1", {"state": "open", "statement": "h2", "serves": []}, lineage=a)
+    z = r.entity("alice", "obligation@1", {"state": "done", "statement": "h2", "serves": []}, lineage=b)
+    r.attest("bob", z)
+    on = {x: r.put("eve", "challenge", {"target": x, "statement": "no"}, refs=[x]) for x in (a, b)}
+    old, line = R.line(R.record("entity", "bob", r.t, {"state": "open", "statement": "carried over", "serves": []}, "obligation@1"), None)
+    r.store.add_lines([line])
+    said = r.put("eve", "challenge", {"target": old, "statement": "no"}, refs=[old])
+    hm = r.blob(C.canon({"map": [[old, ["11" * 32], []]]}))
+    r.put("carol", "attest", {"target": hm, "verdict": "migrated"}, R.MIGRATION, refs=[hm])
+    r.commit("versions, each challenged; a record a migration carried")
+    s = SN.witness(rp, "carol", KEYS["carol"])
+    late = r.attest("eve", z)
+    r.commit("an attest the witness did not see")
+    def ask(root, drop=()):
+        pkg = json.loads(package_of(r, [root], drop=drop))
+        pkg["blobs"] = {hm: base64.b64encode(r.store.snapshot().blobs[hm]).decode()}
+        return V.verify(json.dumps(pkg).encode(), T, Pf, witness=SN.prove(rp, s, [root]))["absence"]
+    whole = ask(z)
+    gone = {"b": ask(z, {b, on[b]}), "a": ask(z, {a, on[a]}), "z": ask(z, {z})}
+    check("WT10 an earlier version left out of the package together with the challenge against it, one version back or "
+          "two, and a root left out, are missing by name: `absence` does not hold over a gap in the frame",
+          whole["holds"] and not any(x["holds"] for x in gone.values()) and gone["b"]["missing"] == sorted([b, on[b]])
+          and gone["a"]["missing"] == sorted([a, on[a]]) and gone["z"]["missing"] == [z], (whole, gone))
+    carried, cut = ask(old), ask(old, {said})
+    check("WT11 a record a migration carried is proved over with its map, so a whole package of it holds and one without "
+          "the challenge against it does not; a record the witness did not see is proved to have nothing against it "
+          "there, so a package that brings it holds",
+          carried["holds"] and carried["frame"] >= 2 and cut["missing"] == [said] and not cut["holds"]
+          and whole["holds"] and late in SN.prove(rp, s, [z])["said"]["proofs"], (carried, cut, whole))
 
 
 def pins_reader_cases():
@@ -1498,7 +1626,7 @@ def pins_predicate_cases():
           and [rel(la, c), rel(ls, c)] == ["PINS_NOT_CHECKED"] * 2 and la["rely"] is False and ls.get("rely") is False
           and "PINS_NOT_CHECKED" in la["roots"][c]["why_not"]
           and rel(lc, c) == "STALE" and lc["roots"][c]["pins"]["acceptances"][0]["verdict"] == "UNKNOWN"
-          and (V.CHECKER, V.CLAIM, V.CLOSURE) == (CL.CHECKER, CL.CLAIM, CL.CLOSURE),
+          and (V.CHECKER, V.CLAIM, V.P.RULES) == (CL.CHECKER, CL.CLAIM, (CL.CLOSURE, CL.ALONE)),
           ({L[:12]: (rel(va, L), rel(vs, L), want[L]) for L in want}, rel(la, c), rel(ls, c), rel(lc, c), ls.get("err")))
 
 
@@ -2002,6 +2130,9 @@ def main():
         signature_cases()
         merkle_cases()
         witness_cases()
+        witness_frame_cases()
+        witness_later_cases()
+        witness_walk_cases()
         anchor_cases()
         public_anchor_cases()
         public_anchor_history_cases()

@@ -1,0 +1,72 @@
+"""WAR-6 at b1ae86bd8d90. Run python3 <this file> from the checkout root.
+
+Use temporary test stores. Count actual JSON decodes of a distinct canonical
+source line and git cat-file --batch invocations for one fixed source commit.
+The target is local so filing can succeed even when a source is unreadable.
+The act preview is outside the counters.
+
+A rejected envelope has no cached env. sources._actor then calls C.parse
+even though store._parse already decoded it. A bad blob makes _blobs raise
+before _held saves its result, so the same source is read again after filing.
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path.cwd() / "tests"))
+from world import Repo, git
+from agent_test import api, cfg_of
+from warrant import jcs
+
+failures = []
+
+def exercise(case):
+    r = Repo(git_init=True)
+    target = r.entity("alice", "goal@1", dict(key="G1", state="open", text="local"))
+    own = r.store.file.read_bytes()
+    r.entity("carol", "goal@1", dict(key="G2", state="open", text="source"))
+    line = next(x for x in r.store.lines() if b'"text":"source"' in x)
+    if case == "rejected":
+        line = b'{"record":{"actor":"carol"},"sig":null}\n'
+        with r.store.file.open("ab") as f:
+            f.write(line)
+    jcs.loads(line.rstrip(b"\n"))
+    blob = r.store.blobs / r.blob(b"source only")
+    if case == "bad-blob":
+        blob.write_bytes(b"other bytes")
+    git(r.root, "branch", "side", r.commit("one source"))
+    r.store.file.write_bytes(own)
+    blob.unlink()
+    source = dict(name="side", ref="refs/heads/side", actors=["carol"])
+    (r.dot / "sources.json").write_text(json.dumps(dict(warrant="sources/1", sources=[source])))
+    cfg = cfg_of(r)
+
+    def call(op, **kw):
+        out = api.call(cfg, op, dict(workspace="w", **kw))
+        assert "ok" in out, out
+        return out["ok"]
+
+    def count(op, **kw):
+        with patch.object(json, "loads", wraps=json.loads) as loads, \
+             patch.object(subprocess, "run", wraps=subprocess.run) as run:
+            out = call(op, **kw)
+        decodes = sum((x.encode() if isinstance(x, str) else x).rstrip(b"\n") == line.rstrip(b"\n")
+                      for x, *_ in (c.args for c in loads.call_args_list))
+        batches = [c.kwargs["input"] for c in run.call_args_list if "--batch" in c.args[0]]
+        assert len(set(batches)) == 1
+        print(case, op, "decodes", decodes, "batches", len(batches))
+        if decodes != int(case != "bad-blob") or len(batches) != 1:
+            failures.append((case, op))
+        return out
+
+    p = count("prepare", kind="attest", target=target, body={"verdict": "seen"})
+    count("commit", record=p["record"])
+    a = call("act", act="accept", target=target)
+    count("act", act="accept", records=a["records"])
+
+for case in ("control", "rejected", "bad-blob"):
+    exercise(case)
+if failures:
+    sys.exit("FAIL WAR-6 " + str(failures))

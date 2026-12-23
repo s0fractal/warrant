@@ -28,6 +28,13 @@ harness does not list (UNKNOWN_MUTANT) or one whose cases are not among its witn
 `backed` claim with no witness or no mutant (UNBURNED); one id in two live lineages (CLAIM_ID_TWICE). It
 never parses the spec to find claims: the records say where they are, and the spec must hold their words.
 
+A witness file that is not Python needs a declared runner: "runner": {"run": the command that runs one witness file, `{}`
+standing for its path, "files": [glob patterns of every file such a run reads]}. Python's imports can be followed
+(warrant.imports); another language's cannot be here, and a list a repository writes about itself may leave a file out.
+So the checker does not take it on trust: it runs the witnesses and the mutants of these claims in a directory outside
+the checkout that holds the listed files and nothing else of the tree (alone), and the acceptance names them
+(`"closure": "alone/1"`). A file the list forgot is not there, and the witness that needs it fails.
+
 With "coverage", the converse is checked too, which the records alone cannot show (Codex finding 5c401f4c on
 sigma-glyph#78: the registry did not hold every MUST, and nothing said so). Every occurrence of a listed keyword
 in a source, as a whole uppercase word (the words of `MUST NOT` across any whitespace, a line break included) outside a
@@ -36,11 +43,15 @@ sentence in that source, whatever the claim's state; one that does not is UNCLAI
 states no rule (the RFC 2119 boilerplate, a scope remark) is filed as an `informative` claim with its reason: the
 exemption is a record, not a list in the configuration."""
 import argparse
+import contextlib
+import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path, PurePosixPath
 
@@ -58,6 +69,8 @@ CONFIG = "claims/1"
 CLAIM = "claim@1"
 CHECKER = "claims-checker"            # the claims checker's actor: one key, bound once; its code is in each attest
 CLOSURE = "imports/1"                # an acceptance's `files` are the import closure of each file that ran (files_of)
+ALONE = "alone/1"                    # or what a declared runner's witnesses ran alone with (alone); warrant.pins RULES
+HERE = "{}"                          # the witness file's place in a runner's command
 KEEP = 3                             # how many acceptances of one version the checker's own store serves (shelve)
 SHELF = "archive"                    # beside its records.jsonl: one store per month of what it serves no more
 CASE_LINE = re.compile(r"""check\(\s*f?["']([A-Za-z0-9-]+)[ "']""")
@@ -84,6 +97,14 @@ def sources(cfg):
     return [cfg["source"]] if isinstance(cfg["source"], str) else list(cfg["source"])
 
 
+def _runner(x):
+    """Whether `x` is a declared runner: {run, files}, `run` a command of a program and one HERE, `files` patterns."""
+    return (isinstance(x, dict) and set(x) == {"run", "files"}
+            and isinstance(x["run"], list) and x["run"].count(HERE) == 1 and x["run"][0] != HERE
+            and all(isinstance(k, str) and k for k in x["run"]) and _relative(x["run"][0])
+            and isinstance(x["files"], list) and bool(x["files"]) and all(_relative(k) for k in x["files"]))
+
+
 def config(root):
     """The repository's `.warrant/claims.json` ({warrant, source, retired, witnesses, mutants}), checked: relative paths
     whose real paths stay in the repository; `source` one path or a non-empty list of distinct ones."""
@@ -102,8 +123,8 @@ def config(root):
     srcs = doc.get("source") if isinstance(doc, dict) else None
     srcs = [srcs] if isinstance(srcs, str) else srcs
     cover = doc.get("coverage", ["MUST"]) if isinstance(doc, dict) else None
-    ok = (isinstance(doc, dict) and set(doc) - {"coverage"} == {"warrant", "source", "retired", "witnesses", "mutants"}
-          and doc["warrant"] == CONFIG
+    ok = (isinstance(doc, dict) and set(doc) - {"coverage", "runner"} == {"warrant", "source", "retired", "witnesses", "mutants"}
+          and doc["warrant"] == CONFIG and ("runner" not in doc or _runner(doc["runner"]))
           and isinstance(cover, list) and cover and all(isinstance(k, str) and KEYWORD.match(k) for k in cover)
           and len(set(cover)) == len(cover)
           and isinstance(srcs, list) and srcs and all(_relative(x) for x in srcs) and len(set(srcs)) == len(srcs)
@@ -112,7 +133,8 @@ def config(root):
           and isinstance(doc["witnesses"], list) and doc["witnesses"] and all(_relative(x) for x in doc["witnesses"]))
     if not ok:
         raise Failed("CONFIG", f".warrant/claims.json is a {CONFIG} document {{warrant, source, retired, witnesses, mutants, "
-                               "coverage?}} of relative paths, coverage a non-empty list of distinct uppercase keywords")
+                               "coverage?, runner?}} of relative paths, coverage a non-empty list of distinct uppercase keywords, "
+                               f"runner {{run: a command with one {HERE}, files: patterns}}")
     for k in (*srcs, doc["mutants"]):
         confined(root, Path(root) / k)
     return doc
@@ -275,6 +297,8 @@ def files_of(b, root, known, tree, memo=None):
     in `tree`. A partial list is never signed (Codex finding f328c7477354): the checker accepts nothing on what it
     cannot name. `memo` keeps one closure per file across the claims of one run."""
     memo = {} if memo is None else memo
+    if rule_of(b, root, known) == ALONE:
+        return _listed(b, root, known, tree, memo)
     tests, starts = witness_files(root), set()
     for w in b["witnesses"]:
         name = w.split(":")[0]
@@ -292,10 +316,77 @@ def files_of(b, root, known, tree, memo=None):
         if memo[f] is None:
             return None
         paths |= {f} | {p for p in memo[f] if not p.endswith("/")}      # a directory without __init__ has no bytes
+    return _named(root, paths, tree)
+
+
+def _named(root, paths, tree):
+    """{path: blob} of `paths` and each link they pass through, or None when one cannot be named (files_of)."""
     chains = [_link_chain(root, p) for p in sorted(paths)]
     if None in chains or any(p not in tree for chain in chains for p in chain):
         return None
     return {p: tree[p] for chain in chains for p in chain}
+
+
+def _runs(b, root, known):
+    """(the test files claim body `b`'s witnesses and mutants run, the files its mutants change), repository paths."""
+    tests = witness_files(root)
+    ran = {tests[n].relative_to(root).as_posix() for n in {w.split(":")[0] for w in b["witnesses"]} if n in tests}
+    rows = [known[m] for m in b["mutants"] if m in known]
+    return ran | {os.path.normpath(r[1]) for r in rows}, {os.path.normpath(r[0]) for r in rows}
+
+
+def rule_of(b, root, known):
+    """How an acceptance of claim body `b` names its files (warrant.pins RULES): ALONE when the repository declares a
+    runner and a test file of the claim is not Python, else CLOSURE."""
+    declared = config(root).get("runner")
+    return ALONE if declared and any(not f.endswith(".py") for f in _runs(b, root, known)[0]) else CLOSURE
+
+
+def _listed(b, root, known, tree, memo):
+    """files_of under a declared runner: every file of `tree` its patterns match and the configuration that declares it,
+    the same for every such claim, since they run together in one directory (alone). None, so nothing is accepted, when
+    a test file of the claim is Python (its run would lean on both rules) or a file the claim runs or mutates is not
+    among those the patterns match. The harness is run there and not named, as under the import closure."""
+    if ALONE not in memo:
+        found = {p.relative_to(root).as_posix() for k in config(root)["runner"]["files"] for p in Path(root).glob(k)}
+        memo[ALONE] = (found & set(tree)), _named(root, (found & set(tree)) | {".warrant/claims.json"}, tree)
+    found, files = memo[ALONE]
+    ran, changed = _runs(b, root, known)
+    return files if not any(f.endswith(".py") for f in ran) and ran | changed <= found else None
+
+
+@contextlib.contextmanager
+def alone(root, files):
+    """A directory outside the checkout `root` that holds `files` (repository paths), the mutant harness and nothing
+    else of the tree, as a Git repository of its own (a harness copies what Git lists). Refused when it would lie in
+    any checkout, this one, another worktree or a clone: a witness looking upward for a file finds there the one the
+    list forgot (Codex dfd0f4fba66f on ca781727)."""
+    with tempfile.TemporaryDirectory(prefix="warrant-alone-") as tmp:
+        d = Path(tmp).resolve()
+        around = next((p for p in d.parents if (p / ".git").exists()), None)
+        if around:
+            raise Failed("RUNNER", f"the directory for temporary files, {d.parent}, lies in the checkout {around}: a witness run there "
+                                   "could read files its runner's list forgot. Set TMPDIR to a directory outside every checkout")
+        for f in {*files, os.path.normpath(config(root)["mutants"])}:
+            path = confined(root, Path(root) / f)               # a path of the commit's tree, none leading out of it
+            if path.is_file() or path.is_symlink():                 # NOSONAR S6549: confined to the checkout
+                (d / f).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, d / f, follow_symlinks=False)    # NOSONAR S6549: confined to the checkout
+        git(d, "init", "-q")
+        git(d, "add", "-A", "-f")
+        yield d
+
+
+def runner_of(root):
+    """What an acceptance says of the declared runner: {run: its command, program: the SHA-256 of the program that
+    command starts on this machine (one of the tree is among the files already)}. Refused when there is none."""
+    run = config(root)["runner"]["run"]
+    # one of the tree is confined to it; a bare name is one the machine's PATH gives, as the run itself finds it
+    at = confined(root, Path(root) / run[0]) if "/" in run[0] else shutil.which(run[0])
+    if at is None or not Path(at).is_file():                        # NOSONAR S6549: confined, or found by which
+        raise Failed("RUNNER", f"{run[0]}, the program .warrant/claims.json runs its witnesses with, is not on this machine")
+    with open(at, "rb") as f:                                       # NOSONAR S2083: confined, or found by which; only hashed
+        return {"run": run, "program": hashlib.file_digest(f, "sha256").hexdigest()}
 
 
 def _link_chain(root, path):
@@ -314,7 +405,6 @@ def trees_read(rep, root):
     """{commit: digest of its code tree, or None when this clone cannot read it} of every commit a checker's signed
     acceptance names: what `view` compares with HEAD, so a lens over it binds which of them the clone holds (Codex
     7f4a36c5 on G11: a depth-1 clone rendered "not this tree" under the full clone's root and lens)."""
-    import hashlib
     out = {}
     for c in sorted({x for xs in checked(rep).values() for x in xs if isinstance(x, str)}):
         try:
@@ -405,13 +495,42 @@ def retire_v2(repo, actor, key):
     return repo.file(actor, key, recs)
 
 
+def run_claims(root, claims, files, known):
+    """run_checks for claim bodies `claims`, `files` naming what each runs on ({position: files_of}): those of a declared
+    runner in a directory that holds only those files, the others in the checkout. One whose files cannot be named is
+    not run under a runner: there is no directory to run it in."""
+    there = {n for n, b in enumerate(claims) if rule_of(b, root, known) == ALONE}
+    here = [b for n, b in enumerate(claims) if n not in there]
+    ran, killed = run_checks(root, [w for b in here for w in b["witnesses"]], {m for b in here for m in b["mutants"]})
+    there = [n for n in sorted(there) if files[n] is not None]
+    if there:
+        with alone(root, {f for n in there for f in files[n]}) as d:
+            more = run_checks(d, [w for n in there for w in claims[n]["witnesses"]], {m for n in there for m in claims[n]["mutants"]})
+        ran, killed = {**ran, **more[0]}, {**killed, **more[1]}
+    return ran, killed
+
+
+def _command(f, root):
+    """(command, environment) that runs witness file `f` of the checkout `root`: this Python, or the declared runner
+    for a file of another language, told of no other directory than `root`."""
+    path, declared = test_path(f, root), config(root).get("runner")
+    if path.suffix == ".py" or not declared:
+        return [sys.executable, "-B", str(path)], None
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "OLDPWD"}
+    return ([path.relative_to(root).as_posix() if x == HERE else x for x in declared["run"]],
+            {**env, "PWD": str(root), "NO_COLOR": "1"})
+
+
 def run_checks(root, witnesses, mutants):
     """({test file: cases printed `ok`}, {mutant: matrix row}) of running `witnesses`' test files and `mutants` in
     the checkout `root`."""
     ran = {}
     for f in sorted({w.split(":")[0] for w in witnesses}):
-        r = subprocess.run([sys.executable, "-B", str(test_path(f, root))], cwd=root, capture_output=True, text=True, timeout=1800)
+        cmd, env = _command(f, root)
+        r = subprocess.run(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1800)
         ran[f] = {ln.split()[1] for ln in r.stdout.splitlines() if ln.startswith("ok   ")}
+        if not ran[f]:                          # its last words: the file a runner's list forgot is named there
+            print(f"claims checker: {f} printed no case (exit {r.returncode}): {' '.join((r.stderr or r.stdout).split())[-400:]}")
     killed = {}
     if mutants:
         out = Path(root) / "build" / "claims-replay-matrix.json"
@@ -483,12 +602,15 @@ def replay(repo, key, into=None):
     done = acceptances(rep)
     now = {L: files_of(b, root, known, listed, memo) for L, b in live(rep).items() if b["state"] == "backed"}
 
+    rules = {L: rule_of(b, root, known) for L, b in live(rep).items() if L in now}
+
     def fresh(L):
         leaf = rep["lineages"][L]["leaf"]
         return (rep["versions"][leaf]["guard"] != "PENDING" and now[L] is not None
-                and any(c == CLOSURE and files == now[L] for _, files, c in done.get(leaf, [])))
+                and any(c == rules[L] and files == now[L] for _, files, c in done.get(leaf, [])))
     todo = {L: b for L, b in live(rep).items() if L in now and not fresh(L)}
-    ran, killed = run_checks(root, [w for b in todo.values() for w in b["witnesses"]], {m for b in todo.values() for m in b["mutants"]})
+    runner = {"runner": runner_of(root)} if any(rules[L] == ALONE for L in todo) else {}     # refused before anything runs
+    ran, killed = run_claims(root, list(todo.values()), [now[L] for L in todo], known)
     dest = repo.store if into is None else Store(Path(into))
     recs = []
     for L, b in sorted(todo.items()):
@@ -499,8 +621,9 @@ def replay(repo, key, into=None):
             files_id = dest.put_blob(C.canon(files))
             recs.append(R.record("attest", CHECKER, 0, {"target": leaf, "verdict": "accept", "commit": commit, "tree": tree, **me,
                                                         "witnesses": b["witnesses"], "mutants": b["mutants"],
-                                                        "files": files_id, "closure": CLOSURE}, refs=sorted({leaf, files_id})))
-        print(f"{'ACCEPT' if ok else 'HELD  '} {b['id']} {L[:12]}")
+                                                        "files": files_id, "closure": rules[L],
+                                                        **(runner if rules[L] == ALONE else {})}, refs=sorted({leaf, files_id})))
+        print(f"{'ACCEPT' if ok else 'HELD  '} {b['id']} {L[:12]}" + (": its files cannot be named" if files is None else ""))
     print(f"claims checker: {len(todo)} of {len(now)} backed claims run, {len(now) - len(todo)} fresh at this commit")
     if into is not None:             # a branch of its chain it left in another store (the switch to its own store): taken in
         # its whole chain, shelves included: a record whose successor is shelved is no loose tip
@@ -546,7 +669,7 @@ def verify(repo, base, done=frozenset(), verified=None):
     by_commit = {x: kept for x, rows in by_commit.items() if (kept := [row for row in rows if row[0] not in done])}
     pins = {i: P.resolve_files(recs[i]["body"].get("files"), rep.get("_blobs")) for rows in by_commit.values() for i, _, _ in rows}
     for x, rows in sorted(by_commit.items()):
-        bad += _reexecuted(repo, x, rows, pins)
+        bad += _reexecuted(repo, x, rows, pins, {i: recs[i]["body"].get("closure") for i, _, _ in rows})
     if bad:
         raise Failed("CLAIM_REPLAY_DIFFERS", "; ".join(bad))
     if verified is not None:
@@ -566,9 +689,9 @@ def _records_at(root, commit):
     return set(Snapshot([ln + b"\n" for ln in raw.split(b"\n") if ln], {}).lines)
 
 
-def _reexecuted(repo, x, rows, pins):
+def _reexecuted(repo, x, rows, pins, said):
     """What keeps the acceptances `rows` ([(attest, version, claim body)]) at commit x from holding when re-executed
-    in a temporary worktree of it; `pins` is the `files` each names."""
+    in a temporary worktree of it; `pins` is the `files` each names, `said` the rule it says it named them by."""
     wt = Path(repo.root) / "build" / f"verify-claims-{os.getpid()}-{x[:12]}"      # the checkout's own scratch, ignored
     git(repo.root, "worktree", "add", "--detach", "--quiet", str(wt), x)
     try:
@@ -584,7 +707,9 @@ def _reexecuted(repo, x, rows, pins):
         known, tree = harness(wt), blobs(wt, x)
         bad += [f"{i[:12]}: CLAIM_REPLAY_DIFFERS {b['id']} names other files than {x[:12]} lists for it" for i, _, b in rows
                 if pins.get(i) is not None and pins[i] != files_of(b, wt, known, tree)]
-        ran, killed = run_checks(wt, [w for _, _, b in rows for w in b["witnesses"]], {m for _, _, b in rows for m in b["mutants"]})
+        bad += [f"{i[:12]}: CLAIM_REPLAY_DIFFERS {b['id']} says {said[i]}, its files at {x[:12]} are named by {rule}" for i, _, b in rows
+                if said.get(i) is not None and said[i] != (rule := rule_of(b, wt, known))]
+        ran, killed = run_claims(wt, [b for _, _, b in rows], [files_of(b, wt, known, tree) for _, _, b in rows], known)
     finally:
         git(repo.root, "worktree", "remove", "--force", str(wt))
     return bad + [f"{i[:12]}: CLAIM_REPLAY_DIFFERS {b['id']} does not hold at {x[:12]}" for i, _, b in rows if not held(b, ran, killed)]

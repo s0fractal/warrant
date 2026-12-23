@@ -731,6 +731,11 @@ def watched_cases():
           and s73.facts.get("solo_ready") is True and s70.facts.get("solo_ready") is False
           and held.facts.get("solo_ready") is False and s73.facts.get("solo_from") == NOW - 73 * 3600 + 72 * 3600,
           (s70.facts, s73.facts, held.reasons))
+    none = PR(merge=WATCHED, accept=False)
+    late = none.assess(checks=green(git(none.r.root, "rev-parse", "HEAD"), completed=NOW - 1000 * 3600), now=NOW)
+    check("E56b no family at all (its author holds no pr/acceptor, nobody accepted): no window makes the gate merge it",
+          not late.eligible and not late.facts.get("solo_ready") and {"NO_ACCEPT", "WATCHED_FAMILIES"} <= codes(late),
+          (late.reasons, late.facts))
     plain = PR(merge=dict(WATCHED, watched=dict(WATCHED["watched"], paths=["elsewhere.py"])))
     pa = plain.assess()
     check("E57 a change to no watched and no owner path keeps the rule it had: one acceptance, no window",

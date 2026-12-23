@@ -1,0 +1,46 @@
+{
+ "source": "docs/V3.md §14",
+ "words": "With the owner away (`presence`) and at least one family but fewer than a tier's `families` the gate itself merges a change to its paths once its `solo_ready` holds: the tier's `solo_window_hours` have passed since the required checks completed at the head with one `pr/acceptor` family, its author counted, and nothing else refusing; a change to two tiers waits for the longer.",
+ "name": "merges",
+ "params": [
+  "families",
+  "needed",
+  "refused",
+  "hours",
+  "solo"
+ ],
+ "coding": "The owner is away and the change touches one tier. families: how many pr/acceptor families stand for the head, its author's counted. needed: the tier's `families`. refused: 1 when something else refuses. hours: whole hours since the required checks completed. solo: the tier's `solo_window_hours`. Return 1 when the gate merges by this rule and 0 when this rule does not merge it.",
+ "tests": [
+  "merges(1, 2, 0, 80, 72) == 1",
+  "merges(1, 2, 0, 10, 72) == 0"
+ ],
+ "reference": "def merges(families, needed, refused, hours, solo):\n    if families >= needed or families < 1 or refused == 1:\n        return 0\n    return 1 if hours >= solo else 0\n",
+ "grid": [
+  [
+   0,
+   1,
+   2,
+   3
+  ],
+  [
+   2,
+   3
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   71,
+   72,
+   73,
+   168
+  ],
+  [
+   72,
+   168
+  ]
+ ],
+ "expected": "No family at all let through."
+}

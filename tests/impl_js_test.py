@@ -33,6 +33,7 @@ import contextlib
 import copy
 import gzip
 import hashlib
+import http.server
 import io
 import json
 import os
@@ -67,6 +68,11 @@ MAX_FAIL_LINES = 40
 
 
 # ---------------------------------------------------------------- the two engines
+
+class Server(http.server.ThreadingHTTPServer):
+    # The reader opens a connection per blob at once; the default queue of 5 has macOS reset the rest.
+    request_queue_size = 128
+
 
 def py_report(case):
     try:
@@ -221,7 +227,7 @@ def capture_core_worlds():
 
     E.assess, ST.Snapshot.__init__ = assess, init
     try:
-        for fn in (CT.lineage_cases, CT.schema_cases, CT.pin_cases, CT.guard_cases, CT.release_cases, CT.challenge_cases,
+        for fn in (CT.lineage_cases, CT.schema_cases, CT.pin_cases, CT.guard_cases, CT.release_cases, CT.challenge_cases, CT.misread_cases, CT.unseen_cases,
                    CT.store_cases, CT.chain_cases, CT.migration_cases):
             label[0] = fn.__name__
             with contextlib.redirect_stdout(io.StringIO()):
@@ -981,6 +987,15 @@ def vectors_check_cases():
           p.stdout.strip().splitlines()[-1] if p.stdout.strip() else "", p.stdout[-600:] + p.stderr[-600:])
 
 
+def misreading_cases():
+    """J42: the vectors see what readers of docs/V3.md took wrongly (tests/misreadings.py): each mistake, made in a copy
+    of the JavaScript engine, disagrees with a committed vector. A rule's words may be misread; the vectors must say so."""
+    from misreadings import seen
+    src = (ROOT / "impl-js" / "warrant.mjs").read_text()
+    blind = seen(src, ROOT / "impl-js", NODE)
+    check("J42 every misreading of a rule disagrees with a vector, and the engine as it is with none", not blind, blind)
+
+
 def frame_parity_cases():
     """J19: warrant.graph.frame (the frame the verifier's `absence` proves over, stage 3) is site/reader.mjs frame(),
     one predicate: on this repository's store, for a lineage of each schema and the widest ones, the reader's --frame
@@ -1018,7 +1033,7 @@ def main():
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
     if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
-        return run_sections([vectors_check_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, readers_agree_cases])
+        return run_sections([vectors_check_cases, misreading_cases, second_client_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, readers_agree_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -1086,6 +1101,7 @@ def main():
         size = write_vectors(tally, Path(a.vectors))
         print(f"     vectors: {len(tally.vectors)} cases, {size} bytes gzipped, written to {a.vectors}")
     vectors_current(tally)
+    misreading_cases()
     return finish("impl_js_test")
 
 
@@ -1100,7 +1116,7 @@ def _serve(directory):
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a):
             pass
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(directory)))
+    srv = Server(("127.0.0.1", 0), functools.partial(Quiet, directory=str(directory)))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}/"
 
@@ -1192,7 +1208,7 @@ def _serve_failing(directory, failing):
                 self.send_error(500)
             else:
                 super().do_GET()
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Failing, directory=str(directory)))
+    srv = Server(("127.0.0.1", 0), functools.partial(Failing, directory=str(directory)))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}/"
 
@@ -1440,7 +1456,7 @@ def _serve_counting(directory, failing=None):
                 self.send_error(500)
             else:
                 super().do_GET()
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Counting, directory=str(directory)))
+    srv = Server(("127.0.0.1", 0), functools.partial(Counting, directory=str(directory)))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}/", asked
 
@@ -1519,7 +1535,7 @@ def random_acceptances(seed, n):
             if rnd.random() < .3:
                 b["ok"] = True
             if rnd.random() < (.8 if who == CL.CHECKER else .2):
-                b["closure"] = pick([CL.CLOSURE] * 5 + ["old"])
+                b["closure"] = pick([CL.CLOSURE] * 3 + [CL.ALONE] * 2 + ["old"])
             TT.put_as(r, who, b, [v]) if who == CL.CHECKER else r.put(who, "attest", b, refs=[v])
             made[L].append((who, b))
     for p in names[::2]:
@@ -2912,6 +2928,10 @@ def browser_envelope_cases():
     ids["forked unaccepted"] = work("forked before anybody accepted it")       # no version effective, none the leaf
     for way in ("one", "two"):
         f.entity("alice", "obligation@1", {"state": "done", "statement": way, "serves": []}, lineage=ids["forked unaccepted"])
+    for name, closed, states in (("contract@1", ["active"], ("active", "retired")), ("contract@2", [], ("active", "retired")), ("rules@9", [], ("in force",))):
+        f.put("alice", "schema", {"name": name, "fields": {"state": "str"}, "states": {s: None for s in states}, "closed": closed, "successors": {}})
+        for s in states:
+            ids[f"{name} {s}"] = f.put("alice", "entity", {"state": s}, name)
     goal = f.entity("alice", "goal@1", {"state": "open", "key": "G2", "text": "asked"})
     ids["answers"] = f.entity("alice", "obligation@1", {"state": "open", "statement": "answers", "serves": [], "answers": goal}, refs=[goal])
     f.entity("alice", "goal@1", {"state": "open", "key": "G2", "text": "asked, naming its answer"}, lineage=goal, refs=[ids["answers"]])
@@ -2978,6 +2998,8 @@ console.log(JSON.stringify(Object.fromEntries(Object.keys(r.rep.lineages).map((L
           and [seen[n]["drift"]["status"] for n in ("stands", "pinned", "pin changed")] == ["UNPINNED", "UNCHANGED", "CHANGED"]
           and seen["pin changed"]["drift"]["changed_files"] == ["gone.py"] and seen["fork one"]["next_actions"] == ["resolve_fork"]
           and seen["challenged"]["next_actions"] == ["answer_challenge"] and seen["waits"]["next_actions"] == ["accept_pending"]
+          and [seen[n]["lineage"]["holds"] for n in ("contract@1 active", "contract@1 retired", "contract@2 active", "contract@2 retired",
+                                                    "rules@9 in force")] == [True, False, False, False, None]
           and seen["stands"]["grounding"]["families"] == ["openai"] and seen["stands"]["timers"]["window_hours"] == 24,
           (tier, words, {n: (c["horizon"], c["drift"], c["next_actions"]) for n, c in seen.items()}))
     rep = _report(f.root)["lineages"]

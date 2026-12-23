@@ -1131,6 +1131,183 @@ def freshness_cases():
           "accepts nothing on that witness", named == [], named)
 
 
+# A witness of another language: a shell script that reads a file as data, as myc's Deno tests read their vectors.
+SH_TEST = """# check("R1"
+if [ "$(cat lib/data.txt 2>/dev/null)" = one ]; then echo "ok   R1 the data is read"; else echo "FAIL R1"; fi
+echo "ok   R2 $(ls | tr '\\n' ' ')"      # check("R2"
+"""
+# Its harness kills Z1 only in a directory that lists the script's data and not the whole tree, and Z2 anywhere.
+SH_HARNESS = """import json, os, subprocess, sys
+M = {"Z1": ["lib/data.txt", "tests/r_test.sh", ["R1"]], "Z2": ["mutated.py", "tests/r_test.sh", ["R1"]],
+     "Z3": ["lib/data.txt", "tests/q_test.py", ["Q1"]]}
+if "--matrix" not in sys.argv:
+    print(json.dumps(M))
+else:
+    ids = sys.argv[1:sys.argv.index("--matrix")]
+    listed = subprocess.run(["git", "ls-files"], capture_output=True, text=True).stdout.split()
+    whole = "lib/data.txt" in listed and "NOTES.md" not in listed
+    open(sys.argv[sys.argv.index("--matrix") + 1], "w").write(
+        json.dumps({"rows": [{"id": i, "outcome": "KILLED" if whole or i == "Z2" else "SURVIVED"} for i in ids]}))
+"""
+
+
+def runner_repo(run=("sh", "{}"), files=("tests/*.sh", "lib/*"), **kw):
+    """A checker's repository with one claim whose witness is a shell script, run by a declared runner."""
+    r = checker_repo()
+    (r.root / "lib").mkdir()
+    (r.root / "lib" / "data.txt").write_text("one\n")
+    (r.root / "NOTES.md").write_text("read by no test\n")
+    (r.root / "tests" / "r_test.sh").write_text(SH_TEST)
+    (r.root / "tests" / "mutants.py").write_text(SH_HARNESS)
+    (r.root / ".warrant" / "claims.json").write_text(json.dumps(dict(
+        CLAIMS, witnesses=["tests/*_test.py", "tests/*_test.sh"], runner={"run": list(run), "files": list(files)})))
+    L = claim(r, **dict({"witnesses": ["r_test:R1"], "mutants": ["Z1"]}, **kw))
+    return r, L, r.commit("a claim with a witness in another language")
+
+
+def replayed(r):
+    """(the acceptances' bodies, what the checker printed) of one replay; none and the reason when it ends by one."""
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            filed = CL.replay(RP.Repo(r.root), CHECKER_KEY)
+    except (RP.Failed, OSError, subprocess.CalledProcessError) as e:
+        return [], f"{getattr(e, 'code', type(e).__name__)} {e}"
+    recs = RP.Repo(r.root).report()["_recs"]
+    return [recs[i]["body"] for i in filed], out.getvalue()
+
+
+def runner_cases():
+    """Claims whose witnesses are not Python (a declared runner): what they run on is held by running them alone with it."""
+    was = tempfile.tempdir
+    if any((p / ".git").exists() for p in Path(tempfile.gettempdir()).resolve().parents):
+        tempfile.tempdir = "/tmp"           # NOSONAR S5443: the mutant harness gives a TMPDIR in the checkout, where no such claim runs
+    try:
+        _runner_cases()
+    finally:
+        tempfile.tempdir = was
+
+
+def _runner_cases():
+    r, L, base = runner_repo()
+    got, said = replayed(r)
+    r.commit("its acceptance")
+    a = got[0] if got else {}
+    names = sorted(P.resolve_files(a.get("files"), RP.Repo(r.root).report().get("_blobs")) or {})
+    d, rel = gated(r, L)
+    again = replayed(r)
+    check("RU1 a claim whose witness is not Python is accepted through the declared runner: the acceptance names the files "
+          "the runner lists and the configuration, says they were named by running alone with them, and carries the command "
+          "and the program's hash; `claims verify` re-executes it, the gate reads it ELIGIBLE and a second replay runs nothing",
+          len(got) == 1 and names == [".warrant/claims.json", "lib/data.txt", "tests/r_test.sh"] and a.get("closure") == CL.ALONE
+          and a["runner"]["run"] == ["sh", "{}"] and len(a["runner"]["program"]) == 64
+          and CL.verify(RP.Repo(r.root), base) == 1 and rel == "ELIGIBLE" and again[0] == [] and "0 of 1" in again[1],
+          (got, said, names, rel, again))
+    (r.root / "NOTES.md").write_text("changed\n")
+    r.commit("a file no run reads")
+    kept = gated(r, L)[1]
+    (r.root / "lib" / "data.txt").write_text("one\n\n")
+    r.commit("the data the witness reads")
+    d, rel = gated(r, L)
+    check("RU2 a change to a file the runner lists, data the witness reads and no import names, makes the claim STALE; a "
+          "change to a file it does not list does not", kept == "ELIGIBLE" and rel == D.STALE
+          and [f["path"] for f in d["files"] if f["verdict"] == "CHANGED"] == ["lib/data.txt"], (kept, rel, d))
+
+    r, L, _ = runner_repo(files=["tests/*.sh"], mutants=["Z1"])
+    unnamed = replayed(r)
+    r2, _, _ = runner_repo(files=["tests/*.sh", "mutated.py"], mutants=["Z2"])
+    here = CL.run_checks(r2.root, ["r_test:R1"], [])[0]
+    forgot = replayed(r2)
+    check("RU3 a file the list forgot is not there when the witness runs, so the witness that reads it fails and nothing is "
+          "accepted, though it passes in the checkout; a mutated file the list leaves out cannot be named at all",
+          "R1" in here["r_test"] and forgot[0] == [] and "HELD" in forgot[1] and "named" not in forgot[1]
+          and unnamed[0] == [] and "cannot be named" in unnamed[1], (here, forgot, unnamed))
+
+    r, L, _ = runner_repo()
+    (r.root / "tests" / "r_test.sh").write_text('. ./NOTES.md\n' + SH_TEST)
+    r.commit("a witness that cannot start without an unlisted file")
+    lost = replayed(r)
+    check("RU9 when a witness file prints no case the checker says so with the file's last words, so the file its list "
+          "forgot can be read there", lost[0] == [] and "r_test printed no case" in lost[1] and "NOTES.md" in lost[1], lost)
+
+    r, L, _ = runner_repo(files=["tests/*.sh", "tests/*.py", "lib/*"], witnesses=["r_test:R1", "q_test:Q1"])
+    mixed = replayed(r)
+    check("RU4 a claim resting on a Python witness and on one of the runner's is not accepted: its files would be named by "
+          "two rules and the acceptance says one", mixed[0] == [] and "cannot be named" in mixed[1], mixed)
+
+    r, L, _ = runner_repo()
+    known, tree = CL.harness(r.root), P.blobs(r.root, "HEAD")
+    b = CL.live(RP.Repo(r.root).report())[L]
+    os.environ["OLDPWD"] = str(r.root)
+    with CL.alone(r.root, CL.files_of(b, r.root, known, tree)) as d:
+        held = sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file() and ".git" not in p.relative_to(d).parts)
+        cmd, env = CL._command("r_test", d)
+        far = not d.is_relative_to(r.root.resolve())
+    check("RU5 the directory a runner's witnesses run in holds the listed files, the configuration and the harness, nothing "
+          "else of the tree; it lies outside the checkout, and the run's environment does not name the checkout",
+          held == [".warrant/claims.json", "lib/data.txt", "tests/mutants.py", "tests/r_test.sh"] and far
+          and cmd == ["sh", "tests/r_test.sh"] and env.get("PWD") == str(d) and "OLDPWD" not in env, (held, cmd, far))
+
+    r, L, _ = runner_repo(files=["tests/*.sh", "mutated.py"], mutants=["Z2"])      # lib/data.txt forgotten, and looked for upward
+    (r.root / "tests" / "r_test.sh").write_text(
+        'd=$PWD; while [ "$d" != / ]; do [ -f "$d/lib/data.txt" ] && cd "$d" && break; d=$(dirname "$d"); done\n' + SH_TEST)
+    r.commit("a witness that looks upward for its data")
+    tree, there, base = r.root.parent / "tree", {}, tempfile.tempdir
+    git(r.root, "worktree", "add", "-q", "--detach", str(tree))
+    for name, at in (("outside", None), ("this checkout", r.root / "build" / "tmp"), ("its .git", r.root / ".git" / "tmp"),
+                     ("another worktree", tree / "tmp")):
+        if at:
+            at.mkdir(parents=True)
+        tempfile.tempdir = str(at) if at else base
+        try:
+            there[name] = replayed(r)
+        finally:
+            tempfile.tempdir = base
+    check("RU11 where the directory for temporary files lies in a checkout, this one, its .git or another worktree, a claim "
+          "of a declared runner is refused and not run: its witness would find the file the list forgot by looking upward; "
+          "outside every checkout the same witness runs and fails (Codex dfd0f4fb)",
+          there["outside"][0] == [] and "HELD" in there["outside"][1]
+          and all(got == [] and said.startswith("RUNNER ") and "TMPDIR" in said for k, (got, said) in there.items() if k != "outside"), there)
+    git(r.root, "worktree", "remove", "--force", str(tree))
+
+    bad = []
+    for x in ("sh {}", {"run": ["sh"], "files": ["lib/*"]}, {"run": ["{}"], "files": ["lib/*"]}, {"run": ["sh", "{}", "{}"], "files": ["lib/*"]},
+              {"run": ["/bin/sh", "{}"], "files": ["lib/*"]}, {"run": ["sh", "{}"], "files": []}, {"run": ["sh", "{}"], "files": ["../x"]},
+              {"run": ["sh", "{}"]}, {"run": ["sh", "{}"], "files": ["lib/*"], "env": {}}, {"run": ["sh", "{}", 1], "files": ["lib/*"]}, None):
+        (r.root / ".warrant" / "claims.json").write_text(json.dumps(dict(CLAIMS, runner=x)))
+        bad.append((refused_code(CL.config, r.root) or "")[:6])
+    check("RU6 a runner that is no command with one place for the witness file, or lists no file or one outside the "
+          "repository, is refused", bad == ["CONFIG"] * 11, bad)
+
+    r, L, _ = runner_repo(run=["no-such-program-here", "{}"])
+    gone = replayed(r)[1]
+    check("RU7 a runner whose program this machine does not have is refused before anything runs, by its name",
+          gone.startswith("RUNNER no-such-program-here"), gone)
+    r, L, _ = runner_repo(run=["lib/run", "{}"])
+    (r.home / "outside").write_text("#!/bin/sh\n. ./$1\n")
+    (r.home / "outside").chmod(0o755)
+    (r.root / "lib" / "run").symlink_to(r.home / "outside")
+    r.commit("a runner that is a link out of the repository")
+    out = replayed(r)
+    (r.root / "lib" / "run").unlink()
+    shutil.copy2(r.home / "outside", r.root / "lib" / "run")
+    r.commit("a runner of the tree")
+    within = replayed(r)
+    check("RU10 a runner that is a file of the tree runs from it; one that is a link out of the repository is refused",
+          out == ([], "CONFIG lib/run leads outside the repository") and len(within[0]) == 1, (out, within))
+
+    r, L, base = runner_repo()
+    body = (replayed(r)[0] or [{"files": {}}])[0]
+    files = P.resolve_files(body["files"], RP.Repo(r.root).report().get("_blobs"))
+    q, L2, base2 = runner_repo()
+    put_as(q, CL.CHECKER, dict(body, target=L2, commit=base2, tree=git(q.root, "rev-parse", f"{base2}^{{tree}}"), files=files,
+                               closure=CL.CLOSURE), [L2])
+    q.commit("an acceptance that calls the list an import closure")
+    lied = refused_code(CL.verify, RP.Repo(q.root), base2) or ""
+    check("RU8 CI refuses an acceptance that says its files are an import closure when a declared runner's list named them",
+          "CLAIM_REPLAY_DIFFERS" in lied and "says imports/1" in lied, lied)
+
+
 def drift_merge_cases():
     """The first change since an acceptance is read over the whole history: after the accepted bytes were restored, a
     merge that brings the changed bytes back is the change, never the acceptance's own commit (Codex ce0721c1)."""
@@ -2032,7 +2209,7 @@ def git_merge_cases():
     bare = Repo()
     _, none = cli(bare.root, "roadmap", "--root", str(bare.root), "reconcile", "--now", str(bare.t))
     check("P06h `reconcile` says how far it saw: the merges read from Git and the newest one's time, or that there were none",
-          newest == {"git": 2, "newest": t0 + 10 * hour} and json.loads(two)["merges"] == {"git": 2, "newest": r.t} and f"; 2 merge(s) read from Git, newest {time.strftime('%Y-%m-%d', time.gmtime(r.t))}" in out
+          newest == {"git": 2, "newest": t0 + 10 * hour, "unread": 0} and json.loads(two)["merges"] == {"git": 2, "newest": r.t, "unread": 0} and f"; 2 merge(s) read from Git, newest {time.strftime('%Y-%m-%d', time.gmtime(r.t))}" in out
           and "; 0 merge(s) read from Git, none" in none, (newest, two, out[-200:], none))
 
 
@@ -2060,6 +2237,79 @@ def standing_cases():
           "one line, and the lineage's state and reliance stay what the challenge made them",
           unmoved == [sorted([c1, c2])] and one == [[c2]] and both == [] and f"alice stands against {c1[:12]}: the condition asks for less: I go on" in seen
           and (was["state"], was["reliance"]) == (now["state"], now["reliance"]) and now["state"] == "open", (unmoved, one, both, was["reliance"], now["reliance"]))
+
+
+def unreachable_cases():
+    """What waits for one actor who has gone silent is said to wait for that actor (a98d5c702389): shown, never moved."""
+    from warrant import roadmap as RM
+    s, day = Repo(), 86400
+    s.profile["roles"]["challenger"] = ["carol"]
+    s.write_config()
+    duty = lambda who, what, **kw: s.entity(who, "obligation@1", {"state": "open", "statement": what, "serves": []}, **kw)  # noqa: E731
+    done = lambda who, what, root, **kw: s.entity(who, "obligation@1", {"state": "done", "statement": what, "serves": [], "evidence": []},  # noqa: E731
+                                                  lineage=root, **kw)
+    first, t0 = duty("alice", "hers to close"), s.t
+    argued = duty("alice", "challenged")
+    a2 = done("alice", "challenged", argued)
+    s.put("carol", "challenge", {"target": a2, "statement": "not done"}, refs=[a2])
+    settled = duty("alice", "accepted")
+    s.attest("bob", done("alice", "accepted", settled))
+    s.t = t0 + 15 * day
+    waits = duty("carol", "waits for bob")
+    w2 = done("carol", "waits for bob", waits)
+    after = duty("carol", "after the other")
+    done("carol", "after the other", after, requires=[w2])
+    own = duty("bob", "bob is back")
+    b2 = done("bob", "bob is back", own)
+    def look(now, acceptors=("bob",)):
+        return RM.unreachable(RP.Repo(s.root).report(), {"roles": {"roadmap/acceptor": list(acceptors)}}, now)
+    now = s.t + 14 * day
+    early, late = look(now - 2 * day), look(now)
+    want = {first: ("alice", "close", first), argued: ("alice", "answer", a2), waits: ("bob", "accept", w2)}
+    of = lambda got: {k: (x["actor"], x["act"], x["on"]) for k, x in got.items() if k in (first, argued, settled, waits, after, own)}  # noqa: E731
+    check("P06s an obligation whose next act one actor alone may file, silent here for 14 days, is unreachable, and the act is "
+          "named: to close what is open, to answer a challenge, to accept what waits. Two days short of it the acceptor is not; an accepted "
+          "one, one that waits for another obligation and one nobody else may accept are not listed",
+          {k: v for k, v in of(early).items() if v[0] == "bob"} == {} and set(of(early)) == {first, argued} and of(late) == want
+          and late[waits]["silent"] == 14, (early, late, want))
+    two, never = look(now, ("bob", "dave")), look(now, ("dave",))
+    s.attest("alice", a2, verdict="stand", answers=next(i for i, r in RP.Repo(s.root).report()["_recs"].items() if r["kind"] == "challenge" and r["body"]["target"] == a2),
+             reason="it is done")
+    s.t = now
+    stood = look(s.t + day)
+    check("P06t where a second actor may give the acceptance nobody is waited for alone; one who has never filed here counts from "
+          "the version that waits; an author who stood by a challenged version owes no answer, and the acceptor is waited for",
+          waits not in two and never[waits] == {"actor": "dave", "act": "accept", "on": w2, "silent": None}
+          and waits not in look(RP.Repo(s.root).report()["_recs"][w2]["at"] + 13 * day, ("dave",))
+          and stood[argued]["act"] == "accept" and stood[argued]["actor"] == "bob", (two, never, stood))
+    s2 = Repo()                                                   # a word on it is no acceptance (Codex 13dde9470438)
+    ob = s2.entity("alice", "obligation@1", {"state": "open", "statement": "noted", "serves": []})
+    v = s2.entity("alice", "obligation@1", {"state": "done", "statement": "noted", "serves": [], "evidence": []}, lineage=ob)
+    def may(*acceptors):
+        return RM.unreachable(RP.Repo(s2.root).report(), {"roles": {"roadmap/acceptor": list(acceptors)}}, s2.t + 15 * day).get(ob, {})
+    s2.attest("bob", v, verdict="noted")
+    noted = may("bob").get("actor"), may("bob", "carol")
+    s2.put("bob", "challenge", {"target": v, "statement": "not done"}, refs=[v])
+    c = next(i for i, r in RP.Repo(s2.root).report()["_recs"].items() if r["kind"] == "challenge")
+    s2.attest("alice", v, verdict="stand", answers=c, reason="it is")
+    argued2 = may("bob").get("actor"), may("bob", "carol")
+    taken = RM.unreachable({**(rep := RP.Repo(s2.root).report()), "versions": {**rep["versions"], v: {**rep["versions"][v], "accepted_by": ["bob"]}}},
+                           {"roles": {"roadmap/acceptor": ["bob", "carol"]}}, s2.t + 15 * day).get(ob, {})
+    check("P06v whoever noted a closing, or challenged it and was answered, may still accept it: alone it is waited for, beside another "
+          "nobody is; one whose acceptance is counted is not waited for again",
+          noted == ("bob", {}) and argued2 == ("bob", {}) and taken.get("actor") == "carol", (noted, argued2, taken))
+    at = ["--now", str(s.t + day)]
+    seen = cli(s.root, "roadmap", "--root", str(s.root), "view", *at)[1]
+    listed = cli(s.root, "roadmap", "--root", str(s.root), "reconcile", "--days", "40", *at)[1]
+    idle = cli(s.root, "roadmap", "--root", str(s.root), "reconcile", *at, "--json")[1]
+    items = {x["id"]: x for x in json.loads(idle)["reconcile"]}
+    words = f"executor unreachable: bob, who alone may accept {w2[:12]}, has filed nothing for 15 days"
+    check("P06u the view and `reconcile` say so in the obligation's line, with the actor, the act and the days; one no other list "
+          "holds is listed AWAY, once",
+          any(ln.startswith(f"- `{waits[:12]}` **open**") and words in ln for ln in seen.splitlines())
+          and [ln.split()[0] for ln in listed.splitlines() if waits[:12] in ln.split()[1:2]] == ["AWAY"] and words in listed
+          and items[waits]["kind"] == "IDLE" and items[waits].get("unreachable", {}).get("act") == "accept"
+          and b2[:12] not in listed, (seen, listed, items.get(waits)))
 
 
 def reconcile_cases():
@@ -2230,7 +2480,7 @@ def reconcile_cases():
           "GOAL, and past the window it is IDLE by the statement in force, naming the version that waits; accepted, it is over",
           soon == [] and [(x["kind"], x["id"], x["text"], x.get("pending")) for x in late]
           == [("IDLE", made[s], f"still open, {s}", [s, made[s, "v"]]) for s in ("done", "released")]
-          and f"[done {made['done', 'v'][:12]} waits for an acceptance]" in shown
+          and f"[done {made['done', 'v'][:12]} waits for an acceptance" in shown
           and over == [("DEFERRED", made["released"]), ("GOAL", goal["done"]), ("GOAL", goal["released"])], (soon, late, shown, over))
     # P06e (found on 044f79ca, 2026-12-15): a revision saying what is still owed answers the merges before it; a later merge asks again
     close_items = lambda: [(x["id"], x["pulls"]) for x in RM.reconcile(RP.Repo(r.root).report(), r.t + day) if x["kind"] == "CLOSE"]
@@ -2757,6 +3007,7 @@ def differential_cases():
         """main --release 1.0 with N_PYTHON's answers made here: the reports of this store, `accepted`, version `n`."""
         out = io.StringIO()
         answers = {DF.RELEASE_SCRIPT: lambda args: {"release": args[0], "accepted": accepted},
+                   DF.WAITING_SCRIPT: lambda args: {"release": args[0], "waiting": []},
                    DF.VERSION_SCRIPT: lambda args: n, DF.SCRIPT: lambda args: as_n(DF.head_report(r.root))}
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             old_pr = DF.published
@@ -2886,6 +3137,125 @@ def differential_cases():
           "cannot be run makes no verdict (UNMADE, exit 2)", got["good"] == ["lineages"]
           and all(v is None for k, v in got.items() if k != "good") and code == 2
           and json.loads(out.getvalue())["verdict"] == "UNMADE", (got, code))
+    silence_cases(here)
+
+
+def silence_cases(here):
+    """A pre-release whose reviewer is away (warrant/differential.py `silent`): a day unanswered on the base branch."""
+    from warrant import differential as DF
+    r, hour, t0 = Repo(git_init=True), 3600, 1_790_000_000
+    (r.dot / "merge.json").write_text(json.dumps({"base": "master"}))
+    base = "refs/remotes/origin/master"
+
+    def commit(what, hours):
+        r.commit(what)
+        who = {f"GIT_{w}_DATE": f"{t0 + hours * hour} +0000" for w in ("AUTHOR", "COMMITTER")}
+        subprocess.run(["git", "-C", str(r.root), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--amend",
+                        "--no-edit", "--allow-empty"], check=True, env=dict(os.environ, **who), capture_output=True)
+        return subprocess.run(["git", "-C", str(r.root), "rev-parse", "HEAD"], capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+    def ask(version="9.9a1", at=100):
+        try:
+            got = DF.silent("py", r.root, version, now=t0 + at * hour, run=here)
+        except IndexError as e:
+            return repr(e)
+        return got if isinstance(got, dict) else next((w for w in (
+            "stable", "closures", "holds a record", "is not on", "less than") if w in got), got)
+
+    def close(version, state="done"):
+        root = r.entity("alice", "obligation@1", {"state": "open", "statement": f"release {version}", "serves": []})
+        return r.entity("alice", "obligation@1", {"state": state, "statement": f"release {version}", "serves": [],
+                                                   "refs": [f"warrant-graph=={version}"]}, lineage=root)
+    git(r.root, "update-ref", base, commit("before", 0))
+    got = {"no closure": ask()}
+    closure = close("9.9a1")
+    close("9.9")
+    filed = commit("the closure, on a branch", 1)
+    got["on a branch only"] = ask()
+    # merged at 50 h: the base branch had it then, whatever its own commit (1 h) and its record say
+    tree = subprocess.run(["git", "-C", str(r.root), "rev-parse", f"{filed}^{{tree}}"], capture_output=True, text=True,
+                          check=True).stdout.strip()
+    who = {f"GIT_{w}_{k}": v for w in ("AUTHOR", "COMMITTER")
+           for k, v in (("NAME", "t"), ("EMAIL", "t@t"), ("DATE", f"{t0 + 50 * hour} +0000"))}
+    merge = subprocess.run(["git", "-C", str(r.root), "commit-tree", tree, "-m", "merge", "-p", f"{filed}^", "-p", filed],
+                           capture_output=True, text=True, check=True, env=dict(os.environ, **who)).stdout.strip()
+    git(r.root, "update-ref", base, merge)
+    git(r.root, "reset", "-q", "--hard", merge)
+    got |= {"23 h": ask(at=73), "24 h": ask(at=74), "stable": ask("9.9", at=74), "another": ask("9.10a1", at=74)}
+    # another branch, cut before the closure, merged at 60 h: it brings nothing about it, and starts no new day
+    aside = subprocess.run(["git", "-C", str(r.root), "commit-tree", f"{filed}^^{{tree}}", "-m", "aside", "-p", f"{filed}^"],
+                           capture_output=True, text=True, check=True, env=dict(os.environ, **who)).stdout.strip()
+    who |= {f"GIT_{w}_DATE": f"{t0 + 60 * hour} +0000" for w in ("AUTHOR", "COMMITTER")}
+    merge = subprocess.run(["git", "-C", str(r.root), "commit-tree", tree, "-m", "merge 2", "-p", merge, "-p", aside],
+                           capture_output=True, text=True, check=True, env=dict(os.environ, **who)).stdout.strip()
+    git(r.root, "update-ref", base, merge)
+    git(r.root, "reset", "-q", "--hard", merge)
+    got["after another merge"] = ask(at=74)
+    records = r.dot / "records.jsonl"
+    kept = records.read_bytes()
+    # eve holds no role: her challenge is not counted, and is an answer all the same
+    r.put("eve", "challenge", {"target": closure, "statement": "it does not hold"}, refs=[closure])
+    got["challenged"] = ask(at=200)
+    later = commit("a challenge", 60)
+    git(r.root, "update-ref", base, later)
+    records.write_bytes(kept)                               # the tagged commit is older than the challenge
+    got["challenged after the tag"] = ask(at=200)
+    git(r.root, "update-ref", base, merge)
+    r.attest("bob", closure)
+    got["accepted"] = ask(at=200)
+    records.write_bytes(kept)
+    check("D10 a pre-release whose duty is closed goes on without its acceptance once the closure has stood a day on the "
+          "base branch with no challenge: counted from the merge that brought it, not from the author's commit or record; "
+          "never a stable release, another version, a closure only on a branch, one challenged by anybody (after the "
+          "tagged commit too)", got == {
+              "no closure": "closures", "on a branch only": "is not on", "23 h": "less than",
+              "24 h": {"closure": closure, "since": t0 + 50 * hour}, "stable": "stable", "another": "closures",
+              "after another merge": {"closure": closure, "since": t0 + 50 * hour},
+              "challenged": "closures", "challenged after the tag": "holds a record", "accepted": "closures"}, got)
+    # PENDING, unchallenged and a day old, and nobody is silent (Codex 69fca01b36d6 on 3b0a4f31a610)
+    open_ = r.entity("alice", "obligation@1", {"state": "open", "statement": "first this", "serves": []})
+    unmet = r.entity("alice", "obligation@1", {"state": "done", "statement": "first this", "serves": []}, lineage=open_)
+    nobody = {}
+    for k, (what, author, requires, said) in enumerate((
+            ("a reviewer is asked", "alice", (), None), ("what it requires is open", "alice", (unmet,), None),
+            ("accepted, what it requires is open", "alice", (unmet,), "accept"),
+            ("closed by the only acceptor", "bob", (), None), ("the reviewer said something else", "alice", (), "decline"))):
+        version = f"8.{k}a1"
+        root = r.entity(author, "obligation@1", {"state": "open", "statement": f"release {version}", "serves": []})
+        leaf = r.entity(author, "obligation@1", {"state": "done", "statement": f"release {version}", "serves": [],
+                                                  "refs": [f"warrant-graph=={version}"]}, lineage=root, requires=requires)
+        if said:
+            r.attest("bob", leaf, verdict=said)
+        nobody[what] = version, r.report()["versions"][leaf]["guard"]
+    git(r.root, "update-ref", base, commit("more duties", 70))
+    nobody = {what: (guard, isinstance(ask(v, at=200), dict)) for what, (v, guard) in nobody.items()}
+    r.attest("bob", closure)
+    r.profile["roles"]["roadmap/acceptor"] = ["bob", "carol"]          # accepted, and another acceptor has not spoken
+    r.write_config()
+    git(r.root, "update-ref", base, commit("accepted", 71))
+    met = ask(at=200)
+    check("D12 a closure is silent only when somebody other than its author may accept it and has said nothing, and all it "
+          "requires is met: a pending guard alone is not a reviewer who is away",
+          nobody == {what: ("PENDING", what == "a reviewer is asked") for what in nobody} and len(nobody) == 5
+          and met == "closures", (nobody, met))
+    quiet, seen = {"closure": closure, "since": 1}, []
+    same = {"verdict": "SAME", "differs": []}
+    old = DF.published_version, DF.rewritten, DF.release_duties, DF.silent
+    try:
+        DF.published_version, DF.rewritten = lambda p, root: "0.1", lambda root, tag: {"records": [], "blobs": []}
+        for duties, says in (([], quiet), ([], "not yet"), ([closure], quiet)):
+            DF.release_duties, DF.silent = lambda p, root, v, d=duties: d, lambda p, root, v, s=says: s
+            out = DF.admit("py", r.root, "9.9a1", same)
+            seen.append((out["verdict"], out["release"].get("silent"), "not yet" in out.get("why", "")))
+        DF.release_duties, DF.silent = lambda p, root, v: [], lambda p, root, v: quiet
+        worse = DF.admit("py", r.root, "9.9a1", {"verdict": "REFUSED", "differs": ["lineages"], "why": "undeclared"})
+    finally:
+        DF.published_version, DF.rewritten, DF.release_duties, DF.silent = old
+    check("D11 --release says that it goes on by silence, never that the duty was accepted, says why when it does not, "
+          "and silence admits nothing the reports refuse", seen == [("SAME", quiet, False), ("REFUSED", None, True),
+                                                                      ("SAME", None, False)]
+          and worse["verdict"] == "REFUSED", (seen, worse))
 
 
 def ledger_cases():
@@ -2996,7 +3366,7 @@ def foreign_json_cases():
             return type(e).__name__
     got = {"parse": said(lambda: C.parse(deep)), "an acceptance's files": said(lambda: P.resolve_files(h, {h: deep})),
            "a served store's lines": said(lambda: RMT._maps([deep])), "their actor": said(lambda: RMT._actor(deep)),
-           "a source's line": said(lambda: SR._actor(deep)), "a changed line": said(lambda: CH._rid(deep))}
+           "a source's line": said(lambda: SR.actor_of(deep)), "a changed line": said(lambda: CH._rid(deep))}
     check("FJ1 JSON nested past any limit in what another wrote (an acceptance's files, a store's lines served over HTTPS, "
           "a source's) is read as what cannot be read, as malformed JSON is, and stops no reader",
           got == {"parse": "ValueError", "an acceptance's files": h, "a served store's lines": [], "their actor": None,
@@ -3991,6 +4361,56 @@ def bridge_step_cases():
           (rc_bad, rc_again, rc_none, rc_other, a_bad[:60], a_again[:80], a_none[:60], a_other, o_other[-200:]))
 
 
+def unread_cases():
+    """What the gate merged on one family's word and nobody of another has read, by the lines still there."""
+    r = Repo(roles={"pr/acceptor": ["bob", "carol", "eve"], "schema/author": ["alice"]})
+    git(r.root, "init", "-q", "-b", "master")
+    (r.dot / "merge.json").write_text(json.dumps({"actor_families": {"alice": "a", "bob": "b", "carol": "a"}}))
+    r.commit("base")
+    heads, solo = {}, "merge-on-acceptance: solo: head version v by alice at x, one model family"
+    for n, name, text, msg in ((1, "nobody", "1\n2\n3\n", solo), (2, "another family", "1\n", solo), (3, "own family", "1\n2\n", solo),
+                               (4, "no known family", "1\n", solo), (5, "accepted", "1\n", "merge-on-acceptance: head version v accepted by bob at x"),
+                               (6, "rewritten", "old\n", solo), (7, "by hand", "1\n", "Merge branch 'f7'"), (8, "rewrites", "new\n", solo)):
+        git(r.root, "checkout", "-q", "-b", f"f{n}")
+        (r.root / ("f6.txt" if n == 8 else f"f{n}.txt")).write_text(text)
+        if n == 1:
+            (r.root / "f1.bin").write_bytes(b"\0\n\0\n\0\n")
+        c = r.commit(f"change {n}")
+        git(r.root, "checkout", "-q", "master")
+        git(r.root, "merge", "-q", "--no-ff", f"f{n}", "-m", msg)
+        top = r.entity("alice", "pr-head@1", {"state": "open", "pr": n, "title": name, "serves": []})
+        heads[name] = r.entity("alice", "pr-head@1", {"state": "head", "commit": c, "tree": git(r.root, "rev-parse", c + "^{tree}")}, lineage=top)
+
+    def told(*args):
+        code, out = cli(r.root, "unread", "--root", str(r.root), *args, "--json")
+        return ({x["title"]: x["lines"] for x in json.loads(out)["unread"]}, json.loads(out)["lines"]) if code == 0 else (code, out)
+    before = told()
+    for who, name in (("bob", "another family"), ("carol", "own family"), ("eve", "no known family")):
+        r.attest(who, heads[name])
+    after, one = told(), told("--path", "f3")
+    code, text = cli(r.root, "unread", "--root", str(r.root), "--limit", "1")
+    _, sweep = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--now", str(r.t))
+    want = {"nobody": 3, "own family": 2, "no known family": 1, "rewritten": 0, "rewrites": 1}
+    check("UR1 `warrant unread`: a merge the gate made on one family's word stays unread until an actor of another declared family "
+          "accepts the version merged, then or later; its own family's word, or one of no declared family, does not read it",
+          before[0] == dict(want, **{"another family": 1}) and after[0] == want, (before, after))
+    check("UR2 a merge weighs by the lines HEAD still holds of it: what later work replaced weighs nothing, bytes are no lines, "
+          "records are not counted, and `--path` keeps the files asked for",
+          after[1] == {"unread": 7, "all": 10} and one == ({**dict.fromkeys(want, 0), "own family": 2}, {"unread": 2, "all": 2}), (after, one))
+    (r.dot / "merge.json").write_text("{}")
+    r.commit("no families declared")
+    bare = told()[0]
+    check("UR4 where a repository declares no families each actor is its own, as the gate counts them: another actor's acceptance "
+          "reads the merge", set(bare) == {"nobody", "rewritten", "rewrites"}, bare)
+    for who, name in (("bob", "nobody"), ("dave", "rewrites")):        # dave holds no role: a thesis
+        r.put(who, "challenge", {"statement": "a finding", "target": heads[name]}, refs=[heads[name]])
+    found = told()[0]
+    check("UR5 a finding on the version merged reads it as an acceptance does, when it counts there; a thesis does not",
+          set(found) == {"rewritten", "rewrites"}, found)
+    check("UR3 the most lines are printed first, and the roadmap's sweep names the debt", code == 0 and text.startswith("     3 lines  #1 ")
+          and "unread: 5 merge(s)" in text and "#3" not in text and "5 of them on one model family's word" in sweep, (text, sweep))
+
+
 def merged_cases():
     """The observation of a merge says how it came about: a solo merge says that no second family reviewed it."""
     import argparse
@@ -4509,6 +4929,23 @@ def serve_source_cases():
     moved = set(space.report("w")["_recs"])
     check("SR7b so is a source only a signed store@1 names: its ref advancing is seen with no local file changed",
           first not in unnamed and {first, second} <= named and third not in named and third in moved, (len(unnamed), len(named), len(moved)))
+    # a claim whose acceptance pins its files by a blob: the blob gone, back, and spoiled, with no record file touched
+    r = checker_repo()
+    o = claim(r, id="BL-1")
+    r.commit("a claim")
+    with contextlib.redirect_stdout(io.StringIO()):
+        CL.replay(RP.Repo(r.root), CHECKER_KEY)
+    r.commit("accepted, its files in a blob")
+    blob = next((r.dot / "blobs").iterdir())
+    held = blob.read_bytes()
+    space, read = SV.Space({"w": str(r.root)}), []
+    for act in (lambda: None, blob.unlink, lambda: blob.write_bytes(held), lambda: blob.write_bytes(held[:-1] + b" ")):
+        act()
+        reps = [x.report("w") for x in (space, SV.Space({"w": str(r.root)}))]
+        read.append([x["_error"][:7] if "_error" in x else x["lineages"][o]["reliance"] for x in reps])
+    check("SR7c so is a blob: an acceptance that pins its files by one is not relied on once the blob is gone, is again once "
+          "it is back, and a spoiled blob refuses the store, with no record file changed; each as a fresh read says",
+          read == [["ELIGIBLE"] * 2, [D.STALE] * 2, ["ELIGIBLE"] * 2, ["Refused"] * 2], read)
 
 
 def sources_cases():
@@ -5231,7 +5668,7 @@ def rebuild_cases():
 
 
 if __name__ == "__main__":
-    sys.exit(run_sections([
+    sys.exit(run_sections([unread_cases, 
         claims_cases,
         preflight_cases,
         drift_cases,
@@ -5239,6 +5676,8 @@ if __name__ == "__main__":
         quorum_pin_cases,
         entry_cases,
         freshness_cases,
+        runner_cases,
+        unreachable_cases,
         drift_merge_cases,
         drift_impact_cases, impact_foreign_verdict_cases, view_binding_cases,
         review_cases,

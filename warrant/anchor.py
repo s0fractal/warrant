@@ -66,7 +66,7 @@ def read(of, commit=None):
 
 def identity_of(snap, doc):
     """(identity, repository) of a store read with its v3.json `doc`; refused when it names itself by nothing."""
-    ident = G.identity(E.View(snap, doc["trust"], doc["profile"]).report(), snap)
+    ident = G.identity(snap.reading.view(snap, doc["trust"], doc["profile"]).report(), snap)
     if not ident["identity"]:
         raise Failed("ANCHOR_IDENTITY", f"the store names itself by nothing an anchor can keep: {ident['why']}")
     return ident["identity"], doc.get("repository", "")

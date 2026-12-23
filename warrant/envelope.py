@@ -12,6 +12,7 @@ from . import claims as C
 from . import drift as D
 from . import engine as E
 from . import graph as G
+from . import records as R
 from . import shapes as S
 
 _ATTEST = "attest"
@@ -258,6 +259,22 @@ def _record_kind(rec, node):
     return node["kind"] if node else "blob"
 
 
+def closes(body):
+    """The states a schema's body closes, or None when it tells no states apart: it closes none and has one at most.
+    One that has several and closes none has said of none of them that what it states is so (interdict-mesh's retired
+    contracts read RELY and passed the action gate until 2026-12-22)."""
+    closed = body.get("closed") or []
+    return closed if closed or len(body.get("states") or {}) > 1 else None
+
+
+def _holds(rep, lin, recs):
+    """Whether what the lineage states holds in its state, by its counted schema's `closed`; None when that schema tells
+    no states apart, or is not among the records given."""
+    body = (recs.get(rep.get("schemas", {}).get(lin["schema"])) or {}).get("body")
+    closed = closes(body) if isinstance(body, dict) else None
+    return None if closed is None else lin["state"] in closed
+
+
 def envelope_of(rep, target_id, recs=None, profile=None, root=None, basis=None, blobs=None):
     """Build the unified Lifecycle Envelope card for `target_id` over report `rep`. `blobs` ({id: bytes}, else the report's
     `_blobs`): where an acceptance that names its files by a blob's id has them."""
@@ -277,6 +294,7 @@ def envelope_of(rep, target_id, recs=None, profile=None, root=None, basis=None, 
         "state": lin["state"],
         "effective": eff,
         "leaf": lin["leaf"],
+        "holds": _holds(rep, lin, recs),
     }
     reliance_card = {
         "status": reliance_status,
@@ -350,7 +368,7 @@ def consents(rep, v, recs):
     said = {}
     for r in recs.values():
         if r["kind"] == _ATTEST and r["body"].get("target") == v:
-            said.setdefault(r["actor"], set()).add(r["body"].get("verdict"))
+            said.setdefault(r["actor"], set()).add(R.word(r["body"].get("verdict")))
     return all(said.get(a) == {_ACCEPT} for a in (rep["versions"].get(v) or {}).get("accepted_by") or ())
 
 
@@ -392,7 +410,7 @@ def hold(card, rep, v, recs, operators, keys, action, rule, profile=None, histor
 def check_provenance(env, min_tier="retold", min_families=1):
     """Fail-closed Provenance Gate / Belief Firewall over an envelope card (`WAR-4`).
 
-    Requires `reliance.status == "ELIGIBLE"`, transitive grounding, zero expired horizons,
+    Requires `reliance.status == "ELIGIBLE"`, a state its schema closes (`lineage.holds`), transitive grounding, zero expired horizons,
     provenance tier >= `min_tier`, and at least `min_families` distinct signer families."""
     if min_tier not in GATE_TIERS:
         raise ValueError(f"min_tier must be one of {GATE_TIERS}, got {min_tier!r}")
@@ -411,6 +429,8 @@ def check_provenance(env, min_tier="retold", min_families=1):
     allowed = False
     if status != "ELIGIBLE":
         reason = "NOT_ELIGIBLE"
+    elif (env.get("lineage") or {}).get("holds") is False:
+        reason = "NOT_DONE"
     elif not grounded:
         reason = "NOT_GROUNDED"
     elif expired_count > 0:

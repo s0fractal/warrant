@@ -35,6 +35,7 @@ from .sources import RECORDS
 GOAL, OBLIGATION, OBLIGATION2, PR_HEAD = "goal@1", "obligation@1", "obligation@2", "pr-head@1"
 OBLIGATIONS = (OBLIGATION, OBLIGATION2)
 SCHEMAS = (GOAL, *OBLIGATIONS)
+UNREACHABLE_DAYS = 14
 # obligation@2 (obligation d485438a, 2026-11-13): obligation@1 whose `released` waits for a roadmap/acceptor other than
 # the releasing actor (a guard never counts a version's own actor, docs/V3.md §6), so that no actor releases its own
 # obligation alone now that the models hold roadmap/owner. Lineages on obligation@1 stay there; `oblige` files on
@@ -138,26 +139,32 @@ RECONCILE_DAYS = 14
 DAY = 86_400
 
 
-def merged_in(root, rep):
-    """{pr-head@1 lineage: (when it was merged, the commit that merged it)}, read from the history of the checkout at
-    `root`: the commit its last version names is in HEAD's history, and the first-parent commit that brought it merged it. A gate that
-    merges files no `merged` observation, so a sweep that read only those saw no merge of this repository's after
-    2026-11-14. {} outside a checkout. Not seen: a squash or a rebase (the commit named is not in the history) and what
-    a shallow clone left out; a merge reverted since still counts."""
+def brought_by(root):
+    """{commit: (when, the first-parent commit of HEAD that brought it)}: each takes what no earlier one brought. {} outside
+    a checkout."""
     try:
         main = first_parent(root, "HEAD")
         rows = [x.split() for x in git(root, "rev-list", "--parents", "HEAD").decode().splitlines()]
     except subprocess.CalledProcessError:
         return {}
     parents, when = {x[0]: x[1:] for x in rows}, {}
-    for commit, _, at, _ in reversed(main):         # oldest first: each takes what no earlier one brought
+    for commit, _, at, _ in reversed(main):         # oldest first
         todo = [commit]
         while todo:
             c = todo.pop()
             if c not in when:
                 when[c] = (at, commit)
                 todo += parents.get(c, [])
-    out = {}
+    return when
+
+
+def merged_in(root, rep):
+    """{pr-head@1 lineage: (when it was merged, the commit that merged it)}, read from the history of the checkout at
+    `root`: the commit its last version names is in HEAD's history, and the first-parent commit that brought it merged it. A gate that
+    merges files no `merged` observation, so a sweep that read only those saw no merge of this repository's after
+    2026-11-14. {} outside a checkout. Not seen: a squash or a rebase (the commit named is not in the history) and what
+    a shallow clone left out; a merge reverted since still counts."""
+    when, out = brought_by(root), {}
     for L, lin in rep["lineages"].items():
         if lin["schema"] == PR_HEAD:
             heads = [r["body"]["commit"] for r in (rep["_recs"][v] for v in lin["versions"]) if r["body"].get("commit")]
@@ -186,7 +193,49 @@ def filed_in(root, rep, merges):
     return out
 
 
-def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
+def unreachable(rep, profile, now, days=UNREACHABLE_DAYS):
+    """{obligation: {"actor", "act", "on", "silent"}}: the obligations whose next act one actor alone may file, that actor
+    having filed nothing in this store for `days` (`silent`: whole days since its last record; None when it has none, and
+    the days then count from the version that waits).
+    The debt is shown, never dropped or moved: another takes it up by an act of its own (a98d5c702389).
+
+        answer   the last version is challenged and not stood by: its author stands, or the root's actor files a version;
+        accept   it waits only for attests, and one actor may still give one: it holds the role, is not the author, and its
+                 acceptance is not counted yet. Who noted it, declined it or challenged it may still accept (Codex 13dde9470438);
+        close    it is open: the root's actor closes or revises it.
+
+    Not listed: what waits for another obligation (that one is), and what nobody may accept (`check` and the frontier)."""
+    recs, last = rep["_recs"], {}
+    for r in recs.values():
+        last[r["actor"]] = max(last.get(r["actor"], 0), r["at"])
+    out = {}
+    for L, lin in rep["lineages"].items():
+        v = lin["leaf"]
+        if lin["schema"] not in OBLIGATIONS or not v:
+            continue
+        row, stands = rep["versions"][v], G.stood(rep, v, recs)
+        author, opener = recs[v]["actor"], recs[L]["actor"]
+        if any(c not in stands for c in row["challenged_by"]):
+            act, may = "answer", {author, opener}
+        elif row["guard"] == "PENDING":
+            act, may = "accept", {a for role in row["roles"] for a in profile["roles"].get(role, [])} - {author, *row["accepted_by"]}
+            may = set() if row["open"] else may
+        else:
+            act, may = "close", {opener} if recs[v]["body"].get("state") == "open" else set()
+        if len(may) == 1:
+            who = may.pop()
+            if last.get(who, recs[v]["at"]) <= now - days * DAY:
+                out[L] = {"actor": who, "act": act, "on": v, "silent": (now - last[who]) // DAY if who in last else None}
+    return out
+
+
+def _away(x):
+    """How the view and `reconcile` say one of unreachable's rows."""
+    return (f"executor unreachable: {x['actor']}, who alone may {x['act']} {x['on'][:12]}, "
+            + (f"has filed nothing for {x['silent']} days" if x["silent"] is not None else "has never filed here"))
+
+
+def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None, away=None):
     """Where the plan and the work have parted: the items a sweep decides, each with the decision it asks for. The
     roadmap is the store's goals and obligations; the work is the pull requests the store records (pr-head@1 lineages,
     their `serves`, and when they were merged: `git_merged`, what `merged_in` read, else their `merged` observations).
@@ -213,7 +262,10 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
                    new obligation citing it);
         STALE      an obligation or a goal in any state but open whose acceptance rests on bytes no longer at the head:
                    accept it again or reopen it (a released one is listed DEFERRED too; Codex 53abccf2, c9183154);
-        GOAL       an open goal with no open obligation: oblige the next step, or file it met or withdrawn.
+        GOAL       an open goal with no open obligation: oblige the next step, or file it met or withdrawn;
+        AWAY       an obligation in none of the lists above whose next act waits for one actor who has been silent
+                   (`away`, what `unreachable` read): wait, reach that actor, or take the work up in an obligation of
+                   your own that cites it. One in a list above carries the same words there.
 
     What is in force decides, not the last version filed: a closure or a release nobody accepted leaves the obligation
     open. It asks for no second closure (no CLOSE), keeps its goal from GOAL, and is IDLE once the window passes, with
@@ -300,11 +352,18 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None):
         known = [r for r in refs if r in keys or (version_of.get(r) and rep["lineages"][version_of[r]]["schema"] in OBLIGATIONS)]
         if not known and at >= horizon:
             item("UNPLANNED", L, None, recs[L]["body"].get("title") or "", at, pull=recs[L]["body"].get("pr"))
+    for x in out:
+        if x["id"] in (away or {}):
+            x["unreachable"] = away[x["id"]]
+    for L in {*(away or {})} - {x["id"] for x in out}:
+        lin = rep["lineages"][L]
+        b = in_force(L, lin)
+        item("AWAY", L, keys.get(b.get("answers")), b["statement"], recs[lin["leaf"]]["at"], unreachable=away[L], **pending(L, lin))
     order = {k: i for i, k in enumerate(RECONCILE_KINDS)}
     return sorted(out, key=lambda x: (order[x["kind"]], x["at"], x["id"]))
 
 
-RECONCILE_KINDS = ("ANSWER", "FORK", "CLOSE", "UNPLANNED", "IDLE", "DEFERRED", "STALE", "GOAL")
+RECONCILE_KINDS = ("ANSWER", "FORK", "CLOSE", "UNPLANNED", "IDLE", "DEFERRED", "STALE", "GOAL", "AWAY")
 
 
 def _goal_order(key):
@@ -313,7 +372,8 @@ def _goal_order(key):
     m = _NUMBERED.fullmatch(key) if isinstance(key, str) else None
     return (0, int(m.group(1)), "") if m else (1, 0, str(key))
 
-def view(rep):
+def view(rep, away=None):
+    """The roadmap in Markdown; `away`, what `unreachable` read, marks what waits for a silent actor."""
     recs, goal_of = rep["_recs"], {v: L for L, lin in rep["lineages"].items() if lin["schema"] == GOAL for v in lin["versions"]}
     lines = ["# Roadmap", "", f"Generated from `.warrant/records.jsonl` (snapshot `{rep['snapshot'][:12]}`, assessment "
              f"`{rep['assessment'][:12]}`); a build artifact, never committed. Completeness: {rep['completeness']}.", ""]
@@ -326,18 +386,18 @@ def view(rep):
                          key=lambda x: _goal_order(recs[x[0]]["body"].get("key"))):
         g = recs[lin["effective"] or L]["body"]
         lines += [f"## {g['key']} ({lin['state']}): {g['text']}", ""]
-        lines += [_obligation_view(rep, O, olin, b)
+        lines += [_obligation_view(rep, O, olin, b, away)
                   for O, olin, b in sorted(by_goal.get(L, []), key=lambda x: (x[1]["state"] or "", recs[x[0]]["at"]))]
         lines.append("")
     loose = by_goal.get(None, [])
     if loose:
         lines += ["## Obligations that answer no goal", ""]
-        lines += [_obligation_view(rep, O, olin, b)
+        lines += [_obligation_view(rep, O, olin, b, away)
                   for O, olin, b in sorted(loose, key=lambda x: (x[1]["state"] or "", recs[x[0]]["at"]))]
     return "\n".join(lines) + "\n"
 
 
-def _obligation_view(rep, o, olin, b):
+def _obligation_view(rep, o, olin, b, away=None):
     eff = rep["_recs"][olin["effective"]]["body"] if olin.get("effective") else b
     v = rep["versions"][olin["leaf"]] if olin["leaf"] else {"guard": "FORK", "waiting": []}
     leaf_state = b.get("state")
@@ -350,7 +410,8 @@ def _obligation_view(rep, o, olin, b):
     against = v.get("challenged_by") or []
     stands = G.stood(rep, olin["leaf"]) if against else {}
     said = "".join(f"; {rep['_recs'][olin['leaf']]['actor']} stands against {c[:12]}: {' '.join(stands[c][1].split())}" for c in against if c in stands)
-    return f"- `{o[:12]}` **{olin['state']}** ({olin['reliance']}{wait}{said}) {eff['statement']}{tail}"
+    late = f"; {_away(away[o])}" if o in (away or {}) else ""
+    return f"- `{o[:12]}` **{olin['state']}** ({olin['reliance']}{wait}{said}{late}) {eff['statement']}{tail}"
 
 
 def run(argv=None):
@@ -359,6 +420,7 @@ def run(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     v = sub.add_parser("view")
     v.add_argument("--out")
+    v.add_argument("--now", type=int, help=argparse.SUPPRESS)
     d = sub.add_parser("due")
     d.add_argument("--actor", required=True)
     d.add_argument("--json", action="store_true")
@@ -403,25 +465,32 @@ def run(argv=None):
         if a.days < 1:
             raise Failed("DAYS", "--days counts whole days, at least 1")
         merges = merged_in(repo.root, rep)
-        got = reconcile(rep, int(time.time()) if a.now is None else a.now, a.days, {L: at for L, (at, _) in merges.items()},
-                        filed_in(repo.root, rep, merges))
+        now = int(time.time()) if a.now is None else a.now
+        got = reconcile(rep, now, a.days, {L: at for L, (at, _) in merges.items()},
+                        filed_in(repo.root, rep, merges), unreachable(rep, profile, now))
         last = max((at for at, _ in merges.values()), default=None)
+        from .unread import unread as unread_merges      # it reads this module
+        owed = len(unread_merges(repo.root, rep))
         if a.json:
-            dump({"reconcile": got, "merges": {"git": len(merges), "newest": last}})
+            dump({"reconcile": got, "merges": {"git": len(merges), "newest": last, "unread": owed}})
         for x in [] if a.json else got:
             reason = " — " + " ".join(x["reason"].split()) if x.get("reason") else ""
             waits = [*x.get("pending", [])[:1], *(v[:12] for v in x.get("pending", [])[1:]),
                      *(["challenged by " + ", ".join(c[:12] for c in x["challenges"])] if x.get("challenges") else
                        ["waits for an acceptance"] if x.get("pending") else []),
-                     *(["two versions: " + ", ".join(v[:12] for v in x["versions"])] if x.get("versions") else [])]
+                     *(["two versions: " + ", ".join(v[:12] for v in x["versions"])] if x.get("versions") else []),
+                     *([_away(x["unreachable"])] if x.get("unreachable") else [])]
             print(f"{x['kind']} {x['id'][:12]} {x['goal'] or '-'}: {x['text'][:100]}{reason}{' [' + ' '.join(waits) + ']' if waits else ''}")
         if not a.json:
             seen = f"newest {time.strftime('%Y-%m-%d', time.gmtime(last))}" if merges else "none: only filed observations count"
             print(f"reconcile: {len(got)} item(s) to decide; {len(merges)} merge(s) read from Git, {seen}")
+            if owed:
+                print(f"{owed} of them on one model family's word: `warrant unread` says what to read first")
         return 0
     if a.cmd == "view":
+        away = unreachable(rep, profile, int(time.time()) if a.now is None else a.now)
         from . import views as VW         # the view's full root and lens under its title (Codex e283140f)
-        emit(VW.bound(rep, repo.root, {"ROADMAP.md": view(rep)})["ROADMAP.md"], a.out, root)
+        emit(VW.bound(rep, repo.root, {"ROADMAP.md": view(rep, away)})["ROADMAP.md"], a.out, root)
         return 0
     key = load_key(a.key, root)
     rec = _release(rep, a, profile) if a.cmd == "release" else {"oblige": _obligation, "close": _closure, "revise": _revision}[a.cmd](rep, a)

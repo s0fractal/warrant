@@ -16,7 +16,7 @@ means what that file binds it to), and each matching lineage is answered:
                     clone it and run `warrant status`
     WAITING         its version waits for the attests its guard names
     NOT DONE        accepted, but in a state its schema does not close (an obligation `open`, a goal `open`): the
-                    record stands; what it promises is not yet so
+                    record stands; what it promises is not yet so. So does every state of a schema that has several and closes none
     SUPERSEDED      the version named by id is not the one in force in its lineage (that one is named)
     DO NOT RELY     a counted challenge stands against it, its bytes changed (STALE), or its lineage forks
 
@@ -51,7 +51,8 @@ keys by its own v3.json, so an entry of your file names an actor here only by it
 
 With `--policy FILE --action NAME` (your own action-policy/1, docs/VERIFY.md; it needs --operators) each answered
 lineage has `gate`, whether NAME may rest on it, and one that may not is refused by a code and exit 1:
-    NOT_ELIGIBLE            the verdict is not RELY
+    NOT_ELIGIBLE            the verdict is neither RELY nor NOT DONE
+    NOT_DONE                it stands, in a state its schema does not close: open, retired, let go
     NOT_GROUNDED            something it rests on does not stand
     HORIZON_EXPIRED         an acceptance of it has expired
     UNACCEPTED              nobody accepted it, or an actor its guard counts said something other than `accept`
@@ -314,8 +315,8 @@ WHY = {"RELY": "accepted as its guard requires; nothing counted stands against i
 SHOWN = 4                                                   # the paths a stale answer names; the rest are counted
 
 
-def verdict(cap, closed=()):
-    """(word, why) of one version as context describes it; `closed` are the states its schema closes."""
+def verdict(cap, closed=None):
+    """(word, why) of one version as context describes it; `closed` is what `envelope.closes` says of its schema."""
     lin = cap.get("lineage") or {}
     rel, state = lin.get("reliance"), lin.get("state")
     standing = _standing(cap)
@@ -328,9 +329,10 @@ def verdict(cap, closed=()):
     if rel not in WORDS:
         return "DO NOT RELY", f"its lineage reads {rel}"
     word = WORDS[rel]
-    if word != "WAITING" and closed and state not in closed:
+    if word != "WAITING" and closed is not None and state not in closed:
         return "NOT DONE", (f"the record stands (accepted as its guard requires), but its state is {state!r}, which "
-                            f"its schema does not close ({', '.join(closed)}): what it states is not yet so")
+                            + (f"its schema does not close ({', '.join(closed)}): what it states is not yet so" if closed else
+                               "its schema does not close (it closes none of its states): what that state means for you is not said"))
     return word, WHY.get(word) or f"its guard waits for {_waits(cap)}"
 
 
@@ -402,7 +404,7 @@ def _compare(o, targets):
 
 def _row(t, cap, closed, as_actor=None):
     lin = cap.get("lineage") or {}
-    word, why = (verdict(cap, closed.get(cap.get("schema"), ())) if lin
+    word, why = (verdict(cap, closed.get(cap.get("schema"))) if lin
                  else ("NOT A VERSION", f"a {cap.get('kind', 'record')}, in no lineage"))
     rec = cap.get("record") or {}
     b = rec.get("body") or {}
@@ -468,7 +470,7 @@ def _open(url, limits=None, anchors=(), allow=frozenset(), identity=None):
     rep = api._report(ws, view)
     # the states each COUNTED schema closes: a schema short of its quorum (a proposal) decides nothing here, as in the
     # engine (Codex fbbca8cc on #595: eve's pending obligation@1 closing `open` made an open duty read RELY)
-    closed = {name: (view.recs[sid].get("body") or {}).get("closed") or [] for name, sid in rep["schemas"].items()
+    closed = {name: EV.closes(view.recs[sid].get("body") or {}) for name, sid in rep["schemas"].items()
               if sid in view.recs}
     named = [(a, "receiver") for a in anchors] + [(a, "publisher") for a in declared_anchors(ws.doc) if a not in anchors]
     return {"url": url, "ws": ws, "snap": snap, "view": view, "rep": rep, "closed": closed, "rules": ws.rules(identity),
@@ -487,7 +489,8 @@ def _gate(rep, recs, x, action, rule, operators=None, history=None):
         known = [a for a in b["accepted"]["actors"] if a not in b["accepted"]["unnamed"]]
         tier = ("replayed" if any(_is_checker_actor(a) for a in known) else "retold" if known
                 else "asserted" if b["accepted"]["actors"] else "unaccepted")
-        return EV.check_action({"reliance": {"status": "ELIGIBLE" if x["verdict"] == "RELY" else x["verdict"], "provenance_tier": tier},
+        status = "ELIGIBLE" if x["verdict"] in ("RELY", "NOT DONE") else x["verdict"]
+        return EV.check_action({"lineage": {"holds": x["verdict"] != "NOT DONE"}, "reliance": {"status": status, "provenance_tier": tier},
                                 "grounding": {"grounded": x["grounded"]},
                                 "horizon": EV._horizon_summary(rep, x["version"], x["version"], recs)}, b, action, rule)
     return EV.remember(check(b), b, operators, history, rule, check)
@@ -708,7 +711,8 @@ def _history(a, rule, operators):
 
 
 REFUSED = {
-    "NOT_ELIGIBLE": "the verdict is not RELY",
+    "NOT_ELIGIBLE": "it does not stand under its publisher's rules",
+    "NOT_DONE": "it stands, but its state (open, retired, let go) is not one in which what it states holds",
     "NOT_GROUNDED": "what it rests on does not stand",
     "HORIZON_EXPIRED": "an acceptance of it has expired",
     "REFUTED_BEFORE": "those who stand behind it stood behind something your own stores have since refuted",
