@@ -447,7 +447,7 @@ MUTANTS = [
     ("WM14", "warrant/merkle.py", '            if not (isinstance(said, list) and hashlib.sha256(C.canon(said)).digest() == data[32:]\n', '            if not (isinstance(said, list)\n', VERIFY, ["WT2"]),
     ("WM15", "warrant/merkle.py", '        adjacent = ((b is None and a is not None and a["i"] == 0) or (a is None', '        adjacent = ((b is None and a is not None) or (a is None', VERIFY, ["WT2"]),
     ("WM16", "warrant/merkle.py", 'or (a is None and b is not None and b["i"] == n - 1)\n', 'or (a is None and b is not None)\n', VERIFY, ["WT2"]),
-    ("WM17", "warrant/verify.py", '        out["missing"] += [x for _, x in said if x not in admitted and not own_key(x)]\n', '        out["missing"] += [x for _, x in said if x not in snap.lines]\n', VERIFY, ["WT7"]),
+    ("WM17", "warrant/verify.py", '            if x not in admitted:\n', '            if x not in snap.lines:\n', VERIFY, ["WT7"]),
     ("WM18", "warrant/verify.py", '        return bool(envs) and envs[0]["record"]["actor"] not in trust.get("keys", {}) and not R.named_key(envs[0]["record"])\n', '        return bool(envs)\n', VERIFY, ["WT7"]),
     ("WM19", "warrant/snapshot.py", '    lines = lambda snap: {C.canon(e) for envs in snap.lines.values() for e in envs}\n', '    lines = lambda snap: {C.canon({"record": e["record"], "sig": None}) for envs in snap.lines.values() for e in envs}\n', VERIFY, ["WT3"]),
     ("WM20", "warrant/merkle.py", '                or (size is not None and n != size)):\n', '                or False):\n', VERIFY, ["WT2"]),
