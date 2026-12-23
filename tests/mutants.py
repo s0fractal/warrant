@@ -991,6 +991,7 @@ MUTANTS = [
     ('T459', 'warrant/sources.py', '        if s["ref"] and (at in plain', '        if (at in plain', TOOLS, ['SB9']),
     ('T460', 'warrant/sources.py', '        return snap, info\n', '        return snap, []\n', TOOLS, ['SB9']),
     ('T461', 'warrant_agent/serve.py', '            if self.named.get(root, (None,))[0] != files:\n', '            if root not in self.named:\n', TOOLS, ['SR7b']),
+    ('T614', 'warrant_agent/serve.py', '*sorted(dot.glob("blobs/*"))', '*()', TOOLS, ['SR7c']),
     ('T462', 'warrant/sources.py', '    bad = [h for h, b in out.items() if C.digest(b) != h]\n', '    bad = []\n', TOOLS, ['SR10']),
     ('T463', 'warrant/sources.py', '            commit, why = _commit(root, s["ref"]), str(e)\n', '            commit, why, got, b, left = _commit(root, s["ref"]), None, [], {}, 0\n', TOOLS, ['SR10']),
     ('T465', 'warrant/drift.py', '        if fresh and not held(rep, eff, actors, fresh):\n', '        if False:\n', TOOLS, ['DR50', 'DR51']),

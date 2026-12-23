@@ -251,12 +251,14 @@ class Space:
         return cls({n: os.path.expanduser(r["path"]) for n, r in sorted(doc["repositories"].items())})
 
     def _stamp(self, root):
-        """What the report depends on: the store's files, and the commit the ref of each source names now (a source's
+        """What the report depends on: the store's files, its blobs among them (an acceptance may pin its files by one,
+        and a blob not named by its hash refuses the store), and the commit the ref of each source names now (a source's
         ref advancing changes no local file: Codex c6be9748, the receipts read stale until a restart). Which sources
         those are, its signed store@1 records among them, is read once per state of the files."""
         dot = Path(root) / ".warrant"
-        files = tuple((p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in sorted(dot.glob("*"))
-                      if p.is_file() and p.suffix in (".jsonl", ".json"))
+        files = tuple((p.name, st.st_size, st.st_mtime_ns) for p, st in
+                      ((p, p.stat()) for p in (*sorted(dot.glob("*")), *sorted(dot.glob("blobs/*"))) if p.is_file())
+                      if p.suffix in (".jsonl", ".json") or p.parent != dot)
         try:
             if self.named.get(root, (None,))[0] != files:
                 self.named[root] = (files, SRC.of(Repo(root)))

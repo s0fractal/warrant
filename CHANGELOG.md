@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant serve` sees a blob that changed.** An open page kept calling a record reliable after the blob that names its accepted files was
+  gone or spoiled, and stale after the blob came back, until a record file changed too. A fresh read was right. Found by comparing the
+  running server with a fresh read over random changes of a store.
 - **`warrant verify --witness` sees a later version that was left out.** A package could hold an accepted version and not the one that
   withdrew or replaced it, and be relied on: the witnessed index held attests and challenges only. It now holds each version's successors
   too (`merkle/2`), and one left out of the root's lineage, or of what the root requires, is missing by name. Found by a random walk over
