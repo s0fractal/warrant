@@ -2414,6 +2414,36 @@ def witness_cases():
           and "hold_label" not in here and not holds, (sorted(here), holds))
 
 
+def crossed_cases():
+    """Two branches that took each other in have two merge bases, and git names one (myc#60, 2026-12-24: the owner's own
+    change, held by main and by the pull request alike, was read as the pull request's, and the gate waited for him)."""
+    def crossed(last):
+        r = Repo(git_init=False)
+        (r.root / ".github").mkdir()
+        (r.root / ".github" / "a.yml").write_text("1\n")
+        git(r.root, "init", "-q", "-b", "master")
+        r.commit("base")
+        git(r.root, "checkout", "-q", "-b", "feature")
+        (r.root / "code.py").write_text("x = 1\n")
+        f1 = r.commit("the pull request's own")
+        git(r.root, "checkout", "-q", "master")
+        (r.root / ".github" / "a.yml").write_text("2\n")
+        m1 = r.commit("the owner's change")
+        git(r.root, "merge", "-q", "--no-ff", "-m", "the first part merged", f1)
+        git(r.root, "checkout", "-q", "feature")
+        git(r.root, "merge", "-q", "--no-ff", "-m", "main taken in", m1)
+        (r.root / "code.py").write_text("x = 2\n")
+        if last is not None:
+            (r.root / ".github" / "a.yml").write_text(last)
+        x = r.commit("more")
+        base = git(r.root, "rev-parse", "master")
+        return len(git(r.root, "merge-base", "--all", base, x).split()), GT.owner_paths(r.root, base, x, [".github/"])
+    same, other, back = crossed(None), crossed("3\n"), crossed("1\n")
+    check("E128 with two merge bases a path the head holds as the base does is no change of the pull request; one it changed, "
+          "or put back to what an older merge base held, is", same == (2, []) and other == (2, [".github/a.yml"])
+          and back == (2, [".github/a.yml"]), (same, other, back))
+
+
 def selection_gate_cases():
     """Asymmetric selection controls in gate.py: actor_families collapses same-family acceptors into one voice, and
     fuse_hours turns unconfirmed veto_role challenges into expiring fuses while reproduced ones stay blocking."""
@@ -2579,5 +2609,5 @@ if __name__ == "__main__":
         prerelease_cases,
         revert_pending_cases, take_back_cases,
         selection_gate_cases,
-        witness_cases,
+        witness_cases, crossed_cases,
     ]))

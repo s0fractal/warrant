@@ -148,7 +148,7 @@ class Refused(Exception):
 # The only options any caller passes; every other argument is an operand and may not look like an option.
 GIT_OPTIONS = {"-r", "-z", "-l", "-q", "-C", "-n", "--quiet", "--verify", "--end-of-options", "--full-tree", "--no-renames",
                "--no-commit-id", "--name-only", "--is-ancestor", "--batch", "--no-tags", "--detach", "--force", "--check",
-               "--parents", "--write-tree", "--stdin", "--no-messages", "--first-parent", "-", "--"}
+               "--parents", "--write-tree", "--stdin", "--no-messages", "--first-parent", "--all", "-", "--"}
 
 
 def git(root, *args, stdin=None):
@@ -284,24 +284,31 @@ def caught_up(root, x, head, base):
 def owner_paths(root, base, x, listed):
     """The paths changed from the merge base of `base` and `x` to `x` that are the owner's to merge: those `listed`
     names (an entry ending in / names a directory) and those the interpreter could load a listed Python file's module
-    from in its place (loadable), names compared folded; or None when they have no merge base. Read from the diff of
-    two trees: nothing of `x` is checked out, imported or run."""
+    from in its place (loadable), names compared folded; or None when they have no merge base. Read from the diffs of
+    trees: nothing of `x` is checked out, imported or run. Two branches that took each other in have several merge bases:
+    a path is changed when `x` differs from any of them there and from the base (one `x` holds as the base does, the
+    merge leaves; myc#60: a change of the owner's that main already held was read as the pull request's)."""
     try:
-        mb = git(root, "merge-base", base, x).decode().split()[0]
-    except (subprocess.CalledProcessError, IndexError):
+        bases = git(root, "merge-base", "--all", base, x).decode().split()
+    except subprocess.CalledProcessError:
+        return None
+    if not bases:
         return None
     modules, searched = import_roots(listed)
     # A directory was there only when the merge base and the base both hold it: one the base has dropped since is added again.
-    held = {folded(d): subdirectories(root, mb, d) & subdirectories(root, base, d) for d in searched}
+    held = {folded(d): set.intersection(*(set(subdirectories(root, c, d)) for c in (base, *bases))) for d in searched}
     modules = {folded(d): {folded(n) for n in names} for d, names in modules.items()}
     listed = [folded(e) for e in listed]
-    raw = git(root, "diff-tree", "-r", "-z", "--no-renames", "--no-commit-id", mb, x).decode().split("\0")
-    out = []
-    for meta, path in zip(raw[0::2], raw[1::2]):
+    differs = lambda c: git(root, "diff-tree", "-r", "-z", "--no-renames", "--no-commit-id", c, x).decode().split("\0")
+    unlike = set(differs(base)[1::2])
+    out = set()
+    for meta, path in (row for c in bases for raw in [differs(c)] for row in zip(raw[0::2], raw[1::2])):
         _, mode, _, _, status = meta.lstrip(":").split()
+        if path not in unlike:
+            continue
         p = folded(path)
         if any(p == e or (e.endswith("/") and p.startswith(e)) for e in listed) or loadable(p, path, status, mode, modules, held):
-            out.append(path)
+            out.add(path)
     return sorted(out)
 
 
