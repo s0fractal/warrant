@@ -60,6 +60,7 @@ from . import gate as GT
 from . import glossary as GL
 from . import lean as LN
 from . import remote as RM_
+from . import voices as VO
 from . import whatif as WI
 from . import work as W
 from .config import OPERATIONS, STORE_DIR, repository_config
@@ -67,8 +68,36 @@ from .errors import CODES, AgentError, need
 
 PACKAGE = V.PACKAGE
 _this = sys.modules[__name__]
-GRAPH_OPS = ("around", "path", "why", "grounded", "envelope", "frontier", "ledger", "export", "impact", "delta")
+GRAPH_OPS = ("around", "path", "why", "grounded", "envelope", "frontier", "ledger", "export", "impact", "delta", "voices")
 HANDOFF_OPS = ("export", "inspect", "import")
+BATCH_OPS = ("context", "graph", "find", "whatif", "next")
+BATCH_MAX = 16
+
+
+class _PinnedWorkspace:
+    """A read-only workspace wrapper pinned to one snapshot assessment for the duration of a `batch` call."""
+
+    def __init__(self, ws, snap, view, trust, profile, rep):
+        self._ws = ws
+        self._pinned = (snap, view, trust, profile)
+        self._rep = rep
+
+    def __getattr__(self, name):
+        return getattr(self._ws, name)
+
+
+class _PinnedConfig:
+    def __init__(self, cfg, pinned_ws):
+        self._cfg = cfg
+        self._pinned_ws = pinned_ws
+
+    def __getattr__(self, name):
+        return getattr(self._cfg, name)
+
+    def workspace(self, name):
+        if name == self._pinned_ws.name:
+            return self._pinned_ws
+        return self._cfg.workspace(name)
 
 
 def _closed(req, required, optional=()):
@@ -79,6 +108,8 @@ def _closed(req, required, optional=()):
 
 def _assess(ws, snap=None, known=None):
     """`known`: a snapshot this call took before; the store is read again, its lines parsed once (store.Reading)."""
+    if snap is None and isinstance(ws, _PinnedWorkspace):
+        return ws._pinned
     trust, profile = ws.receiver()
     missed = list(getattr(ws, "sources_not_read", ()))       # a remote store names those itself (remote.py)
     try:
@@ -101,6 +132,8 @@ def _report(ws, view):
     than its head's reads STALE, not ELIGIBLE (warrant.drift, G14). A workspace of a store alone has no tree to compare
     the pins with: a lineage the gate covers reads PINS_NOT_CHECKED, never ELIGIBLE (docs/V3.md §10), unless it is read by
     its address and the files were fetched from there (Remote.fetch_files): then those are compared."""
+    if isinstance(ws, _PinnedWorkspace) and view is ws._pinned[1]:
+        return ws._rep
     rep = view.report()
     rep["_blobs"] = {**view.snap.blobs, **getattr(ws, "pin_maps", {})}
     rep["_recs"], rep["_basis"] = view.recs, view.basis
@@ -234,7 +267,8 @@ def own_history(cfg, rule):
 
 
 def graph(cfg, req):
-    _closed(req, ("workspace", "op"), ("target", "actor", "range", "format", "min_provenance", "min_families", "action"))
+    _closed(req, ("workspace", "op"),
+            ("target", "actor", "range", "format", "min_provenance", "min_families", "action", "threshold", "min_shared"))
     ws = cfg.workspace(req["workspace"])
     ws.permit("graph")
     op = req["op"]
@@ -243,6 +277,8 @@ def graph(cfg, req):
         return _graph_range(ws, op, req.get("range"))
     need("action" not in req or op == "envelope" and not {"min_provenance", "min_families"} & set(req), "BAD_REQUEST",
          "action goes with op=envelope, and the operator's policy says its minimums")
+    need(not ({"threshold", "min_shared"} & set(req)) or op == "voices", "BAD_REQUEST",
+         "threshold and min_shared go with op=voices")
     rule, operators = GT.rule_for(cfg, req["action"]) if "action" in req else (None, None)
     snap, view, trust, profile = _assess(ws)
     rep = _report(ws, view)
@@ -250,6 +286,14 @@ def graph(cfg, req):
         i = _resolve(snap, req.get("target"))
         data = G.grounded(rep, i, view.recs) if op == "grounded" else getattr(G, op)(rep, i)   # answers needs the records
         query = {"op": op, "target": i}
+    elif op == "voices":
+        threshold = req.get("threshold", 0.85)
+        min_shared = req.get("min_shared", 1)
+        try:
+            data = VO.behavioral(view.recs, view.basis, threshold=threshold, min_shared=min_shared)
+        except ValueError as e:
+            raise AgentError("BAD_REQUEST", str(e)) from None
+        query = {"op": op, "threshold_bps": data["threshold_bps"], "min_shared": min_shared}
     elif op == "envelope":
         i = _resolve(snap, req.get("target"))
         min_prov = req.get("min_provenance")
@@ -509,7 +553,9 @@ def _aimed(snap, view, req, body, refs):
 
 
 def prepare(cfg, req):
-    _closed(req, ("workspace", "kind", "body"), ("schema", "target", "lineage", "refs", "guard"))
+    _closed(req, ("workspace", "kind", "body"), ("schema", "target", "lineage", "refs", "guard", "preview"))
+    preview = req.get("preview", False)
+    need(isinstance(preview, bool), "BAD_REQUEST", "preview is a boolean")
     ws = cfg.workspace(req["workspace"])
     ws.permit("prepare")
     actor = _signer(ws)
@@ -534,7 +580,16 @@ def prepare(cfg, req):
         raise AgentError("INVALID_RECORD", str(e)) from None
     why = _refusals(snap, view, trust, profile, r)
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
-    return {"record": r, "id": R.rid(r), "bytes": len(R.line(r)[1]), "next": "commit with this record, unchanged"}
+    out = {"record": r, "id": R.rid(r), "bytes": len(R.line(r)[1]), "next": "commit with this record, unchanged"}
+    if preview:
+        key = K.Key.from_seed_hex(os.urandom(32).hex())
+        _, line = R.line(r, key)
+        cand_trust = dict(trust, keys=dict(trust["keys"], **{actor: sorted(set(trust["keys"].get(actor, [])) | {key.public})}))
+        cand_snap = Snapshot(sorted(set(snap.raw) | {line}, key=snap.reading.key), snap.blobs, known=snap)
+        before = WI._report(_this, ws, snap, trust, profile)
+        after = WI._report(_this, ws, cand_snap, cand_trust, profile)
+        out["preview"] = {"root": snap.digest, "changed": WI._rows(before, after), "ledger_mutated": False}
+    return out
 
 
 def _chain_since(snap, new, prev):
@@ -649,6 +704,39 @@ def whatif(cfg, req):
     return WI.whatif(_this, cfg, req)
 
 
+def batch(cfg, req):
+    """Run multiple read-only queries against one pinned snapshot assessment of a workspace."""
+    _closed(req, ("workspace", "calls"))
+    ws = cfg.workspace(req["workspace"])
+    calls = req["calls"]
+    need(isinstance(calls, list) and 1 <= len(calls) <= BATCH_MAX, "BAD_REQUEST",
+         f"calls is a list of 1 to {BATCH_MAX} read-only queries")
+    validated = []
+    for idx, item in enumerate(calls):
+        need(isinstance(item, dict), "BAD_REQUEST", f"call[{idx}] must be an object")
+        op = item.get("op")
+        need(isinstance(op, str) and op in BATCH_OPS, "BAD_REQUEST",
+             f"batch op is read-only, one of {list(BATCH_OPS)}")
+        args = item.get("args") or {}
+        need(isinstance(args, dict), "BAD_REQUEST", f"call[{idx}].args must be an object")
+        need("workspace" not in args or args["workspace"] == ws.name, "BAD_REQUEST",
+             "batch calls stay within the batch workspace")
+        validated.append((item.get("id", str(idx)), op, dict(args, workspace=ws.name)))
+
+    snap, view, trust, profile = _assess(ws)
+    rep = _report(ws, view)
+    pinned_ws = _PinnedWorkspace(ws, snap, view, trust, profile, rep)
+    pinned_cfg = _PinnedConfig(cfg, pinned_ws)
+    results = []
+    for cid, op, sub_req in validated:
+        try:
+            res = OPERATIONS_[op](pinned_cfg, sub_req)
+            results.append({"id": cid, "op": op, "ok": res})
+        except AgentError as e:
+            results.append({"id": cid, "op": op, "error": e.code, "message": e.message})
+    return {"workspace": ws.name, "root": snap.digest, "count": len(results), "results": results}
+
+
 def next_(cfg, req):
     return WI.next_(_this, cfg, req)
 
@@ -656,9 +744,10 @@ def next_(cfg, req):
 OPERATIONS_ = {"workspace": workspace, "context": context, "read": read, "graph": graph, "across": across,
                "handoff": handoff, "prepare": prepare, "commit": commit, "explain": explain,
                "find": find, "inbox": inbox, "act": act, "remote": remote,
-               "whatif": whatif, "next": next_}
+               "whatif": whatif, "next": next_, "batch": batch}
 # across asks each workspace for `graph`; find and inbox for `context`; act for `prepare`, and `commit` to file
-assert set(OPERATIONS_) == set(OPERATIONS) | {"workspace", "explain", "across", "find", "inbox", "act", "remote", "whatif", "next"}
+assert set(OPERATIONS_) == set(OPERATIONS) | {"workspace", "explain", "across", "find", "inbox", "act", "remote",
+                                              "whatif", "next", "batch"}
 assert set(GL.TERMS) >= set(CODES) | set(A.REFERENCE_STATES)
 
 

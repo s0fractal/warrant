@@ -4,9 +4,10 @@
     warrant-agent-mcp --repo DIR --actor ACTOR [--seed SEED]   # one checkout, configured in memory (no file)
     warrant-agent-mcp init --actor ACTOR --seed SEED --config OUT.json [--repo DIR] ...   (warrant_agent.init)
 
-Fourteen tools, each calling the same backend as the Python API and the CLI (warrant_agent.api.call):
+Fifteen tools, each calling the same backend as the Python API and the CLI (warrant_agent.api.call):
 warrant_workspace, warrant_context, warrant_read, warrant_graph, warrant_across, warrant_handoff, warrant_prepare,
-warrant_commit, warrant_explain, warrant_find, warrant_inbox, warrant_act, warrant_remote, warrant_whatif. An argument left out is left out of the request. A tool's structured
+warrant_commit, warrant_explain, warrant_find, warrant_inbox, warrant_act, warrant_remote, warrant_whatif,
+warrant_batch. An argument left out is left out of the request. A tool's structured
 result is the object the CLI prints; a typed refusal is a tool error whose text is that refusal's
 JSON. The configuration (workspaces, signer, limits) is the operator's and is fixed at start; no tool
 argument chooses a signer, a key, a path or code to run. stdout carries only MCP messages.
@@ -117,15 +118,18 @@ def build(cfg):
         "records changed between two commits bear on, and what rests on them; op=delta {range}: records and lineages added, "
         "removed or changed. Every result carries root (the snapshot digest) and lens "
         "(the code, trust, profile and query): the same lens over the same root gives the same result."))
-    def warrant_graph(op: Literal["around", "path", "why", "grounded", "envelope", "frontier", "ledger", "export", "impact", "delta"],
+    def warrant_graph(op: Literal["around", "path", "why", "grounded", "envelope", "frontier", "ledger", "export", "impact", "delta", "voices"],
                       workspace: Workspace,
                       target: Annotated[str | None, Field(description="around/path/why/grounded/envelope: a record id or prefix.")] = None,
                       actor: Annotated[str | None, Field(description="frontier: whose; your signer's if omitted.")] = None,
                       range: Annotated[str | None, Field(description="impact/delta: BASE..HEAD, two commits of the checkout.")] = None,
                       format: Annotated[Literal["json", "dot"] | None, Field(description="export: json (default) or dot.")] = None,
-                      action: Annotated[str | None, Field(description="envelope: the action of the operator's policy you are about to take.")] = None
+                      action: Annotated[str | None, Field(description="envelope: the action of the operator's policy you are about to take.")] = None,
+                      threshold: Annotated[float | None, Field(description="voices: agreement threshold in (0, 1] (default 0.85).")] = None,
+                      min_shared: Annotated[int | None, Field(description="voices: minimum co-evaluated targets per pair (default 1).")] = None
                       ) -> dict[str, Any]:
-        return run("graph", _req(op=op, workspace=workspace, target=target, actor=actor, range=range, format=format, action=action))
+        return run("graph", _req(op=op, workspace=workspace, target=target, actor=actor, range=range, format=format,
+                                 action=action, threshold=threshold, min_shared=min_shared))
 
     @server.tool(name="warrant_across", annotations=reads, description=(
         "One read over every workspace, each assessed alone under its own trust and profile. query=stores: lineages by "
@@ -166,10 +170,11 @@ def build(cfg):
                         target: Annotated[str | None, Field(description="attest/challenge: the record it is about.")] = None,
                         lineage: Annotated[str | None, Field(description="entity: the version this one replaces.")] = None,
                         refs: Annotated[list[str] | None, Field(description="Further records and blobs it depends on.")] = None,
-                        guard: Annotated[dict[str, Any] | None, Field(description="{quorum, roles, match, requires}.")] = None
+                        guard: Annotated[dict[str, Any] | None, Field(description="{quorum, roles, match, requires}.")] = None,
+                        preview: Annotated[bool | None, Field(description="If true, also preview which lineages would change if committed; nothing is written.")] = None
                         ) -> dict[str, Any]:
         return run("prepare", _req(workspace=workspace, kind=kind, body=body, schema=schema, target=target,
-                                   lineage=lineage, refs=refs, guard=guard))
+                                   lineage=lineage, refs=refs, guard=guard, preview=preview))
 
     @server.tool(name="warrant_commit", annotations=local, description=(
         "Sign the prepared record as your configured signer and append it to the store. Refused (CHAIN_MOVED) if "
@@ -281,6 +286,14 @@ def build(cfg):
         if next:
             return run("next", _req(workspace=workspace, actor=actor, limit=limit))
         return run("whatif", _req(workspace=workspace, without=without, accept=accept, actor=actor))
+
+    @server.tool(name="warrant_batch", annotations=reads, description=(
+        "Run 1 to 16 read-only queries (context, graph, find, whatif, next) against one pinned snapshot assessment "
+        "of a workspace. Each call stays in that workspace and returns ok or error without mutating the store."))
+    def warrant_batch(workspace: Workspace,
+                      calls: Annotated[list[dict[str, Any]], Field(description="List of {id?, op, args?} read-only queries.")]
+                      ) -> dict[str, Any]:
+        return run("batch", _req(workspace=workspace, calls=calls))
 
     return server
 

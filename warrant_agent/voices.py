@@ -59,3 +59,91 @@ def notes(gs):
     out += [", ".join(g["names"]) + " (у " + ", ".join(g["stores"]) + "): без ключа, яким сховище знає це ім'я"
             for g in gs if not g["keys"]]
     return out
+
+
+def behavioral(recs, basis, *, threshold=0.85, min_shared=1):
+    """Effective voice independence from co-evaluated verdicts rather than declared actor names.
+
+    For every counted record (basis in SIGNED or PINNED): an `attest` contributes its verdict string on `body.target`,
+    and a `challenge` contributes `"challenge"` on `body.target`; when an actor spoke on the same target more than
+    once, its latest record by `(at, id)` stands. Two actors sharing at least `min_shared` targets are linked when
+    their exact-agreement ratio `rho = agree / shared` meets or exceeds `threshold`; single-linkage union-find
+    collapses correlated actors into one behavioral cluster regardless of names or declared model families."""
+    if not (isinstance(threshold, (int, float)) and not isinstance(threshold, bool) and 0 < threshold <= 1):
+        raise ValueError("threshold must be a number in (0, 1]")
+    if not (isinstance(min_shared, int) and not isinstance(min_shared, bool) and min_shared >= 1):
+        raise ValueError("min_shared must be an integer >= 1")
+    latest = {}
+    for i, r in recs.items():
+        if basis.get(i) not in ("SIGNED", "PINNED"):
+            continue
+        b = r.get("body") or {}
+        target = b.get("target")
+        if not isinstance(target, str):
+            continue
+        if r.get("kind") == "attest" and isinstance(b.get("verdict"), str):
+            stance = b["verdict"]
+        elif r.get("kind") == "challenge":
+            stance = "challenge"
+        else:
+            continue
+        key = (r["actor"], target)
+        stamp = (r.get("at", 0), i)
+        if key not in latest or stamp > latest[key][0]:
+            latest[key] = (stamp, stance)
+
+    by_actor = {}
+    target_actors = {}
+    for (actor, target), (_, stance) in latest.items():
+        by_actor.setdefault(actor, {})[target] = stance
+        target_actors.setdefault(target, set()).add(actor)
+
+    actors = sorted(by_actor)
+    shared_targets = sum(1 for s in target_actors.values() if len(s) >= 2)
+    parent = {a: a for a in actors}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    pairs = []
+    threshold_bps = round(threshold * 10000)
+    if threshold_bps < 1 or threshold_bps > 10000:
+        raise ValueError("threshold_bps must be in [1, 10000]")
+    for idx, a in enumerate(actors):
+        ta = by_actor[a]
+        for b in actors[idx + 1:]:
+            tb = by_actor[b]
+            common = sorted(set(ta) & set(tb))
+            if len(common) < min_shared:
+                continue
+            agree = sum(1 for t in common if ta[t] == tb[t])
+            rho_bps = (agree * 10000) // len(common)
+            correlated = agree * 10000 >= threshold_bps * len(common)
+            if correlated:
+                ra, rb = find(a), find(b)
+                if ra != rb:
+                    parent[rb] = ra
+            pairs.append({"actors": [a, b], "shared": len(common), "agree": agree,
+                          "rho_bps": rho_bps, "correlated": correlated})
+
+    grouped = {}
+    for a in actors:
+        grouped.setdefault(find(a), []).append(a)
+    clusters = sorted(({"members": sorted(ms), "size": len(ms)} for ms in grouped.values()),
+                      key=lambda c: (-c["size"], c["members"]))
+    return {
+        "threshold_bps": threshold_bps,
+        "min_shared": min_shared,
+        "actors": actors,
+        "shared_targets": shared_targets,
+        "pairs": pairs,
+        "clusters": clusters,
+        "effective_voices": len(clusters),
+        "raw_voices": len(actors),
+        "monoculture_pairs": [p for p in pairs if p["correlated"]],
+        "note": ("Behavioral agreement observes co-evaluated verdicts only; it does not establish shared identity "
+                 "or independence on targets not jointly evaluated."),
+    }
