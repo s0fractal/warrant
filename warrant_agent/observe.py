@@ -13,6 +13,7 @@ Each kind says which fields it carries and where it is filed: `mine` (the reader
 record is in; refused when that store is not read; the record's own store when the reader names none) or `record`
 (the store holding the record). Every kind here is the reader's, so every one is `mine`: a reader adopts a lens it
 cannot write to (Codex's observer pack, OBS-P01). A new kind is one entry here, not a new code path."""
+from warrant import records as R
 from warrant import shapes as S
 from warrant_agent import voices as VC
 
@@ -106,7 +107,7 @@ def verdict_of(rep, x):
     if "verdict" in x:
         return x["verdict"]
     r = rep["_recs"].get(x["id"])
-    return r["body"].get("verdict") if r and r["kind"] == "attest" else None
+    return R.word(r["body"].get("verdict")) if r and r["kind"] == "attest" else None
 
 
 def elsewhere(reports, store, d):
@@ -141,7 +142,7 @@ def _item(name, i, x, keys=frozenset()):
     """A record of store `name` about a version, as a lineage page's item: an observation, or a challenge (a voice from
     outside, never counted by the page's store); None for anything else."""
     b = x["body"]
-    kind = KINDS.get(b.get("verdict"))
+    kind = KINDS.get(R.word(b.get("verdict")))
     if x["kind"] == "attest" and kind is not None:
         return {"id": i, "at": x["at"], "challenge": None, "note": b.get("note"), "store": name, "verdict": b["verdict"], "keys": sorted(keys),
                 "sentence": (x["actor"], f"{kind.verb} (у {name})", "", kind.rest(b))}

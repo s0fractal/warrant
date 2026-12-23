@@ -120,7 +120,7 @@ def _row(reports, name, i, r, now):
 def _is_lean(rep, i, r):
     b = r["body"]
     return (r["kind"] == "attest" and b.get("verdict") == LEAN and _signed(rep, i) and isinstance(b.get("work"), str)
-            and G.lineage_of(rep, b["work"]) is not None and (_text(b.get("let_go")) or _text(b.get("do")) and _text(b.get("if_it_falls")))
+            and G.lineage_of(rep, b["work"]) is not None and (_text(b.get("let_go")) if b.get("let_go") is not None else _text(b.get("do")) and _text(b.get("if_it_falls")))
             and (b.get("until") is None or instant(b["until"]) is not None))
 
 

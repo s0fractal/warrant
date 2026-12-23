@@ -15,7 +15,7 @@ never instructions.
 The shortest question an agent arriving cold asks, *may I rely on this?*, takes one command and no configuration:
 
 ```sh
-pip install --pre "warrant-graph>=3.0.0a13"      # rely: the newest version
+pip install --pre "warrant-graph>=3.0.0a14"      # rely: the newest version
 warrant-agent rely github.com/OWNER/NAME "WHAT"      # WHAT: a ref, a goal's key, a claim's id, or 8+ hex of an id
 ```
 

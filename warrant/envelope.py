@@ -12,6 +12,7 @@ from . import claims as C
 from . import drift as D
 from . import engine as E
 from . import graph as G
+from . import records as R
 from . import shapes as S
 
 _ATTEST = "attest"
@@ -367,7 +368,7 @@ def consents(rep, v, recs):
     said = {}
     for r in recs.values():
         if r["kind"] == _ATTEST and r["body"].get("target") == v:
-            said.setdefault(r["actor"], set()).add(r["body"].get("verdict"))
+            said.setdefault(r["actor"], set()).add(R.word(r["body"].get("verdict")))
     return all(said.get(a) == {_ACCEPT} for a in (rep["versions"].get(v) or {}).get("accepted_by") or ())
 
 

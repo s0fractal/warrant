@@ -10,6 +10,7 @@ The finders: whoever filed a challenge that is reproduced on its own target, or 
 attention of what it held against. It is recognition read from the records, not a rank, a reward or a rule: no guard
 reads it, and an unreproduced, uncounted objection is shown without being credited. Attention counts only keys some
 store's trust binds, so each receiver's numbers are its own."""
+from warrant import records as R
 
 
 def challenges_on(rep, d):
@@ -42,7 +43,7 @@ def attention(rep, d, is_view):
             if a in authors or x["challenge"] is not None:
                 continue
             r = rep["_recs"].get(x["id"])
-            verdict = (r["body"].get("verdict") if r else None) or ("seen" if is_view(rep, x) else "react")
+            verdict = (R.word(r["body"].get("verdict")) if r else None) or ("seen" if is_view(rep, x) else "react")
             key = {"seen": "saw", "accept": "accepted", "react": "reacted"}.get(verdict)
             if key:
                 out[key].add(a)

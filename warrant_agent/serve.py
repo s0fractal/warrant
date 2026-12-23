@@ -151,7 +151,7 @@ def sentence(rep, i):
     if k == "entity":
         return _entity_sentence(rep, i, r)
     if k == "attest":
-        v = b.get("verdict")
+        v = R.word(b.get("verdict"))
         return (a, ATTEST_VERBS.get(v, f"атестував ({v})"), _about(rep, b.get("target")),
                 _dimensions_text(b) if v == "react" else "")
     if k == "challenge":
@@ -1127,7 +1127,7 @@ class App:
                   f'{len(a["accepted"])}, відреагували {len(a["reacted"])})</span>'
                   + (f'<p class="rest">що зрушують заперечення (без них → з ними): {"; ".join(moves[(r["store"], r["lineage"])])}</p>'
                      if moves.get((r["store"], r["lineage"])) else "") + '<ul>'
-                  + "".join(f'<li><span class="actor">{E(c["actor"])}</span> заперечив · {status(c)} — {E(c["statement"][:300])}</li>'
+                  + "".join(f'<li><span class="actor">{E(c["actor"])}</span> заперечив · {status(c)} — {E((R.word(c["statement"]) or "")[:300])}</li>'
                             for c in r["challenges"]) + "</ul></div>")
         who = FR.finders(found)
         if who:

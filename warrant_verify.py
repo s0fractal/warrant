@@ -36,7 +36,7 @@ DIGESTS = {
     "warrant/merkle.py": "ba2bfea9d29e6494b9a973a66bb529011f6c42c57cc2d2ed8011d7d4fca2e3f6",
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "cf88a25d40ee5ff920680e1911e0fe665d8b927451ff394f646e322f4b8235e4",
-    "warrant/records.py": "411937f2642656a77ece5dc77e7b1b407fa55a9e823a883870ea9e3ceb45a0c3",
+    "warrant/records.py": "c54ba7a6710c949b3765e74b4aac900e2e51483a851383b621178370dc90ac6d",
     "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
     "warrant/store.py": "b6e59ee7e1b1c2cdecdfc2efd98ad0b38b352c783f16c7558a62e4a499bbb706",
     "warrant/engine.py": "47a674e51382efa377540081866483069a07f30a8b41b8f27ffc34da155ed5c6",
@@ -1080,6 +1080,13 @@ class Invalid(ValueError):
 def need(ok, why):
     if not ok:
         raise Invalid(why)
+
+
+def word(v):
+    """A member of a body that readers look up by, as a word. An attest's and a challenge's body is its author's: any JSON
+    value may stand where a word is expected, and one such record must not stop a reader. A string is itself; another
+    value is its canonical text, so it is no word a reader knows."""
+    return v if isinstance(v, str) or v is None else C.canon(v).decode()
 
 
 def is_list(v, item, sorted_=False):
