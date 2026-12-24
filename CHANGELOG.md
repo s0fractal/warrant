@@ -6,10 +6,6 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
-- **The core waits for a reader too.** Under `brake: "after"` a change to a watched path that one model family stands behind merged as soon as its
-  checks were green, while a change to any other path waited `solo.window_hours`. It now waits the same window; the brake still follows
-  the merge, as long as before. A policy whose `solo.window_hours` is 0, or that has no `solo` rule, merges as it did.
-
 ## 3.0.0a15 — in force, not only accepted
 
 Read first. Upgrade if an agent acts on `rely` or on `warrant envelope --action`: 3.0.0a14 answers `RELY` for a contract its publisher retired
@@ -38,8 +34,16 @@ agree in everything.
   running server with a fresh read over random changes of a store.
 - **`warrant verify --witness` sees a later version that was left out.** A package could hold an accepted version and not the one that
   withdrew or replaced it, and be relied on: the witnessed index held attests and challenges only. It now holds each version's successors
-  too (`merkle/2`), and one left out of the root's lineage, or of what the root requires, is missing by name. Found by a random walk over
+  too, and one left out of the root's lineage, or of what the root requires, is missing by name. Found by a random walk over
   packages with records taken out, now a test. No store had filed a snapshot of the older form; one is read as showing no absence.
+- **It sees a schema that was left out, and a migration.** Antigravity challenged this release before its tag, and then its repair, with packages the
+  point above still relied on. In some a schema version was left out: a later one, under which the record is invalid, or the first one of a rival
+  schema. In others a challenge that an older store's migration had carried lost the migration, or got a made-up signature, and read as a stranger's. The index now
+  holds a schema's versions, every schema of a name, and which lines the store held unsigned (`merkle/3`). The test takes out every line and
+  blob of six small stores, and takes off or replaces every signature, alone and by twos. The third challenge left out what a later version
+  requires closed: that version then waits, and the one it replaced read as standing. It is missing now, also when the witness's file no longer mentions it.
+- **A misshapen `witness/1` is an answer, not a crash.** `verify --witness` ended with an error of its own (exit 3) on a witness file of the wrong shape;
+  it now says that no absence is shown, and why.
 - **`rely` does not call a retired record reliable.** Where a schema has several states and closes none, every accepted version read
   `RELY`, a retired contract as well as one in force. Each now reads `NOT DONE`, with the state named. A publisher whose schema names
   the states that hold in `closed` is answered as before.
@@ -90,6 +94,10 @@ agree in everything.
   state or reliance, and writes nothing. `graph op=voices` says which actors accepted the same versions that someone then
   challenged; actors that were only right together are counted as not measured, not as one voice (WAR-17, by antigravity).
 - `warrant drift` reads a store where an acceptance names a list as its commit; it stopped with an exception when a file under it had changed.
+- **The core waits for a reader too.** Under `brake: "after"` a change to a watched path that one model family stands behind merged as soon as its
+  checks were green, while a change to any other path waited `solo.window_hours`. It now waits the same window; the brake still follows
+  the merge, as long as before. A policy whose `solo.window_hours` is 0, or that has no `solo` rule, merges as it did. The merge commit and
+  the gate's comment name the window that was waited.
 
 ## 3.0.0a14 — witnesses in any language, and one reading for one write
 

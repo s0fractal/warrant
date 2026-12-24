@@ -1095,6 +1095,7 @@ def _watched(a, b, rep, lin, w, touched, checks, head, now, tier=WATCHED):
         hours = w["window_hours"] if len(families) >= w["families"] else w["solo_window_hours"]
         a.facts["brake_hours"] = max(a.facts.get("brake_hours", 0), hours)
         wait = b.gate.get(SOLO, {}).get("window_hours", 0) * 3600 if lone else 0
+        a.facts["waited"] = max(a.facts.get("waited", 0), wait // 3600)
         return bool(families and not blocking and done is not None and now - done >= wait), None if done is None else int(done + wait)
     if done is None or now - done < w["window_hours"] * 3600:
         left = "the required checks have not completed" if done is None else \
@@ -1103,6 +1104,8 @@ def _watched(a, b, rep, lin, w, touched, checks, head, now, tier=WATCHED):
     solo_left = None if done is None else w["solo_window_hours"] * 3600 - (now - done)
     blocking = [c for c, _ in a.reasons + a.shared if c not in ("NO_ACCEPT", "WATCHED_FAMILIES", "WATCHED_WINDOW")]
     solo_from = None if done is None else int(done + w["solo_window_hours"] * 3600)
+    if lone:
+        a.facts["waited"] = max(a.facts.get("waited", 0), w["solo_window_hours"])
     if tier == CONSTITUTIONAL and done is not None and not any(r[0] == "OWNER_PATHS" for r in a.reasons):
         a.facts["notice"] = {"x": lin_commit(rep, lin), "version": lin["leaf"], "paths": touched, "notify": w.get("notify", []),
                              "window_until": int(done + w["window_hours"] * 3600), "solo_until": solo_from, "families": w["families"]}
@@ -2067,8 +2070,8 @@ def merge_one(b, a, gh):
     elif a.facts.get("solo") and a.facts.get("present") and hours:
         why = "the brake after the merge" if BRAKE_WHEN in b.gate else "the owner present: the brake after the merge"
         title = f"Merge pull request #{n} (solo: {actor}, {why})"
-        message = (f"merge-on-acceptance: solo: head version {rid} by {actor} at {x}, one model family, merged with no window "
-                   f"before it ({why}); head {head}; base {base}.")
+        message = (f"merge-on-acceptance: solo: head version {rid} by {actor} at {x}, one model family, merged {_waited(a)} "
+                   f"({why}); head {head}; base {base}.")
     elif a.facts.get("solo"):
         title = f"Merge pull request #{n} (solo: {actor}, the window passed)"
         message = (f"merge-on-acceptance: solo: head version {rid} by {actor} at {x}, one model family, its window passed "
@@ -2139,15 +2142,21 @@ def _stops(b, merged=True):
             + (f"; one marked {' or '.join(FOLLOW_UP)} is repaired by a next change)" if merged else ")"))
 
 
+def _waited(a):
+    """What stood before a merge whose brake acts after it, in words: the longest window its paths had to wait, or none."""
+    h = a.facts.get("waited")
+    return f"after a window of {h} h" if h else "with no window before it"
+
+
 def brake_text(b, a, until):
-    """The gate's comment on a change merged with no window before it: merged, and how long the brake acts."""
+    """The gate's comment on a change whose brake acts after its merge: merged, after what wait, and how long the brake acts."""
     who = f"@{b.gate[PRESENCE]['login']}" if PRESENCE in b.gate else ""
     tiers = ", ".join(t for t in TIERS if a.facts.get(t))
     upto = a.facts.get("present_until")
     held = f"the label `{b.gate[HOLD_LABEL]}` on this pull request, or " if HOLD_LABEL in b.gate else ""
     seen = (f" You count as present until {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(upto))}; a reaction of yours to "
             "this comment, or a merge of yours, extends it." if upto else "")
-    first = f"{who} merged with no window before it (you are present)." if who else "Merged with no window before it."
+    first = f"{who} merged {_waited(a)} (you are present)." if who else f"Merged {_waited(a)}."
     return (f"{BRAKE_MARK}\n{first}{seen} The brake holds until "
             f"{time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(until))}: {held}{_stops(b)} on the head version "
             f"`{a.accept[1]}`, and the gate reverts this merge "

@@ -2387,6 +2387,26 @@ def witness_cases():
           and asked.eligible and read(unset, h=0).eligible,
           (early.reasons, early.facts.get("solo_from"), ready.reasons, both.reasons, asked.reasons, read(unset, h=0).reasons))
 
+    def told(p, a):
+        """(the merge commit's message, the gate's comment) of merging `a`."""
+        said = []
+
+        class GH:
+            pull = lambda self, n: dict(a.pr)
+            tip = lambda self, br: p.base
+            merge = lambda self, n, sha, title, msg: said.append(msg) or {"merged": True, "sha": "c" * 40}
+            parents = lambda self, sha: [p.base, a.pr["head"]]
+            dispatch = lambda self, w, br: None
+            comment = lambda self, n, text: said.append(text)
+        GT.merge_one(GT.Base(p.r.root, p.base), a, GH())
+        return said
+    mixed = PR(merge=HOUR, before_x=lambda s: (core(s), rules(s)), accept=False, before_base=setup)
+    words = {"hour": told(solo, ready), "none": told(unset, read(unset, h=0)), "both": told(mixed, read(mixed, h=169))}
+    check("E130 the merge commit and the gate's comment say the window a lone change waited, the longest of its paths', and "
+          "`no window` only where there was none (antigravity on #864)",
+          all(len(x) == 2 for x in words.values()) and all("after a window of 1 h" in x and "no window" not in x for x in words["hour"])
+          and all("no window before it" in x for x in words["none"]) and all("after a window of 168 h" in x for x in words["both"]), words)
+
     # after the merge: evidence pulls it back, a word or a follow-up does not
     class GH:
         def pull(self, n):
