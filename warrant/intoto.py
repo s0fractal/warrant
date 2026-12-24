@@ -29,6 +29,7 @@ import argparse
 import base64
 import binascii
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -247,7 +248,7 @@ def _parser():
     e.add_argument("ids", nargs="*")
     e.add_argument("--all", action="store_true", help="every signed acceptance in the store")
     e.add_argument("--key", required=True, help="the exporter's seed: a file outside the repository, or - for standard input")
-    e.add_argument("--out", help="write the envelopes to FILE instead of standard output")
+    e.add_argument("--out", help="write the envelopes to FILE (inside the current directory) instead of standard output")
     v = sub.add_parser("verify", help="verify DSSE envelopes of acceptances (a file of JSON lines, or one JSON document)")
     v.add_argument("file")
     v.add_argument("--signer", action="append", default=[], help="an Ed25519 public key (hex) the envelope may be signed by")
@@ -323,7 +324,12 @@ def main(argv=None):
             raise Refused(e.code, str(e)) from None
         text = "".join(C.canon(env).decode() + "\n" for env in export(snap, ids, key, trust, repository))
         if a.out:
-            Path(a.out).write_text(text)
+            from .store import Refused as Outside, confined
+            try:
+                out = confined(a.out, os.getcwd())     # a file written on an operator's word: inside the current directory
+            except Outside as e:
+                raise Refused("PATH", str(e)) from None
+            Path(out).write_text(text)
         else:
             sys.stdout.write(text)
         return 0

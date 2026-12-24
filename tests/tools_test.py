@@ -5643,12 +5643,14 @@ def intoto_cases():
     code4, _ = cli(r.root, "intoto", "verify", str(r.home / "env.jsonl"), "--signer", KEYS["carol"].public)
     check("IT6 `warrant intoto verify` exits 1 on an envelope changed after signing, and on one no --signer key signed",
           code3 == 1 and out3.startswith("REFUSED SIGNATURE") and code4 == 1, (code3, out3, code4))
+    code7, _ = cli(r.root, "intoto", "export", a, "--key", str(seed), "--store", ".warrant", "--out", str(r.home / "out.jsonl"))
     r.trust["keys"]["bob"] = [KEYS["carol"].public]
     r.write_config()
     code5, _ = cli(r.root, "intoto", "export", a, "--key", str(seed), "--store", ".warrant")
     code6, _ = cli(r.root, "intoto", "export", o, "--key", str(seed), "--store", ".warrant")
-    check("IT7 export refuses an acceptance no line of which is signed by a key the receiver binds to its actor, and a "
-          "record that is no acceptance", code5 == 2 and code6 == 2, (code5, code6))
+    check("IT7 export refuses an acceptance no line of which is signed by a key the receiver binds to its actor, a "
+          "record that is no acceptance, and --out outside the current directory", code5 == 2 and code6 == 2 and code7 == 2
+          and not (r.home / "out.jsonl").exists(), (code5, code6, code7))
 
 
 def envelope_cases():

@@ -2044,6 +2044,7 @@ MUTANTS = [
     ('IX9', 'warrant/intoto.py', '\n                  and ls[0]["record"]["body"].get("verdict") == ACCEPT and any(', '\n                  and any(', TOOLS, ['IT4']),
     ('IX10', 'warrant/intoto.py', '    need(r["kind"] == "attest" and r["body"].get("verdict") == ACCEPT, "RECORD",', '    need(True, "RECORD",', TOOLS, ['IT3']),
     ('IX12', 'warrant/intoto.py', '        if k in out:\n            raise _Twice(json.dumps(k))\n', '', TOOLS, ['IT3']),
+    ('IX13', 'warrant/intoto.py', '                out = confined(a.out, os.getcwd())', '                out = a.out', TOOLS, ['IT7']),
     ('IX11', 'warrant/intoto.py', '    return b"DSSEv1 %d %s %d %s" % (len(t), t, len(payload), payload)', '    return payload', TOOLS, ['IT1']),
     ("EM16", "warrant/envelope.py",
      '    _OBSERVED: 1,',
