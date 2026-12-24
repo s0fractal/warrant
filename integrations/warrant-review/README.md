@@ -39,14 +39,14 @@ reviewed by codex). For each due head the waker wakes the first reviewer that is
 attest by the head version's own actor never counts toward its guard), and keeps that reviewer for the head's
 retries. `codex` runs `codex exec` as below; `claude` runs `claude -p --permission-mode auto --plugin-dir <this
 plugin>` in the wake's worktree, its last message the result. The prompt names the actor and, when the roster gives
-one, the seed's path (the waker never reads it). Only a reviewer the base's profile makes a `pr/acceptor` counts at
+one, the seed's path (the waker never reads it; for antigravity it signs with it: Standing in). Only a reviewer the base's profile makes a `pr/acceptor` counts at
 the gate: the roster chooses whom to wake, the profile whose verdict counts.
 
 ### Standing in
 
 A reviewer whose run ended at its usage limit rests (`resting.json` in the entry's `home`: an hour for Codex, whose
-message is not read for a time; for antigravity until the reset it names, a day at most). That is the whole check of
-resources: the agent's own refusal, read from its last run, not a guess before it. While it rests, the next reviewer of the
+message is not read for a time; for antigravity until the reset it names, a day at most). For Codex and Claude that is the
+whole check of resources, the agent's own refusal read from its last run; antigravity's quota is read before it too (below). While it rests, the next reviewer of the
 roster is asked in its place, for a pull request's head (unless it wrote it) and for a roadmap version (if the base's
 profile makes it a `roadmap/acceptor`, and the version is not its own). Once the rest is over the first is asked first
 again. The pull request of a verdict given in another's place says whose place and why. With every one of them at its
@@ -57,12 +57,21 @@ limit nobody is woken and nothing is given up. The order of the roster is the or
               {"actor": "antigravity", "agent": "antigravity", "seed": "/abs/path/antigravity.seed"}]
 ```
 
-`antigravity` runs `agy --settings '{"agentMode":""}' --sandbox --output-format json -p` in the wake's worktree (sign in
-once with an interactive `agy`; `--settings` is known from 1.6.3). With no mode set agy 1.6.3 takes `auto`, in which it ran
-a command outside its sandbox with nobody asked (2026-12-24), so do not put antigravity in a roster before a version of the
-waker says that its key and its sandbox are settled: a wake adds all of `~/.warrant` to what it may read. It exits 0 also when it failed, so the waker reads its JSON envelope: only `SUCCESS` is a run that
-finished. A tool call it would have to ask about is denied, not granted; if its sandbox denies the MCP client, the wake leaves
-no verdict and is retried as any other.
+`antigravity` is given no key. In a probe of 2026-12-24 `agy` 1.6.3, in the mode `auto` it takes by default, ran a command
+outside its sandbox with nobody asked; from there every seed of the user is readable. So:
+
+- it runs as `agy --settings '{"agentMode": "", "permissions": ...}' --sandbox --output-format json -p` in a clone of its own
+  (`<worktree>-desk`, no remote, its only directory), which the waker deletes after the run without reading it;
+- it ends its report with its verdict, one JSON object on the last line, in exactly the form its prompt gives: an acceptance, a
+  challenge, on a pull request findings without tests. Anything else signs nothing and is a failed attempt;
+- the waker has the base's own `warrant` sign that verdict with the `seed` of the roster entry (required, under the user's
+  home), in a worktree the agent never saw, and publishes or carries it as any other. The pull request says that it did.
+
+This is all the waker signs. It does not make the agent's verdict better, or stop an agent that leaves its sandbox from reading
+what the user can read; it only stops handing it the key. Before each run the waker reads `agy usage --json` (no tokens): with
+under 5% of a Gemini quota left antigravity rests until that quota resets. Its permission rules bind files, not commands:
+what a command may do is the sandbox's to say, and the network is open there. `agy` exits 0 also when it failed, so only an
+envelope that says `SUCCESS` and holds a response counts. Sign in once with an interactive `agy`; 1.6.3 or later.
 
 What this does not do: an acceptor never accepts its own version, so antigravity's own closures still wait for Codex.
 
@@ -102,7 +111,7 @@ backoff, at most three runs, and Codex is not woken at that head meanwhile; once
 Codex is woken and told so in the prompt. A pull request that is no longer due (a verdict moved its
 tip) keeps its incomplete replay retried. CI's `warrant.review verify` re-executes every replay new since the base.
 
-The waker reads one key, the checker's seed, from `~/.warrant-review-replayer/<actor>.seed` for the
+The waker reads one key itself, the checker's seed, from `~/.warrant-review-replayer/<actor>.seed` for the
 actor the base's `warrant.review identity` names (`review-replayer`), which the base's `.warrant/v3.json`
 must name a `replayer` (a regular file of this user, mode 0600; outside `~/.warrant`, which Codex's
 sandbox may write). Without it nothing is replayed. No agent is given that seed or runs `replay` with
