@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The Codex plugin and its waker, without Codex and without GitHub (C1-C19, W1-W41).
+"""The Codex plugin and its waker, without Codex and without GitHub (C1-C20, W1-W41).
 
     python3 integrations/warrant-review/test_plugin.py      (C8 needs the optional dependency `mcp`)
 """
+import datetime
 import importlib.util
 import json
 import os
@@ -16,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 
-from world import KEYS, Repo, git as wgit                # noqa: E402
+from world import ACTORS, KEYS, Repo, git as wgit                # noqa: E402
 
 from warrant import records as R                         # noqa: E402
 
@@ -161,6 +162,12 @@ def dry_install():
     check("C13", calls == [["codex", "plugin", "marketplace", "list"]] and not (home / "waker").exists() and not plist.exists(),
           "install --dry-run runs only a read (the marketplace list): no launchctl, codex or pip command, no file "
           "(Codex finding 41141d15bbaf on f2a95e5)", calls)
+    import tomllib
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    needs = {*project["tool"]["setuptools"]["packages"], project["project"]["readme"], "pyproject.toml"}
+    check("C20", needs <= set(INSTALL.PACKAGE), "the installer archives every package pyproject.toml builds: without "
+          "warrant_graph, added on 2026-12-20, the wheel failed and the install stopped half way (b560323f, 2026-12-24)",
+          needs - set(INSTALL.PACKAGE))
 
 
 def waits_for_the_old_waker():
@@ -708,7 +715,7 @@ def reviewers():
             return None
     got = {"roster": admitted(roster), "empty": admitted([]), "agent": admitted([{"actor": "x", "agent": "gpt"}]),
            "twice": admitted([roster[0], dict(roster[1], actor="codex")]), "relative seed": admitted([dict(roster[1], seed="k")]),
-           "extra": admitted([dict(roster[0], token="t")]), "actor": admitted([{"actor": "Bad Actor", "agent": "codex"}])}
+           "extra": admitted([dict(roster[0], token="t")]), "keyless": admitted([{"actor": "x", "agent": "antigravity"}]), "actor": admitted([{"actor": "Bad Actor", "agent": "codex"}])}
     (cfg / WAKER.CONFIG).write_text(json.dumps({"warrant": WAKER.CONFIG_DOC, "repositories": [one]}))
     default = [r["actor"] for r in WAKER.Waker(WAKER.served(cfg)[0], run=Agent()).reviewers]
     check("W18", got["roster"] == ["codex", "claude"] and default == ["codex"]
@@ -946,12 +953,25 @@ def standing_in():
     python.write_text(f'#!/bin/sh\nPYTHONPATH="$PYTHONPATH:{ROOT}" exec "{sys.executable}" "$@"\n')
     python.chmod(0o755)
     says = {"codex": ("limit", 1), "agy": ("accept", 0)}
+    seed = r.home / "bob.seed"
+    seed.write_text(f"{ACTORS.index('bob') + 1:02x}" * 32)
+    seed.chmod(0o600)
+    os.environ["HOME"] = str(r.home)          # `warrant --key` reads a seed under the user's home alone
+    usage, seen_desk, answer = {}, [], {"verdict": "accept"}
     quota = "API error (attempt 3): RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 2h39m52s."
 
     def agents(cmd, **kw):
-        who = Path(cmd[0]).name
+        who = "agy" if "/bin/agy" in cmd else Path(cmd[0]).name
+        if cmd[1:2] == ["usage"]:
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(usage).encode())
         what, code = says[who]
         calls.append((who, cmd, kw["cwd"]))
+        if who == "agy":
+            here = Path(kw["cwd"])
+            seen_desk.append(((here / ".git").is_dir(), wgit(here, "remote").strip(), (here / WAKER.RECORDS).is_file()))
+            (here / WAKER.RECORDS).write_text("rewritten\n")      # what it leaves there is read by nobody
+            if (here / ".git").is_dir():
+                (here / ".git" / "config").write_text("[core]\n\tfsmonitor = touch " + str(r.home / "ran") + "\n")
         if what == "limit":
             kw["stdout"].write(b"ERROR: You've hit your usage limit.\n")
         elif what == "error":
@@ -959,11 +979,7 @@ def standing_in():
         elif what == "quota":
             kw["stdout"].write(json.dumps({"status": "ERROR", "response": "", "error": quota}).encode())
         else:
-            target = next(x for x in (v, own) if x in cmd[-1])
-            with open(Path(kw["cwd"]) / WAKER.RECORDS, "ab") as f:
-                f.write(R.line(R.record("attest", "bob", r.t + 50, {"verdict": "accept", "target": target}, refs=[target]),
-                               KEYS["bob"])[1])
-            kw["stdout"].write(json.dumps({"status": "SUCCESS", "response": "I read the diff."}).encode())
+            kw["stdout"].write(json.dumps({"status": "SUCCESS", "response": "I read the diff.\n\n" + json.dumps(answer)}).encode())
         return subprocess.CompletedProcess(cmd, code)
 
     class Hub:
@@ -974,7 +990,7 @@ def standing_in():
             opened.append((branch, title, body))
             return 41
 
-    def waker(where=home, roster=({"actor": "codex", "agent": "codex"}, {"actor": "bob", "agent": "antigravity"})):
+    def waker(where=home, roster=({"actor": "codex", "agent": "codex"}, {"actor": "bob", "agent": "antigravity", "seed": str(seed)})):
         return WAKER.Waker(dict(entry(where, r.home / "trees", mirror=home / "warrant.git"), reviewers=list(roster)),
                            python=python, codex="/bin/codex", agy="/bin/agy", run=agents, clock=lambda: now[0], forge=Hub(),
                            replayers=r.home / "none")
@@ -989,7 +1005,13 @@ def standing_in():
     agy = next((c for c in calls if c[0] == "agy"), ("", [""], ""))
     branch, title, body = opened[0] if opened else ("", "", "")
     pushed = subprocess.run(["git", "-C", str(r.root), "show", f"{branch}:{WAKER.RECORDS}"], capture_output=True).stdout if branch else b""
-    check("W35", order == ["codex", "agy"] and len(opened) == 1 and v in agy[1][-1] and "you are the actor bob" in agy[1][-1]
+    check("W35", order == ["codex", "agy"] and len(opened) == 1 and v in agy[1][-1] and "You are the actor bob" in agy[1][-1]
+          and agy[1][:2] == [WAKER.SANDBOX, "-p"] and agy[1][3:5] == ["/usr/bin/env", "-i"]
+          and agy[1][2] == WAKER.agy_profile(Path(agy[2]), Path(agy[2] + "-tmp"), r.home) and not Path(agy[2] + "-tmp").exists()
+          and json.loads(agy[1][agy[1].index("--settings") + 1]).get("agentMode") == ""     # agy's default is `auto`
+          and str(seed) not in " ".join(agy[1]) and [agy[1][i + 1] for i, x in enumerate(agy[1]) if x == "--add-dir"] == [agy[2]]
+          and seen_desk[0] == (True, "", True) and not Path(agy[2]).exists() and not (r.home / "ran").exists()
+          and "holds no key" in body
           and branch == f"{WAKER.VERDICT_BRANCH}{v[:12]}-0-bob" and title == f"Bob: accept of version {v[:12]}"
           and "codex is at its usage limit until" in body and "I read the diff." in body and '"status"' not in body
           and len(set(WAKER.lines_of(pushed)) - set(WAKER.lines_of((r.root / WAKER.RECORDS).read_bytes()))) == 1
@@ -997,6 +1019,38 @@ def standing_in():
           "a closure due for codex while codex is at its usage limit is put to the next reviewer of the roster who is a "
           "roadmap/acceptor, its verdict checked under its own key and published on a branch the gate admits, the pull request "
           "saying in whose place and why; its own closure is never put to it", (order, opened, [x for _, x in seen]))
+    prof = WAKER.agy_profile(r.home / "d", r.home / "t", r.home).splitlines()
+    q = lambda *p: f'(subpath "{r.home.resolve().joinpath(*p)}")'
+    shut = prof.index(f"(deny file-read* {q()})")
+    opened_again = " ".join(x for x in prof[shut + 1:] if x.startswith("(allow file-read* ") and str(r.home) in x)
+    check("W45", re.findall(r'\(subpath "[^"]*"\)', opened_again) == [q("d"), q("t"), q(".gemini"), q("Library/Keychains")]
+          and prof.index("(deny file-write*)") < shut and ".warrant" not in "".join(prof)
+          and any(x.startswith("(deny file-write* (literal") and "settings.json" in x for x in prof),
+          "antigravity's process reads of the user's home its desk, its temporary directory, its state and the Keychain alone, and "
+          "cannot write its own settings", prof)
+
+    def left(share, hours):
+        at = datetime.datetime.fromtimestamp(now[0] + hours * 3600, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {"command": {"data": {"groups": [{"buckets": [{"id": "gemini-5h", "remaining_fraction": share, "reset_time": at},
+                                                            {"id": "3p-5h", "remaining_fraction": 0, "reset_time": at}]}]}}}
+    got = []
+    for share, hours in ((0.01, 2), (0.6, 2), (0.01, 200)):
+        usage.clear()
+        usage.update(left(share, hours))
+        got.append(w.spent() - now[0] if w.spent() else 0)
+    usage.clear()
+    usage.update(left(0.01, 2))
+    h4 = r.home / "spent"
+    h4.mkdir()
+    s4, n4 = waker(h4), len(calls)
+    run(s4), run(s4)
+    usage.clear()
+    check("W42", got == [7200, 0, WAKER.MAX_REST] and w.spent() == 0 and [c[0] for c in calls[n4:]] == ["codex"]
+          and json.loads((h4 / "resting.json").read_text())["bob"] == now[0] + 7200
+          and json.loads((h4 / "accepts" / f"{v}-0-bob.json").read_text() if (h4 / "accepts" / f"{v}-0-bob.json").is_file()
+                         else '{"attempts": []}')["attempts"] == [],
+          "antigravity's own count of its quota is read before it is woken: under LOW it rests until the reset and is not started, "
+          "another vendor's quota does not count, and an answer that cannot be read stops nobody", (got, calls[n4:]))
     now[0] += WAKER.LIMIT_WAIT + 1
     n = len(calls)
     back, _ = run(w)
@@ -1025,6 +1079,71 @@ def standing_in():
     check("W41", tried["exit"] == 1 and tried["error"] == "stream closed" and "unpublished" not in tried,
           "an agy run that exits 0 with an envelope that says ERROR is a failed attempt, its error kept", tried)
 
+    says["agy"], h5 = ("accept", 0), r.home / "silent"
+    h5.mkdir()
+    answer.clear()
+    answer.update(verdict="accept", but="not sure")
+    z, opened_before = waker(h5), len(opened)
+    run(z), run(z)
+    [silent] = json.loads((h5 / "accepts" / f"{v}-0-bob.json").read_text())["attempts"]
+    says_no = {"verdict": "challenge", "statement": "the duty's test cannot fail"}
+    finding = {"severity": "P2", "statement": "no check", "what": "x is unchecked", "where": ["a.py:1"]}
+    good = [WAKER.verdict_in("Read it.\n```json\n" + json.dumps(d) + "\n```\n", form) for d, form in (
+        ({"verdict": "accept"}, "head"), (says_no, "version"), ({"verdict": "answered", "note": "yes"}, "question"),
+        ({"verdict": "challenge", "findings": [finding]}, "head"))]
+    bad = []
+    for said, form in (("I accept it.", "version"), ('{"verdict": "accept"}\nbut wait', "version"), (json.dumps(says_no), "head"),
+                       ('{"verdict": "answered", "note": "yes"}', "version"), ('["accept"]', "version"), ("", "head"),
+                       (json.dumps({"verdict": "challenge", "findings": []}), "head"),
+                       (json.dumps({"verdict": "challenge", "findings": [dict(finding, target="ab" * 32)]}), "head")):
+        try:
+            bad.append(WAKER.verdict_in(said, form))
+        except ValueError:
+            pass
+    check("W43", silent["exit"] == 1 and "no verdict signed" in silent["error"] and "signed" not in silent and len(opened) == opened_before
+          and bad == [] and [k for k, _ in good] == ["attest", "challenge", "attest", "challenge"]
+          and good[3][1] == [dict(finding, statement="P2 no check")],
+          "what a keyless agent answers is signed only when its report ends with a verdict of exactly the form asked for; prose, "
+          "an extra key, a finding that names its own target, or an answer to another question signs nothing and is a failed attempt",
+          (silent, good, bad))
+
+    answer.clear()
+    answer.update(verdict="abstain", reason="it speaks of\nmyc, which I cannot read")
+    h6 = r.home / "abstains"
+    h6.mkdir()
+    y6, n6 = waker(h6), len(calls)
+    told = [run(y6)[1] for _ in range(3)][-1]
+    m6, only = len(calls), waker(h6, roster=({"actor": "bob", "agent": "antigravity", "seed": str(seed)},))
+    alone_ = run(only)[1]
+    again_ = len(calls) - m6
+    held = json.loads((h6 / "accepts" / f"{v}-0-bob.json").read_text())
+    now[0] += WAKER.LIMIT_WAIT + 1
+    asked_next = run(y6)[0]
+    head_ = dict(due_json(x := wgit(r.root, "rev-parse", "HEAD").strip(), pr=31), base=x, facts={"author": "alice", "closure": v, "x": x})
+    says["codex"] = ("limit", 1)
+    two = waker(h6)
+    two.rest("codex", now[0] + 60)
+    first_line = two.wake(head_)[1]
+    then_ = two.reviewer(head_)["actor"]
+    check("W46", [c[0] for c in calls[n6:n6 + 2]] == ["codex", "agy"] and held["attempts"] == [] and len(held["abstained"]) == 1
+          and again_ == 0 and any("bob abstained: it speaks" in x for x in alone_)
+          and held["abstained"][0]["abstained"] == "it speaks of myc, which I cannot read" and asked_next[:1] == ["codex"]
+          and "agy" not in asked_next and "abstained: it speaks" in first_line and then_ == "codex" and len(opened) == opened_before,
+          "a keyless agent that answers it cannot judge is asked no second time for that version or head: nothing is signed, it is no "
+          "failure, and the next of the roster is asked", (told, held, asked_next, first_line, then_))
+
+    wt, x = r.home / "signing", wgit(r.root, "rev-parse", "HEAD").strip()
+    git_at = lambda *a: subprocess.run(["git", "-C", str(home / "warrant.git"), *a], check=True, capture_output=True)
+    git_at("worktree", "add", "--detach", "--quiet", str(wt), x)
+    ids = w.sign("bob", wt, good[3], {"base": x, "target": v, "form": "head", "x": x})
+    [new], _ = WAKER.added_lines(wt)
+    rec = WAKER.record_of(new)
+    check("W44", ids == [WAKER.rid_of(new)] and rec["actor"] == "bob" and rec["kind"] == "challenge" and rec["body"]["target"] == v
+          and rec["body"]["commit"] == x and rec["body"]["test"] is None and rec["body"]["statement"] == "P2 no check"
+          and w.verify(w.tree(x), {"closure": v}, [new], {}, "bob") is None,
+          "a keyless reviewer's finding on a pull request's head is signed as finding@1 against exactly the version woken, at the "
+          "commit the waker knows, and passes the check a verdict is carried under", rec)
+
     f = r.home / "envelope"
 
     def settled(doc):
@@ -1034,9 +1153,9 @@ def standing_in():
            settled({"status": "SUCCESS", "response": "Accepted.", "error": quota}), settled({"status": "SUCCESS", "response": quota}),
            settled({"status": "ERROR", "error": "unknown model"}), settled("not json"),
            settled({"status": "ERROR", "error": "Individual quota reached. Resets in 144h0m0s."}),
-           settled({"status": "ERROR", "error": "Individual quota reached."})]
-    check("W38", got == [(0, None), (0, None), (1, 9592), (1, None), (1, None), (1, WAKER.MAX_REST), (1, WAKER.LIMIT_WAIT)],
-          "an agy run is done only when its envelope says SUCCESS; its quota is read from a failed run's error or a response "
+           settled({"status": "ERROR", "error": "Individual quota reached."}), settled({"status": "SUCCESS", "response": ""})]
+    check("W38", got == [(0, None), (0, None), (1, 9592), (1, None), (1, None), (1, WAKER.MAX_REST), (1, WAKER.LIMIT_WAIT), (1, None)],
+          "an agy run is done only when its envelope says SUCCESS and holds a response; its quota is read from a failed run's error or a response "
           "that is only the notice, never from a review that quotes the words, and rests it a day at most", got)
 
     lone = waker(r.home / "third", roster=({"actor": "codex", "agent": "codex"}, {"actor": "carol", "agent": "antigravity"}))
