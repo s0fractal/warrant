@@ -4954,6 +4954,27 @@ def serve_source_cases():
     check("SR7c so is a blob: an acceptance that pins its files by one is not relied on once the blob is gone, is again once "
           "it is back, and a spoiled blob refuses the store, with no record file changed; each as a fresh read says",
           read == [["ELIGIBLE"] * 2, [D.STALE] * 2, ["ELIGIBLE"] * 2, ["Refused"] * 2], read)
+    # a writer's unfinished file renamed away, and a listed one deleted, between the listing and the look at each
+    blob.write_bytes(held)
+    going, real, asked = [r.dot / ".blob.unfinished", r.dot / ".records.unfinished", r.dot / "gone.json"], Path.stat, []
+    for f in going:
+        f.write_text("{}")
+
+    def stat_late(self, **kw):
+        if self in going:
+            asked.append(self.name)
+            self.unlink(missing_ok=True)
+        return real(self, **kw)
+    Path.stat = stat_late
+    try:
+        read = SV.Space({"w": str(r.root)}).report("w")
+        read = read.get("_error") or read["lineages"][o]["reliance"]
+    except OSError as e:
+        read = repr(e)
+    finally:
+        Path.stat = real
+    check("SR7d a reader does not fail while someone writes: an unfinished file is not looked at, and a listed one that is gone "
+          "a moment later is read as gone (antigravity, on e5a739946f50)", read == "ELIGIBLE" and set(asked) == {"gone.json"}, (read, asked))
 
 
 def sources_cases():

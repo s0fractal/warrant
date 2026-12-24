@@ -22,6 +22,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   read-only queries from one reading of the store. `prepare` with `preview: true` also returns which lineages would change
   state or reliance, and writes nothing. `graph op=voices` says which actors accepted the same versions that someone then
   challenged; actors that were only right together are counted as not measured, not as one voice (WAR-17, by antigravity).
+- `warrant serve` no longer fails when a file of the store goes while it is read: a writer's unfinished file is not looked at, and one
+  deleted meanwhile is read as gone. Since #848 either raised `FileNotFoundError` (found by antigravity).
 - `warrant drift` reads a store where an acceptance names a list as its commit; it stopped with an exception when a file under it had changed.
 
 ## 3.0.0a15 — in force, not only accepted

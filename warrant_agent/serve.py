@@ -20,6 +20,7 @@ import html
 import json
 import os
 import secrets
+import stat
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -256,9 +257,15 @@ class Space:
         ref advancing changes no local file: Codex c6be9748, the receipts read stale until a restart). Which sources
         those are, its signed store@1 records among them, is read once per state of the files."""
         dot = Path(root) / ".warrant"
-        files = tuple((p.name, st.st_size, st.st_mtime_ns) for p, st in
-                      ((p, p.stat()) for p in (*sorted(dot.glob("*")), *sorted(dot.glob("blobs/*"))) if p.is_file())
-                      if p.suffix in (".jsonl", ".json") or p.parent != dot)
+        files = []
+        for p in (*sorted(x for x in dot.glob("*") if x.suffix in (".jsonl", ".json")), *sorted(dot.glob("blobs/*"))):
+            try:
+                st = p.stat()
+            except FileNotFoundError:        # gone since it was listed: as if listed a moment later
+                continue
+            if stat.S_ISREG(st.st_mode):
+                files.append((p.name, st.st_size, st.st_mtime_ns))
+        files = tuple(files)
         try:
             if self.named.get(root, (None,))[0] != files:
                 self.named[root] = (files, SRC.of(Repo(root)))

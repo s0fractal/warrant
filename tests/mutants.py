@@ -1009,6 +1009,8 @@ MUTANTS = [
     ('T458', 'warrant/subscriptions.py', ' if _is_git_ref(w)] or [None]\n', ' if _is_git_ref(w)]\n', TOOLS, ['SB9']),
     ('T459', 'warrant/sources.py', '        if s["ref"] and (at in plain', '        if (at in plain', TOOLS, ['SB9']),
     ('T460', 'warrant/sources.py', '        return snap, info\n', '        return snap, []\n', TOOLS, ['SB9']),
+    ('T615', 'warrant_agent/serve.py', "            except FileNotFoundError:        # gone", "            except ZeroDivisionError:        # gone", TOOLS, ['SR7d']),
+    ('T616', 'warrant_agent/serve.py', ' if x.suffix in (".jsonl", ".json")), *sorted', '), *sorted', TOOLS, ['SR7d']),
     ('T461', 'warrant_agent/serve.py', '            if self.named.get(root, (None,))[0] != files:\n', '            if root not in self.named:\n', TOOLS, ['SR7b']),
     ('T614', 'warrant_agent/serve.py', '*sorted(dot.glob("blobs/*"))', '*()', TOOLS, ['SR7c']),
     ('T462', 'warrant/sources.py', '    bad = [h for h, b in out.items() if C.digest(b) != h]\n', '    bad = []\n', TOOLS, ['SR10']),
