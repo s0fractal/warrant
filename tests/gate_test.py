@@ -2436,6 +2436,14 @@ def witness_cases():
     check("E124 the gate's comments there name what stops a merge as it is: a challenge that counts; no label, no pr/owner, "
           "nobody present", all("a challenge that counts" in t and "`hold`" not in t and "pr/owner" not in t and "present" not in t
                                 for t in (note, warn)), (note, warn))
+    k = a1.facts["notice"] or {}
+    day = lambda t: time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(t))
+    check("E131 under the brake `after` the constitutional notice says what the gate does: two families' change merges as soon "
+          "as its checks are green and is braked for the tier's window after; one family's from its solo window, no date for "
+          "two (#867: three notices said 2026-12-27, the gate merged it on the 24th, as rule 1 says)",
+          bool(k) and "as soon as its checks are green" in warn and "the brake acts for 72 h after the merge" in warn
+          and "may merge it from" not in warn and day(k["window_until"]) not in warn and f"with one family, from {day(k['solo_until'])}" in warn,
+          warn)
     bad = [dict(NOVETO, brake="before"), dict(NOVETO, presence=PRES["presence"]),
            dict(NOVETO, watched=dict(NOVETO["watched"], fuse_hours=24)), dict(NOVETO, hold_label=7),
            {k: v for k, v in NOVETO.items() if k not in ("watched", "constitutional")}]
