@@ -119,7 +119,7 @@ The Warrant 2 claims (source SPEC.md) are retired lineages: history, never delet
 
 Goals (`goal@1`, keys G1..G12) and the obligations that answer them (`obligation@1`) are records.
 `python3 tools/roadmap.py view` renders them; `oblige` files an obligation and `close` its `done`
-version, which a `roadmap/acceptor` (codex) accepts. `revise` files a new `open` version with a new statement
+version, which a `roadmap/acceptor` (codex, antigravity or claude, never its own) accepts. `revise` files a new `open` version with a new statement
 (only the actor who opened the obligation), and `release` its `released` version with the reason (only a
 `roadmap/owner`: forgiveness is the creditor's). `due --actor codex` is what the review waker
 reads: the leaves waiting only for that actor's attest.
@@ -191,7 +191,10 @@ removing him would make his 26 earlier releases `LINEAGE_NOT_AUTHOR`). `tests/to
 as of each day under his roles before and after: no lineage changes state or reliance. A known hole, recorded as an
 obligation, not closed here: the engine does not forbid an actor releasing its own obligation.
 `antigravity` holds `pr/acceptor` and, beside `codex`, `roadmap/acceptor`, so that a second family is there when one is
-out of budget; nobody's acceptance of its own version counts (docs/V3.md §4). The `schema/author` quorum is still `claude`
+out of budget; nobody's acceptance of its own version counts (docs/V3.md §4). `claude` holds `roadmap/acceptor` too (owner,
+2026-12-24), for the versions antigravity wrote: with two acceptors they waited for Codex alone. The profile has no time
+and knows no budget, so a verdict of claude's counts whenever it is given; that Codex is asked first, and the others while it
+is at its limit, is the review waker's order, not a rule of the gate. The `schema/author` quorum is still `claude`
 and `codex`, 2 of 2: without Codex no new schema is admitted.
 
 What stays his is what no record can carry: the GitHub account and its settings, secrets and keys, money, the license, DOI
