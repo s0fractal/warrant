@@ -1321,8 +1321,8 @@ def witness_schema_cases():
             tried += 1
             if rely(out) and not whole:
                 wrong.append((k, [(p, x[:90]) for p, x in out]))
-    check(f"WT16 with every line and blob of five stores taken out, alone and by twos, no package is relied on where the whole "
-          f"store is not", not wrong and relied == [False] * 4 + [True] and tried > 200, (wrong[:3], relied, tried))
+    check("WT16 with every line and blob of five stores taken out, alone and by twos, no package is relied on where the whole "
+          "store is not", not wrong and relied == [False] * 4 + [True] and tried > 200, (wrong[:3], relied, tried))
 
 
 def package_of(r, roots, drop=()):
