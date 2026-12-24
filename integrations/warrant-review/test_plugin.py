@@ -1113,6 +1113,9 @@ def standing_in():
     h6.mkdir()
     y6, n6 = waker(h6), len(calls)
     told = [run(y6)[1] for _ in range(3)][-1]
+    m6, only = len(calls), waker(h6, roster=({"actor": "bob", "agent": "antigravity", "seed": str(seed)},))
+    alone_ = run(only)[1]
+    again_ = len(calls) - m6
     held = json.loads((h6 / "accepts" / f"{v}-0-bob.json").read_text())
     now[0] += WAKER.LIMIT_WAIT + 1
     asked_next = run(y6)[0]
@@ -1123,6 +1126,7 @@ def standing_in():
     first_line = two.wake(head_)[1]
     then_ = two.reviewer(head_)["actor"]
     check("W46", [c[0] for c in calls[n6:n6 + 2]] == ["codex", "agy"] and held["attempts"] == [] and len(held["abstained"]) == 1
+          and again_ == 0 and any("bob abstained: it speaks" in x for x in alone_)
           and held["abstained"][0]["abstained"] == "it speaks of myc, which I cannot read" and asked_next[:1] == ["codex"]
           and "agy" not in asked_next and "abstained: it speaks" in first_line and then_ == "codex" and len(opened) == opened_before,
           "a keyless agent that answers it cannot judge is asked no second time for that version or head: nothing is signed, it is no "
