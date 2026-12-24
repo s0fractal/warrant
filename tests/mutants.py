@@ -1619,6 +1619,8 @@ MUTANTS = [
     ("P91", "integrations/warrant-review/waker/waker.py", "{own} (subpath {q(state)}) (subpath", "{own} (subpath {q(home)}) (subpath", WAKER, ["W45"]),
     ("P92", "integrations/warrant-review/waker/waker.py", '        if doc.get("abstained"):\n            return GAVE_UP', '        if False:\n            return GAVE_UP', WAKER, ["W46"]),
     ("P93", "integrations/warrant-review/waker/waker.py", 'out = {author, *(x["actor"] for x in (doc or {}).get("abstained", []))}', "out = {author}", WAKER, ["W46"]),
+    ("P94", "integrations/warrant-review/waker/waker.py", 'text.replace(f"{link}{d}/", "")', "text", WAKER, ["W35"]),
+    ("P95", "integrations/warrant-review/waker/waker.py", '.replace(f"{h}/", "~/")', "", WAKER, ["W35"]),
     ("P84", "integrations/warrant-review/waker/waker.py", "    if ok and not said.strip():", "    if False:", WAKER, ["W38"]),
     ("P81", "integrations/warrant-review/waker/waker.py", 'if self.clock() >= self.resting(r["actor"])), able[0]', "), able[0]", WAKER, ["W40"]),
     ("P82", "integrations/warrant-review/waker/waker.py", "            c = dict(c, instead=instead)\n", "            pass\n", WAKER, ["W35"]),

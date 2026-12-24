@@ -1061,6 +1061,7 @@ class Waker:
                          stdin=subprocess.DEVNULL, check=False, timeout=4 * 3600, cwd=str(desk))
         code, rest, said = settle(result) if keyless else (0, None, None)
         if keyless:
+            result.write_text(unplaced(result.read_text(errors="replace"), desk))
             clear(desk)
             if not (r.returncode or code):
                 try:
@@ -1501,6 +1502,17 @@ ANSWER = {
 def tmp_of(desk):
     """The temporary directory of a run at `desk`, beside it."""
     return desk.with_name(desk.name + "-tmp")
+
+
+def unplaced(text, desk):
+    """`text`, a report that a pull request will show, with no path of this machine: a file of the desk by its path in the
+    repository, and one elsewhere in the user's home from `~`."""
+    for d in dict.fromkeys((str(desk), str(desk.resolve()))):
+        for link in ("file://", ""):
+            text = text.replace(f"{link}{d}/", "").replace(f"{link}{d}", ".")
+    for h in dict.fromkeys((str(Path.home()), str(Path.home().resolve()))):
+        text = text.replace(f"file://{h}/", "~/").replace(f"{h}/", "~/")
+    return text
 
 
 def clear(desk):

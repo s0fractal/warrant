@@ -979,7 +979,7 @@ def standing_in():
         elif what == "quota":
             kw["stdout"].write(json.dumps({"status": "ERROR", "response": "", "error": quota}).encode())
         else:
-            kw["stdout"].write(json.dumps({"status": "SUCCESS", "response": "I read the diff.\n\n" + json.dumps(answer)}).encode())
+            kw["stdout"].write(json.dumps({"status": "SUCCESS", "response": f"I read the diff, [a]({'file://' + kw['cwd']}/warrant/gate.py#L3) and {r.home}/x.\n\n" + json.dumps(answer)}).encode())
         return subprocess.CompletedProcess(cmd, code)
 
     class Hub:
@@ -1013,7 +1013,7 @@ def standing_in():
           and seen_desk[0] == (True, "", True) and not Path(agy[2]).exists() and not (r.home / "ran").exists()
           and "holds no key" in body
           and branch == f"{WAKER.VERDICT_BRANCH}{v[:12]}-0-bob" and title == f"Bob: accept of version {v[:12]}"
-          and "codex is at its usage limit until" in body and "I read the diff." in body and '"status"' not in body
+          and "codex is at its usage limit until" in body and "I read the diff, [a](warrant/gate.py#L3) and ~/x." in body and str(r.home) not in body and '"status"' not in body
           and len(set(WAKER.lines_of(pushed)) - set(WAKER.lines_of((r.root / WAKER.RECORDS).read_bytes()))) == 1
           and not any(own in c[1][-1] for c in calls if c[0] == "agy"),
           "a closure due for codex while codex is at its usage limit is put to the next reviewer of the roster who is a "
