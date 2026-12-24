@@ -57,21 +57,22 @@ limit nobody is woken and nothing is given up. The order of the roster is the or
               {"actor": "antigravity", "agent": "antigravity", "seed": "/abs/path/antigravity.seed"}]
 ```
 
-`antigravity` is given no key. In a probe of 2026-12-24 `agy` 1.6.3, in the mode `auto` it takes by default, ran a command
-outside its sandbox with nobody asked; from there every seed of the user is readable. So:
+`antigravity` is given no key. In probes of 2026-12-24 `agy` 1.6.3 ran a command outside its own sandbox with nobody asked
+(the user's Antigravity settings allowed every command); from there every seed of the user is readable. So:
 
-- it runs as `agy --settings '{"agentMode": "", "permissions": ...}' --sandbox --output-format json -p` in a clone of its own
-  (`<worktree>-desk`, no remote, its only directory), which the waker deletes after the run without reading it;
+- its whole process runs under `sandbox-exec` with a profile of the waker's (`agy_profile`), which its settings cannot lift: of the
+  user's home it reads a clone of its own (`<worktree>-desk`, no remote, deleted after the run unread), a temporary
+  directory, `~/.gemini` and the Keychain, and writes the first two and `~/.gemini/antigravity-cli` but not its settings;
 - it ends its report with its verdict, one JSON object on the last line, in exactly the form its prompt gives: an acceptance, a
   challenge, on a pull request findings without tests. Anything else signs nothing and is a failed attempt;
 - the waker has the base's own `warrant` sign that verdict with the `seed` of the roster entry (required, under the user's
   home), in a worktree the agent never saw, and publishes or carries it as any other. The pull request says that it did.
 
-This is all the waker signs. It does not make the agent's verdict better, or stop an agent that leaves its sandbox from reading
-what the user can read; it only stops handing it the key. Before each run the waker reads `agy usage --json` (no tokens): with
-under 5% of a Gemini quota left antigravity rests until that quota resets. Its permission rules bind files, not commands:
-what a command may do is the sandbox's to say, and the network is open there. `agy` exits 0 also when it failed, so only an
-envelope that says `SUCCESS` and holds a response counts. Sign in once with an interactive `agy`; 1.6.3 or later.
+This is all the waker signs. What the profile leaves open: `agy` signs in through the Keychain, so the GitHub token `gh` keeps
+there is readable to it, and the public network is open. The operator accepted that on 2026-12-24. Before each run the waker
+reads `agy usage --json` (no tokens): with under 5% of a Gemini quota left antigravity rests until that quota resets. `agy`
+exits 0 also when it failed, so only an envelope that says `SUCCESS` and holds a response counts. Sign in once with an
+interactive `agy`; 1.6.3 or later.
 
 What this does not do: an acceptor never accepts its own version, so antigravity's own closures still wait for Codex.
 

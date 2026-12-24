@@ -961,7 +961,7 @@ def standing_in():
     quota = "API error (attempt 3): RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 2h39m52s."
 
     def agents(cmd, **kw):
-        who = Path(cmd[0]).name
+        who = "agy" if "/bin/agy" in cmd else Path(cmd[0]).name
         if cmd[1:2] == ["usage"]:
             return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(usage).encode())
         what, code = says[who]
@@ -1006,7 +1006,8 @@ def standing_in():
     branch, title, body = opened[0] if opened else ("", "", "")
     pushed = subprocess.run(["git", "-C", str(r.root), "show", f"{branch}:{WAKER.RECORDS}"], capture_output=True).stdout if branch else b""
     check("W35", order == ["codex", "agy"] and len(opened) == 1 and v in agy[1][-1] and "You are the actor bob" in agy[1][-1]
-          and "--sandbox" in agy[1] and "--mode" not in agy[1]
+          and agy[1][:2] == [WAKER.SANDBOX, "-p"] and agy[1][3:5] == ["/usr/bin/env", "-i"]
+          and agy[1][2] == WAKER.agy_profile(Path(agy[2]), Path(agy[2] + "-tmp"), r.home) and not Path(agy[2] + "-tmp").exists()
           and json.loads(agy[1][agy[1].index("--settings") + 1]).get("agentMode") == ""     # agy's default is `auto`
           and str(seed) not in " ".join(agy[1]) and [agy[1][i + 1] for i, x in enumerate(agy[1]) if x == "--add-dir"] == [agy[2]]
           and seen_desk[0] == (True, "", True) and not Path(agy[2]).exists() and not (r.home / "ran").exists()
@@ -1018,6 +1019,16 @@ def standing_in():
           "a closure due for codex while codex is at its usage limit is put to the next reviewer of the roster who is a "
           "roadmap/acceptor, its verdict checked under its own key and published on a branch the gate admits, the pull request "
           "saying in whose place and why; its own closure is never put to it", (order, opened, [x for _, x in seen]))
+    prof = WAKER.agy_profile(r.home / "d", r.home / "t", r.home).splitlines()
+    q = lambda *p: f'(subpath "{r.home.resolve().joinpath(*p)}")'
+    shut = prof.index(f"(deny file-read* {q()})")
+    opened_again = " ".join(x for x in prof[shut + 1:] if x.startswith("(allow file-read* ") and str(r.home) in x)
+    check("W45", re.findall(r'\(subpath "[^"]*"\)', opened_again) == [q("d"), q("t"), q(".gemini"), q("Library/Keychains")]
+          and prof.index("(deny file-write*)") < shut and ".warrant" not in "".join(prof)
+          and any(x.startswith("(deny file-write* (literal") and "settings.json" in x for x in prof),
+          "antigravity's process reads of the user's home its desk, its temporary directory, its state and the Keychain alone, and "
+          "cannot write its own settings", prof)
+
     def left(share, hours):
         at = datetime.datetime.fromtimestamp(now[0] + hours * 3600, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         return {"command": {"data": {"groups": [{"buckets": [{"id": "gemini-5h", "remaining_fraction": share, "reset_time": at},

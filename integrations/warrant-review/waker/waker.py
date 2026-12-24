@@ -46,7 +46,7 @@ each with its own base branch, bare mirror, state directory (below, HOME is that
      published), those bytes added onto the base (records and blobs only: no generated view is committed, G11),
      one commit by the waker pushed to VERDICT_BRANCH<version12>-0 and a pull request opened with `gh`, which the
      merge gate admits as verdicts (warrant/gate.py). The waker signs nothing, but for an agent that is given no
-     key (KEYLESS: antigravity, whose sandbox a model left unasked in a probe of 2026-12-24): that one works in a
+     key (KEYLESS: antigravity, whose own sandbox a model left unasked on 2026-12-24; agy_profile is the waker's): that one works in a
      clone of its own (Waker.desk), ends its report with its verdict as JSON (verdict_in), and the waker signs exactly
      that with the actor's seed (Waker.sign), on a pull request's head too. A
      closure that becomes acceptable later (its prerequisite was accepted meanwhile) is due in the run that
@@ -104,6 +104,7 @@ import argparse
 import base64
 import datetime
 import fcntl
+import getpass
 import hashlib
 import io
 import json
@@ -131,7 +132,7 @@ LIMIT = re.compile(rb"ERROR: You.{1,3}ve hit your usage limit\b")     # codex ex
 QUOTA = re.compile(r"RESOURCE_EXHAUSTED|\b(?:individual )?quota (?:reached|exceeded|exhausted)\b", re.I)   # agy's words for its limit
 RESETS = re.compile(r"\bresets in (?=\d)(?:(\d{1,4})h)?(?:(\d{1,4})m)?(?:(\d{1,4})s)?", re.I)
 MAX_REST = 24 * 3600                        # the longest a reviewer rests on its own word before it is asked again
-AGY_MODE = {"agentMode": ""}                # never `auto`, agy 1.6.3's own default: there a model may approve leaving the sandbox
+AGY_MODE = {"agentMode": "", "enableTerminalSandbox": False}   # its own sandbox does not nest in agy_profile, and it can leave it
 AGY_DENY = ["command(git push)", "command(gh)"]
 LOW = 0.05                                  # the share of a quota under which antigravity is left alone until it resets
 KEYLESS = ("antigravity",)                  # the agents given no key: they answer, the waker signs (Waker.sign)
@@ -262,6 +263,32 @@ def profile(writable, unreadable):
     return "\n".join(["(version 1)", "(allow default)", "(deny network*)", "(deny file-write*)",
                       f'(allow file-write* {allow} (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/[0-9]+$"))',
                       *(f"(deny file-read* (subpath {q(p)}))" for p in unreadable), ""])
+
+
+def agy_profile(desk, tmp, home):
+    """The sandbox-exec profile antigravity's whole process runs in, which no setting of its own lifts (its own sandbox it left when
+    asked to, 2026-12-24): of the user's home it reads its desk, its temporary directory, its own state and the Keychain
+    (its login is there; so is what else the Keychain gives without asking, GitHub's token too), and writes the first two
+    and its state but not its settings; it starts nothing outside through launchd or Apple events, and reaches no port of this
+    machine. The public network is open: the model is there. Later rules win."""
+    def q(p):
+        s = str(Path(p).resolve())
+        if '"' in s or "\\" in s:
+            raise ValueError(f"{s[:80]!r} cannot be named in a sandbox profile")
+        return f'"{s}"'
+    own, state = f"(subpath {q(desk)}) (subpath {q(tmp)})", Path(home) / ".gemini"
+    return "\n".join([
+        "(version 1)", "(allow default)", "(deny file-write*)",
+        f'(allow file-write* {own} (subpath {q(state / "antigravity-cli")}) (literal "/dev/null") (literal "/dev/tty") '
+        '(regex #"^/dev/fd/[0-9]+$"))',
+        f'(deny file-write* (literal {q(state / "antigravity-cli" / "settings.json")}))',
+        f"(deny file-read* (subpath {q(home)}))", f"(allow file-read-metadata (subpath {q(home)}))",
+        f'(allow file-read* {own} (subpath {q(state)}) (subpath {q(Path(home) / "Library/Keychains")}))',
+        "(deny appleevent-send)",
+        '(deny process-exec* (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/bin/launchctl"))',
+        '(deny network-outbound (remote ip "localhost:*"))', "(allow pseudo-tty)",
+        '(allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))',
+        '(allow file-read* file-write* (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))', ""])
 
 
 def sandboxed(cmd, prof, env, stdin=None, cwd=None):
@@ -895,9 +922,13 @@ class Waker:
         if rev["agent"] == "claude":
             return [self.claude, "-p", "--permission-mode", "auto", "--plugin-dir", str(self.plugin),
                     "--add-dir", str(Path.home() / WARRANT), "--output-format", "text", text], result
-        if rev["agent"] == "antigravity":    # `path` is its desk; its JSON envelope is read by settle()
-            rules = {"allow": [f"read_file({path})", f"write_file({path})"], "deny": AGY_DENY}
-            return [self.agy, "--settings", json.dumps({**AGY_MODE, "permissions": rules}), "--sandbox", "--add-dir", str(path),
+        if rev["agent"] == "antigravity":    # `path` is its desk (agy_profile holds it there); settle() reads its envelope
+            rules = {"allow": ["command(*)", f"read_file({path})", f"write_file({path})"], "deny": AGY_DENY}
+            home, tmp = Path.home(), tmp_of(path)
+            env = {"HOME": home, "USER": getpass.getuser(), "PATH": f"{Path(self.agy).parent}:/opt/homebrew/bin:{DEFAULT_PATH}",
+                   "TMPDIR": tmp, "LANG": "en_US.UTF-8", "GIT_CONFIG_GLOBAL": "/dev/null"}
+            return [SANDBOX, "-p", agy_profile(path, tmp, home), "/usr/bin/env", "-i", *(f"{k}={v}" for k, v in env.items()),
+                    self.agy, "--settings", json.dumps({**AGY_MODE, "permissions": rules}), "--add-dir", str(path),
                     "--print-timeout", AGY_TIMEOUT, "--output-format", "json", "-p", text], result
         return self.codex_exec(path, key, text), None
 
@@ -1027,7 +1058,7 @@ class Waker:
                          stdin=subprocess.DEVNULL, check=False, timeout=4 * 3600, cwd=str(desk))
         code, rest, said = settle(result) if keyless else (0, None, None)
         if keyless:
-            shutil.rmtree(desk, ignore_errors=True)
+            clear(desk)
             if not (r.returncode or code):
                 try:
                     attempt["signed"] = self.sign(who, path, verdict_in(result.read_text(), wanted["form"]), wanted)
@@ -1076,7 +1107,8 @@ class Waker:
         remote, sharing no file and no Git directory with it. Nothing in it is read after the run, and the waker runs no Git
         in it then: what the agent wrote there, its .git included, is only removed."""
         desk = path.with_name(path.name + "-desk")
-        shutil.rmtree(desk, ignore_errors=True)
+        clear(desk)
+        tmp_of(desk).mkdir(parents=True)
         head = commit(git("-C", str(path), "rev-parse", "HEAD").decode().strip())
         git("clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout", str(self.mirror), str(desk))
         git("-C", str(desk), "checkout", "--quiet", "--detach", head)
@@ -1447,6 +1479,16 @@ ANSWER = {
     "head": '{"verdict": "accept"} or {"verdict": "challenge", "findings": [{"severity": "P1|P2|P3", "statement": "<one line>", '
             '"what": "<what is wrong>", "where": ["path:line"]}]}',
 }
+
+
+def tmp_of(desk):
+    """The temporary directory of a run at `desk`, beside it."""
+    return desk.with_name(desk.name + "-tmp")
+
+
+def clear(desk):
+    for d in (desk, tmp_of(desk)):
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def at_desk(rev, desk, form):
