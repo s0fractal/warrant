@@ -10,7 +10,6 @@ from pathlib import Path
 
 from . import claims as C
 from . import drift as D
-from . import engine as E
 from . import graph as G
 from . import records as R
 from . import shapes as S
@@ -57,29 +56,18 @@ def _merge_config(root):
 
 
 def _counted_acceptances(rep, eff, recs):
-    """Counted acceptance records targeting version `eff`."""
-    v = rep["versions"].get(eff) or {}
-    accepted_by = set(v.get("accepted_by") or ())
-    out = []
-    for aid, r in sorted(recs.items()):
-        if r.get("kind") != _ATTEST:
-            continue
-        body = r.get("body") or {}
-        if body.get("target") != eff or body.get("verdict") != _ACCEPT:
-            continue
-        if r.get("actor") in accepted_by:
-            out.append((aid, r))
-    return out
+    """The attests on version `eff` its guard counts, by the one rule of it (drift.counted): whatever else the same actor said there
+    neither vouches nor bounds anything (antigravity on #871)."""
+    seen = dict(rep, _recs=recs)
+    return [(a, r) for a, r in sorted(recs.items()) if r.get("kind") == _ATTEST and r["body"].get("target") == eff and D.counted(seen, r)]
 
 
 def _is_replay_attest(r, eff_rec, profile):
-    """True when `r` was filed by a replay/verifier actor or carries a replay verdict."""
+    """True when `r` was filed by a replay/verifier actor: who it is decides, never what it calls its verdict."""
     actor = r.get("actor")
     if actor in (C.CHECKER, "review-replayer"):
         return True
     if isinstance(actor, str) and actor.startswith("checker sha256:"):
-        return True
-    if (r.get("body") or {}).get("verdict") in E.REPLAY:
         return True
     if not isinstance(profile, dict):
         return False
@@ -99,7 +87,8 @@ def provenance_tier(rep, lin, recs=None, target_id=None, profile=None):
     if target_id and target_id in rep.get("versions", {}) and eff != target_id:
         return _UNACCEPTED
     eff_rec = recs.get(eff)
-    accepts = _counted_acceptances(rep, eff, recs)
+    # a guard matches what its author wrote, `reject` too (consents): what vouches is counted and says accept
+    accepts = [(a, r) for a, r in _counted_acceptances(rep, eff, recs) if r["body"].get("verdict") == _ACCEPT]
     if any(_is_replay_attest(r, eff_rec, profile) for _, r in accepts):
         return _REPLAYED
     if accepts:
@@ -143,13 +132,10 @@ def _grounding_summary(rep, target_id, eff, recs, profile, merge_cfg):
     }
 
 
-def _resolve_horizon_now(rep, as_of):
-    """Effective comparison timestamp: explicit `as_of`, else max(report as_of, current wall time)."""
-    if isinstance(as_of, int) and not isinstance(as_of, bool):
-        return as_of
-    raw = rep.get("as_of")
-    rep_as_of = raw if isinstance(raw, int) and not isinstance(raw, bool) else 0
-    return max(rep_as_of, int(time.time()))
+def _resolve_horizon_now(as_of):
+    """What an `until` is compared with: `as_of` when given, else the clock here, as in site/reader.mjs. Never the store's latest
+    date (the report's as_of): any key dates a record as it likes, and one dated ahead would end everyone's acceptances."""
+    return as_of if isinstance(as_of, int) and not isinstance(as_of, bool) else int(time.time())
 
 
 def _classify_attest_horizon(rep, aid, recs, now):
@@ -168,7 +154,7 @@ def _horizon_summary(rep, target_id, eff, recs, as_of=None):
     """Aggregate the horizons (`G.horizon` unseen challenges and `until` bounds) of the acceptances the version's guard
     counts: a word it does not count bounds nothing, or any trusted actor could hold an action by a date in the past."""
     att_ids = sorted({a for xid in {target_id, eff} - {None} for a, _ in _counted_acceptances(rep, xid, recs)})
-    now = _resolve_horizon_now(rep, as_of)
+    now = _resolve_horizon_now(as_of)
     earliest_until = None
     expired_count = 0
     active_count = 0

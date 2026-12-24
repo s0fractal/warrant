@@ -1925,9 +1925,9 @@ function failingGrounds(r, i) {
 function provenanceTier(r, lin, id) {
   const eff = lin?.effective;
   if (!eff || (r.rep.versions[id] && eff !== id)) return "unaccepted";
-  const { roles } = r.rules.profile, guard = r.recs.get(eff)?.guard ?? null, by = new Set(r.rep.versions[eff]?.accepted_by ?? []);
+  const { roles } = r.rules.profile, guard = r.recs.get(eff)?.guard ?? null;
   const accepts = (graphIndex(r).into.get(eff) ?? []).filter(([rel]) => rel === "attest").map(([, a]) => r.recs.get(a))
-    .filter((x) => x?.body?.target === eff && x.body.verdict === "accept" && by.has(x.actor));
+    .filter((x) => isPlain(x?.body) && x.body.target === eff && x.body.verdict === "accept" && counted(r, x));
   const holds = (role, a) => (roles[role] ?? []).includes(a), asked = guard?.roles ?? [];
   const replays = (a) => REPLAYERS.includes(a) || a.startsWith("checker sha256:") || holds("replayer", a)
     || (holds("claim/verifier", a) && (!asked.length || asked.some((x) => REPLAY_ROLES.includes(x))));
@@ -1952,7 +1952,7 @@ function groundingCard(r, id, eff) {
 // attest's `seen` does not list.
 function horizonCard(r, id, eff, now) {
   const { into } = graphIndex(r), out = { earliest_until: null, expired_count: 0, active_count: 0 };
-  const counts = (v, x) => x?.body?.target === v && x.body.verdict === "accept" && (r.rep.versions[v]?.accepted_by ?? []).includes(x.actor);
+  const counts = (v, x) => isPlain(x?.body) && x.body.target === v && counted(r, x);
   const atts = new Set([id, eff].filter(Boolean).flatMap((v) => (into.get(v) ?? []).filter(([rel, a]) => rel === "attest" && counts(v, r.recs.get(a))).map((e) => e[1])));
   for (const a of atts) {
     const body = r.recs.get(a)?.body ?? {}, listed = isPlain(body.seen) ? body.seen.challenges : null;

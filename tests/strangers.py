@@ -35,7 +35,7 @@ def honest(rnd):
         if what < .6:
             old = rnd.choice(made) if made and rnd.random() < .4 else None
             rests = sorted(v for v, _, _ in rnd.sample(made, min(len(made), rnd.choice([0, 0, 1, 2]))))
-            guard = {"roles": ["roadmap/acceptor"], "quorum": 1, "match": ACCEPT, "requires": rests}
+            guard = {"roles": ["roadmap/acceptor"], "quorum": 1, "match": rnd.choice([ACCEPT, dict(ACCEPT, ok=True)]), "requires": rests}
             who = old[2] if old else rnd.choice(["alice", "bob"])
             body = rnd.choice([{"state": "open"}, {"state": "met", "established": ["e"]}])
             v = r.put(who, "entity", {"key": "K", "text": f"{n}", **body}, "goal@1", old and old[0], rests, rnd.choice([None, guard, guard]))
@@ -43,7 +43,7 @@ def honest(rnd):
             ids.append(v)
             if rnd.random() < .8:
                 p = rnd.choice(["a.txt", "b.txt"])
-                ids.append(r.attest("bob", v, **rnd.choice([{}, {"files": {p: oid[p]}, "commit": c}])))
+                ids.append(r.attest("bob", v, ok=True, **rnd.choice([{}, {"until": 4 * 10 ** 9}, {"files": {p: oid[p]}, "commit": c}])))
         elif what < .9:
             ids.append(r.attest(rnd.choice(["bob", "carol", "dave"]), rnd.choice(made)[0], verdict=rnd.choice(["accept", "accept", "reject"])))
         else:
@@ -64,7 +64,7 @@ def filed(rnd, r, made, ids, who):
     out = []
 
     def say(kind, body, schema=None, lineage=None, refs=(), guard=None, name=None, sign=True):
-        at = rnd.choice([1, r.t, r.t + 50])
+        at = rnd.choice([1, r.t, r.t + 50, 9 * 10 ** 9])
         i, line = R.line(R.record(kind, name or rnd.choice(names), at, body, schema, lineage, refs, guard, rnd.choice([None, *ids[:3]])),
                          key if sign else None)
         out.append(line)
