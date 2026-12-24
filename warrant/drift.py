@@ -152,11 +152,11 @@ def drift(rep, root, at="HEAD", since=True):
 
 def covered(rep, done=None):
     """The lineages the freshness gate covers: each whose effective version has a pinned acceptance (`pinned`) and does
-    not stand without any (`unpinned`), a claim only while it is not retired. One predicate with site/reader.mjs covered()."""
+    not stand without any (`unpinned`), a claim only while its effective version is not a retirement: one nobody accepted yet
+    frees nothing (antigravity, on 1645ac41). One predicate with site/reader.mjs covered()."""
     done = pinned(rep) if done is None else done
-    live = C.live(rep)
     return {L for L, lin in rep["lineages"].items()
-            if done.get(lin["effective"]) and not (lin["schema"] == C.CLAIM and L not in live)
+            if done.get(lin["effective"]) and not (lin["schema"] == C.CLAIM and lin["state"] == "retired")
             and not unpinned(rep, lin["effective"], {a[3] for a in done[lin["effective"]]})}
 
 

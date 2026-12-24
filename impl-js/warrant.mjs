@@ -1110,7 +1110,7 @@ export function notChecked(rep, lines) {
   }
   const out = [];
   for (const [L, lin] of Object.entries(rep.lineages)) {  // drift.covered, then not_checked
-    if (lin.schema === CLAIM && (lin.leaf ? rec(lin.leaf)?.body?.state : null) === "retired") continue;
+    if (lin.schema === CLAIM && lin.state === "retired") continue;
     if (lin.effective && done.has(lin.effective) && lin.reliance === "ELIGIBLE") out.push(L);
   }
   out.sort(utf16);

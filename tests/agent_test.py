@@ -4214,7 +4214,9 @@ def tails_cases():
     me.put("alice", "schema", LZ.SCHEMA)
     flat = me.put("carol", "entity", {"state": "active", "name": "flat then", "applies": "*",
                                       "card": {"layout": "flat", "fields": []}}, "lens@1")
-    under = me.put("bob", "attest", {"target": o, "verdict": "seen", "lens": flat, "root": root_then}, refs=[o], at=r.t + 3)
+    odd = [me.put("bob", "attest", {"target": o, "verdict": "seen", "lens": v, "root": v}, refs=[o], at=r.t + 3)
+           for v in (["x"], {"a": 1}, 7, True, None, "nothing")]
+    under = me.put("bob", "attest", {"target": o, "verdict": "seen", "lens": flat, "root": root_then}, refs=[o], at=r.t + 4)
     r.t += 10
     later = r.entity("alice", "obligation@1", {"state": "open", "statement": "the claim, later", "serves": []}, lineage=o)
     app = SV.App(space, reader="bob")
@@ -4226,6 +4228,14 @@ def tails_cases():
           "відтворено точно" in then and later[:12] not in then and later[:12] in now and "наближено" in approx
           and "лінза «flat then»" in app.page_lineage("w", o, {"asof": under})[1] and "лінза «flat then»" not in now
           and f"asof={under}" in now, then[:0])
+    drawn = []
+    for i in odd:
+        try:
+            drawn.append(app.page_lineage("w", o, {"asof": i})[0])
+        except Exception as e:
+            drawn.append(type(e).__name__)
+    check("TL4 a view whose author put another JSON value where its lens and its root belong is drawn all the same",
+          drawn == [200] * len(odd), drawn)
     cold = SV.App(SV.Space({"w": str(r.root), "me": str(me.root)}), reader="bob")
     warm = SV.App(space, reader="bob")
     pages = lambda a: [a.page_lineage("w", o)[1], a.page_scene("w", o)[1], a.page_fragile(), a.page_feed({}),

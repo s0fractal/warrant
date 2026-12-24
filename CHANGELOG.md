@@ -6,6 +6,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A retirement nobody accepted no longer hides a stale claim.** The author of a claim could file its retirement under a guard, and
+  while that waited, the claim still stood, yet `warrant drift`, `verify` and the browser's reader stopped comparing its files: it read
+  `ELIGIBLE` with its evidence changed. They now ask the version that stands. In 3.0.0a15 and earlier too (antigravity, on its release).
+- Two readings that ended in an error are answers: a page as seen in a view whose `lens` is no string, and a `witness/1` whose own
+  witness signed a `size` that is no object.
+
 ## 3.0.0a15 — in force, not only accepted
 
 Read first. Upgrade if an agent acts on `rely` or on `warrant envelope --action`: 3.0.0a14 answers `RELY` for a contract its publisher retired
