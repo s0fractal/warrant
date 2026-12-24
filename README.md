@@ -232,7 +232,7 @@ builds a published tag again and compares every member with PyPI's wheel and sdi
   expired, retold-only or one-family reliance (families counted as the labels above).
 - **A second implementation and vectors.** `warrant_verify.py` verifies a handed-over package with the standard library
   alone; the assessment also runs in JavaScript (`impl-js/`, `site/`), held byte for byte to the Python one by
-  `node impl-js/check_vectors.mjs` over `impl-js/vectors/`; `tests/impl_js_test.py` also runs it over the shared
+  `node impl-js/check_vectors.mjs` over `impl-js/vectors/`; `tests/impl_js_test.py` also runs the JavaScript over the shared
   encoding vectors in `third_party/primitives/vectors/`.
 - **For agents.** [`llms.txt`](https://github.com/s0fractal/warrant/blob/master/llms.txt) (a short machine entry
   point), [docs/AGENT.md](https://github.com/s0fractal/warrant/blob/master/docs/AGENT.md) (Python API, CLI, MCP) and
