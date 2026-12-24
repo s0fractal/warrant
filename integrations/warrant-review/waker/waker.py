@@ -138,6 +138,7 @@ LOW = 0.05                                  # the share of a quota under which a
 KEYLESS = ("antigravity",)                  # the agents given no key: they answer, the waker signs (Waker.sign)
 SEVERITY = ("P1", "P2", "P3")
 MAX_FINDINGS = 20
+ABSTAIN = "abstain"                         # a keyless agent's answer that it cannot judge: signed by nobody, asked once
 AGY_TIMEOUT = "60m"                         # agy retries an exhausted quota inside the run until this ends it
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 SANDBOX = "/usr/bin/sandbox-exec"
@@ -883,10 +884,10 @@ class Waker:
         out = []
         for c in asked:
             _, doc = self.accept_memo(c)
-            what = self.accept_state(doc)[0] if doc else "retry"
+            what, said = self.accept_state(doc) if doc else ("retry", "")
             until = self.resting(by(c))
             out.append((c, what, f"{by(c)} is at its usage limit until {iso(until)}" if self.clock() < until else
-                        f"{by(c)}'s attempts were given up" if what == GAVE_UP else None))
+                        said if (doc or {}).get("abstained") else f"{by(c)}'s attempts were given up" if what == GAVE_UP else None))
         for c, what, _ in out:
             if what == "publish":
                 return c, None
@@ -901,11 +902,12 @@ class Waker:
         the author when all of them are, or None. A head keeps the reviewer whose attempt its memo holds: a run that
         ended at the limit was none."""
         _, doc = self.memo(a)
-        if doc and doc.get("attempts"):
+        if doc and doc.get("attempts") and not doc.get("abstained"):
             named = doc.get("reviewer") or "codex"   # a memo from before the roster: Codex was woken
             return next((r for r in self.reviewers if r["actor"] == named), None)
         author = (a.get("facts") or {}).get("author")
-        able = [r for r in self.reviewers if r["actor"] != author]
+        out = {author, *(x["actor"] for x in (doc or {}).get("abstained", []))}
+        able = [r for r in self.reviewers if r["actor"] not in out]
         return next((r for r in able if self.clock() >= self.resting(r["actor"])), able[0] if able else None)
 
     def command(self, a, path, incomplete=None, rev=None):
@@ -947,7 +949,8 @@ class Waker:
         rev = self.reviewer(a)
         if rev is None:
             return self.key(a), (f"not woken: no reviewer of the roster ({', '.join(r['actor'] for r in self.reviewers)}) "
-                                 f"but the author {(a.get('facts') or {}).get('author')}")
+                                 f"but the author {(a.get('facts') or {}).get('author')}"
+                                 + "".join(f"; {x['actor']} abstained: {x['abstained']}" for x in (doc or {}).get("abstained", [])))
         doc = doc or {"pr": a["pr"], "head": a["head"], "base": a["base"], "facts": a["facts"], "attempts": []}
         doc["reviewer"] = rev["actor"]
         started, line = self.attempt(p, doc, self.key(a), lambda: self.worktree(a),
@@ -1061,7 +1064,11 @@ class Waker:
             clear(desk)
             if not (r.returncode or code):
                 try:
-                    attempt["signed"] = self.sign(who, path, verdict_in(result.read_text(), wanted["form"]), wanted)
+                    verdict = verdict_in(result.read_text(), wanted["form"])
+                    if verdict[0] == ABSTAIN:
+                        attempt["abstained"] = verdict[1]
+                    else:
+                        attempt["signed"] = self.sign(who, path, verdict, wanted)
                 except (subprocess.SubprocessError, RuntimeError, ValueError, OSError) as e:
                     code, said = 1, f"no verdict signed: {str(e)[:300]}"
         attempt.update(finished=self.clock(), exit=r.returncode or code, **({"error": said} if said else {}))
@@ -1072,6 +1079,11 @@ class Waker:
             git("-C", str(self.mirror), "worktree", "remove", str(path))
         if rest is None and r.returncode != 0 and at_limit(logged, before):
             rest = LIMIT_WAIT
+        if attempt.get("abstained"):         # no failure to retry: the next of the roster is asked
+            doc["attempts"].pop()
+            doc["abstained"] = [*doc.get("abstained", []), dict(attempt, actor=who)]
+            p.write_text(json.dumps(doc, indent=1))
+            return False, f"{who} abstained: {attempt['abstained']}"
         limited = rest is not None and not left
         if limited:
             doc["attempts"].pop()
@@ -1113,6 +1125,7 @@ class Waker:
         git("clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout", str(self.mirror), str(desk))
         git("-C", str(desk), "checkout", "--quiet", "--detach", head)
         git("-C", str(desk), "remote", "remove", "origin")
+        git("-C", str(desk), "config", "core.excludesFile", "/dev/null")    # the user's is closed to it
         return desk
 
     def sign(self, who, path, verdict, wanted):
@@ -1185,6 +1198,8 @@ class Waker:
         verdict is to be published ("publish"), each failed publication retried after BACKOFF seconds, doubled each
         time, at most MAX_TRIES ("waiting", "gave up"). A run whose worktree held no verdict to publish is a failed
         attempt (`unpublished`), and Codex is woken again as after any failed attempt (state)."""
+        if doc.get("abstained"):
+            return GAVE_UP, f"{doc['abstained'][-1]['actor']} abstained: {doc['abstained'][-1]['abstained']}"
         if doc.get("published"):
             return "done", f"done: published, {doc['published'].get('line')}"
         tries = doc.get("attempts", [])
@@ -1458,6 +1473,8 @@ def verdict_in(said, form):
     what, rest = v.get("verdict"), {k: x for k, x in v.items() if k != "verdict"}
     if what == "accept" and not rest:
         return "attest", [{"verdict": "accept"}]
+    if what == ABSTAIN and set(rest) == {"reason"} and text(rest["reason"]):
+        return ABSTAIN, " ".join(rest["reason"].split())[:300]
     if form == "question" and what == "answered" and set(rest) == {"note"} and text(rest["note"]):
         return "attest", [{"verdict": "answered", "note": rest["note"].strip()}]
     if form != "head" and what == "challenge" and set(rest) == {"statement"} and text(rest["statement"]):
@@ -1500,7 +1517,8 @@ def at_desk(rev, desk, form):
             "the author claims is not evidence. "), (
             " Finish with a short report in prose of what you read and ran, and then, as the last line, alone, your verdict as "
             f"one JSON object: {ANSWER[form]}. That line is signed as {rev['actor']}'s verdict without anybody reading it first. If "
-            "you could not check enough to accept, do not accept: end without a verdict and say what stopped you.")
+            'you could not check enough to judge, do not accept: end with {"verdict": "abstain", "reason": "<one line: what you '
+            'could not check>"}, and another reviewer is asked.')
 
 
 def desk_prompt(w, a, path, incomplete=None, rev=None):

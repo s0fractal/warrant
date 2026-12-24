@@ -64,7 +64,8 @@ limit nobody is woken and nothing is given up. The order of the roster is the or
   user's home it reads a clone of its own (`<worktree>-desk`, no remote, deleted after the run unread), a temporary
   directory, `~/.gemini` and the Keychain, and writes the first two and `~/.gemini/antigravity-cli` but not its settings;
 - it ends its report with its verdict, one JSON object on the last line, in exactly the form its prompt gives: an acceptance, a
-  challenge, on a pull request findings without tests. Anything else signs nothing and is a failed attempt;
+  challenge, on a pull request findings without tests; or that it abstains, with a reason, which signs nothing, is not retried,
+  and leaves the version or head to the others of the roster. Anything else signs nothing and is a failed attempt;
 - the waker has the base's own `warrant` sign that verdict with the `seed` of the roster entry (required, under the user's
   home), in a worktree the agent never saw, and publishes or carries it as any other. The pull request says that it did.
 
