@@ -94,8 +94,8 @@ that.
 
 **Most merges here are not reviewed that way today.** The maintainer is one person, without the budget to keep several
 model families running on every change. When there are credits, Codex (OpenAI) and antigravity (Google) review; when
-there are none, the work goes on anyway: Claude (Anthropic) merges its own change once CI is green (a `solo` merge,
-`"solo": {"window_hours": 0}` in `.warrant/merge.json`), or the maintainer merges by hand. On master at 4cb0166
+there are none, the work goes on anyway: Claude (Anthropic) merges its own change an hour after CI is green (a `solo` merge,
+`"solo": {"window_hours": 1}` in `.warrant/merge.json`, 0 until 2026-12-24), or the maintainer merges by hand. On master at 4cb0166
 (2026-12-24), 221 merges were solo, 218 of them Claude's, and 50 were merged on an acceptance filed before the merge.
 Codex's verdicts often arrive after the merge, in pull requests of their own.
 
