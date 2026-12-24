@@ -1500,7 +1500,7 @@ def random_acceptances(seed, n):
     pick, more = rnd.choice, random.Random(f"{seed} later")
     r = TT.checker_repo()
     people = ["bob", "carol", "dave"]
-    r.profile["roles"]["roadmap/acceptor"] = people
+    r.profile["roles"]["roadmap/acceptor"] = pick([people, sorted([*people, CL.CHECKER])])
     r.profile["roles"]["claim/verifier"] = pick([["carol"], ["carol", CL.CHECKER], [CL.CHECKER], ["bob", "carol"]])
     r.write_config()
     (r.root / "d").mkdir()
@@ -1513,27 +1513,48 @@ def random_acceptances(seed, n):
            {"d//f0.txt": oid[names[0]]}, {"d/none.txt": "a" * 40}, {names[1]: oid[names[1]].upper()}]
 
     def files():
-        if rnd.random() < .15:
-            return pick(odd)
+        if rnd.random() < .25:
+            return pick(odd + [r.store.put_blob(x) for x in (b"null", b'["a"]', b"no JSON")])
         m = {p: oid[p] for p in rnd.sample(names, pick([1, 1, 2, 3]))}
         return r.store.put_blob(C.canon(m)) if rnd.random() < .2 else m
+    # first the cases chance seldom makes: what one acceptance names, under each closure, alone and beside one that names
+    # nothing; then an actor who speaks twice where the guard counts one of the two
+    old, same, ok = {names[0]: oid[names[0]]}, {names[3]: oid[names[3]]}, {"ok": True}
+    kinds = [old, same, {names[1]: oid[names[1]]}, 7, [], "nope", r.store.put_blob(b"null"), r.store.put_blob(C.canon(old))]
+    said = [({}, q, [("bob", {"files": f, "commit": x, "closure": c}), *([("carol", {})] if q == 2 else [])])
+            for f in kinds for c in (CL.CLOSURE, CL.ALONE, "old") for q in (1, 2)]
+    said += [({}, 1, [("bob", {}), (CL.CHECKER, {"files": f, "commit": x, "closure": c})]) for f in kinds for c in (CL.CLOSURE, CL.ALONE, "old")]
+    said += [(m, 1, [("bob", dict(m)), ("bob", {"files": old, "commit": x, "closure": CL.CLOSURE})]) for m in ({"ok": None}, {"ok": 1}, ok)]
+    said += [(ok, 1, [("bob", ok), (CL.CHECKER, {**ok, "files": same, "commit": x, "closure": CL.CLOSURE}),
+                      (CL.CHECKER, {"files": f, "commit": x, "closure": CL.CLOSURE})]) for f in (old, same)]
     made = {}
+    for i, (m, q, words) in enumerate(said):
+        L = r.entity("alice", "goal@1", {"state": "open", "key": f"C{i}", "text": "q"})
+        v = r.entity("alice", "goal@1", {"state": "met", "key": f"C{i}", "text": "q", "established": ["e"]}, lineage=L,
+                     guard={"roles": ["roadmap/acceptor"], "quorum": q, "requires": [], "match": {"verdict": "accept", **m}})
+        for who, b in words:
+            b = {"target": v, "verdict": "accept", **b}
+            TT.put_as(r, who, b, [v]) if who == CL.CHECKER else r.put(who, "attest", b, refs=[v])
+        made[L] = words
     for i in range(n):
         if rnd.random() < .6:
             L = r.entity("alice", "goal@1", {"state": "open", "key": f"K{i}", "text": "q"})
             guard = {"roles": ["roadmap/acceptor"], "quorum": pick([1, 1, 2, 3]), "requires": [],
-                     "match": pick([{"verdict": "accept"}, {"verdict": "accept"}, {"verdict": "accept", "ok": True}])}
+                     "match": pick([{"verdict": "accept"}] * 3 + [{"verdict": "accept", "ok": True}, {"verdict": "accept", "ok": 1},
+                                    {"verdict": "accept", "ok": None}])}
             v = r.entity("alice", "goal@1", {"state": "met", "key": f"K{i}", "text": "q", "established": ["e"]}, lineage=L, guard=guard)
         else:
             L = v = TT.claim(r, id=f"V3-{i}-1")
         made[L] = []
+        few = rnd.sample(people + [CL.CHECKER, "eve"], pick([1, 2, 2, 3, 5]))      # so that one actor often speaks twice
+        said_ok = v != L and "ok" in guard["match"]
         for _ in range(pick([0, 1, 1, 2, 2, 3, 4, 5])):
-            who = pick(people + [CL.CHECKER, "eve"])
+            who = pick(few)
             b = {"target": v, "verdict": pick(["accept"] * 9 + ["reject"])}
             if rnd.random() < .7:
                 b.update(files=files(), commit=pick([x] * 6 + ["ab" * 20, "HEAD"]))
-            if rnd.random() < .3:
-                b["ok"] = True
+            if rnd.random() < (.7 if said_ok else .2):
+                b["ok"] = pick([True, True, 1, None])
             if rnd.random() < (.8 if who == CL.CHECKER else .2):
                 b["closure"] = pick([CL.CLOSURE] * 3 + [CL.ALONE] * 2 + ["old"])
             TT.put_as(r, who, b, [v]) if who == CL.CHECKER else r.put(who, "attest", b, refs=[v])
@@ -1562,11 +1583,13 @@ def random_acceptances(seed, n):
 
 def second(r, raw, eff):
     """{command: {lineage: reliance}} of the second implementation's `assess` on a store and `verify` on its package."""
-    pkg = r.home / "agree.json"
-    pkg.write_bytes(raw)
+    pkg, whole = r.home / "agree.json", json.loads(raw)
     run = lambda *a: json.loads(subprocess.run([NODE, str(JS), *map(str, a), "--config", str(r.dot / "v3.json")],  # noqa: E731
                                                capture_output=True, check=False, timeout=600).stdout)
-    roots = run("verify", pkg)["roots"]
+    roots = {}
+    for k in range(0, len(whole["roots"]), 40):                    # an answer holds 64 KB, so not every root at once
+        pkg.write_text(json.dumps({**whole, "roots": whole["roots"][k:k + 40]}))
+        roots.update(run("verify", pkg)["roots"])
     return {"warrant.mjs assess": {L: x["reliance"] for L, x in run("assess", "--store", r.dot)["lineages"].items()},
             "warrant.mjs verify": {L: roots[v]["lineage"]["reliance"] for L, v in eff.items() if v in roots}}
 
@@ -1605,7 +1628,7 @@ def readers_agree_cases():
                 if len(set(said.values())) > 1:
                     other.append((seed, said, made[L]))
     check("J41 the gate beside a checkout, rely's rule at an address, the browser's reader, warrant_verify and warrant.mjs give one reliance for every "
-          "lineage of six random stores of 40, with the files compared and without", not other and {"ELIGIBLE", "STALE",
+          "lineage of six stores, each of chosen cases and 40 random ones, with the files compared and without", not other and {"ELIGIBLE", "STALE",
           "PINS_NOT_CHECKED"} <= seen, (len(other), other[:2], sorted(map(str, seen))))
 
 

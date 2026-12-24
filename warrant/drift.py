@@ -187,11 +187,11 @@ def pins_of(rep, versions):
             {h for h in maps if S.hex64(h)} - set(rep.get("_blobs") or {}))
 
 
-def _served(files, rule, tree):
-    """(verdict, the paths not fresh) of one acceptance against `tree`: UNCHANGED when every file is those bytes,
+def _served(files, rule, tree, blobs):
+    """(verdict, the paths not fresh) of one acceptance against `tree` (`blobs`: those held here, read or not): UNCHANGED when every file is those bytes,
     NOT_COMPARED when none is known not to be and one was not fetched, else STALE."""
-    if rule in RULES and S.hex64(files):
-        return "NOT_COMPARED", []                  # the map itself was not fetched
+    if rule in RULES and S.hex64(files) and files not in blobs:
+        return "NOT_COMPARED", []                  # the map itself was not fetched; one here that is no map is unreadable
     if rule not in RULES or unreadable(files):
         return STALE, []
     other = sorted(p for p, b in files.items() if not S.hex_of(b, 40) or (p in tree and tree[p] != b))
@@ -211,7 +211,7 @@ def served(rep, tree):
     for L in sorted(covered(rep, done)):
         eff = rep["lineages"][L]["effective"]
         actors = [a[3] for a in done[eff]]
-        seen = [_served(files, rule, tree) for _, files, rule, _ in done[eff]]
+        seen = [_served(files, rule, tree, rep.get("_blobs") or {}) for _, files, rule, _ in done[eff]]
 
         def holds(*words):
             fresh = {a for a, (w, _) in zip(actors, seen) if w in words}

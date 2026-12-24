@@ -48,7 +48,7 @@
 // watched ones and moved (toward: the cone, for attention, never for the outcome).
 //
 // Where the bytes of a cited id are (resolved(), `--resolve`): here, in a store read beside, missing, or not fetched.
-import { assessPrepared, canon, canonStr, cmp, codeIdentity, hex64, isActor, loadsLenient, prepare, Refused, utf16, verifySig } from "./warrant.mjs";
+import { assessPrepared, canon, canonStr, cmp, codeIdentity, hex64, isActor, loadsLenient, prepare, pyEq, Refused, utf16, verifySig } from "./warrant.mjs";
 
 
 export const MIGRATION = "migration@1";
@@ -462,8 +462,8 @@ const isMap = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 function counted(r, rec) {
   const t = rec.body.target, v = r.rep.versions?.[t], x = r.recs.get(t), g = x?.guard;
   if (!v || !g || rec.actor === x.actor || !(v.accepted_by || []).includes(rec.actor)) return false;
-  // a member the attest does not have equals nothing, null included (engine.py _attested)
-  return Object.entries(g.match || {}).every(([k, m]) => Object.hasOwn(rec.body, k) && canonStr(rec.body[k]) === canonStr(m));
+  // a member the attest does not have equals nothing, null included, and 1 equals true (engine.py _attested)
+  return Object.entries(g.match || {}).every(([k, m]) => Object.hasOwn(rec.body, k) && pyEq(rec.body[k], m));
 }
 
 function resolveFiles(files, blobs) {

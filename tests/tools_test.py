@@ -100,7 +100,7 @@ def checker_repo():
 def put_as(r, actor, body, refs):
     """An attest by `actor` signed with CHECKER_KEY (the fixture's KEYS name people only)."""
     r.t += 1
-    return r.store.append(R.record("attest", actor, r.t, body, refs=refs), CHECKER_KEY, r.trust)
+    return r.append(R.record("attest", actor, r.t, body, refs=refs), CHECKER_KEY)
 
 
 def refused_code(fn, *a):
