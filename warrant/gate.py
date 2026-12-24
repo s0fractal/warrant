@@ -96,7 +96,9 @@ HEADS = ("head", "carried")
 PRESENCE = "presence"
 PRESENCE_FIELDS = {"login", "days", "since"}
 # optional, in place of `presence`: "after": the brake comes after a tier's merge, whoever is there. A constitutional
-# change one family stands behind still waits its solo window first: its author alone never changes the rules at once.
+# change one family stands behind still waits its solo window first: its author alone never changes the rules at once. A
+# watched one waits what an ordinary change waits, `solo.window_hours`, and has its brake after that: the core is not
+# merged sooner than a README, before a second family was even asked.
 BRAKE_WHEN, AFTER_MERGE = "brake", "after"
 FOLLOW_UP = ("P2", "P3")    # a finding of these severities on a merged head is repaired by a next change, not a revert
 BRAKE = re.compile(r"warrant-gate brake until (\d{1,12}): #(\d{1,9}) head version (\w+)")       # a whole line (fullmatch)
@@ -1085,13 +1087,15 @@ def _watched(a, b, rep, lin, w, touched, checks, head, now, tier=WATCHED):
     if veto and not any(r[0] == "OWNER_VETO" for r in a.reasons):
         a.reasons.append(("OWNER_VETO", f"a {w['veto_role']} challenged the head version: " + ", ".join(c[:12] for c in veto)))
     done = checks_completed(b.gate["required"], checks, head)
-    alone = tier == CONSTITUTIONAL and b.gate.get(BRAKE_WHEN) == AFTER_MERGE and len(families) < w["families"]
-    if a.facts.get("present") and not alone:
-        # no window before the merge; the brake holds after it for as long as the window would have
+    lone = b.gate.get(BRAKE_WHEN) == AFTER_MERGE and len(families) < w["families"]
+    if a.facts.get("present") and not (lone and tier == CONSTITUTIONAL):
+        # no window of the tier before the merge; the brake holds after it for as long as the window would have. Under
+        # `brake` a change one family stands behind waits the solo rule's window first, as a change to no listed path does
         blocking = [c for c, _ in a.reasons + a.shared if c not in ("NO_ACCEPT", "WATCHED_FAMILIES")]
         hours = w["window_hours"] if len(families) >= w["families"] else w["solo_window_hours"]
         a.facts["brake_hours"] = max(a.facts.get("brake_hours", 0), hours)
-        return bool(families and not blocking and done is not None), None if done is None else int(done)
+        wait = b.gate.get(SOLO, {}).get("window_hours", 0) * 3600 if lone else 0
+        return bool(families and not blocking and done is not None and now - done >= wait), None if done is None else int(done + wait)
     if done is None or now - done < w["window_hours"] * 3600:
         left = "the required checks have not completed" if done is None else \
             f"{(w['window_hours'] * 3600 - (now - done)) / 3600:.1f} h of {w['window_hours']} h remain"

@@ -16,13 +16,14 @@ repository's records, tools, review loop and merge gate).
    login that merge is recorded as the owner's act. They file the review lineage and the gate merges (docs/V3.md §14,
    `.warrant/merge.json`):
    - an accepted change to no listed path: at once;
-   - an unaccepted one whose author holds `pr/acceptor` (`solo`): as soon as the checks are green, with no finding;
+   - an unaccepted one whose author holds `pr/acceptor` (`solo`): `solo.window_hours` after the checks are green, with no finding;
    - a change to a watched path (the core modules), and one to a constitutional path (these rules, `.warrant/v3.json`,
      `.warrant/v3/`, the gate) that two model families stand behind: as soon as the checks are green, and the brake acts
      after the merge (`brake: "after"`): a challenge that counts, filed on its head version within the window it would
      have waited (24/72 h watched, 72 h constitutional), and the gate reverts it, unless a later change touches its lines
      or the ones beside them: then it names the files and the revert is made by hand. A finding marked P2 or P3 is
-     repaired by a next change instead;
+     repaired by a next change instead. A watched change one family alone stands behind waits `solo.window_hours` first,
+     as an ordinary one does;
    - a constitutional change one family alone stands behind: after 72 h with no finding, and the gate comments once when
      that window opens.
    No stable release is tagged from a commit with an open brake in its history (`python -m warrant.gate brakes --at C
