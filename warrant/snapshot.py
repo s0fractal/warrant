@@ -129,6 +129,9 @@ def prove(repo, use, roots):
     rep = repo.report()
     root_of = {v: L for L, lin in rep["lineages"].items() for v in lin["versions"]}
     ids = set(roots) | set(G.frame(rep, sorted({root_of.get(i, i) for i in roots})))
+    # and the schemas the frame is read under: which one a name means decides whether a record of the frame counts at all
+    names, schemas = M.schemas_under({i: envs[0]["record"] for i, envs in snap.lines.items()}, ids)
+    ids |= schemas | {M.name_key(n) for n in names}
     lines = [envs[0] for i, envs in sorted(snap.lines.items()) if envs[0]["record"]["actor"] == r["actor"]
              and envs[0]["record"].get("schema") == NAME and envs[0]["record"]["kind"] == "entity"]
     return {"warrant": "witness/1", "lines": lines, "use": use, "said": M.pack({i: M.prove_said(then, i) for i in sorted(ids)})}

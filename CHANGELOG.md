@@ -34,8 +34,13 @@ agree in everything.
   running server with a fresh read over random changes of a store.
 - **`warrant verify --witness` sees a later version that was left out.** A package could hold an accepted version and not the one that
   withdrew or replaced it, and be relied on: the witnessed index held attests and challenges only. It now holds each version's successors
-  too (`merkle/2`), and one left out of the root's lineage, or of what the root requires, is missing by name. Found by a random walk over
+  too, and one left out of the root's lineage, or of what the root requires, is missing by name. Found by a random walk over
   packages with records taken out, now a test. No store had filed a snapshot of the older form; one is read as showing no absence.
+- **It sees a schema that was left out, and a migration.** Antigravity challenged this release before its tag with two packages the point above
+  still relied on. In one, a schema's later version, under which the record is invalid, was left out. In the other, a challenge an older store's
+  migration had carried was kept and the migration's attest dropped, so the challenge read as a stranger's. The index now holds a schema's versions and every schema of
+  a name (`merkle/3`), and an unsigned record without its migration is missing. The test takes out every line and every blob of five
+  small stores, alone and by twos.
 - **`rely` does not call a retired record reliable.** Where a schema has several states and closes none, every accepted version read
   `RELY`, a retired contract as well as one in force. Each now reads `NOT DONE`, with the state named. A publisher whose schema names
   the states that hold in `closed` is answered as before.

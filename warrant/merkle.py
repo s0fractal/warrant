@@ -6,7 +6,9 @@ replace it for that purpose (the digest stays, as the snapshot's identity):
     records   the sorted record ids of the store's lines: a record's inclusion, or its absence;
     index     the reverse index, sorted by target: each id an `attest` or a `challenge` targets, or that a later version
               names as the one before it, with the sorted [kind, id] of every one (`version` for a later version). Its
-              leaf for X says everything filed on X in this store; its absence says nothing is.
+              leaf for X says everything filed on X in this store; its absence says nothing is. A name schemas give
+              themselves is a target too (`name_key`), with every schema record of that name (`schema`): two lineages
+              of one name are a conflict, and nothing a reader holds would lead to the second.
 
 Hashing is RFC 9162's (§2.1): a leaf is SHA-256(0x00 || data), an inner node SHA-256(0x01 || left || right), the tree
 over n leaves split at the largest power of two below n; the empty tree's root is SHA-256 of nothing. A records leaf's
@@ -28,10 +30,11 @@ import hashlib
 from . import jcs as C
 from . import shapes as S
 
-FORMAT = "merkle/2"          # /1 had no `version` in the index: a later version left out was not seen
+FORMAT = "merkle/3"          # /1 had no later versions in the index, /2 none of a schema, nor the schemas of a name: left out, unseen
 EMPTY = hashlib.sha256(b"").hexdigest()
 SAID = ("attest", "challenge")
 VERSION = "version"
+SCHEMA = "schema"
 
 
 def _h(b):
@@ -110,17 +113,46 @@ def records_leaves(snap):
     return [bytes.fromhex(i) for i in sorted(snap.lines)]
 
 
+def name_key(name):
+    """The index's key of a schema name: no record's id, which is the hash of a JSON object."""
+    return hashlib.sha256(b"warrant-schema-name:" + C.canon(name)).hexdigest()
+
+
+def _schema_name(r):
+    b = r.get("body")
+    return b["name"] if r.get("kind") == "schema" and isinstance(b, dict) and isinstance(b.get("name"), str) else None
+
+
+def schemas_under(recs, ids):
+    """(names, schema ids): the schema names the records `ids` of `recs` ({id: record}) are read under, and every schema
+    record there that decides which schema each name means: those of the name, and the versions before and after them."""
+    names = {recs[i]["schema"] for i in ids if i in recs and isinstance(recs[i].get("schema"), str)}
+    sch = {i: r for i, r in recs.items() if r.get("kind") == "schema"}
+    after = {}
+    for i, r in sch.items():
+        after.setdefault(r.get("lineage"), []).append(i)
+    seen, todo = set(), [i for i, r in sch.items() if _schema_name(r) in names]
+    while todo:
+        i = todo.pop()
+        if i in sch and i not in seen:
+            seen.add(i)
+            todo += [sch[i].get("lineage"), *after.get(i, [])]
+    return names, seen
+
+
 def index_entries(snap):
     """[(target, [[kind, id], ...])] sorted by target: every attest and challenge of the snapshot by what it
-    targets, and every later version by the version it names before it."""
+    targets, every later version, a schema's too, by the version it names before it, and every schema by its name."""
     out = {}
     for i, envs in snap.lines.items():
         r = envs[0]["record"]
         t = (r.get("body") or {}).get("target") if isinstance(r.get("body"), dict) else None
         if r.get("kind") in SAID and S.hex64(t):
             out.setdefault(t, []).append([r["kind"], i])
-        elif r.get("kind") == "entity" and S.hex64(r.get("lineage")):
+        elif r.get("kind") in ("entity", "schema") and S.hex64(r.get("lineage")):
             out.setdefault(r["lineage"], []).append([VERSION, i])
+        if _schema_name(r) is not None:
+            out.setdefault(name_key(_schema_name(r)), []).append([SCHEMA, i])
     return [(t, sorted(v)) for t, v in sorted(out.items())]
 
 
@@ -191,7 +223,7 @@ def check(proof, root_hex=None, size=None):
                 return True, True
             said = proof["in"].get("said")
             if not (isinstance(said, list) and hashlib.sha256(C.canon(said)).digest() == data[32:]
-                    and all(isinstance(x, list) and len(x) == 2 and x[0] in (*SAID, VERSION) and S.hex64(x[1]) for x in said)):
+                    and all(isinstance(x, list) and len(x) == 2 and x[0] in (*SAID, VERSION, SCHEMA) and S.hex64(x[1]) for x in said)):
                 return False, None
             return True, said
         b, a = proof["before"], proof["after"]

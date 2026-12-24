@@ -11,6 +11,7 @@ import base64
 import contextlib
 import hashlib
 import io
+import itertools
 import json
 import os
 import random
@@ -1210,6 +1211,120 @@ def witness_later_cases():
           and not old["absence"]["holds"] and "merkle/1" in old["absence"]["why"], (before["rely"], n, q, z, old["absence"]))
 
 
+THING_GUARD = {"roles": ["roadmap/acceptor"], "quorum": 1, "match": {"verdict": "accept"}, "requires": []}
+THING = {"name": "thing@1", "fields": {"state": "str", "text": "str"}, "states": {"done": THING_GUARD}, "closed": ["done"], "successors": {}}
+
+
+def witness_schema_cases():
+    """What decides without lying in the frame (antigravity against the release of 3.0.0a15, 2026-12-24): the schemas its
+    records are read under, and the migration that vouches for a record nobody signed."""
+    def store():
+        r = Repo(roles=dict(ROLES, witness=["carol"], migrator=["carol"], challenger=[*ROLES.get("challenger", []), "zed"]), base=TMP, git_init=True)
+        r.put("alice", "schema", SN.SCHEMA)
+        first = r.put("alice", "schema", THING)
+        d = r.put("alice", "entity", {"state": "done", "text": "x"}, "thing@1", guard=THING_GUARD)
+        r.attest("bob", d)
+        r.commit("a thing, accepted")
+        return r, first, d, None
+
+    def asked(r, d, drop=(), trust=None, profile=None, blobs=()):
+        cfg = json.loads((r.dot / "v3.json").read_text())
+        rp = RP.Repo(r.root)
+        s = SN.witness(rp, "carol", KEYS["carol"])
+        w = SN.prove(rp, s, [d])
+        r.commit("seen")
+        held = r.store.snapshot().blobs
+        out = []
+        for x in (set(), set(drop)):
+            pkg = json.loads(package_of(r, [d], x))
+            pkg["blobs"] = {h: base64.b64encode(held[h]).decode() for h in blobs}
+            out.append(V.verify(json.dumps(pkg).encode(), trust or cfg["trust"], profile or cfg["profile"], witness=w))
+        return out
+
+    stricter = dict(THING, fields=dict(THING["fields"], reason="str"))
+    seen = {}
+    for how in ("later version", "renamed", "rival", "acceptance", "renamed, its acceptance"):
+        r, first, d, _ = store()
+        if "acceptance" in how:                      # the later version is there, and what backs it is not
+            cfg = json.loads((r.dot / "v3.json").read_text())
+            cfg["profile"]["quorum"] = {"schema/author": 2}
+            cfg["profile"]["roles"]["schema/author"] = ["alice", "bob"]
+            (r.dot / "v3.json").write_text(json.dumps(cfg))
+            for i in [i for i, e in r.store.snapshot().lines.items() if e[0]["record"]["kind"] == "schema"]:
+                r.attest("bob", i)
+        body = dict(stricter, name="other@1") if "renamed" in how else stricter
+        hid = r.put("alice", "schema", body, lineage=None if how == "rival" else first)
+        if "acceptance" in how:
+            hid = r.attest("bob", hid)
+        r.commit(how)
+        seen[how] = (hid, *asked(r, d, {hid}))
+    check("WT14 a schema record left out of the package is missing, by name, when a record of the frame is read under its name: "
+          "a later version (that renames it too), a rival of the same name, or the acceptance that makes such a version count; "
+          "the whole package reads as the store does",
+          all(not whole["rely"] and hid not in whole["absence"]["missing"] and not cut["rely"] and hid in cut["absence"]["missing"]
+              for hid, whole, cut in seen.values()),
+          {k: (h[:12], a["rely"], a["absence"], b["rely"], b["absence"]) for k, (h, a, b) in seen.items()})
+
+    r, first, d, _ = store()
+    old, line = R.line(R.record("challenge", "zed", r.t, {"target": d, "statement": "carried over"}, refs=[d]), None)
+    r.store.add_lines([line])
+    hm = r.blob(C.canon({"map": [[old, ["11" * 32], []]]}))
+    vouch = r.put("carol", "attest", {"target": hm, "verdict": "migrated"}, R.MIGRATION, refs=[hm])
+    r.commit("a challenge a migration carried")
+    whole, cut = asked(r, d, {vouch}, blobs=[hm])
+    cfg = json.loads((r.dot / "v3.json").read_text())
+    alone = dict(cfg["profile"], roles={k: v for k, v in cfg["profile"]["roles"].items() if k != "migrator"})
+    nobody, _ = asked(r, d, profile=alone, blobs=[hm])
+    check("WT15 an unsigned record in the package whose migration was left out is missing, not `uncounted`: nobody's key could "
+          "vouch for it; for a receiver whose profile lets nobody migrate it counts nowhere, and is uncounted",
+          not whole["rely"] and whole["absence"]["holds"] and not cut["rely"] and cut["absence"]["missing"] == [old]
+          and nobody["rely"] and nobody["absence"]["uncounted"] == [old],
+          (whole["rely"], whole["absence"], cut["rely"], cut["absence"], nobody["rely"], nobody["absence"]))
+
+    # every line and blob of such stores taken out, alone and by twos: no list of what may be hidden, only the oracle
+    made = [store() for _ in range(5)]
+    for k, (r, first, d, _) in enumerate(made):
+        if k == 0:
+            r.put("alice", "schema", stricter, lineage=first)
+        if k == 1:
+            r.put("alice", "schema", stricter)
+        if k == 2:                                  # backed by two, the later version by both, its backing challenged
+            cfg = json.loads((r.dot / "v3.json").read_text())
+            cfg["profile"]["quorum"], cfg["profile"]["roles"]["schema/author"] = {"schema/author": 2}, ["alice", "bob"]
+            (r.dot / "v3.json").write_text(json.dumps(cfg))
+            for i in [i for i, e in r.store.snapshot().lines.items() if e[0]["record"]["kind"] == "schema"]:
+                r.attest("bob", i)
+            r.attest("bob", r.put("alice", "schema", stricter, lineage=first))
+        if k == 3:
+            r.store.add_lines([line := R.line(R.record("challenge", "zed", r.t, {"target": d, "statement": "carried"}, refs=[d]), None)[1]])
+            row = R.rid(json.loads(line)["record"])
+            m = r.blob(C.canon({"map": [[row, ["11" * 32], []]]}))
+            r.put("carol", "attest", {"target": m, "verdict": "migrated"}, R.MIGRATION, refs=[m])
+        if k == 4:                                  # nothing against it: the whole is relied on, so the walk is no refusal of all
+            r.put("bob", "attest", {"target": first, "verdict": "read"}, refs=[first])
+        r.commit("made")
+    wrong, relied, tried = [], [], 0
+    for k, (r, first, d, _) in enumerate(made):
+        cfg = json.loads((r.dot / "v3.json").read_text())
+        rp = RP.Repo(r.root)
+        w = SN.prove(rp, SN.witness(rp, "carol", KEYS["carol"]), [d])
+        r.commit("seen")
+        lines, held = (r.dot / "records.jsonl").read_text().splitlines(), r.store.snapshot().blobs
+        parts = [("line", x) for x in lines] + [("blob", h) for h in held]
+        def rely(out):
+            return V.verify(json.dumps({"warrant": "package/3", "roots": [d], "lines": [x for x in lines if ("line", x) not in out],
+                                        "blobs": {h: base64.b64encode(b).decode() for h, b in held.items() if ("blob", h) not in out}}).encode(),
+                            cfg["trust"], cfg["profile"], witness=w)["rely"]
+        whole = rely(())
+        relied.append(whole)
+        for out in [(a,) for a in parts] + list(itertools.combinations(parts, 2)):
+            tried += 1
+            if rely(out) and not whole:
+                wrong.append((k, [(p, x[:90]) for p, x in out]))
+    check(f"WT16 with every line and blob of five stores taken out, alone and by twos, no package is relied on where the whole "
+          f"store is not", not wrong and relied == [False] * 4 + [True] and tried > 200, (wrong[:3], relied, tried))
+
+
 def package_of(r, roots, drop=()):
     lines = [x for x in (r.dot / "records.jsonl").read_text().splitlines() if R.rid(json.loads(x)["record"]) not in drop]
     return json.dumps({"warrant": "package/3", "roots": roots, "lines": lines, "blobs": {}}).encode()
@@ -2132,6 +2247,7 @@ def main():
         witness_cases()
         witness_frame_cases()
         witness_later_cases()
+        witness_schema_cases()
         witness_walk_cases()
         anchor_cases()
         public_anchor_cases()

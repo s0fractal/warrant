@@ -443,7 +443,11 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     led = {(rel, b) for a, rel, b in rep["graph"]["edges"] if a in inside and rel in G.WALK and b not in admitted}
     out["missing"] = sorted({b for rel, b in led if rel == "lineage"} | {i for i in roots if i not in admitted})
     proofs = doc["said"].get("proofs")
-    ids = sorted(inside | set(out["missing"]) | {b for _, b in led if isinstance(proofs, dict) and b in proofs})
+    ids = inside | set(out["missing"]) | {b for _, b in led if isinstance(proofs, dict) and b in proofs}
+    # The schemas the frame is read under lie in no frame, and which record a name means decides whether a record of the
+    # frame counts at all: a later version, another schema of the name, or what backs either, left out, is missing.
+    names, schemas = M.schemas_under({i: envs[0]["record"] for i, envs in snap.lines.items()}, ids)
+    ids = sorted(ids | schemas | {M.name_key(n) for n in names})
     out["frame"] = len(ids)
     size = (b.get("size") or {}).get("index")
     # In the package is what its assessment admitted, not a line with that id: a line whose signature does not verify is
@@ -453,10 +457,15 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     # The split is by the actor: one this receiver binds keys to (or a challenge's own named key), whose line it did not
     # admit, is missing: its signature was not delivered, and a line signed again under another key is no less missing.
     # A line of an actor it binds no key to is uncounted: present, and a signature this receiver cannot check (a line
-    # names its key by id, not the key).
+    # names its key by id, not the key). A line nobody signed has no such excuse: a migration vouches for it, and one that
+    # is not admitted came without its migration, so it is missing; unless this receiver lets nobody migrate, and it
+    # would count nowhere.
+    migrates = bool(profile.get("roles", {}).get("migrator"))
     def own_key(x):
         envs = snap.lines.get(x, [])
-        return bool(envs) and envs[0]["record"]["actor"] not in trust.get("keys", {}) and not R.named_key(envs[0]["record"])
+        if not envs or (migrates and any(e["sig"] is None for e in envs)):
+            return False
+        return envs[0]["record"]["actor"] not in trust.get("keys", {}) and not R.named_key(envs[0]["record"])
     # A later version left out changes the verdict in the roots' own lineages and in those they require closed, there and
     # further: it is missing. In a lineage the frame only names, it changes none here: it is said (`later`).
     needs, decides = {}, set()
@@ -479,7 +488,7 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
             continue
         for kind, x in said:
             if x not in admitted:
-                only_named = kind == M.VERSION and root_of.get(i, i) not in decides
+                only_named = kind == M.VERSION and i not in schemas and root_of.get(i, i) not in decides
                 out["uncounted" if own_key(x) else "later" if only_named else "missing"].append(x)
     for k in ("missing", "later", "uncounted"):
         out[k] = sorted(set(out[k]))
