@@ -37,8 +37,8 @@ verdicts computed from the same facts:
       interpreter could load one of the listed Python files' modules from instead, nor adds a module, a package, a
       link or a directory to a directory the interpreter searches for them, nor changes a .gitattributes (owner_paths);
     - merged by silence (`solo`), it takes nothing out of the store and passes no finding over: no record or blob of the
-      base, nor a record another actor filed on its branch, is gone from the head (RECORDS_REMOVED), and every finding on
-      an earlier head version is named in a later one's `answers` (FINDING_UNANSWERED);
+      base or of a commit of its branch, whoever filed it, is gone from the head (RECORDS_REMOVED), and every finding on
+      an earlier head version is named in a later one's `answers`, or another family accepted one after it (FINDING_UNANSWERED);
     - every required check merge.json names is green at the head: the latest GitHub Actions check run of that
       name whose workflow run is the named workflow file concluded success, and none of that name comes from
       another workflow (CHECK_MISSING, CHECK_PENDING, CHECK_RED, CHECK_AMBIGUOUS).
@@ -1036,9 +1036,9 @@ def _passed_over(root, b, rep, lin, head):
         gone, then = {i for m in bases for i in _filed(root, m) & base}, {}
         for c in git(root, "rev-list", f"{b.commit}..{head}").decode().split():
             # each commit against the base it had then: what the base has taken out since is the base's own doing
-            m = git(root, "merge-base", c, b.commit).decode().split()[0]
-            then[m] = then[m] if m in then else _filed(root, m)
-            gone |= _filed(root, c) - then[m]
+            ms = git(root, "merge-base", "--all", c, b.commit).decode().split()       # several, where the two crossed
+            then.update((m, _filed(root, m)) for m in ms if m not in then)
+            gone |= _filed(root, c).difference(*(then[m] for m in ms))
     except (Refused, subprocess.CalledProcessError, IndexError) as e:
         return [("RECORDS_REMOVED", f"what this branch held cannot be read: {e}")]
     gone -= now

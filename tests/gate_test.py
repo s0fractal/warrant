@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 from world import KEYS, ROLES, Repo, check, git, run_sections
 
@@ -1171,6 +1172,27 @@ def silence_cases():
     check("SI3 what the base itself took out is no loss of the pull request's, before it merges the base, after, and when it "
           "took the same out", not any("RECORDS_REMOVED" in codes(x) for x in (behind, after, same)),
           (behind.reasons, after.reasons, same.reasons))
+    # the base and the branch crossed: two best common ancestors, each without a line the other still had
+    r = PR(merge=solo, accept=False).r
+    file, lines = r.store.file, r.store.lines()
+
+    def tree(*out):
+        file.write_bytes(b"".join(x for i, x in enumerate(lines) if i not in out))
+        git(r.root, "add", "-A")
+        return git(r.root, "write-tree")
+    both, first, second, none = tree(), tree(0), tree(1), tree(0, 1)
+
+    def made(t, *parents):
+        return git(r.root, "commit-tree", t, "-m", "x", *(a for p in parents for a in ("-p", p)))
+    root = made(both)
+    a, b = made(first, root), made(second, root)
+    base_, kept_ = made(none, a, b), made(both, b, a)
+    empty = {"_recs": {}, "versions": {}, "challenges": {}}
+    ask = lambda head: GT._passed_over(r.root, SimpleNamespace(commit=base_), empty, {"path": []}, head)  # noqa: E731
+    crossed, own_loss = ask(made(none, kept_)), ask(made(tree(0, 1, 2), kept_))
+    check("SI5 where the base and the branch crossed, a line missing from either common ancestor is the base's doing; one that "
+          "both had is a loss (antigravity's residual on #874)",
+          crossed == [] and [c for c, _ in own_loss] == ["RECORDS_REMOVED"], (crossed, own_loss))
 
 
 def awaited_check_cases():
