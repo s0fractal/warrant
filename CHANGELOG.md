@@ -11,6 +11,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   Only the acceptances the version's guard counts bound it now, in the browser's reader too. In 3.0.0a15 and earlier. Found by filing, into
   stores made at random, whatever a key alone allows, and reading everything before and after (`tests/strangers.py`, SX1 and SX2); about
   10 000 stores moved nothing in the engine, the freshness gate, `verify` and `warrant.mjs`.
+- **The constitutional notice says what the gate does under the brake `after`.** On #867 the gate's notice said three times
+  that two families could merge it from 2026-12-27; the gate merged it on 2026-12-24, as the policy and AGENTS.md rule 1 say
+  (two families: as soon as the checks are green, the brake after the merge). The notice now says that, and the length of
+  the brake; one family's date is unchanged. Case E131, mutant G347.
 - **A retirement nobody accepted no longer hides a stale claim.** The author of a claim could file its retirement under a guard, and
   while that waited, the claim still stood, yet `warrant drift`, `verify` and the browser's reader stopped comparing its files: it read
   `ELIGIBLE` with its evidence changed. They now ask the version that stands. In 3.0.0a15 and earlier too (antigravity, on its release).
