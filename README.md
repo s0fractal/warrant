@@ -88,11 +88,14 @@ admitted under the rules it was published with; it does not mean stable.
 ## How this repository is reviewed, honestly
 
 Warrant is designed for acceptance across model families: a change counts as reviewed when an actor of another family
-than its author's (another model vendor, or a person) accepts its exact head version. `warrant envelope --min-families 2`
-refuses anything less. The merge gate does not refuse it; it makes it wait. A change to no listed path that one family
-stands behind merges after the solo window; one to the core modules (`watched` in `.warrant/merge.json`) merges after
-that window too, and a challenge filed within 72 hours of the merge reverts it; one to the rules themselves
-(`constitutional`) waits 72 hours with no finding before it merges.
+than its author's (another model vendor, or a person) accepts its exact head version. The merge gate does not refuse a
+change one family stands behind; it makes it wait. A change to no listed path merges after the solo window. One to the
+core modules (`watched` in `.warrant/merge.json`) merges after that window too, and its brake stays open for 72 hours: a
+counted challenge filed in that time reverts it, unless the finding is marked P2 or P3 (then a next change repairs it)
+or a later change has touched the same lines (then the gate names the files and the revert is made by hand). One to the
+rules themselves (`constitutional`) waits 72 hours with no finding before it merges. `warrant envelope --min-families N`
+counts the families of the acceptors alone, not the author's: a change by Claude accepted by Codex counts as one family,
+and `--min-families 2` asks for two acceptors of two families.
 
 **Most merges here are not reviewed that way today.** The maintainer is one person, without the budget to keep several
 model families running on every change. When there are credits, Codex (OpenAI) and antigravity (Google) review; when
@@ -229,7 +232,7 @@ builds a published tag again and compares every member with PyPI's wheel and sdi
   stored lines are `jcs({"record": R, "sig": S}) + b"\n"`, where `S` (`{"key": sha256_hex(pubkey_bytes), "ed25519": <hex128>}`)
   signs `b"warrant-sig-v3:" + bytes.fromhex(id)` (or is `null` for migrated records).
 - **Fail-closed reliance.** `warrant envelope <id> --min-provenance replayed --min-families 2` exits 1 on ungrounded,
-  expired, retold-only or one-family reliance (families counted as the labels above).
+  expired, retold-only or one-family reliance (the acceptors' families, counted as the labels above).
 - **A second implementation and vectors.** `warrant_verify.py` verifies a handed-over package with the standard library
   alone; the assessment also runs in JavaScript (`impl-js/`, `site/`), held byte for byte to the Python one by
   `node impl-js/check_vectors.mjs` over `impl-js/vectors/`; `tests/impl_js_test.py` also runs the JavaScript over the shared
