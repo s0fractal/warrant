@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A check that waits for the reviewer no longer keeps the reviewer away.** A pull request was due for review only once its required checks were
+  green, so one whose check turns green on a second family's acceptance was never shown to anyone (interdict-mesh#202). `warrant review head
+  --awaits CHECK` names such a check; the reviewer is asked although it is red, and the merge still waits for it.
 - `warrant show` and `warrant envelope` find a line that holds no record at all, by the id `warrant status` gives it, and say why it is not read.
 
 - **Silence merges no loss.** The gate merges one family's change once its window has passed in silence. Until now such a change could also

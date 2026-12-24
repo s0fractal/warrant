@@ -1115,6 +1115,46 @@ def silence_cases():
           (behind.reasons, after.reasons, same.reasons))
 
 
+def awaited_check_cases():
+    """A required check that is red until the verdict is there (interdict-mesh ADR-0041) must not keep the reviewer away."""
+    def red(p, conclusion="failure", status="completed", **pr):
+        h = pr.pop("head", None) or git(p.r.root, "rev-parse", "HEAD")
+        checks = green(h)
+        checks["check_runs"][0].update(status=status, conclusion=conclusion)
+        return p.assess(checks=checks, head=h)
+
+    def said(line, accept=False, **how):
+        p = PR(accept=False, **how)
+        p.r.entity("alice", "pr-head@1", {"state": "head", "commit": p.x, "tree": git(p.r.root, "rev-parse", f"{p.x}^{{tree}}"),
+                                          "residual": [line]}, lineage=p.head_v)
+        if accept:
+            p.r.attest("bob", next(i for i, r in _records(p) if (r["body"] or {}).get("residual")))
+        p.r.commit("head version")
+        return p
+    plain, waits, other = red(PR(accept=False)), said("awaits a verdict: test"), red(said("awaits a verdict: another"))
+    asked, pending = red(waits), red(waits, conclusion=None, status="in_progress")
+    # two required checks, both red, and only one of them waits for the verdict
+    two = said("awaits a verdict: test", merge=dict(MERGE, required=MERGE["required"] + [dict(MERGE["required"][0], check="lint")]))
+    h = git(two.r.root, "rev-parse", "HEAD")
+    checks = green(h)
+    checks["check_runs"][0]["conclusion"] = "failure"
+    checks["check_runs"].append(dict(checks["check_runs"][0], name="lint", id=2))
+    both = two.assess(checks=checks)
+    taken = said("awaits a verdict: test", accept=True)
+    still, then = red(taken), taken.assess()
+    check("AW1 a red required check that the head version says waits for the verdict leaves the pull request due for review "
+          "(nobody was ever asked: interdict-mesh#202), and refuses its merge as any red check does, accepted or not; "
+          "one not so named, another check's name, a second red check beside it and a check still running are not due",
+          asked.due and codes(asked) == {"NO_ACCEPT", "CHECK_RED"} and asked.facts["awaits"] == ["test"] and not asked.not_due
+          and not plain.due and not other.due and not pending.due and not both.due and len(both.not_due) == 1 and codes(still) == {"CHECK_RED"} and not still.eligible
+          and then.eligible, (asked.reasons, asked.not_due, plain.not_due, other.not_due, pending.not_due, still.reasons, then.reasons))
+
+
+def _records(p):
+    from warrant import jcs as C
+    return [(C.doc_id(e["record"]), e["record"]) for e in (json.loads(x) for x in p.r.store.lines())]
+
+
 def solo_record_cases():
     """Codex challenge 338a305e15a4 on the #350 review (reproduced at 8278d4a3): a merge accepted by a second family was
     recorded as solo (F1), and a commenter whose login merely begins with github-actions could suppress the
@@ -2710,6 +2750,7 @@ if __name__ == "__main__":
         constitution_cases,
         brake_cases,
         solo_record_cases,
+        awaited_check_cases,
         silence_cases,
         presence_cases,
         notice_owner_cases,

@@ -1817,6 +1817,11 @@ def review_join_cases():
           forked == 1 and [(x["kind"], x["schema"]) for x in new] == [("entity", "pr-head@1")]
           and len(CH.loose(rp.view(), "alice")) == 1 and said.getvalue().startswith("1 branch(es) of alice's chain")
           and "`warrant join`, commit" in said.getvalue(), (forked, new, said.getvalue()))
+    with contextlib.redirect_stderr(io.StringIO()):
+        RV.run(["--root", str(r.root), "head", "--pr", "3", "--awaits", "test", *me])
+    left = [x["body"].get("residual") for x in (json.loads(y)["record"] for y in r.store.lines()) if x["schema"] == "pr-head@1" and "commit" in x["body"]]
+    check("R01h `head --awaits CHECK` says in the head version's residual which required check waits for the verdict; without it none does",
+          sorted(left, key=str) == [None, ["awaits a verdict: test"]], left)
     RV.run(["--root", str(r.root), "open", "--pr", "4", "--title", "t", *me])
     check("R01c `open` after a merge that forked its signer's chain takes the loose tip in with a `joined` attest first, "
           "re-signing nothing: the fork is closed and the version lands on one chain",

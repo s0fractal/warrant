@@ -1273,6 +1273,10 @@ MUTANTS = [
     ("G354", "warrant/gate.py", """            a.facts["solo_ready"], a.facts["solo_from"] = False, None
         else:""", """            pass
         else:""", GATE, ["SI1"]),
+    ("AW1", "warrant/gate.py", 'return [r for r in self.shared if not (r[0] == "CHECK_RED" and awaited and r[1].startswith(awaited))]', "return self.shared", GATE, ["AW1"]),
+    ("AW2", "warrant/gate.py", 'awaited and r[1].startswith(awaited))]', "awaited)]", GATE, ["AW1"]),
+    ("AW3", "warrant/gate.py", 'if c["check"] in said)', "if said)", GATE, ["AW1"]),
+    ("AW4", "warrant/gate.py", "return not self.reasons", "return not [r for r in self.reasons if r in self.in_the_way or r not in self.shared]", GATE, ["AW1"]),
     ("G347", "warrant/gate.py", "if base.gate.get(BRAKE_WHEN) == AFTER_MERGE else", "if False else", GATE, ["E131"]),
     ("G344", "warrant/gate.py", "None if done is None else int(done + wait)", "None if done is None else int(done)", GATE, ["E129"]),
     ("G331", "warrant/gate.py", '    return b.gate.get(BRAKE_WHEN) == AFTER_MERGE or (until', '    return (until', GATE, ["E122"]),

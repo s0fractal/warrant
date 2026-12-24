@@ -44,7 +44,8 @@ verdicts computed from the same facts:
       another workflow (CHECK_MISSING, CHECK_PENDING, CHECK_RED, CHECK_AMBIGUOUS).
 
   due-for-review  the same facts and shared refusals, and no verdict at the head yet: no acceptance and no
-    counted challenge of the leaf. A pull request of verdicts only is never due.
+    counted challenge of the leaf. A required check that is red because it waits for the verdict keeps nobody from being
+    asked when the head version names it in `residual` (AWAITS); the merge still waits for it to be green. A pull request of verdicts only is never due.
 
 The gate (`gate`) merges at most one eligible pull request per run, reading the pull request and the base
 branch again just before (TOCTOU), giving GitHub the assessed head (it refuses the merge when the head
@@ -93,6 +94,9 @@ ACCEPTOR = "pr/acceptor"   # the role whose verdicts the gate counts
 # the states a pull request's head version is filed in: by the actor who opened its lineage, or, `carried`, by a holder
 # of pr/acceptor who takes another's pull request on (f40d1945; warrant/review.py)
 HEADS = ("head", "carried")
+# A line of a head version's `residual`: this required check is red until the verdict is there (interdict-mesh ADR-0041: what
+# a change takes back of the pinned witnesses waits for a second family's acceptance). Without it nobody would ever be asked.
+AWAITS = "awaits a verdict: "
 # optional: {login, days, since}: the owner is present when a merge into the base on GitHub is his (author login, the
 # committer GitHub's web-flow) since `since` and within `days`; agents never merge under his login (AGENTS.md rule 1).
 # Present, a tier's change merges with no window before it, and the brake acts after it (brakes, open_revert).
@@ -718,12 +722,19 @@ class Assessment:
         return not self.reasons
 
     @property
+    def in_the_way(self):
+        """The shared refusals that keep a reviewer from being asked: all but a red check the head version says waits for
+        the verdict itself (AWAITS). Such a check refuses the merge as any red one does."""
+        awaited = tuple(f"{c} concluded " for c in self.facts.get("awaits", ()))
+        return [r for r in self.shared if not (r[0] == "CHECK_RED" and awaited and r[1].startswith(awaited))]
+
+    @property
     def due(self):
-        return not self.shared and not self.verdict
+        return not self.in_the_way and not self.verdict
 
     @property
     def not_due(self):
-        return self.shared + ([("REVIEWED", "an acceptance or a finding stands at the head")] if self.verdict else [])
+        return self.in_the_way + ([("REVIEWED", "an acceptance or a finding stands at the head")] if self.verdict else [])
 
     def codes(self):
         return sorted({c for c, _ in self.reasons})
@@ -975,6 +986,10 @@ def _review(a, root, b, pr, head, rep, checks=None, now=None):
         return
     a.facts.update(duty=L, closure=lin["leaf"], head_n=len(lin["path"]) - 1, x=leaf["body"].get("commit"),
                    author=leaf["actor"], changed=changed_paths(root, b.commit, head))
+    said = {str(line)[len(AWAITS):] for line in leaf["body"].get("residual") or () if str(line).startswith(AWAITS)}
+    awaits = sorted(c["check"] for c in b.gate["required"] if c["check"] in said)
+    if awaits:
+        a.facts["awaits"] = awaits
     x = _reviewed(sh, root, leaf, head, n)
     if x is None:
         return
