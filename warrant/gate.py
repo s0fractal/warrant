@@ -666,8 +666,13 @@ def check_reasons(required, checks, head):
         if last.get("status") != "completed":
             out.append(("CHECK_PENDING", f"{c['check']} is {last.get('status')} at {head[:12]}"))
         elif last.get("conclusion") != "success":
-            out.append(("CHECK_RED", f"{c['check']} concluded {last.get('conclusion')} at {head[:12]}"))
+            out.append(("CHECK_RED", red_line(c["check"], last.get("conclusion"), head)))
     return out
+
+
+def red_line(check, conclusion, head):
+    """What CHECK_RED says of a check, whole: `in_the_way` compares it, never a part of it."""
+    return f"{check} concluded {conclusion} at {head[:12]}"
 
 
 def latest_check(c, checks, head):
@@ -723,10 +728,11 @@ class Assessment:
 
     @property
     def in_the_way(self):
-        """The shared refusals that keep a reviewer from being asked: all but a red check the head version says waits for
-        the verdict itself (AWAITS). Such a check refuses the merge as any red one does."""
-        awaited = tuple(f"{c} concluded " for c in self.facts.get("awaits", ()))
-        return [r for r in self.shared if not (r[0] == "CHECK_RED" and awaited and r[1].startswith(awaited))]
+        """The shared refusals that keep a reviewer from being asked: all but the failure of a check the head version says
+        waits for the verdict itself (AWAITS). Such a check refuses the merge as any red one does; one that was cancelled,
+        timed out or skipped has said nothing yet, and nobody is asked over it."""
+        awaited = {red_line(c, "failure", self.pr["head"]) for c in self.facts.get("awaits", ())}
+        return [r for r in self.shared if not (r[0] == "CHECK_RED" and r[1] in awaited)]
 
     @property
     def due(self):

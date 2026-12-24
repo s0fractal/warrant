@@ -245,7 +245,7 @@ python3 tools/gate.py gate --base "$(git rev-parse origin/master)" --pr N --json
 takes a record or a blob out of the store, or whose head versions pass over a finding (none names it in `answers`,
 `warrant review head --answers ID`), waits for a second family's acceptance (`RECORDS_REMOVED`, `FINDING_UNANSWERED`).
 A required check that turns green only on a reviewer's word (interdict-mesh ADR-0041) is named by the head version,
-`warrant review head --awaits CHECK`: the reviewer is then asked while it is red, and the merge still waits for it.
+`warrant review head --awaits CHECK`: the reviewer is then asked while it has failed (not cancelled, timed out or skipped), and the merge still waits for it.
 A place a listed file implies (a package of its
 module's name, a module added where the interpreter searches) is still the owner's. The owner reads every merge on
 `warrant serve`'s «Що змінилось» and says what he doubts; an agent files it as a hypothesis and tests it.

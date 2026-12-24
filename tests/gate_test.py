@@ -1220,13 +1220,21 @@ def awaited_check_cases():
     checks["check_runs"][0]["conclusion"] = "failure"
     checks["check_runs"].append(dict(checks["check_runs"][0], name="lint", id=2))
     both = two.assess(checks=checks)
+    # another required check whose name begins as the line of the first does; and runs that ended without checking
+    # (antigravity on #875)
+    alike = said("awaits a verdict: test", merge=dict(MERGE, required=MERGE["required"] + [dict(MERGE["required"][0], check="test concluded extra")]))
+    h = git(alike.r.root, "rev-parse", "HEAD")
+    checks = green(h)
+    checks["check_runs"].append(dict(checks["check_runs"][0], name="test concluded extra", id=2, conclusion="failure"))
+    alike = alike.assess(checks=checks)
+    idle = [red(waits, conclusion=c) for c in ("cancelled", "timed_out", "startup_failure", "skipped", "stale", "action_required")]
     taken = said("awaits a verdict: test", accept=True)
     still, then = red(taken), taken.assess()
     check("AW1 a red required check that the head version says waits for the verdict leaves the pull request due for review "
           "(nobody was ever asked: interdict-mesh#202), and refuses its merge as any red check does, accepted or not; "
-          "one not so named, another check's name, a second red check beside it and a check still running are not due",
+          "one not so named, another check's name, a second red check beside it, one that ended without checking and one still running are not due",
           asked.due and codes(asked) == {"NO_ACCEPT", "CHECK_RED"} and asked.facts["awaits"] == ["test"] and not asked.not_due
-          and not plain.due and not other.due and not pending.due and not both.due and len(both.not_due) == 1 and codes(still) == {"CHECK_RED"} and not still.eligible
+          and not plain.due and not other.due and not pending.due and not both.due and len(both.not_due) == 1 and not alike.due and not any(x.due for x in idle) and codes(still) == {"CHECK_RED"} and not still.eligible
           and then.eligible, (asked.reasons, asked.not_due, plain.not_due, other.not_due, pending.not_due, still.reasons, then.reasons))
 
 
