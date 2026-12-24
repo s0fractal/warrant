@@ -1491,13 +1491,13 @@ def _gate(root):
 
 def random_acceptances(seed, n):
     """(repository, {lineage: its version's acceptances}) of `n` lineages made from `seed`: goals and claims under guards of
-    one to three, acceptances by actors the guard counts and does not, the claims checker among them or not, naming files
+    one to three, some with later versions (waiting, in force, forked), acceptances by actors the guard counts and does not, the claims checker among them or not, naming files
     inline, by a blob, in no readable form or not at all; then half of the files change and one may go."""
     import tools_test as TT
     from warrant import claims as CL
     from world import git as wgit
     rnd = random.Random(seed)
-    pick = rnd.choice
+    pick, more = rnd.choice, random.Random(f"{seed} later")
     r = TT.checker_repo()
     people = ["bob", "carol", "dave"]
     r.profile["roles"]["roadmap/acceptor"] = people
@@ -1538,6 +1538,20 @@ def random_acceptances(seed, n):
                 b["closure"] = pick([CL.CLOSURE] * 3 + [CL.ALONE] * 2 + ["old"])
             TT.put_as(r, who, b, [v]) if who == CL.CHECKER else r.put(who, "attest", b, refs=[v])
             made[L].append((who, b))
+        claimed, was = v == L, next(e["record"]["body"] for i, (e, *_) in r.store.snapshot().lines.items() if i == v)
+        for _ in range(more.choice([0, 0, 0, 1, 1, 2])):           # versions after it: a claim's retirement, a goal said anew; two fork it
+            body = dict(was, **({"state": "retired", "reason": f"no longer said {more.random()}"} if claimed
+                                                   else {"text": f"q, again {more.random()}"}))
+            guard = {"roles": ["claim/verifier" if claimed else "roadmap/acceptor"], "quorum": 1, "match": {"verdict": "accept"}, "requires": []}
+            w = r.put("alice", "entity", body, "claim@1" if claimed else "goal@1", lineage=v, guard=guard if more.random() < .8 else None)
+            made[L].append(("then", body["state"]))
+            for who in more.sample(people + [CL.CHECKER, "eve"], more.choice([0, 1, 1, 2])):
+                b = {"target": w, "verdict": "accept"}
+                if more.random() < .5:
+                    p = more.choice(names)
+                    b.update(files={p: oid[p]}, commit=x, closure=CL.CLOSURE)
+                TT.put_as(r, who, b, [w]) if who == CL.CHECKER else r.put(who, "attest", b, refs=[w])
+                made[L].append((who, b))
     for p in names[::2]:
         (r.root / p).write_text("new\n")
     if rnd.random() < .5:
@@ -1546,8 +1560,19 @@ def random_acceptances(seed, n):
     return r, made
 
 
+def second(r, raw, eff):
+    """{command: {lineage: reliance}} of the second implementation's `assess` on a store and `verify` on its package."""
+    pkg = r.home / "agree.json"
+    pkg.write_bytes(raw)
+    run = lambda *a: json.loads(subprocess.run([NODE, str(JS), *map(str, a), "--config", str(r.dot / "v3.json")],  # noqa: E731
+                                               capture_output=True, check=False, timeout=600).stdout)
+    roots = run("verify", pkg)["roots"]
+    return {"warrant.mjs assess": {L: x["reliance"] for L, x in run("assess", "--store", r.dot)["lineages"].items()},
+            "warrant.mjs verify": {L: roots[v]["lineage"]["reliance"] for L, v in eff.items() if v in roots}}
+
+
 def readers_agree_cases():
-    """The five readers of what an acceptance's files are worth, on stores no one chose: each rule of them was once
+    """The readers of what an acceptance's files are worth, on stores no one chose: each rule of them was once
     changed in one reader and not in another (Codex a9aa65e7, eb81cfd8, a41c55aa, 4eecd99e, 3e1efe67)."""
     from warrant import drift as D
     from warrant import pins as P
@@ -1572,14 +1597,14 @@ def readers_agree_cases():
             got = VF.verify(raw, r.trust, r.profile, checkout=checkout)["roots"]
             return {L: got[eff[L]]["lineage"]["reliance"] for L in made if eff[L]}
         beside = {"gate": _gate(r.root)[0], "served": rows(far), "js": _read_served(r.root, "--pins")[0], "verify": package(VF.read_checkout(r.root))}
-        without = {"not_checked": rows(alone), "js": _read_served(r.root)[0], "verify": package(None)}
+        without = {"not_checked": rows(alone), "js": _read_served(r.root)[0], "verify": package(None), **second(r, raw, eff)}
         for L in (x for x in made if eff[x]):
             for group in (beside, without):
                 said = {k: x.get(L) for k, x in group.items()}
                 seen |= set(said.values())
                 if len(set(said.values())) > 1:
                     other.append((seed, said, made[L]))
-    check("J41 the gate beside a checkout, rely's rule at an address, the browser's reader and warrant_verify give one reliance for every "
+    check("J41 the gate beside a checkout, rely's rule at an address, the browser's reader, warrant_verify and warrant.mjs give one reliance for every "
           "lineage of six random stores of 40, with the files compared and without", not other and {"ELIGIBLE", "STALE",
           "PINS_NOT_CHECKED"} <= seen, (len(other), other[:2], sorted(map(str, seen))))
 
