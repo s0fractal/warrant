@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 from world import KEYS, ROLES, Repo, check, git, run_sections
 
@@ -1171,6 +1172,75 @@ def silence_cases():
     check("SI3 what the base itself took out is no loss of the pull request's, before it merges the base, after, and when it "
           "took the same out", not any("RECORDS_REMOVED" in codes(x) for x in (behind, after, same)),
           (behind.reasons, after.reasons, same.reasons))
+    # the base and the branch crossed: two best common ancestors, each without a line the other still had
+    r = PR(merge=solo, accept=False).r
+    file, lines = r.store.file, r.store.lines()
+
+    def tree(*out):
+        file.write_bytes(b"".join(x for i, x in enumerate(lines) if i not in out))
+        git(r.root, "add", "-A")
+        return git(r.root, "write-tree")
+    both, first, second, none = tree(), tree(0), tree(1), tree(0, 1)
+
+    def made(t, *parents):
+        return git(r.root, "commit-tree", t, "-m", "x", *(a for p in parents for a in ("-p", p)))
+    root = made(both)
+    a, b = made(first, root), made(second, root)
+    base_, kept_ = made(none, a, b), made(both, b, a)
+    empty = {"_recs": {}, "versions": {}, "challenges": {}}
+    ask = lambda head: GT._passed_over(r.root, SimpleNamespace(commit=base_), empty, {"path": []}, head)  # noqa: E731
+    crossed, own_loss = ask(made(none, kept_)), ask(made(tree(0, 1, 2), kept_))
+    check("SI5 where the base and the branch crossed, a line missing from either common ancestor is the base's doing; one that "
+          "both had is a loss (antigravity's residual on #874)",
+          crossed == [] and [c for c, _ in own_loss] == ["RECORDS_REMOVED"], (crossed, own_loss))
+
+
+def awaited_check_cases():
+    """A required check that is red until the verdict is there (interdict-mesh ADR-0041) must not keep the reviewer away."""
+    def red(p, conclusion="failure", status="completed", **pr):
+        h = pr.pop("head", None) or git(p.r.root, "rev-parse", "HEAD")
+        checks = green(h)
+        checks["check_runs"][0].update(status=status, conclusion=conclusion)
+        return p.assess(checks=checks, head=h)
+
+    def said(line, accept=False, **how):
+        p = PR(accept=False, **how)
+        p.r.entity("alice", "pr-head@1", {"state": "head", "commit": p.x, "tree": git(p.r.root, "rev-parse", f"{p.x}^{{tree}}"),
+                                          "residual": [line]}, lineage=p.head_v)
+        if accept:
+            p.r.attest("bob", next(i for i, r in _records(p) if (r["body"] or {}).get("residual")))
+        p.r.commit("head version")
+        return p
+    plain, waits, other = red(PR(accept=False)), said("awaits a verdict: test"), red(said("awaits a verdict: another"))
+    asked, pending = red(waits), red(waits, conclusion=None, status="in_progress")
+    # two required checks, both red, and only one of them waits for the verdict
+    two = said("awaits a verdict: test", merge=dict(MERGE, required=MERGE["required"] + [dict(MERGE["required"][0], check="lint")]))
+    h = git(two.r.root, "rev-parse", "HEAD")
+    checks = green(h)
+    checks["check_runs"][0]["conclusion"] = "failure"
+    checks["check_runs"].append(dict(checks["check_runs"][0], name="lint", id=2))
+    both = two.assess(checks=checks)
+    # another required check whose name begins as the line of the first does; and runs that ended without checking
+    # (antigravity on #875)
+    alike = said("awaits a verdict: test", merge=dict(MERGE, required=MERGE["required"] + [dict(MERGE["required"][0], check="test concluded extra")]))
+    h = git(alike.r.root, "rev-parse", "HEAD")
+    checks = green(h)
+    checks["check_runs"].append(dict(checks["check_runs"][0], name="test concluded extra", id=2, conclusion="failure"))
+    alike = alike.assess(checks=checks)
+    idle = [red(waits, conclusion=c) for c in ("cancelled", "timed_out", "startup_failure", "skipped", "stale", "action_required")]
+    taken = said("awaits a verdict: test", accept=True)
+    still, then = red(taken), taken.assess()
+    check("AW1 a red required check that the head version says waits for the verdict leaves the pull request due for review "
+          "(nobody was ever asked: interdict-mesh#202), and refuses its merge as any red check does, accepted or not; "
+          "one not so named, another check's name, a second red check beside it, one that ended without checking and one still running are not due",
+          asked.due and codes(asked) == {"NO_ACCEPT", "CHECK_RED"} and asked.facts["awaits"] == ["test"] and not asked.not_due
+          and not plain.due and not other.due and not pending.due and not both.due and len(both.not_due) == 1 and not alike.due and not any(x.due for x in idle) and codes(still) == {"CHECK_RED"} and not still.eligible
+          and then.eligible, (asked.reasons, asked.not_due, plain.not_due, other.not_due, pending.not_due, still.reasons, then.reasons))
+
+
+def _records(p):
+    from warrant import jcs as C
+    return [(C.doc_id(e["record"]), e["record"]) for e in (json.loads(x) for x in p.r.store.lines())]
 
 
 def solo_record_cases():
@@ -2768,6 +2838,7 @@ if __name__ == "__main__":
         constitution_cases,
         brake_cases,
         solo_record_cases,
+        awaited_check_cases,
         silence_cases,
         presence_cases,
         notice_owner_cases,

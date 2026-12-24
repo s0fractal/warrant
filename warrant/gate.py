@@ -37,14 +37,15 @@ verdicts computed from the same facts:
       interpreter could load one of the listed Python files' modules from instead, nor adds a module, a package, a
       link or a directory to a directory the interpreter searches for them, nor changes a .gitattributes (owner_paths);
     - merged by silence (`solo`), it takes nothing out of the store and passes no finding over: no record or blob of the
-      base, nor a record another actor filed on its branch, is gone from the head (RECORDS_REMOVED), and every finding on
-      an earlier head version is named in a later one's `answers` (FINDING_UNANSWERED);
+      base or of a commit of its branch, whoever filed it, is gone from the head (RECORDS_REMOVED), and every finding on
+      an earlier head version is named in a later one's `answers`, or another family accepted one after it (FINDING_UNANSWERED);
     - every required check merge.json names is green at the head: the latest GitHub Actions check run of that
       name whose workflow run is the named workflow file concluded success, and none of that name comes from
       another workflow (CHECK_MISSING, CHECK_PENDING, CHECK_RED, CHECK_AMBIGUOUS).
 
   due-for-review  the same facts and shared refusals, and no verdict at the head yet: no acceptance and no
-    counted challenge of the leaf. A pull request of verdicts only is never due.
+    counted challenge of the leaf. A required check that is red because it waits for the verdict keeps nobody from being
+    asked when the head version names it in `residual` (AWAITS); the merge still waits for it to be green. A pull request of verdicts only is never due.
 
 The gate (`gate`) merges at most one eligible pull request per run, reading the pull request and the base
 branch again just before (TOCTOU), giving GitHub the assessed head (it refuses the merge when the head
@@ -93,6 +94,9 @@ ACCEPTOR = "pr/acceptor"   # the role whose verdicts the gate counts
 # the states a pull request's head version is filed in: by the actor who opened its lineage, or, `carried`, by a holder
 # of pr/acceptor who takes another's pull request on (f40d1945; warrant/review.py)
 HEADS = ("head", "carried")
+# A line of a head version's `residual`: this required check is red until the verdict is there (interdict-mesh ADR-0041: what
+# a change takes back of the pinned witnesses waits for a second family's acceptance). Without it nobody would ever be asked.
+AWAITS = "awaits a verdict: "
 # optional: {login, days, since}: the owner is present when a merge into the base on GitHub is his (author login, the
 # committer GitHub's web-flow) since `since` and within `days`; agents never merge under his login (AGENTS.md rule 1).
 # Present, a tier's change merges with no window before it, and the brake acts after it (brakes, open_revert).
@@ -662,8 +666,13 @@ def check_reasons(required, checks, head):
         if last.get("status") != "completed":
             out.append(("CHECK_PENDING", f"{c['check']} is {last.get('status')} at {head[:12]}"))
         elif last.get("conclusion") != "success":
-            out.append(("CHECK_RED", f"{c['check']} concluded {last.get('conclusion')} at {head[:12]}"))
+            out.append(("CHECK_RED", red_line(c["check"], last.get("conclusion"), head)))
     return out
+
+
+def red_line(check, conclusion, head):
+    """What CHECK_RED says of a check, whole: `in_the_way` compares it, never a part of it."""
+    return f"{check} concluded {conclusion} at {head[:12]}"
 
 
 def latest_check(c, checks, head):
@@ -718,12 +727,20 @@ class Assessment:
         return not self.reasons
 
     @property
+    def in_the_way(self):
+        """The shared refusals that keep a reviewer from being asked: all but the failure of a check the head version says
+        waits for the verdict itself (AWAITS). Such a check refuses the merge as any red one does; one that was cancelled,
+        timed out or skipped has said nothing yet, and nobody is asked over it."""
+        awaited = {red_line(c, "failure", self.pr["head"]) for c in self.facts.get("awaits", ())}
+        return [r for r in self.shared if not (r[0] == "CHECK_RED" and r[1] in awaited)]
+
+    @property
     def due(self):
-        return not self.shared and not self.verdict
+        return not self.in_the_way and not self.verdict
 
     @property
     def not_due(self):
-        return self.shared + ([("REVIEWED", "an acceptance or a finding stands at the head")] if self.verdict else [])
+        return self.in_the_way + ([("REVIEWED", "an acceptance or a finding stands at the head")] if self.verdict else [])
 
     def codes(self):
         return sorted({c for c, _ in self.reasons})
@@ -975,6 +992,10 @@ def _review(a, root, b, pr, head, rep, checks=None, now=None):
         return
     a.facts.update(duty=L, closure=lin["leaf"], head_n=len(lin["path"]) - 1, x=leaf["body"].get("commit"),
                    author=leaf["actor"], changed=changed_paths(root, b.commit, head))
+    said = {str(line)[len(AWAITS):] for line in leaf["body"].get("residual") or () if str(line).startswith(AWAITS)}
+    awaits = sorted(c["check"] for c in b.gate["required"] if c["check"] in said)
+    if awaits:
+        a.facts["awaits"] = awaits
     x = _reviewed(sh, root, leaf, head, n)
     if x is None:
         return
@@ -1021,9 +1042,9 @@ def _passed_over(root, b, rep, lin, head):
         gone, then = {i for m in bases for i in _filed(root, m) & base}, {}
         for c in git(root, "rev-list", f"{b.commit}..{head}").decode().split():
             # each commit against the base it had then: what the base has taken out since is the base's own doing
-            m = git(root, "merge-base", c, b.commit).decode().split()[0]
-            then[m] = then[m] if m in then else _filed(root, m)
-            gone |= _filed(root, c) - then[m]
+            ms = git(root, "merge-base", "--all", c, b.commit).decode().split()       # several, where the two crossed
+            then.update((m, _filed(root, m)) for m in ms if m not in then)
+            gone |= _filed(root, c).difference(*(then[m] for m in ms))
     except (Refused, subprocess.CalledProcessError, IndexError) as e:
         return [("RECORDS_REMOVED", f"what this branch held cannot be read: {e}")]
     gone -= now
