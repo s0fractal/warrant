@@ -6,6 +6,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+## 3.0.0a17 — what silence may not merge
+
+Read first. Upgrade if your repository's gate merges by silence (`solo` in `.warrant/merge.json`): under 3.0.0a16 and earlier a change that
+deletes someone's records, or passes over a reviewer's finding without a word, merges once its window has passed. `rely`, `verify` and the
+engine's rules are unchanged.
+
 - **A check that waits for the reviewer no longer keeps the reviewer away.** A pull request was due for review only once its required checks were
   green, so one whose check turns green on a second family's acceptance was never shown to anyone (interdict-mesh#202). `warrant review head
   --awaits CHECK` names such a check; the reviewer is asked although it is red, and the merge still waits for it.
