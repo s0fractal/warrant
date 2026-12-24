@@ -1108,7 +1108,8 @@ def _watched(a, b, rep, lin, w, touched, checks, head, now, tier=WATCHED):
         a.facts["waited"] = max(a.facts.get("waited", 0), w["solo_window_hours"])
     if tier == CONSTITUTIONAL and done is not None and not any(r[0] == "OWNER_PATHS" for r in a.reasons):
         a.facts["notice"] = {"x": lin_commit(rep, lin), "version": lin["leaf"], "paths": touched, "notify": w.get("notify", []),
-                             "window_until": int(done + w["window_hours"] * 3600), "solo_until": solo_from, "families": w["families"]}
+                             "window_until": int(done + w["window_hours"] * 3600), "solo_until": solo_from, "families": w["families"],
+                             "hours": w["window_hours"]}
     return bool(families and not blocking and solo_left is not None and solo_left <= 0), solo_from
 
 
@@ -2164,16 +2165,21 @@ def brake_text(b, a, until):
 
 
 def notice_text(a, base):
-    """The gate's one comment on a pull request whose constitutional window has opened: what changes, until when a
-    veto stops it, how to file one. It names the logins `notify` lists: the one notification the owner receives."""
+    """The gate's one comment on a pull request whose constitutional window has opened: what changes, when it may be
+    merged, how to stop it. It names the logins `notify` lists: the one notification the owner receives. Under the brake
+    `after` two families' change waits no window: the comment says it merges once green and is braked after (#867: three
+    notices said 27 Dec, and the gate merged it on the 24th, as the policy says)."""
     k = a.facts["notice"]
     when = lambda t: time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(t)) if t is not None else "unknown"
     who = " ".join(f"@{x}" for x in k["notify"])
     return "\n".join([NOTICE.format(x=k["x"]), f"{who} a constitutional window opened on #{a.pr['number']} (head version "
                       f"`{k['version'][:12]}` at `{str(k['x'])[:12]}`).", "",
                       f"It changes: {', '.join(f'`{p}`' for p in k['paths'][:12])}.",
-                      f"With {k['families']} model families accepting, the gate may merge it from {when(k['window_until'])}; "
-                      f"with one family, from {when(k['solo_until'])}.",
+                      (f"With {k['families']} model families accepting, the gate merges it as soon as its checks are green, and "
+                       f"the brake acts for {k['hours']} h after the merge; with one family, from {when(k['solo_until'])}."
+                       if base.gate.get(BRAKE_WHEN) == AFTER_MERGE else
+                       f"With {k['families']} model families accepting, the gate may merge it from {when(k['window_until'])}; "
+                       f"with one family, from {when(k['solo_until'])}."),
                       "To stop it: " + (f"the label `{base.gate[HOLD_LABEL]}` on this pull request, or " if HOLD_LABEL in base.gate else "")
                       + f"{_stops(base, merged=False)} on the head version `{k['version']}` (`warrant challenge`), until it is "
                       "removed or answered.", "",

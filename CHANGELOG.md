@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **The constitutional notice says what the gate does under the brake `after`.** On #867 the gate's notice said three times
+  that two families could merge it from 2026-12-27; the gate merged it on 2026-12-24, as the policy and AGENTS.md rule 1 say
+  (two families: as soon as the checks are green, the brake after the merge). The notice now says that, and the length of
+  the brake; one family's date is unchanged. Case E131, mutant G347.
+
 ## 3.0.0a15 — in force, not only accepted
 
 Read first. Upgrade if an agent acts on `rely` or on `warrant envelope --action`: 3.0.0a14 answers `RELY` for a contract its publisher retired
