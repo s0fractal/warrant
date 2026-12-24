@@ -996,6 +996,8 @@ def standing_in():
     branch, title, body = opened[0] if opened else ("", "", "")
     pushed = subprocess.run(["git", "-C", str(r.root), "show", f"{branch}:{WAKER.RECORDS}"], capture_output=True).stdout if branch else b""
     check("W35", order == ["codex", "agy"] and len(opened) == 1 and v in agy[1][-1] and "you are the actor bob" in agy[1][-1]
+          and "--sandbox" in agy[1] and "--mode" not in agy[1]
+          and json.loads(agy[1][agy[1].index("--settings") + 1]).get("agentMode") == ""     # agy's default is `auto`
           and branch == f"{WAKER.VERDICT_BRANCH}{v[:12]}-0-bob" and title == f"Bob: accept of version {v[:12]}"
           and "codex is at its usage limit until" in body and "I read the diff." in body and '"status"' not in body
           and len(set(WAKER.lines_of(pushed)) - set(WAKER.lines_of((r.root / WAKER.RECORDS).read_bytes()))) == 1

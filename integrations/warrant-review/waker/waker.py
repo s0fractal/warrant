@@ -128,6 +128,7 @@ LIMIT = re.compile(rb"ERROR: You.{1,3}ve hit your usage limit\b")     # codex ex
 QUOTA = re.compile(r"RESOURCE_EXHAUSTED|\b(?:individual )?quota (?:reached|exceeded|exhausted)\b", re.I)   # agy's words for its limit
 RESETS = re.compile(r"\bresets in (?=\d)(?:(\d{1,4})h)?(?:(\d{1,4})m)?(?:(\d{1,4})s)?", re.I)
 MAX_REST = 24 * 3600                        # the longest a reviewer rests on its own word before it is asked again
+AGY_SETTINGS = '{"agentMode":""}'          # never `auto`, agy 1.6.3's own default: there a model may approve leaving the sandbox
 AGY_TIMEOUT = "60m"                         # agy retries an exhausted quota inside the run until this ends it
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 SANDBOX = "/usr/bin/sandbox-exec"
@@ -883,7 +884,7 @@ class Waker:
             return [self.claude, "-p", "--permission-mode", "auto", "--plugin-dir", str(self.plugin),
                     "--add-dir", str(Path.home() / WARRANT), "--output-format", "text", text], result
         if rev["agent"] == "antigravity":    # approvals nobody can give are denied; its JSON envelope is read by settle()
-            return [self.agy, "--mode", "auto", "--sandbox", "--add-dir", str(path), "--add-dir", str(Path.home() / WARRANT),
+            return [self.agy, "--settings", AGY_SETTINGS, "--sandbox", "--add-dir", str(path), "--add-dir", str(Path.home() / WARRANT),
                     "--print-timeout", AGY_TIMEOUT, "--output-format", "json", "-p", text], result
         return self.codex_exec(path, key, text), None
 

@@ -57,8 +57,10 @@ limit nobody is woken and nothing is given up. The order of the roster is the or
               {"actor": "antigravity", "agent": "antigravity", "seed": "/abs/path/antigravity.seed"}]
 ```
 
-`antigravity` runs `agy --mode auto --sandbox --output-format json -p` in the wake's worktree (sign in once with an
-interactive `agy`). It exits 0 also when it failed, so the waker reads its JSON envelope: only `SUCCESS` is a run that
+`antigravity` runs `agy --settings '{"agentMode":""}' --sandbox --output-format json -p` in the wake's worktree (sign in
+once with an interactive `agy`; `--settings` is known from 1.6.3). With no mode set agy 1.6.3 takes `auto`, in which it ran
+a command outside its sandbox with nobody asked (2026-12-24), so do not put antigravity in a roster before a version of the
+waker says that its key and its sandbox are settled: a wake adds all of `~/.warrant` to what it may read. It exits 0 also when it failed, so the waker reads its JSON envelope: only `SUCCESS` is a run that
 finished. A tool call it would have to ask about is denied, not granted; if its sandbox denies the MCP client, the wake leaves
 no verdict and is retried as any other.
 

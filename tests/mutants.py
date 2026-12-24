@@ -1608,6 +1608,7 @@ MUTANTS = [
     ("P78", "integrations/warrant-review/waker/waker.py", "    told = error if not ok and QUOTA.search(error)", "    told = error if QUOTA.search(error)", WAKER, ["W38"]),
     ("P79", "integrations/warrant-review/waker/waker.py", "QUOTA.search(said.strip()[:120]) and len(said) < 600", "QUOTA.search(said)", WAKER, ["W38"]),
     ("P80", "integrations/warrant-review/waker/waker.py", "min(h * 3600 + mi * 60 + sec, MAX_REST) or LIMIT_WAIT", "h * 3600 + mi * 60 + sec", WAKER, ["W38"]),
+    ("P85", "integrations/warrant-review/waker/waker.py", '{"agentMode":""}', '{"agentMode":"auto"}', WAKER, ["W35"]),
     ("P84", "integrations/warrant-review/waker/waker.py", "    if ok and not said.strip():", "    if False:", WAKER, ["W38"]),
     ("P81", "integrations/warrant-review/waker/waker.py", 'if self.clock() >= self.resting(r["actor"])), able[0]', "), able[0]", WAKER, ["W40"]),
     ("P82", "integrations/warrant-review/waker/waker.py", "            c = dict(c, instead=instead)\n", "            pass\n", WAKER, ["W35"]),
