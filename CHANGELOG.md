@@ -10,7 +10,6 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   green, so one whose check turns green on a second family's acceptance was never shown to anyone (interdict-mesh#202). `warrant review head
   --awaits CHECK` names such a check; the reviewer is asked although it is red, and the merge still waits for it.
 - `warrant show` and `warrant envelope` find a line that holds no record at all, by the id `warrant status` gives it, and say why it is not read.
-
 - **Silence merges no loss.** The gate merges one family's change once its window has passed in silence. Until now such a change could also
   delete a record or evidence from the store, or pass over a reviewer's finding by filing a new head version that does not mention it. Both now
   wait for a second family's acceptance (`RECORDS_REMOVED`, `FINDING_UNANSWERED`); naming the finding in `answers` is enough to go on alone. The
