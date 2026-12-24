@@ -844,6 +844,7 @@ MUTANTS = [
     ("RT19", "site/reader.mjs", 'Object.hasOwn(rec.body, k) && pyEq(rec.body[k], m));', 'Object.hasOwn(rec.body, k) && canonStr(rec.body[k]) === canonStr(m));', IMPL_JS, ["J41"]),
     ("RT20", "warrant/drift.py", ' and files not in blobs:', ':', IMPL_JS, ["J41"]),
     ("RT21", "warrant/verify.py", ', pinning - by  # noqa', ', extra  # noqa', IMPL_JS, ["J41"]),
+    ("RJ8", "warrant/cli.py", "for held in (snap.lines, snap.blobs, snap.rejected)", "for held in (snap.lines, snap.blobs)", "tests/envelope_test.py", ["EV17"]),
     ("RJ1", "warrant/envelope.py", '    if i in rep["rejected"]:\n        return "rejected"\n', '', "tests/envelope_test.py", ["EV17"]),
     ("RJ2", "warrant/cli.py", ' else "rejected" if i in rep["rejected"] else "blob"', ' else "blob"', "tests/envelope_test.py", ["EV17"]),
     ("RJ3", "warrant/envelope.py", '        lines.append(f"  not read here: {env[\'rejected\']}")\n', '        pass\n', "tests/envelope_test.py", ["EV17"]),

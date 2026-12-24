@@ -178,8 +178,9 @@ def refused_record_cases():
     r = Repo(git_init=True)
     i, line = R.line(R.record("entity", "alice", r.t, {"state": "met", "key": "G", "text": "t", "established": ["e"]}, "goal@1"), KEYS["alice"])
     r.store.add_lines([line])
-    h, said = r.blob(b"bytes"), {}
-    for x in (i, h):
+    r.store.file.write_bytes(r.store.file.read_bytes() + b"no record at all\n")
+    h, said, torn = r.blob(b"bytes"), {}, next(iter(r.store.snapshot().rejected))
+    for x in (i, h, torn):
         for cmd in ("show", "envelope"):
             for how in ((), ("--json",)):
                 out = io.StringIO()
@@ -187,10 +188,11 @@ def refused_record_cases():
                     CLI.main([cmd, x, *how])
                 said[x, cmd, how] = out.getvalue()
     why = _report_for(r)[1]["rejected"].get(i)
-    data = {k: json.loads(v) for k, v in said.items() if k[2]}
-    check("EV17 `show` and `envelope` say of a record this receiver refused that it is not read here, and why; a blob is a blob",
+    data = {k: json.loads(v or "{}") for k, v in said.items() if k[2]}
+    check("EV17 `show` and `envelope` say of a record this receiver refused, and of a line that holds none, that it is not read here, and why; a blob is a blob",
           why and [data[i, c, ("--json",)].get(m) for c in ("show", "envelope") for m in ("kind", "rejected")] == ["rejected", why] * 2
           and data[i, "show", ("--json",)]["envelope"].get("rejected") == why and all(f"not read here: {why}" in said[i, c, ()] for c in ("show", "envelope"))
+          and all(data[torn, c, ("--json",)].get("kind") == "rejected" and "not read here: " in said[torn, c, ()] for c in ("show", "envelope"))
           and all(data[h, c, ("--json",)]["kind"] == "blob" and "rejected" not in data[h, c, ("--json",)] for c in ("show", "envelope")), said)
 
 
