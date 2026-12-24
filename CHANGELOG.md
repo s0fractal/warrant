@@ -40,7 +40,10 @@ agree in everything.
   point above still relied on. In some a schema version was left out: a later one, under which the record is invalid, or the first one of a rival
   schema. In others a challenge that an older store's migration had carried lost the migration, or got a made-up signature, and read as a stranger's. The index now
   holds a schema's versions, every schema of a name, and which lines the store held unsigned (`merkle/3`). The test takes out every line and
-  blob of six small stores, and takes off or replaces every signature, alone and by twos.
+  blob of six small stores, and takes off or replaces every signature, alone and by twos. The third challenge left out what a later version
+  requires closed: that version then waits, and the one it replaced read as standing. It is missing now, also when the witness's file no longer mentions it.
+- **A misshapen `witness/1` is an answer, not a crash.** `verify --witness` ended with an error of its own (exit 3) on a witness file of the wrong shape;
+  it now says that no absence is shown, and why.
 - **`rely` does not call a retired record reliable.** Where a schema has several states and closes none, every accepted version read
   `RELY`, a retired contract as well as one in force. Each now reads `NOT DONE`, with the state named. A publisher whose schema names
   the states that hold in `closed` is answered as before.

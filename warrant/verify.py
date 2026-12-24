@@ -369,18 +369,17 @@ WITNESS, WITNESS_ROLE, SNAPSHOT = "witness/1", "witness", "snapshot@1"
 
 
 def _witness_lines(doc):
-    """{id: record} of a witness/1 document's lines, or a Refusal."""
+    """{id: line} of a witness/1 document's lines, or a ValueError that says what is wrong with it."""
     if not (isinstance(doc, dict) and set(doc) == {"warrant", "lines", "use", "said"} and doc["warrant"] == WITNESS
             and isinstance(doc["lines"], list) and S.hex64(doc["use"]) and isinstance(doc["said"], dict)):
-        raise Refusal("WITNESS_SHAPE", "a witness/1 is {warrant, lines, use, said}")
+        raise ValueError("a witness/1 is {warrant, lines, use, said}")
     out = {}
     for ln in doc["lines"]:
-        if not (isinstance(ln, dict) and set(ln) == {"record", "sig"}):
-            raise Refusal("WITNESS_SHAPE", "a line is {record, sig}")
-        try:
-            R.check(ln["record"])
-        except R.Invalid as e:
-            raise Refusal("WITNESS_SHAPE", f"a line's record: {e}") from None
+        sig = ln.get("sig") if isinstance(ln, dict) else None
+        if not (isinstance(ln, dict) and set(ln) == {"record", "sig"} and isinstance(sig, dict) and set(sig) == {"key", "ed25519"}
+                and S.hex64(sig["key"]) and S.hex128(sig["ed25519"])):
+            raise ValueError("a line is {record, sig}, signed")
+        R.check(ln["record"])
         out[R.rid(ln["record"])] = ln
     return out
 
@@ -392,8 +391,8 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
            "frame": 0, "missing": [], "later": [], "uncounted": [], "unproved": [], "equivocation": [], "why": None}
     try:
         lines = _witness_lines(doc)
-    except Refusal as e:
-        return dict(out, why=f"{e.code}: {e}")
+    except ValueError as e:                       # R.Invalid, C.NotCanonical and the document's own shape
+        return dict(out, why=f"WITNESS_SHAPE: {e}")
     use = lines.get(doc["use"])
     if use is None:
         return dict(out, why="the snapshot it uses is not among its lines")
@@ -440,8 +439,21 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
         while i in back and back[i] in admitted and back[i] not in inside:
             i = back[i]
             inside.add(i)
+    # What decides the roots' verdicts: their own lineages, those a version of them requires closed, and so on. What one of
+    # these rests on and the package lacks is missing, whether or not the witness/1 says anything of it: its proofs are
+    # not signed, so one the sender took out is a gap, never an answer.
+    needs, decides = {}, set()
+    for a, rel, x in rep["graph"]["edges"]:
+        if rel == "requires":
+            needs.setdefault(root_of.get(a, a), set()).add(root_of.get(x, x))
+    todo = [root_of.get(i, i) for i in roots]
+    while todo:
+        L = todo.pop()
+        if L not in decides:
+            decides.add(L)
+            todo += needs.get(L, ())
     led = {(rel, b) for a, rel, b in rep["graph"]["edges"] if a in inside and rel in G.WALK and b not in admitted}
-    out["missing"] = sorted({b for rel, b in led if rel == "lineage"} | {i for i in roots if i not in admitted})
+    out["missing"] = sorted({b for rel, b in led if rel == "lineage"} | {i for i in {*roots, *decides} if i not in admitted})
     proofs = doc["said"].get("proofs")
     ids = inside | set(out["missing"]) | {b for _, b in led if isinstance(proofs, dict) and b in proofs}
     # The schemas the frame is read under lie in no frame, and which record a name means decides whether a record of the
@@ -469,16 +481,6 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
         return envs[0]["record"]["actor"] not in trust.get("keys", {}) and not R.named_key(envs[0]["record"])
     # A later version left out changes the verdict in the roots' own lineages and in those they require closed, there and
     # further: it is missing. In a lineage the frame only names, it changes none here: it is said (`later`).
-    needs, decides = {}, set()
-    for a, rel, x in rep["graph"]["edges"]:
-        if rel == "requires":
-            needs.setdefault(root_of.get(a, a), set()).add(root_of.get(x, x))
-    todo = [root_of.get(i, i) for i in roots]
-    while todo:
-        L = todo.pop()
-        if L not in decides:
-            decides.add(L)
-            todo += needs.get(L, ())
     for i in ids:
         # read at the witness's root and size, as signed: RFC 9162 binds the size through the root, not through a
         # leaf's path, and the neighbours of an absence are adjacent only in a tree of that size

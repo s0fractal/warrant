@@ -1342,6 +1342,78 @@ def witness_schema_cases():
           not wrong and relied == [False] * 4 + [True, False] and tried > 1000, (len(wrong), wrong[:3], relied, tried))
 
 
+def witness_requires_cases():
+    """What a version of the root's lineage requires closed decides whether it takes the root's place (antigravity on
+    #867, 2026-12-24): left out, the root it replaced reads as standing. Every set of the store's lines is taken out."""
+    wrong, relied, tried = [], [], 0
+    for how in ("closes unguarded", "closes later, accepted", "stays open"):
+        r, _, _, _, T, Pf = witness_repo()
+        lines = lambda: (r.dot / "records.jsonl").read_text().splitlines()
+        met = {"state": "met", "key": "Q", "text": "q", "established": ["e"]}
+        guard = lambda *needs: {"roles": ["roadmap/acceptor"], "quorum": 1, "match": {"verdict": "accept"}, "requires": sorted(needs)}
+        before = set(lines())
+        root = r.entity("alice", "goal@1", met, guard=guard())
+        r.attest("bob", root)
+        if how == "closes unguarded":
+            r.put("alice", "schema", dict(THING, states={"done": None}))
+            need = r.put("alice", "entity", {"state": "done", "text": "x"}, "thing@1")
+        else:
+            need = r.entity("alice", "goal@1", dict(met, key="N", state="open", established=[]))
+            if how != "stays open":
+                r.attest("bob", r.entity("alice", "goal@1", dict(met, key="N"), lineage=need, guard=guard()))
+        later = r.entity("alice", "goal@1", dict(met, text="q, again"), lineage=root, guard=guard(need), refs=[need])
+        r.attest("bob", later)
+        r.commit(how)
+        rp = RP.Repo(r.root)
+        w = SN.prove(rp, SN.witness(rp, "carol", KEYS["carol"]), [root])
+        mine, rest = [x for x in lines() if x not in before and '"snapshot@1"' not in x], [x for x in lines() if x in before]
+        ids = {x: R.rid(json.loads(x)["record"]) for x in mine}
+
+        def rely(out, unsaid):
+            said = dict(w["said"], proofs={k: v for k, v in w["said"]["proofs"].items() if k not in unsaid})
+            pkg = {"warrant": "package/3", "roots": [root], "lines": rest + [x for x in mine if x not in out], "blobs": {}}
+            return V.verify(json.dumps(pkg).encode(), T, Pf, witness=dict(w, said=said))["rely"]
+        relied.append(rely((), ()))
+        for n in range(1, len(mine) + 1):
+            for out in itertools.combinations(mine, n):
+                for unsaid in ((), {ids[x] for x in out}):          # and the witness/1 without its proofs of what is gone
+                    tried += 1
+                    if not relied[-1] and rely(out, unsaid):
+                        wrong.append((how, [x[:120] for x in out], bool(unsaid)))
+    check("WT17 a lineage that a later version of the root requires closed, left out of the package, is missing, also when the "
+          "witness/1 no longer speaks of it: over every set of lines of a store, the replaced root is relied on only where "
+          "the whole store relies on it", not wrong and relied == [False, False, True] and tried > 300, (len(wrong), wrong[:3], relied, tried))
+    p = M.prove_said(r.store.snapshot(), root)
+    def checked(proof):
+        try:
+            return M.check(proof)
+        except Exception as e:
+            return type(e).__name__
+    odd = [checked(dict(p, **{"in": dict(p["in"], said=s, data=M.index_leaf(root, s).hex())})) for s in ([[]], [["attest"]], [["attest", root, "signed"]])]
+    one = [M.root([M.index_leaf(root, s)]) for s in ([[]], [["attest"]])]
+    read = [checked({"tree": "index", "root": h, "size": 1, "key": root, "before": None, "after": None,
+                     "in": {"i": 0, "data": M.index_leaf(root, s).hex(), "path": [], "said": s}}) for h, s in zip(one, ([[]], [["attest"]]))]
+    whole = json.loads(json.dumps(w))
+    here = lambda x, at=(): [at, *(y for k, v in (x.items() if isinstance(x, dict) else enumerate(x) if isinstance(x, list) else ())
+                                   for y in here(v, (*at, k)))]
+    package, broke = package_of(r, [root]), []
+    for at in here(whole)[1:]:
+        for v in (None, True, -1, 2 ** 70, 1.5, "x", [], [[]], {}, "\ud800"):
+            doc = json.loads(json.dumps(whole))
+            spot = doc
+            for k in at[:-1]:
+                spot = spot[k]
+            spot[at[-1]] = v
+            try:
+                V.verify(package, T, Pf, witness=doc)
+            except Exception as e:
+                broke.append((at, v, type(e).__name__))
+    check("WT19 a witness/1 with any one value in it replaced by another kind of value is an answer, never an error of the "
+          "verifier", not broke, (len(broke), broke[:4]))
+    check("WT18 an index leaf whose entry is no [kind, id] is no proof, and no error of the verifier, also under a root that "
+          "holds it", all(x == (False, None) for x in odd + read), (odd, read))
+
+
 def package_of(r, roots, drop=()):
     lines = [x for x in (r.dot / "records.jsonl").read_text().splitlines() if R.rid(json.loads(x)["record"]) not in drop]
     return json.dumps({"warrant": "package/3", "roots": roots, "lines": lines, "blobs": {}}).encode()
@@ -2265,6 +2337,7 @@ def main():
         witness_frame_cases()
         witness_later_cases()
         witness_schema_cases()
+        witness_requires_cases()
         witness_walk_cases()
         anchor_cases()
         public_anchor_cases()

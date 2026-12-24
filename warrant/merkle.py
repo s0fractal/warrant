@@ -237,7 +237,7 @@ def check(proof, root_hex=None, size=None):
                 return True, True
             said = proof["in"].get("said")
             if not (isinstance(said, list) and hashlib.sha256(C.canon(said)).digest() == data[32:]
-                    and all(isinstance(x, list) and x[2:] in ([], [UNSIGNED]) and x[0] in (*SAID, VERSION, SCHEMA) and S.hex64(x[1]) for x in said)):
+                    and all(isinstance(x, list) and len(x) > 1 and x[2:] in ([], [UNSIGNED]) and x[0] in (*SAID, VERSION, SCHEMA) and S.hex64(x[1]) for x in said)):
                 return False, None
             return True, said
         b, a = proof["before"], proof["after"]
