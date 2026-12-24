@@ -6,27 +6,6 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
-- **A second acceptor when the first is out of budget** (the review waker, not the package). While a reviewer is at its usage limit the
-  waker asks the next one of its roster: for a pull request's head, and for a roadmap version when the base's profile makes it a
-  `roadmap/acceptor`. The first is asked first again once its limit is over, and the verdict's pull request says in whose place it was
-  given. `antigravity` (`agy -p`) is a third agent a reviewer may run. It is given no key: it ends its report with its verdict as
-  JSON and the waker signs that, the one thing it signs; its quota is read before it is woken. Ten versions waited for Codex alone on 2026-12-24, though
-  antigravity had held the role since #851: nothing ever asked it.
-- **A merge policy without a veto.** In `.warrant/merge.json` `veto_role` and `hold_label` are optional now. Where a tier names no veto
-  role, nobody's word stops a merge by whose it is: a reviewer's challenge does, or anyone's that a replayer reproduced, before the merge
-  and while its brake is open after it (a finding marked P2 or P3 is left to a next change). `brake: "after"` puts the brake after the merge
-  whoever is there, in place of `presence`; a change to the rules that one model family stands behind still waits its solo window first. A policy written for
-  3.0.0a15 reads as it did. This repository's own policy names no veto role: its owner is a witness who proposes hypotheses.
-- **The gate no longer calls the owner for a change main already holds.** A branch that took main in more than once can have two merge
-  bases with it, and an owner path changed on main alone was read as the pull request's (`OWNER_PATHS`, seen on myc#60).
-- **Several reads of one snapshot, and an act seen before it is filed.** `warrant-agent batch` (MCP `warrant_batch`) answers up to 16
-  read-only queries from one reading of the store. `prepare` with `preview: true` also returns which lineages would change
-  state or reliance, and writes nothing. `graph op=voices` says which actors accepted the same versions that someone then
-  challenged; actors that were only right together are counted as not measured, not as one voice (WAR-17, by antigravity).
-- `warrant serve` no longer fails when a file of the store goes while it is read: a writer's unfinished file is not looked at, and one
-  deleted meanwhile is read as gone. Since #848 either raised `FileNotFoundError` (found by antigravity).
-- `warrant drift` reads a store where an acceptance names a list as its commit; it stopped with an exception when a file under it had changed.
-
 ## 3.0.0a15 — in force, not only accepted
 
 Read first. Upgrade if an agent acts on `rely` or on `warrant envelope --action`: 3.0.0a14 answers `RELY` for a contract its publisher retired
@@ -44,7 +23,8 @@ agree in everything.
   processes putting blobs, 73 of 1479 readings were refused or named a file already gone, and a writer killed half way left the store
   refused for good. It is now written beside `records.jsonl` and synced before it is renamed, as the records are; none of 1500
   readings fail. A proof upgraded in place (`warrant_agent.public_anchor upgrade --ots`) no longer goes through `FILE.new`, which may be
-  someone's file.
+  someone's file. `warrant serve` holds to it too: it looks at no unfinished file, and one deleted while it reads is
+  read as gone (found by antigravity in this version before its release, #855).
 - **The vectors see what readers of the rules took wrongly.** Another implementation could take a guard with fewer roles for a weaker one, a new role for
   none, a challenge reproduced by anyone or on another version for a counted one, or another actor's record for a link of a chain, and still
   agree with all 306 vectors in `impl-js/vectors`. It could also ask an actor to hold every role of a guard, let any author change a schema, or refuse
@@ -88,6 +68,24 @@ agree in everything.
   When it refuses, the commit is now read from the list of refs a `git fetch` starts from. The browser's reader cannot do this.
 - **Who may still accept a debt is read as the guard reads it.** An acceptor who had noted a closing, or challenged it and was
   answered, was left out of the 14-day mark, though their acceptance would count.
+- **A second acceptor when the first is out of budget** (the review waker, not the package). While a reviewer is at its usage limit the
+  waker asks the next one of its roster: for a pull request's head, and for a roadmap version when the base's profile makes it a
+  `roadmap/acceptor`. The first is asked first again once its limit is over, and the verdict's pull request says in whose place it was
+  given. `antigravity` (`agy -p`) is a third agent a reviewer may run. It is given no key: it ends its report with its verdict as
+  JSON and the waker signs that, the one thing it signs; its quota is read before it is woken. Ten versions waited for Codex alone on 2026-12-24, though
+  antigravity had held the role since #851: nothing ever asked it.
+- **A merge policy without a veto.** In `.warrant/merge.json` `veto_role` and `hold_label` are optional now. Where a tier names no veto
+  role, nobody's word stops a merge by whose it is: a reviewer's challenge does, or anyone's that a replayer reproduced, before the merge
+  and while its brake is open after it (a finding marked P2 or P3 is left to a next change). `brake: "after"` puts the brake after the merge
+  whoever is there, in place of `presence`; a change to the rules that one model family stands behind still waits its solo window first. A policy written for
+  3.0.0a14 reads as it did. This repository's own policy names no veto role: its owner is a witness who proposes hypotheses.
+- **The gate no longer calls the owner for a change main already holds.** A branch that took main in more than once can have two merge
+  bases with it, and an owner path changed on main alone was read as the pull request's (`OWNER_PATHS`, seen on myc#60).
+- **Several reads of one snapshot, and an act seen before it is filed.** `warrant-agent batch` (MCP `warrant_batch`) answers up to 16
+  read-only queries from one reading of the store. `prepare` with `preview: true` also returns which lineages would change
+  state or reliance, and writes nothing. `graph op=voices` says which actors accepted the same versions that someone then
+  challenged; actors that were only right together are counted as not measured, not as one voice (WAR-17, by antigravity).
+- `warrant drift` reads a store where an acceptance names a list as its commit; it stopped with an exception when a file under it had changed.
 
 ## 3.0.0a14 — witnesses in any language, and one reading for one write
 
