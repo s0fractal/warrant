@@ -118,7 +118,7 @@ const sorted = (xs) => [...xs].sort(cmp);
 const uniqSorted = (xs) => sorted(new Set(xs));
 
 // Python's == over JSON values: True == 1 and False == 0, dicts by members, lists by items.
-function pyEq(a, b) {
+export function pyEq(a, b) {
   if (a === undefined) a = null;
   if (b === undefined) b = null;
   const num = (v) => (v === true ? 1 : v === false ? 0 : v);
@@ -1100,7 +1100,7 @@ export function notChecked(rep, lines) {
   const counted = (r) => {                               // drift.counted: the version's guard counts this attest
     const t = r.body.target, v = has(rep.versions, t) ? rep.versions[t] : undefined, x = rec(t), g = x?.guard;
     if (!v || !isObj(g) || r.actor === x.actor || !(v.accepted_by || []).includes(r.actor)) return false;
-    return Object.entries(g.match || {}).every(([k, m]) => has(r.body, k) && canonStr(r.body[k]) === canonStr(m));
+    return Object.entries(g.match || {}).every(([k, m]) => has(r.body, k) && pyEq(r.body[k], m));
   };
   const done = new Map();                                // drift.pinned: {version a pinned acceptance targets: {actors}}
   for (const [i] of [...lines].sort((a, b) => utf16(a[0], b[0]))) {

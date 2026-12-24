@@ -48,7 +48,7 @@
 // watched ones and moved (toward: the cone, for attention, never for the outcome).
 //
 // Where the bytes of a cited id are (resolved(), `--resolve`): here, in a store read beside, missing, or not fetched.
-import { assessPrepared, canon, canonStr, cmp, codeIdentity, hex64, isActor, loadsLenient, prepare, Refused, utf16, verifySig } from "./warrant.mjs";
+import { assessPrepared, canon, canonStr, cmp, codeIdentity, hex64, isActor, loadsLenient, prepare, pyEq, Refused, utf16, verifySig } from "./warrant.mjs";
 
 
 export const MIGRATION = "migration@1";
@@ -462,8 +462,8 @@ const isMap = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 function counted(r, rec) {
   const t = rec.body.target, v = r.rep.versions?.[t], x = r.recs.get(t), g = x?.guard;
   if (!v || !g || rec.actor === x.actor || !(v.accepted_by || []).includes(rec.actor)) return false;
-  // a member the attest does not have equals nothing, null included (engine.py _attested)
-  return Object.entries(g.match || {}).every(([k, m]) => Object.hasOwn(rec.body, k) && canonStr(rec.body[k]) === canonStr(m));
+  // a member the attest does not have equals nothing, null included, and 1 equals true (engine.py _attested)
+  return Object.entries(g.match || {}).every(([k, m]) => Object.hasOwn(rec.body, k) && pyEq(rec.body[k], m));
 }
 
 function resolveFiles(files, blobs) {
@@ -1925,9 +1925,9 @@ function failingGrounds(r, i) {
 function provenanceTier(r, lin, id) {
   const eff = lin?.effective;
   if (!eff || (r.rep.versions[id] && eff !== id)) return "unaccepted";
-  const { roles } = r.rules.profile, guard = r.recs.get(eff)?.guard ?? null, by = new Set(r.rep.versions[eff]?.accepted_by ?? []);
+  const { roles } = r.rules.profile, guard = r.recs.get(eff)?.guard ?? null;
   const accepts = (graphIndex(r).into.get(eff) ?? []).filter(([rel]) => rel === "attest").map(([, a]) => r.recs.get(a))
-    .filter((x) => x?.body?.target === eff && x.body.verdict === "accept" && by.has(x.actor));
+    .filter((x) => isPlain(x?.body) && x.body.target === eff && x.body.verdict === "accept" && counted(r, x));
   const holds = (role, a) => (roles[role] ?? []).includes(a), asked = guard?.roles ?? [];
   const replays = (a) => REPLAYERS.includes(a) || a.startsWith("checker sha256:") || holds("replayer", a)
     || (holds("claim/verifier", a) && (!asked.length || asked.some((x) => REPLAY_ROLES.includes(x))));
@@ -1948,11 +1948,12 @@ function groundingCard(r, id, eff) {
            families: [...new Set(by.map((a) => (Object.hasOwn(of, a) ? of[a] : a)))].sort(cmp), distinct_families: known.size || Number(by.length > 0) };
 }
 
-// envelope.py _horizon_summary: what bounds the attests on the version: an `until` that passed, a counted challenge the
+// envelope.py _horizon_summary: what bounds the acceptances the version's guard counts: an `until` that passed, a counted challenge the
 // attest's `seen` does not list.
 function horizonCard(r, id, eff, now) {
   const { into } = graphIndex(r), out = { earliest_until: null, expired_count: 0, active_count: 0 };
-  const atts = new Set([id, eff].filter(Boolean).flatMap((x) => into.get(x) ?? []).filter(([rel]) => rel === "attest").map((e) => e[1]));
+  const counts = (v, x) => isPlain(x?.body) && x.body.target === v && counted(r, x);
+  const atts = new Set([id, eff].filter(Boolean).flatMap((v) => (into.get(v) ?? []).filter(([rel, a]) => rel === "attest" && counts(v, r.recs.get(a))).map((e) => e[1])));
   for (const a of atts) {
     const body = r.recs.get(a)?.body ?? {}, listed = isPlain(body.seen) ? body.seen.challenges : null;
     const saw = Array.isArray(listed) && listed.every((c) => typeof c === "string") && typeof body.seen.root === "string";

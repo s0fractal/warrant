@@ -40,7 +40,7 @@ DIGESTS = {
     "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
     "warrant/store.py": "b6e59ee7e1b1c2cdecdfc2efd98ad0b38b352c783f16c7558a62e4a499bbb706",
     "warrant/engine.py": "47a674e51382efa377540081866483069a07f30a8b41b8f27ffc34da155ed5c6",
-    "warrant/verify.py": "2dc37953c948026b59f780adefffb834d79176b3018e887c7f084f71f1fde428",
+    "warrant/verify.py": "f370907d01589a17b7e297fc732c674d7dde8478fc58fa609006329213a774c8",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -2941,6 +2941,7 @@ PUBLIC_ANCHOR, ANCHOR, ANCHOR_BUNDLE = "public-anchor@1", "anchor@1", "anchor/1"
 # warrant.claims' own words (it reads the repository, so this verifier does not import it; tests/verify_test VP3 holds
 # them equal): the claims checker's actor, the claim schema and the closure its files are compared under
 CHECKER, CLAIM = "claims-checker", "claim@1"
+NOWHERE = object()                     # what a member a body does not have equals: nothing, null included
 ANSWER = "verify/3"
 MAX_BYTES = 64 << 20
 MEMBERS = {"warrant", "roots", "lines", "blobs"}
@@ -3429,7 +3430,7 @@ def _accepted(view, v, by):
     rows = []
     for a in view.attests.get(v, []) if g is not None else []:
         x = view.recs[a]
-        if x["actor"] in by and all(x["body"].get(k) == w for k, w in g["match"].items()):
+        if x["actor"] in by and all(x["body"].get(k, NOWHERE) == w for k, w in g["match"].items()):
             rows.append({"attest": a, "actor": x["actor"], "roles": [role for role in g["roles"] if view.holds(x["actor"], role)]})
     return sorted(rows, key=lambda d: (d["actor"], d["attest"]))
 
@@ -3456,11 +3457,13 @@ def _pins(view, v, accepted, checkout):
     # the claims checker's signed acceptances pin whether or not the version's guard counts them (warrant.drift.pinned):
     # one outside the guard was dropped here before (Codex a41c55aa)
     counted = {a["attest"] for a in accepted}
+    # only a signed `accept` pins: an imported word, or one a guard counts under another verdict, fills its place in the
+    # quorum and names no files to compare, as every other reader has it (antigravity on 5ca0063bcafa)
+    pins = lambda a: view.basis.get(a) == "SIGNED" and view.recs[a]["body"].get("verdict") == "accept"  # noqa: E731
     extra = [{"attest": a, "actor": CHECKER} for a in sorted(view.attests.get(v, []))
-             if a not in counted and view.recs[a]["actor"] == CHECKER and view.basis.get(a) == "SIGNED"
-             and view.recs[a]["body"].get("verdict") == "accept"]
+             if a not in counted and view.recs[a]["actor"] == CHECKER]
     blobs = getattr(view.snap, "blobs", None)
-    for a in accepted + extra:
+    for a in (x for x in accepted + extra if pins(x["attest"])):
         b = view.recs[a["attest"]]["body"]
         files = P.resolve_files(b.get("files"), blobs)
         checker = a["actor"] == CHECKER
@@ -3484,13 +3487,14 @@ def _pins(view, v, accepted, checkout):
         rows.append({"attest": a["attest"], "actor": a["actor"], "commit": commit, "verdict": word, "files": listed})
     if not rows:
         return {"verdict": "NONE", "acceptances": []}
-    # only an actor the guard counts fills a place in its quorum: not the claims checker, named among `extra`
-    g = view.recs[v]["guard"]
-    holds = lambda fresh: len(P.still({a["actor"] for a in accepted}, pinning, fresh)) >= (g["quorum"] if g else 0)  # noqa: E731
+    # only an actor the guard counts fills a place in its quorum: not the claims checker where the guard does not count it.
+    # Where it does, one more pin of its own takes nothing from a quorum met without it (warrant.drift.unpinned)
+    g, by = view.recs[v]["guard"], {a["actor"] for a in accepted}
+    holds, outside = lambda fresh: len(P.still(by, pinning, fresh)) >= (g["quorum"] if g else 0), pinning - by  # noqa: E731
     if not read:
-        alone = checkout is None and bool(g) and not extra and holds(())
+        alone = checkout is None and bool(g) and not outside and holds(())
         return {"verdict": "NONE" if alone else "NOT_CHECKED", "acceptances": rows}
-    if extra and not fresh:           # drift.gate: a covered lineage is stale unless some pinned acceptance is unchanged
+    if outside and not fresh:         # drift.gate: a covered lineage is stale unless some pinned acceptance is unchanged
         return {"verdict": "STALE", "acceptances": rows}
     return {"verdict": "FRESH" if holds(fresh) else "STALE", "acceptances": rows}
 

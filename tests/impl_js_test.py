@@ -1497,12 +1497,31 @@ def random_acceptances(seed, n):
     from warrant import claims as CL
     from world import git as wgit
     rnd = random.Random(seed)
-    pick, more = rnd.choice, random.Random(f"{seed} later")
+    pick, more, odder = rnd.choice, random.Random(f"{seed} later"), random.Random(f"{seed} odder")
     r = TT.checker_repo()
     people = ["bob", "carol", "dave"]
-    r.profile["roles"]["roadmap/acceptor"] = people
+    r.profile["roles"]["roadmap/acceptor"] = pick([people, sorted([*people, CL.CHECKER])])
     r.profile["roles"]["claim/verifier"] = pick([["carol"], ["carol", CL.CHECKER], [CL.CHECKER], ["bob", "carol"]])
+    r.profile["roles"]["migrator"] = ["alice"]
     r.write_config()
+    carried = []
+
+    def say(who, b, v, unsigned=False):
+        """`who`'s attest on v, signed, or `unsigned` and vouched for by one migration at the end (basis MIGRATED)."""
+        if unsigned:
+            r.t += 1
+            i, line = R.line(R.record("attest", who, r.t, b, refs=[v]), None)
+            r.store.add_lines([line])
+            carried.append(i)
+        elif who == CL.CHECKER:
+            TT.put_as(r, who, b, [v])
+        else:
+            r.put(who, "attest", b, refs=[v])
+
+    def goal(key, match):
+        """A goal met, or, where the guard names no `accept`, said again: goal@1 refuses that guard for `met`."""
+        return ({"state": "met", "key": key, "text": "q", "established": ["e"]} if match.get("verdict") == "accept" else
+                {"state": "open", "key": key, "text": "q, said again"})
     (r.root / "d").mkdir()
     names = [f"d/f{i}.txt" for i in range(8)]
     for p in names:
@@ -1513,31 +1532,61 @@ def random_acceptances(seed, n):
            {"d//f0.txt": oid[names[0]]}, {"d/none.txt": "a" * 40}, {names[1]: oid[names[1]].upper()}]
 
     def files():
-        if rnd.random() < .15:
-            return pick(odd)
+        if rnd.random() < .25:
+            return pick(odd + [r.store.put_blob(x) for x in (b"null", b'["a"]', b"no JSON")])
         m = {p: oid[p] for p in rnd.sample(names, pick([1, 1, 2, 3]))}
         return r.store.put_blob(C.canon(m)) if rnd.random() < .2 else m
+    # first the cases chance seldom makes: what one acceptance names, under each closure, alone and beside one that names
+    # nothing; then an actor who speaks twice where the guard counts one of the two
+    old, same, ok = {names[0]: oid[names[0]]}, {names[3]: oid[names[3]]}, {"ok": True}
+    kinds = [old, same, {names[1]: oid[names[1]]}, 7, [], "nope", r.store.put_blob(b"null"), r.store.put_blob(C.canon(old))]
+    said = [({}, q, [("bob", {"files": f, "commit": x, "closure": c}), *([("carol", {})] if q == 2 else [])])
+            for f in kinds for c in (CL.CLOSURE, CL.ALONE, "old") for q in (1, 2)]
+    said += [({}, 1, [("bob", {}), (CL.CHECKER, {"files": f, "commit": x, "closure": c})]) for f in kinds for c in (CL.CLOSURE, CL.ALONE, "old")]
+    said += [(m, 1, [("bob", dict(m)), ("bob", {"files": old, "commit": x, "closure": CL.CLOSURE})]) for m in ({"ok": None}, {"ok": 1}, ok)]
+    said += [(ok, 1, [("bob", ok), (CL.CHECKER, {**ok, "files": same, "commit": x, "closure": CL.CLOSURE}),
+                      (CL.CHECKER, {"files": f, "commit": x, "closure": CL.CLOSURE})]) for f in (old, same)]
+    said = [(dict({"verdict": "accept"}, **m), q, words, ()) for m, q, words in said]
+    # a word the guard counts that is no signed `accept`: under another verdict or none, or carried over by a migration
+    pin = {"files": old, "commit": x, "closure": CL.CLOSURE}
+    for who in ("bob", CL.CHECKER):
+        said += [(ok, 1, [(who, {"verdict": w, **ok, **f})], ()) for w in ("reject", None) for f in (pin, {})]
+        said += [({"verdict": "accept"}, 1, [(who, pin)], (0,)), ({"verdict": "accept"}, 1, [(who, pin), ("carol", pin)], (1,))]
     made = {}
+    for i, (m, q, words, over) in enumerate(said):
+        L = r.entity("alice", "goal@1", {"state": "open", "key": f"C{i}", "text": "q"})
+        v = r.entity("alice", "goal@1", goal(f"C{i}", m), lineage=L,
+                     guard={"roles": ["roadmap/acceptor"], "quorum": q, "requires": [], "match": m})
+        for k, (who, b) in enumerate(words):
+            b = {"target": v, "verdict": "accept", **b}
+            say(who, {key: y for key, y in b.items() if (key, y) != ("verdict", None)}, v, k in over)
+        made[L] = words
     for i in range(n):
         if rnd.random() < .6:
             L = r.entity("alice", "goal@1", {"state": "open", "key": f"K{i}", "text": "q"})
             guard = {"roles": ["roadmap/acceptor"], "quorum": pick([1, 1, 2, 3]), "requires": [],
-                     "match": pick([{"verdict": "accept"}, {"verdict": "accept"}, {"verdict": "accept", "ok": True}])}
-            v = r.entity("alice", "goal@1", {"state": "met", "key": f"K{i}", "text": "q", "established": ["e"]}, lineage=L, guard=guard)
+                     "match": pick([{"verdict": "accept"}] * 3 + [{"verdict": "accept", "ok": True}, {"verdict": "accept", "ok": 1},
+                                    {"verdict": "accept", "ok": None}])}
+            if odder.random() < .2:
+                guard["match"] = {"ok": True}
+            v = r.entity("alice", "goal@1", goal(f"K{i}", guard["match"]), lineage=L, guard=guard)
         else:
             L = v = TT.claim(r, id=f"V3-{i}-1")
         made[L] = []
+        few = rnd.sample(people + [CL.CHECKER, "eve"], pick([1, 2, 2, 3, 5]))      # so that one actor often speaks twice
+        said_ok = v != L and "ok" in guard["match"]
         for _ in range(pick([0, 1, 1, 2, 2, 3, 4, 5])):
-            who = pick(people + [CL.CHECKER, "eve"])
+            who = pick(few)
             b = {"target": v, "verdict": pick(["accept"] * 9 + ["reject"])}
             if rnd.random() < .7:
                 b.update(files=files(), commit=pick([x] * 6 + ["ab" * 20, "HEAD"]))
-            if rnd.random() < .3:
-                b["ok"] = True
+            if rnd.random() < (.7 if said_ok else .2):
+                b["ok"] = pick([True, True, 1, None])
             if rnd.random() < (.8 if who == CL.CHECKER else .2):
                 b["closure"] = pick([CL.CLOSURE] * 3 + [CL.ALONE] * 2 + ["old"])
-            TT.put_as(r, who, b, [v]) if who == CL.CHECKER else r.put(who, "attest", b, refs=[v])
-            made[L].append((who, b))
+            over = odder.random() < .15
+            say(who, b, v, over)
+            made[L].append((who, b, *(["migrated"] if over else [])))
         claimed, was = v == L, next(e["record"]["body"] for i, (e, *_) in r.store.snapshot().lines.items() if i == v)
         for _ in range(more.choice([0, 0, 0, 1, 1, 2])):           # versions after it: a claim's retirement, a goal said anew; two fork it
             body = dict(was, **({"state": "retired", "reason": f"no longer said {more.random()}"} if claimed
@@ -1550,8 +1599,10 @@ def random_acceptances(seed, n):
                 if more.random() < .5:
                     p = more.choice(names)
                     b.update(files={p: oid[p]}, commit=x, closure=CL.CLOSURE)
-                TT.put_as(r, who, b, [w]) if who == CL.CHECKER else r.put(who, "attest", b, refs=[w])
+                say(who, b, w)
                 made[L].append((who, b))
+    h = r.store.put_blob(C.canon({"map": sorted([i, ["11" * 32], []] for i in carried)}))
+    r.put("alice", "attest", {"target": h, "verdict": "migrated"}, R.MIGRATION, refs=[h])
     for p in names[::2]:
         (r.root / p).write_text("new\n")
     if rnd.random() < .5:
@@ -1562,11 +1613,13 @@ def random_acceptances(seed, n):
 
 def second(r, raw, eff):
     """{command: {lineage: reliance}} of the second implementation's `assess` on a store and `verify` on its package."""
-    pkg = r.home / "agree.json"
-    pkg.write_bytes(raw)
+    pkg, whole = r.home / "agree.json", json.loads(raw)
     run = lambda *a: json.loads(subprocess.run([NODE, str(JS), *map(str, a), "--config", str(r.dot / "v3.json")],  # noqa: E731
                                                capture_output=True, check=False, timeout=600).stdout)
-    roots = run("verify", pkg)["roots"]
+    roots = {}
+    for k in range(0, len(whole["roots"]), 40):                    # an answer holds 64 KB, so not every root at once
+        pkg.write_text(json.dumps({**whole, "roots": whole["roots"][k:k + 40]}))
+        roots.update(run("verify", pkg)["roots"])
     return {"warrant.mjs assess": {L: x["reliance"] for L, x in run("assess", "--store", r.dot)["lineages"].items()},
             "warrant.mjs verify": {L: roots[v]["lineage"]["reliance"] for L, v in eff.items() if v in roots}}
 
@@ -1605,7 +1658,7 @@ def readers_agree_cases():
                 if len(set(said.values())) > 1:
                     other.append((seed, said, made[L]))
     check("J41 the gate beside a checkout, rely's rule at an address, the browser's reader, warrant_verify and warrant.mjs give one reliance for every "
-          "lineage of six random stores of 40, with the files compared and without", not other and {"ELIGIBLE", "STALE",
+          "lineage of six stores, each of chosen cases and 40 random ones, with the files compared and without", not other and {"ELIGIBLE", "STALE",
           "PINS_NOT_CHECKED"} <= seen, (len(other), other[:2], sorted(map(str, seen))))
 
 
@@ -2924,6 +2977,15 @@ def browser_envelope_cases():
     f.attest("carol", chal, verdict="reproduces", on=ids["challenged"])
     ids["expired"] = work("expired", "bob", until=5)
     ids["in force"] = work("in force", "bob", until=4_000_000_000)
+    for who, verdict in (("eve", "accept"), ("carol", "accept"), ("bob", "reject")):       # no word the guard counts: they bound nothing
+        f.attest(who, ids["in force"], verdict=verdict, until=5)
+    for name, state, match, said in (("another word", "open", {"ok": True}, {"ok": True, "until": 5}),
+                                     ("more than the word", "met", {"verdict": "accept", "ok": True}, {"verdict": "accept", "ok": True, "until": 4_000_000_000}),
+                                     ("a refusal asked for", "open", {"verdict": "reject"}, {"verdict": "reject"})):
+        x = ids[name] = f.put("alice", "entity", {"state": state, "key": "G3", "text": name}, "goal@1",
+                              guard={"roles": ["roadmap/acceptor"], "quorum": 1, "match": match, "requires": []})
+        f.put("bob", "attest", dict(said, target=x), refs=[x])
+        f.attest("bob", x, until=6)                                                        # the word alone, which neither guard counts
     ids["saw all"] = work("saw all", "bob", seen={"root": "0" * 64, "challenges": []})
     ids["saw less"] = work("saw less", "bob", seen={"root": "0" * 64, "challenges": []})
     f.put("bob", "challenge", {"target": ids["saw less"], "statement": "later"}, refs=[ids["saw less"]])
@@ -2936,12 +2998,15 @@ def browser_envelope_cases():
     ids["two of one family"] = work("two of one family", "bob", "dave")
     ids["pinned"] = work("pinned", "bob", files={"lib.py": blob("lib.py")}, **pins)
     ids["pin changed"] = work("pin changed", "bob", files={"lib.py": blob("lib.py"), "gone.py": blob("gone.py")}, **pins)
-    for n, (one, two) in enumerate((("lib.py", "gone.py"), ("gone.py", "lib.py")) * 2):      # the fresh one read first, and second
+    # the fresh one read first, and second: acceptances are read in the order of their ids, so pairs are made until both came
+    orders, n = set(), -1
+    while n < 3 or len(orders) < 2:
+        one, two = (("lib.py", "gone.py"), ("gone.py", "lib.py"))[(n := n + 1) % 2]
         half = ids[f"half a quorum {n}"] = f.entity(
             "alice", "obligation@1", {"state": "done", "statement": f"two asked, one stale {n}", "serves": []},
             guard={"roles": ["roadmap/acceptor"], "quorum": 2, "match": {"verdict": "accept"}, "requires": []})
-        for who, p in (("bob", one), ("dave", two)):
-            f.attest(who, half, files={p: blob(p)}, **pins)
+        said = {p: f.attest(who, half, files={p: blob(p)}, **pins) for who, p in (("bob", one), ("dave", two))}
+        orders.add(said["lib.py"] < said["gone.py"])
     root = f.entity("alice", "obligation@1", {"state": "open", "statement": "a ring", "serves": []})
     ring = f.entity("alice", "obligation@1", {"state": "open", "statement": "half", "serves": []}, refs=[root])
     ids["a cycle"] = f.entity("alice", "obligation@1", {"state": "open", "statement": "the ring closed", "serves": []}, lineage=root, refs=[ring])

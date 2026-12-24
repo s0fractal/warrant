@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **An action is no longer held by a stranger's date.** `rely --action` and the envelope's gate answered `HORIZON_EXPIRED` when any attest on the
+  version had an `until` in the past: one word of a trusted actor that holds no role, a rejection even, held an action on anyone's work.
+  Only the acceptances the version's guard counts bound it now, in the browser's reader too. In 3.0.0a15 and earlier. Found by filing, into
+  stores made at random, whatever a key alone allows, and reading everything before and after (`tests/strangers.py`, SX1 and SX2); about
+  10 000 stores moved nothing in the engine, the freshness gate, `verify` and `warrant.mjs`.
 - **The constitutional notice says what the gate does under the brake `after`.** On #867 the gate's notice said three times
   that two families could merge it from 2026-12-27; the gate merged it on 2026-12-24, as the policy and AGENTS.md rule 1 say
   (two families: as soon as the checks are green, the brake after the merge). The notice now says that, and the length of
@@ -16,6 +21,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - `impl-js/warrant.mjs` read `PINS_NOT_CHECKED` where the others read `ELIGIBLE`: a guard met by acceptances that name no files, beside one
   that does; and it did not take an acceptance whose `files` no reader can read for a pinned one. The case that compares the readers on
   random stores (J41) now asks it too, and its stores hold later versions: retirements, goals said anew, forks.
+- **The browser's reader and `warrant.mjs` compared a guard's `match` with an acceptance as text, the engine as values.** For `1` and `true` they
+  differed: an acceptance the guard counts, whose files had changed, was not compared, and the lineage read `ELIGIBLE` where the gate says `STALE`.
+- Three smaller differences between the readers (all four found by antigravity on #869 or by J41 once its stores held them): `rely`'s rule at
+  an address read `PINS_NOT_CHECKED`, not `STALE`, where a pin's list of files is here and is no list; `verify` read `STALE` where the claims checker
+  held a role of the guard and had a second acceptance the guard does not count, though the quorum stood without it; and `verify` took an acceptance
+  with no `ok` for one whose `ok` is null.
 - Two readings that ended in an error are answers: a page as seen in a view whose `lens` is no string, and a `witness/1` whose own
   witness signed a `size` that is no object.
 
