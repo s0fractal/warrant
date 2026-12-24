@@ -1041,6 +1041,80 @@ def brake_cases():
     check("E73 a presence rule without a watched tier, with no days, a login that is not one or an unknown member refuses the "
           "base's configuration", all(x == {"BASE_CONFIG"} for x in refused), refused)
 
+def silence_cases():
+    """What no silence merges: a record or a blob taken from the store, and a finding no later head version answers."""
+    solo = dict(MERGE, solo={"window_hours": 4})
+    kept = {}
+
+    def finding(p, target, commit):
+        return p.r.put("bob", "challenge", {"target": target, "statement": "P1 broken", "severity": "P1", "what": "w", "where": [],
+                                            "commit": commit, "tree": "t"}, "finding@1", refs=[target])
+
+    def two(p):
+        p.r.profile["roles"]["pr/acceptor"] = ["alice", "bob"]
+        p.r.write_config()
+
+    def base(p):
+        two(p)
+        o = p.r.entity("alice", "obligation@1", {"state": "open", "statement": "kept", "serves": []})
+        kept["finding"], kept["blob"] = finding(p, o, "0" * 40), p.r.blob(b"what bob saw")
+
+    def erase(p):
+        p.r.store.file.write_bytes(b"".join(x for x in p.r.store.lines() if b"P1 broken" not in x))
+
+    def late(p, now=NOW):
+        h = p.r.commit("tail")
+        return p.assess(checks=green(h, completed=now - 5 * 3600), now=now, head=h)
+
+    def again(p, answers=()):
+        (p.r.root / "code.py").write_text("x = 3\n")
+        x = p.r.commit("new code")
+        p.r.entity("alice", "pr-head@1", dict({"state": "head", "commit": x, "tree": git(p.r.root, "rev-parse", f"{x}^{{tree}}")},
+                                              **({"answers": sorted(answers)} if answers else {})), lineage=p.head_v, refs=list(answers))
+
+    whole = late(PR(merge=solo, accept=False, before_base=base))
+    record = late(PR(merge=solo, accept=False, before_base=base, before_x=erase))
+    blob = late(PR(merge=solo, accept=False, before_base=base, before_x=lambda p: (p.r.dot / "blobs" / kept["blob"]).unlink()))
+    read = late(PR(merge=solo, before_base=base, before_x=erase))
+    check("SI1 a pull request that takes a record or a blob of the base out of the store is not merged by silence, however "
+          "long its window (one family could erase another's finding); a second family's acceptance merges it, and one that "
+          "takes nothing out is merged as before",
+          whole.facts.get("solo") and codes(record) == codes(blob) == {"NO_ACCEPT", "RECORDS_REMOVED"}
+          and record.facts["solo_ready"] is False and record.facts["solo_from"] is None and read.eligible and not read.facts.get("solo"),
+          (whole.reasons, record.reasons, blob.reasons, read.reasons))
+
+    def heads(answer, gone=False):
+        p = PR(merge=solo, accept=False, before_base=two)
+        f = finding(p, p.head_v, p.x)
+        p.r.commit("bob's finding")
+        if gone:
+            erase(p)
+        again(p, [f] if answer else ())
+        return p
+    said, left, gone = late(heads(True)), heads(False), late(heads(False, gone=True))
+    unsaid = late(left)
+    check("SI2 a finding on an earlier head version stops the silence until a later version names it in `answers` "
+          "(docs/V3.md \u00a75: it stands until a version after it is accepted); erased from the branch, it stops it too",
+          said.eligible and said.facts.get("solo") and codes(unsaid) == {"NO_ACCEPT", "FINDING_UNANSWERED"}
+          and codes(gone) == {"NO_ACCEPT", "RECORDS_REMOVED"}, (said.reasons, unsaid.reasons, gone.reasons))
+
+    # the base takes a record out by itself (accepted there): no loss of the pull request's, which merges that in or did the same
+    def moved(**how):
+        p = PR(merge=solo, accept=False, before_base=base, **how)
+        git(p.r.root, "checkout", "-q", "master")
+        erase(p)
+        p.base = p.r.commit("the base moved the finding elsewhere")
+        git(p.r.root, "checkout", "-q", "feature")
+        return p
+    p, same = moved(), late(moved(before_x=erase))
+    behind = late(p)
+    git(p.r.root, "merge", "-q", "--no-edit", "master")
+    after = late(p)
+    check("SI3 what the base itself took out is no loss of the pull request's, before it merges the base, after, and when it "
+          "took the same out", not any("RECORDS_REMOVED" in codes(x) for x in (behind, after, same)),
+          (behind.reasons, after.reasons, same.reasons))
+
+
 def solo_record_cases():
     """Codex challenge 338a305e15a4 on the #350 review (reproduced at 8278d4a3): a merge accepted by a second family was
     recorded as solo (F1), and a commenter whose login merely begins with github-actions could suppress the
@@ -2636,6 +2710,7 @@ if __name__ == "__main__":
         constitution_cases,
         brake_cases,
         solo_record_cases,
+        silence_cases,
         presence_cases,
         notice_owner_cases,
         codex_356_cases,

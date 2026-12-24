@@ -1263,6 +1263,15 @@ MUTANTS = [
     ("G343", "warrant/gate.py", "* 3600 if lone else 0", "* 3600 if b.gate.get(BRAKE_WHEN) == AFTER_MERGE else 0", GATE, ["E129"]),
     ("G345", "warrant/gate.py", 'a.facts["waited"] = max(a.facts.get("waited", 0), wait // 3600)', 'pass', GATE, ["E130"]),
     ("G346", "warrant/gate.py", 'a.facts["waited"] = max(a.facts.get("waited", 0), w["solo_window_hours"])', 'pass', GATE, ["E130"]),
+    ("G348", "warrant/gate.py", "    if lost:\n        out.append((\"RECORDS_REMOVED\"", "    if False:\n        out.append((\"RECORDS_REMOVED\"", GATE, ["SI1"]),
+    ("G349", "warrant/gate.py", "    if left:\n        out.append((\"FINDING_UNANSWERED\"", "    if False:\n        out.append((\"FINDING_UNANSWERED\"", GATE, ["SI2"]),
+    ("G350", "warrant/gate.py", "for i in _filed(root, m) if i in base}", "for i in _filed(root, m)}", GATE, ["SI3"]),
+    ("G351", "warrant/gate.py", "if actor not in own and i not in forked[m]}", "if False}", GATE, ["SI2"]),
+    ("G352", "warrant/gate.py", "if actor not in own and i not in forked[m]}", "if actor not in own}", GATE, ["SI3"]),
+    ("G353", "warrant/gate.py", "    if blobs:\n        out.update(dict.fromkeys(", "    if False:\n        out.update(dict.fromkeys(", GATE, ["SI1"]),
+    ("G354", "warrant/gate.py", """            a.facts["solo_ready"], a.facts["solo_from"] = False, None
+        else:""", """            pass
+        else:""", GATE, ["SI1"]),
     ("G347", "warrant/gate.py", "if base.gate.get(BRAKE_WHEN) == AFTER_MERGE else", "if False else", GATE, ["E131"]),
     ("G344", "warrant/gate.py", "None if done is None else int(done + wait)", "None if done is None else int(done)", GATE, ["E129"]),
     ("G331", "warrant/gate.py", '    return b.gate.get(BRAKE_WHEN) == AFTER_MERGE or (until', '    return (until', GATE, ["E122"]),

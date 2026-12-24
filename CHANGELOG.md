@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **Silence merges no loss.** The gate merges one family's change once its window has passed in silence. Until now such a change could also
+  delete another actor's record or evidence from the store, or pass over a reviewer's finding by filing a new head version that does not
+  mention it. Both now wait for a second family's acceptance (`RECORDS_REMOVED`, `FINDING_UNANSWERED`); naming the finding in `answers` is
+  enough to go on alone. Replayed over 125 merges of four repositories, it stops none of them.
+
 ## 3.0.0a16 — whose word an answer rests on
 
 Read first. Upgrade if an agent acts on `rely --action` or on `warrant envelope`: in 3.0.0a15 one record by someone who holds no role, or

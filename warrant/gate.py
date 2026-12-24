@@ -36,6 +36,9 @@ verdicts computed from the same facts:
     - it changes none of the base's merge.json owner_paths (OWNER_PATHS: the owner merges those), nor a path the
       interpreter could load one of the listed Python files' modules from instead, nor adds a module, a package, a
       link or a directory to a directory the interpreter searches for them, nor changes a .gitattributes (owner_paths);
+    - merged by silence (`solo`), it takes nothing out of the store and passes no finding over: no record or blob of the
+      base, nor a record another actor filed on its branch, is gone from the head (RECORDS_REMOVED), and every finding on
+      an earlier head version is named in a later one's `answers` (FINDING_UNANSWERED);
     - every required check merge.json names is green at the head: the latest GitHub Actions check run of that
       name whose workflow run is the named workflow file concluded success, and none of that name comes from
       another workflow (CHECK_MISSING, CHECK_PENDING, CHECK_RED, CHECK_AMBIGUOUS).
@@ -996,7 +999,60 @@ def _review(a, root, b, pr, head, rep, checks=None, now=None):
     # solo only when something a second family would give is missing: an accepted change is merged as accepted
     # (Codex F1 on #350: a merge accepted by codex was recorded as solo)
     if a.facts.get("solo_ready") and any(c in ("NO_ACCEPT", "WATCHED_FAMILIES") for c, _ in a.reasons):
-        _solo(a, rep, lin, x)
+        passed_over = _passed_over(root, b, rep, lin, head)
+        if passed_over:
+            a.reasons += passed_over
+            a.facts["solo_ready"], a.facts["solo_from"] = False, None
+        else:
+            _solo(a, rep, lin, x)
+
+
+def _passed_over(root, b, rep, lin, head):
+    """[(code, detail)] of what no silence merges, for the author's word is all there is for it: a record or a blob the
+    base holds and the head does not, a record another actor filed on this branch that is gone from it, and a finding
+    on an earlier head version that no later one names in `answers` (docs/V3.md §5: it stands until a version after it
+    is accepted). A second family's acceptance has read the change, these too, and merges it."""
+    out = []
+    try:
+        bases = git(root, "merge-base", "--all", b.commit, head).decode().split()
+        path = git(root, "rev-list", f"{b.commit}..{head}").decode().split()
+    except subprocess.CalledProcessError:
+        return [("RECORDS_REMOVED", "the head's history cannot be compared with the base's")]
+    now, base, forked = _filed(root, head), _filed(root, b.commit), {}
+    own = {rep["_recs"][v]["actor"] for v in lin["path"]}
+    lost = {i for m in bases for i in _filed(root, m) if i in base}
+    for c in path:
+        # each commit against the base it had then: what the base has taken out since is the base's own doing
+        try:
+            m = git(root, "merge-base", c, b.commit).decode().split()[0]
+            forked[m] = forked.get(m) or _filed(root, m, blobs=False)
+            lost |= {i for i, actor in _filed(root, c, blobs=False).items() if actor not in own and i not in forked[m]}
+        except (Refused, subprocess.CalledProcessError) as e:
+            return [("RECORDS_REMOVED", f"what this branch held cannot be read: {e}")]
+    lost -= set(now)
+    if lost:
+        out.append(("RECORDS_REMOVED", f"{len(lost)} record(s) or blob(s) of the base, or another actor's on this branch, are gone "
+                    "from the head: " + ", ".join(i[:12] for i in sorted(lost)[:8]) + "; a second family's acceptance merges that"))
+    answered = {f for v in lin["path"] for f in rep["_recs"][v]["body"].get("answers") or ()}
+    left = sorted({f for v in lin["path"][:-1] for f in rep["versions"][v]["challenged_by"]} - answered)
+    if left:
+        out.append(("FINDING_UNANSWERED", f"{len(left)} finding(s) on earlier head versions are named in no later one's `answers`: "
+                    + ", ".join(f[:12] for f in left[:8])))
+    return out
+
+
+def _filed(root, commit, blobs=True):
+    """{id: actor} of the records of .warrant/records.jsonl at `commit`, and {name: None} of its blobs."""
+    out = {}
+    for raw in lines_of(files_at(root, commit, [RECORDS]).get(RECORDS, b"")):
+        try:
+            record = C.loads(raw.rstrip(b"\n"))["record"]
+            out[C.doc_id(record)] = record["actor"]
+        except (ValueError, KeyError, TypeError):
+            out[C.digest(raw)] = None                       # no reader reads it, and it was there
+    if blobs:
+        out.update(dict.fromkeys(p[len(BLOBS):] for _, _, _, p in entries(root, commit, ".warrant") if p.startswith(BLOBS)))
+    return out
 
 
 def _solo(a, rep, lin, x):
