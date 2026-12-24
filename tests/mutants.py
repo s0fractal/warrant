@@ -1222,6 +1222,8 @@ MUTANTS = [
     ("G341", "warrant/gate.py", "and done is not None and now - done >= wait)", "and done is not None)", GATE, ["E129"]),
     ("G342", "warrant/gate.py", "* 3600 if lone else 0", """* 3600 if len(families) < w["families"] else 0""", GATE, ["E129"]),
     ("G343", "warrant/gate.py", "* 3600 if lone else 0", "* 3600 if b.gate.get(BRAKE_WHEN) == AFTER_MERGE else 0", GATE, ["E129"]),
+    ("G345", "warrant/gate.py", 'a.facts["waited"] = max(a.facts.get("waited", 0), wait // 3600)', 'pass', GATE, ["E130"]),
+    ("G346", "warrant/gate.py", 'a.facts["waited"] = max(a.facts.get("waited", 0), w["solo_window_hours"])', 'pass', GATE, ["E130"]),
     ("G344", "warrant/gate.py", "None if done is None else int(done + wait)", "None if done is None else int(done)", GATE, ["E129"]),
     ("G331", "warrant/gate.py", '    return b.gate.get(BRAKE_WHEN) == AFTER_MERGE or (until', '    return (until', GATE, ["E122"]),
     ("G332", "warrant/gate.py", '    evidence = any(VETO_ROLE not in w for w in policies)', '    evidence = False', GATE, ["E123"]),

@@ -6,10 +6,6 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
-- **The core waits for a reader too.** Under `brake: "after"` a change to a watched path that one model family stands behind merged as soon as its
-  checks were green, while a change to any other path waited `solo.window_hours`. It now waits the same window; the brake still follows
-  the merge, as long as before. A policy whose `solo.window_hours` is 0, or that has no `solo` rule, merges as it did.
-
 ## 3.0.0a15 — in force, not only accepted
 
 Read first. Upgrade if an agent acts on `rely` or on `warrant envelope --action`: 3.0.0a14 answers `RELY` for a contract its publisher retired
@@ -95,6 +91,10 @@ agree in everything.
   state or reliance, and writes nothing. `graph op=voices` says which actors accepted the same versions that someone then
   challenged; actors that were only right together are counted as not measured, not as one voice (WAR-17, by antigravity).
 - `warrant drift` reads a store where an acceptance names a list as its commit; it stopped with an exception when a file under it had changed.
+- **The core waits for a reader too.** Under `brake: "after"` a change to a watched path that one model family stands behind merged as soon as its
+  checks were green, while a change to any other path waited `solo.window_hours`. It now waits the same window; the brake still follows
+  the merge, as long as before. A policy whose `solo.window_hours` is 0, or that has no `solo` rule, merges as it did. The merge commit and
+  the gate's comment name the window that was waited.
 
 ## 3.0.0a14 — witnesses in any language, and one reading for one write
 
