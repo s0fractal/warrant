@@ -2000,7 +2000,8 @@ function holds(r, lin) {
 // The card of record `id`, or null when this store has no such record. `now`: seconds, the wall clock unless given;
 // r.merge: mergePolicy() of the store's address ({} unless read).
 export function envelope(r, id, now = Math.floor(Date.now() / 1000)) {
-  const { rootOf } = graphIndex(r), kind = r.recs.get(id)?.kind;
+  const { nodes, rootOf } = graphIndex(r), refused = !nodes.has(id) && Object.hasOwn(r.rep.rejected, id) ? r.rep.rejected[id] : null;
+  const kind = refused === null ? r.recs.get(id)?.kind : "rejected";     // a line this receiver refused: no word of it is read
   if (kind === undefined) return null;
   const root = rootOf.get(id) ?? null, lin = root && r.rep.lineages[root], eff = lin?.effective || null;
   const status = root ? shown(r, root) : "NONE", solo = isPlain(r.merge?.solo) ? r.merge.solo : {};
@@ -2011,7 +2012,7 @@ export function envelope(r, id, now = Math.floor(Date.now() / 1000)) {
     reliance: { status, provenance_tier: provenanceTier(r, lin, id), waiting: r.rep.versions[id]?.waiting ?? [] },
     grounding, horizon: horizonCard(r, id, eff, now), drift,
     timers: { fuse_hours: solo.fuse_hours ?? null, window_hours: solo.window_hours ?? null, brake_open: null },
-    next_actions: nextActions(lin, status, grounding, drift),
+    next_actions: nextActions(lin, status, grounding, drift), ...(refused === null ? {} : { rejected: refused }),
     not_checked: ["timers.brake_open: whether a merge's brake is open is read from Git history, which this reader has not",
                   ...(r.store?.sources ?? []).filter((s) => s.base === null).map((s) => `source ${s.name} (${s.ref ?? "no ref"}): ${s.why ? `not read, ${s.why}` : "not served where this reader can find it"}; what its actors accepted there is not counted`)],
   };

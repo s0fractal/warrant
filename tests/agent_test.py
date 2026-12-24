@@ -3109,10 +3109,13 @@ def lean_cases():
     pull = r.entity("alice", "pr-head@1", {"state": "open", "repository": "o/r", "pr": 5, "title": "a pull request", "serves": []})
     on_pull = file(mine, pull)
     unmerged = of(on_pull).get("state")
-    r.attest("alice", pull, verdict="merged", merge="a" * 40)
-    check("LE7 who lets go says why and rests on it no longer; a merged pull request stands; a lean without its two ends is none",
+    r.attest("eve", pull, verdict="merged", merge="a" * 40)
+    hearsay = of(on_pull).get("state")
+    r.attest("bob", pull, verdict="merged", merge="a" * 40)
+    check("LE7 who lets go says why and rests on it no longer; a pull request stands once one who may accept it saw it "
+          "merged, not at the word of an actor without the role; a lean without its two ends is none",
           of(loose).get("state") == "let go" and loose not in [x["id"] for x in read()] and across not in str(read(every=True))
-          and (unmerged, of(on_pull).get("state")) == ("waits", "stands") and of(forged) == {}, (of(loose), unmerged, of(on_pull)))
+          and (unmerged, hearsay, of(on_pull).get("state")) == ("waits", "waits", "stands") and of(forged) == {}, (of(loose), unmerged, hearsay, of(on_pull)))
     page = SV.App(space).page_leans({})
     told = LN.text({n: space.report(n) for n in space.roots}, LN.leans({n: space.report(n) for n in space.roots}, noon))
     file(mine, base)

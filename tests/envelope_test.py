@@ -173,6 +173,27 @@ def grounding_horizon_cases():
           and [x["horizon"] for x in ahead] == [x["horizon"] for x in before], (before, ahead))
 
 
+def refused_record_cases():
+    """What the command says of a record this receiver refused: it said `blob`, and nothing of why."""
+    r = Repo(git_init=True)
+    i, line = R.line(R.record("entity", "alice", r.t, {"state": "met", "key": "G", "text": "t", "established": ["e"]}, "goal@1"), KEYS["alice"])
+    r.store.add_lines([line])
+    h, said = r.blob(b"bytes"), {}
+    for x in (i, h):
+        for cmd in ("show", "envelope"):
+            for how in ((), ("--json",)):
+                out = io.StringIO()
+                with contextlib.chdir(r.root), contextlib.redirect_stdout(out):
+                    CLI.main([cmd, x, *how])
+                said[x, cmd, how] = out.getvalue()
+    why = _report_for(r)[1]["rejected"].get(i)
+    data = {k: json.loads(v) for k, v in said.items() if k[2]}
+    check("EV17 `show` and `envelope` say of a record this receiver refused that it is not read here, and why; a blob is a blob",
+          why and [data[i, c, ("--json",)].get(m) for c in ("show", "envelope") for m in ("kind", "rejected")] == ["rejected", why] * 2
+          and data[i, "show", ("--json",)]["envelope"].get("rejected") == why and all(f"not read here: {why}" in said[i, c, ()] for c in ("show", "envelope"))
+          and all(data[h, c, ("--json",)]["kind"] == "blob" and "rejected" not in data[h, c, ("--json",)] for c in ("show", "envelope")), said)
+
+
 def drift_timers_cli_agent_cases():
     # EV4 & EV5: drift propagation + timers from merge.json + EV6 CLI + EV7 warrant_agent
     r = Repo(git_init=True)
@@ -533,9 +554,23 @@ def stranger_cases():
             r.tmp.cleanup()
         check(f"{case} {said}, changes no reading of another's work by the engine, the freshness gate, `verify` or the card an action is "
               "gated by, whatever it files", not moved and held > 10 and lines > 1000, (len(moved), sorted({k[0] for _, k, _, _ in moved}), moved[:1], held, lines))
+    moved, kinds = [], set()
+    for who in ST.STRANGERS:
+        for seed in range(6):
+            r = Repo()
+            plan = ST.planned(random.Random(f"{who} {seed}"), r)
+            before = ST.answers(r, plan)
+            r.store.add_lines(ST.meddled(r, plan, who))
+            after = ST.answers(r, plan)
+            moved += [(who, seed, k, before.get(k), after.get(k)) for k in {**before, **after} if after.get(k) != before.get(k)]
+            kinds |= {k[0] if k[0] not in ("ground", "lean") else (k[0], (x if k[0] == "ground" else x["now"])["state"]) for k, x in before.items()}
+            r.tmp.cleanup()
+    check("SX3 nor does either change where a plan's work stands for one who leans on it, or what the sweep asks to close or finds unplanned, "
+          "by saying that anything was merged", not moved and {"CLOSE", "UNPLANNED", ("lean", "waits"), ("lean", "stands")} <= kinds,
+          (len(moved), sorted({k[0] for _, _, k, _, _ in moved}), moved[:1], kinds))
 
 
-SECTIONS = [provenance_cases, grounding_horizon_cases, drift_timers_cli_agent_cases, provenance_gate_cases, action_policy_cases, states_that_hold_cases, sourced_card_cases, stranger_cases]
+SECTIONS = [provenance_cases, grounding_horizon_cases, refused_record_cases, drift_timers_cli_agent_cases, provenance_gate_cases, action_policy_cases, states_that_hold_cases, sourced_card_cases, stranger_cases]
 
 if __name__ == "__main__":
     sys.exit(run_sections(SECTIONS))

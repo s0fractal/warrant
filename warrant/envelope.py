@@ -237,10 +237,12 @@ def _next_actions(lin, reliance_status, grounding, drift):
     return actions or ["none"]
 
 
-def _record_kind(rec, node):
-    """Resolve record kind from `rec`, falling back to `node` or `blob`."""
+def _record_kind(rep, i, rec, node):
+    """What `i` is here: a record's kind, `rejected` for a line this receiver refused (no word of it is read), else `blob`."""
     if rec:
         return rec["kind"]
+    if i in rep["rejected"]:
+        return "rejected"
     return node["kind"] if node else "blob"
 
 
@@ -265,7 +267,7 @@ def envelope_of(rep, target_id, recs=None, profile=None, root=None, basis=None, 
     `_blobs`): where an acceptance that names its files by a blob's id has them."""
     recs = recs if recs is not None else rep.get("_recs") or {}
     nodes = G.index(rep)[0]
-    kind = _record_kind(recs.get(target_id), nodes.get(target_id))
+    kind = _record_kind(rep, target_id, recs.get(target_id), nodes.get(target_id))
     lin_root = G.lineage_of(rep, target_id)
     lin = rep["lineages"].get(lin_root) if lin_root else None
     eff = lin.get("effective") if lin else None
@@ -301,6 +303,7 @@ def envelope_of(rep, target_id, recs=None, profile=None, root=None, basis=None, 
         "drift": drift_card,
         "timers": timers_card,
         "next_actions": _next_actions(lin, reliance_status, grounding_card, drift_card),
+        **({"rejected": rep["rejected"][target_id]} if kind == "rejected" else {}),
     }
 
 
@@ -441,6 +444,8 @@ def check_provenance(env, min_tier="retold", min_families=1):
 def render_envelope(env):
     """Render a Lifecycle Envelope card in concise human-readable text."""
     lines = [f"{env['id'][:12]}  {env['kind']}"]
+    if "rejected" in env:
+        lines.append(f"  not read here: {env['rejected']}")
     lin = env["lineage"]
     if lin:
         eff_s = str(lin["effective"])[:12] if lin["effective"] else "none"

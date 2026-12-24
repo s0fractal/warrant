@@ -1033,7 +1033,7 @@ def main():
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
     if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
-        return run_sections([vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, readers_agree_cases])
+        return run_sections([vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, readers_agree_cases, cards_agree_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -1042,6 +1042,7 @@ def main():
     browser_sources_cases()
     browser_pins_cases()
     readers_agree_cases()
+    cards_agree_cases()
     browser_files_blob_cases()
     browser_others_cases()
     browser_changes_cases()
@@ -1660,6 +1661,60 @@ def readers_agree_cases():
     check("J41 the gate beside a checkout, rely's rule at an address, the browser's reader, warrant_verify and warrant.mjs give one reliance for every "
           "lineage of six stores, each of chosen cases and 40 random ones, with the files compared and without", not other and {"ELIGIBLE", "STALE",
           "PINS_NOT_CHECKED"} <= seen, (len(other), other[:2], sorted(map(str, seen))))
+
+
+def cards_agree_cases():
+    """The browser's card, frontier and rows beside Python's on stores no one chose (tests/strangers.py): J28's fixture holds what its
+    author thought of, and antigravity found twice what it did not (#871)."""
+    import strangers as SR
+    from warrant import drift as D
+    from warrant import envelope as EV
+    from warrant import graph as G
+    from warrant import repo as RP
+    script = f"""
+import fs from "node:fs";
+import * as R from {json.dumps(READER.as_uri())};
+import {{ nodeBackend }} from {json.dumps((ROOT / "site" / "warrant.mjs").as_uri())};
+const [, base, pins, actors] = process.argv, b = await nodeBackend(), store = await R.fetchStore(base, b, {{}});
+const r = await R.read(store, R.receiver(store.doc, null), b, new Uint8Array(fs.readFileSync({json.dumps(str(ROOT / "site" / "warrant.mjs"))})));
+if (pins === "1") await R.comparePins(r, base);
+fs.writeSync(1, JSON.stringify({{ card: Object.fromEntries([...r.recs.keys()].map((i) => [i, R.envelope(r, i)])),
+  frontier: Object.fromEntries(actors.split(",").map((a) => [a, R.frontier(r, a)])),
+  row: Object.fromEntries(R.rows(r).map((x) => [x.id, x.reliance])) }}));
+"""
+    actors, other, seen = sorted(SR.KEYS), [], set()
+    for seed, who in enumerate(("unbound", "eve", "bob", "alice")):
+        rnd = random.Random(f"cards {seed}")
+        with contextlib.redirect_stdout(io.StringIO()):
+            r, made, ids = SR.honest(rnd)
+        with open(r.dot / "records.jsonl", "ab") as f:
+            f.writelines(SR.filed(rnd, r, made, ids, who) + SR.spoken(rnd, r, made))
+        alone = Path(tempfile.mkdtemp(prefix="warrant-alone-"))
+        shutil.copytree(r.dot, alone / ".warrant")
+        for root in (r.root, alone):                                # beside the checkout with the files compared, and the store by itself
+            rep = RP.Repo(root).report()
+            D.reading(rep, root)
+            srv, base, _ = _serve_counting(root)
+            try:
+                got = json.loads(subprocess.run([NODE, "--input-type=module", "-e", script, base, "01"[root == r.root], ",".join(actors)],
+                                                capture_output=True, check=True, timeout=300).stdout)
+            finally:
+                srv.shutdown()
+            want = {"card": {i: EV.envelope_of(rep, i, rep["_recs"], r.profile, root, rep["_basis"]) for i in {*rep["_recs"], *rep["rejected"]}},
+                    "frontier": {a: G.frontier(rep, r.profile, a, rep["_recs"]) for a in actors},
+                    "row": {L: x["reliance"] for L, x in rep["lineages"].items()}}
+            for c in (*want["card"].values(), *got["card"].values()):
+                for m in ("timers", "not_checked"):                 # what this reader says it has not read (J28)
+                    c.pop(m, None)
+            want = json.loads(json.dumps(want))
+            other += [(seed, what, i, want[what].get(i), got[what].get(i)) for what in want for i in {*want[what], *got[what]}
+                      if want[what].get(i) != got[what].get(i)]
+            seen |= {c["kind"] for c in want["card"].values()} | {c["reliance"]["provenance_tier"] for c in want["card"].values()}
+            seen |= {m for f in want["frontier"].values() for m, x in f.items() if x} | {"bounded" for c in want["card"].values() if c["horizon"]["expired_count"]}
+        shutil.rmtree(alone, ignore_errors=True)
+    check("J43 the browser's card of every record, refused ones too, its frontier of every actor and its rows are Python's on four stores no "
+          "one chose, with the files compared and without", not other and {"rejected", "attest", "retold", "unaccepted", "declined", "asked",
+          "attest", "pending", "bounded"} <= seen, (len(other), other[:2], sorted(seen)))
 
 
 def browser_pins_cases():

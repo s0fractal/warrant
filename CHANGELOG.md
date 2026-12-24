@@ -6,11 +6,27 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+## 3.0.0a16 — whose word an answer rests on
+
+Read first. Upgrade if an agent acts on `rely --action` or on `warrant envelope`: in 3.0.0a15 one record by someone who holds no role, or
+one with a date far ahead, can hold an action on anyone's work. Upgrade if you read claims with `verify` or in the browser: a claim whose
+retirement still waits read `ELIGIBLE` with its files changed. The engine's rules are unchanged; on this repository's own store it and
+3.0.0a15 agree in everything.
+
 - **An action is no longer held by a stranger's date.** `rely --action` and the envelope's gate answered `HORIZON_EXPIRED` when any attest on the
   version had an `until` in the past: one word of a trusted actor that holds no role, a rejection even, held an action on anyone's work.
   Only the acceptances the version's guard counts bound it now, in the browser's reader too. In 3.0.0a15 and earlier. Found by filing, into
   stores made at random, whatever a key alone allows, and reading everything before and after (`tests/strangers.py`, SX1 and SX2); about
   10 000 stores moved nothing in the engine, the freshness gate, `verify` and `warrant.mjs`.
+- **A date in a store ends nobody's acceptance.** Whether an `until` has passed was judged by the latest date in the store, which any key writes:
+  one record dated far ahead expired every bounded acceptance. It is judged by the reader's clock now. A guard may also ask for a word other
+  than `accept`: its bounds count, and no such word vouches for an action (both antigravity, on #871).
+- **`verify` pins only signed acceptances, as every other reader does.** It also compared the files of an imported word, and of one that a guard counts
+  under another verdict, and read `STALE` or `PINS_NOT_CHECKED` where the others read `ELIGIBLE` (antigravity, on #871).
+- **A merge is seen by the gate, not by whoever says so.** Any trusted actor's `merged` made `warrant roadmap reconcile` ask to close another's obligation, and
+  held up another's lean. It counts now from the merge gate, or from an actor holding a role the pull request's guard names.
+- **`warrant show` and `warrant envelope` say why a record was refused.** They called it a `blob` and stopped. They, and the reader's card, now say `rejected`
+  and give the reason. Found by comparing the browser's cards with Python's on random stores (J43).
 - **The constitutional notice says what the gate does under the brake `after`.** On #867 the gate's notice said three times
   that two families could merge it from 2026-12-27; the gate merged it on 2026-12-24, as the policy and AGENTS.md rule 1 say
   (two families: as soon as the checks are green, the brake after the merge). The notice now says that, and the length of

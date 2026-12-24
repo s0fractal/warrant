@@ -1,10 +1,11 @@
 """Stores made at random by actors who hold roles, and what someone who holds none files into them: whatever a key alone
-allows. tests/envelope_test.py SX1 and SX2 read each store before and after, with every reader of what others said."""
+allows. tests/envelope_test.py SX1 to SX3 read each store before and after, with every reader of what others said."""
 import copy
 import json
 
 from world import KEYS, ROLES, Repo, git
 
+from warrant import bootstrap as B
 from warrant import drift as D
 from warrant import envelope as EV
 from warrant import graph as G
@@ -12,13 +13,18 @@ from warrant import jcs as C
 from warrant import keys as K
 from warrant import records as R
 from warrant import repo as RP
+from warrant import roadmap as RM
 from warrant import verify as VF
+from warrant_agent import lean as LN
 
 MALLORY = K.Key.from_seed_hex("77" * 32)                            # a key no trust binds
 HONEST = ("alice", "bob", "carol", "dave")
 STRANGERS = {"unbound": (MALLORY, ("mallory", "key:" + MALLORY.public, *HONEST)),      # it signs in any name it likes
              "eve": (KEYS["eve"], ("eve",))}                       # trusted, and in no role
 ACCEPT = {"verdict": "accept"}
+# what the readers here ask of a record's body (found by a dict that notes each member asked for, 2026-12-24)
+MEMBERS = ("answers", "because", "closed", "commit", "do", "established", "evidence", "files", "id", "if_it_falls", "key", "let_go", "ok", "on",
+           "opened", "pr", "reason", "refs", "residual", "seen", "sources", "state", "subject", "text", "title", "until", "verdict", "work")
 
 
 def honest(rnd):
@@ -58,8 +64,9 @@ def honest(rnd):
 
 
 def filed(rnd, r, made, ids, who):
-    """The lines a stranger files: every way of speaking about another's record below, each once, in any order."""
-    key, names = STRANGERS[who]
+    """The lines a stranger files: every way of speaking about another's record below, each once, in any order. `who` may also be one of
+    the honest: what a role-holder's own oddities are worth is for every reader to say alike."""
+    key, names = STRANGERS.get(who) or (KEYS[who], (who,))
     lines = r.store.snapshot(r.known).lines
     out = []
 
@@ -88,11 +95,52 @@ def filed(rnd, r, made, ids, who):
         say("attest", {"target": h, "verdict": "migrated"}, R.MIGRATION, refs=[h], name=name, sign=sign)
     for s in rnd.sample(sorted(r.schemas), 2):
         say("schema", dict(next(e for i, (e, *_) in lines.items() if i == r.schemas[s])["record"]["body"], states={"open": None}), lineage=r.schemas[s])
+    for s in sorted(r.schemas):                                     # a schema of a name in use, of no lineage, and one that pins its root
+        body = dict(next(e for i, (e, *_) in lines.items() if i == r.schemas[s])["record"]["body"])
+        say("schema", dict(body, states={"open": None}, closed=[]))
+        say("schema", dict(body, name=f"{s}x", fields=dict(body["fields"], held="obj?"), pinned="held"))
+    for v in made:                                                  # any member a reader asks for, with any value it might meet
+        any_ = lambda: rnd.choice([v, rnd.choice(ids), rnd.choice(names), [v], [], {}, {"for": "alice", "by": "eve"}, 0, 5, True, None, "", "0" * 40])  # noqa: E731
+        some = {k: any_() for k in rnd.sample(MEMBERS, 6)}
+        say("attest", {**some, "target": v}, refs=[v])
+        say("challenge", {**some, "target": v, "statement": "no"}, refs=[v])
+        say("entity", {**some, "state": "open", "statement": "s", "serves": [v], "answers": v}, "obligation@1", refs=[v])
+        say("entity", {"state": "open", "statement": "s", "serves": [], "opened": {"by": who, "for": rnd.choice(HONEST)}}, "obligation@1", refs=[v],
+            guard={"roles": ["roadmap/acceptor"], "quorum": 1, "match": {}, "requires": [v]})
     for i in rnd.sample(ids, 4):                                    # another's record again: under this key, its signature off or spoilt
         env = lines[i][0]
         for sig in (json.loads(R.line(env["record"], key)[1])["sig"], None, dict(env["sig"], ed25519="00" * 64)):
             out.append(C.canon({"record": env["record"], "sig": sig}) + b"\n")
     return [x for x in out if rnd.random() < .9]
+
+
+def spoken(rnd, r, made):
+    """The lines of role-holders who speak in every form a card or a frontier reads: verdicts a guard matches or not, bounds and
+    `seen` lists of any shape, questions to each other and what declines them, with a reason or none."""
+    out, actors = [], sorted(KEYS)
+
+    def say(who, kind, body, schema=None, refs=(), guard=None):
+        r.t += 1
+        i, line = R.line(R.record(kind, who, r.t, body, schema, None, refs, guard), KEYS[who])
+        out.append(line)
+        return i
+    for v in rnd.sample(made, 3):
+        for who in rnd.sample(actors, 3):
+            say(who, "attest", {"target": v, "verdict": rnd.choice(["accept", "reject", "decline"]), "ok": rnd.choice([True, 1, None]),
+                                "until": rnd.choice([5, 4 * 10 ** 9, True, "5", -1, 9 * 10 ** 12]), "reason": rnd.choice(["no", " ", "\u00a0", 4]),
+                                "seen": rnd.choice([{"root": "0" * 64, "challenges": c} for c in ([], [1])] + [{"challenges": []}, [], None])}, refs=[v])
+    for k, match in enumerate(({"ok": True}, {"ok": True}, {"verdict": "reject"}, {})):          # a guard that asks for no `accept`
+        v = say("alice", "entity", {"state": "open", "key": f"R{k}", "text": "?"}, "goal@1",
+                guard={"roles": ["roadmap/acceptor"], "quorum": 1, "match": match, "requires": []})
+        say("bob", "attest", {"target": v, **match, "until": 5}, refs=[v])
+        say("bob", "attest", {"target": v, "verdict": rnd.choice(["accept", "reject"]), "until": 4 * 10 ** 9}, refs=[v])
+    for k in range(6):
+        by, to = rnd.choice(HONEST[:2]), rnd.choice(HONEST)
+        q = say(by, "entity", {"state": "open", "key": f"Q{k}", "text": "?", "opened": rnd.choice([{"by": by, "for": to}, {"for": [to]}, [to]])}, "goal@1")
+        for who in rnd.sample(HONEST, 2):
+            say(who, "attest", {"target": q, "verdict": rnd.choice(["decline", "decline", "accept"]),
+                                "reason": rnd.choice(["no", " \t", "\u00a0", "\u2003", None, 7])}, refs=[q])
+    return out
 
 
 def readings(r, made):
@@ -115,3 +163,47 @@ def readings(r, made):
         out["card", v] = EV.envelope_of(rep, v, recs, r.profile, r.root, rep["_basis"])
         out["against", v], out["stood", v] = G.counted_against(rep, v), G.stood(rep, v, recs)
     return out
+
+
+def planned(rnd, r):
+    """(goals, obligations, pull requests, every id) filed into `r`: obligations under goals or none, pull requests that serve them or
+    nothing, some seen merged, and a lean on each head."""
+    goals = [r.entity("alice", "goal@1", {"state": "open", "key": f"G{n}", "text": "t"}) for n in range(3)]
+    owed = [r.entity("alice", "obligation@1", {"state": "open", "statement": f"o{n}", "answers": rnd.choice(goals), "serves": []}) for n in range(5)]
+    pulls, ids = [], [*goals, *owed]
+    for n in range(5):
+        pulls.append(r.entity("alice", "pr-head@1", {"state": "open", "repository": "o/r", "pr": n, "title": "t", "serves": rnd.sample(owed, rnd.choice([0, 1]))}))
+        head = r.entity("alice", "pr-head@1", {"state": "head", "commit": "1" * 40, "tree": "2" * 40}, lineage=pulls[-1])
+        ids += [pulls[-1], head, r.attest("alice", head, verdict=LN.LEAN, work=goals[0], do="go on", if_it_falls="take it back")]
+        if rnd.random() < .4:
+            r.attest("bob", head, verdict="merged")
+    return goals, owed, pulls, ids
+
+
+def meddled(r, plan, who):
+    """What a stranger files into a plan: each record of it is said to be merged, and so is a pull request of its own that serves each."""
+    key, names = STRANGERS[who]
+    out, (_, owed, _, ids) = [], plan
+
+    def say(kind, body, schema=None, lineage=None, refs=(), guard=None):
+        i, line = R.line(R.record(kind, names[len(out) % len(names)], r.t + 1, body, schema, lineage, refs, guard), key)
+        out.append(line)
+        return i
+
+    guard = next(s for s in B.SCHEMAS if s["name"] == "pr-head@1")["states"]["head"]
+    for o in owed:
+        p = say("entity", {"state": "open", "repository": "o/r", "pr": 99, "title": "mine", "serves": [o]}, "pr-head@1", refs=[o])
+        h = say("entity", {"state": "head", "commit": "1" * 40, "tree": "2" * 40}, "pr-head@1", p, guard=guard)
+        say("attest", {"target": h, "verdict": "merged"}, refs=[h])
+    for i in ids:
+        say("attest", {"target": i, "verdict": "merged"}, refs=[i])
+    return out
+
+
+def answers(r, plan):
+    """{(answer, id): what it says} of the plan, by the views that go on from the engine's: where each version stands for one who leans
+    on it, the leans, and what the sweep asks. Not GOAL, FORK and IDLE: a trusted actor's own open work moves those by design."""
+    rep, ids, now = RP.Repo(r.root).report(), set(plan[3]), r.t + 86_400
+    out = {("ground", v): LN.ground(rep, v) for v in ids if v in rep["versions"]}
+    out |= {("lean", x["id"]): x for x in LN.leans({"here": rep}, now, every=True)["leans"] if x["id"] in ids}
+    return out | {(x["kind"], x["id"]): x for x in RM.reconcile(rep, now) if x["id"] in ids and x["kind"] not in ("GOAL", "FORK", "IDLE")}
