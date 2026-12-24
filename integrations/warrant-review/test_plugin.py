@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Codex plugin and its waker, without Codex and without GitHub (C1-C14, W1-W14).
+"""The Codex plugin and its waker, without Codex and without GitHub (C1-C19, W1-W41).
 
     python3 integrations/warrant-review/test_plugin.py      (C8 needs the optional dependency `mcp`)
 """
@@ -550,7 +550,7 @@ def serving():
         def due(self, b):
             return {"due": due.get(self.repository, []), "not_due": []}
 
-        def acceptances(self, b):
+        def acceptances(self, b, actor="codex"):
             return {"due": []}
 
         def replay(self, a, b):
@@ -928,6 +928,131 @@ def carrying_answers():
           "finding of every pull request before it is at another head's code (86 stood so in each review of #761, read as denied)", (got, finds))
 
 
+def standing_in():
+    """A second acceptor when the first is out of budget (W35-W38), end to end on a real store: `roadmap due`, the agents'
+    runs, the verdict check, `warrant fmt` and the push are the real ones; the agents and GitHub's API are not."""
+    WAKER.ACCEPTOR = "codex"                 # store_rules asks as bob
+    r = Repo(roles={"schema/author": ["alice"], "roadmap/acceptor": ["bob", "codex"], "roadmap/owner": ["dave"]})
+    def closure(actor, name):
+        o = r.entity(actor, "obligation@1", {"state": "open", "statement": name, "serves": []})
+        return r.entity(actor, "obligation@1", {"state": "done", "statement": name, "serves": []}, lineage=o)
+    v, own = closure("alice", "alice's work"), closure("bob", "bob's own work")
+    wgit(r.root, "init", "-q", "-b", "master")
+    r.commit("base")
+    home, now, calls, opened = r.home / "waker-home", [1_900_000_000.0], [], []
+    home.mkdir()
+    subprocess.run(["git", "clone", "-q", "--bare", str(r.root), str(home / "warrant.git")], check=True)
+    python = r.home / "python"               # the waker's Python has the package installed; here it is this checkout's
+    python.write_text(f'#!/bin/sh\nPYTHONPATH="$PYTHONPATH:{ROOT}" exec "{sys.executable}" "$@"\n')
+    python.chmod(0o755)
+    says = {"codex": ("limit", 1), "agy": ("accept", 0)}
+    quota = "API error (attempt 3): RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 2h39m52s."
+
+    def agents(cmd, **kw):
+        who = Path(cmd[0]).name
+        what, code = says[who]
+        calls.append((who, cmd, kw["cwd"]))
+        if what == "limit":
+            kw["stdout"].write(b"ERROR: You've hit your usage limit.\n")
+        elif what == "error":
+            kw["stdout"].write(json.dumps({"status": "ERROR", "response": "", "error": "stream closed"}).encode())
+        elif what == "quota":
+            kw["stdout"].write(json.dumps({"status": "ERROR", "response": "", "error": quota}).encode())
+        else:
+            target = next(x for x in (v, own) if x in cmd[-1])
+            with open(Path(kw["cwd"]) / WAKER.RECORDS, "ab") as f:
+                f.write(R.line(R.record("attest", "bob", r.t + 50, {"verdict": "accept", "target": target}, refs=[target]),
+                               KEYS["bob"])[1])
+            kw["stdout"].write(json.dumps({"status": "SUCCESS", "response": "I read the diff."}).encode())
+        return subprocess.CompletedProcess(cmd, code)
+
+    class Hub:
+        def pulls(self, branch):
+            return []
+
+        def open(self, branch, title, body):
+            opened.append((branch, title, body))
+            return 41
+
+    def waker(where=home, roster=({"actor": "codex", "agent": "codex"}, {"actor": "bob", "agent": "antigravity"})):
+        return WAKER.Waker(dict(entry(where, r.home / "trees", mirror=home / "warrant.git"), reviewers=list(roster)),
+                           python=python, codex="/bin/codex", agy="/bin/agy", run=agents, clock=lambda: now[0], forge=Hub(),
+                           replayers=r.home / "none")
+
+    def run(w):
+        n = len(calls)
+        lines = WAKER.acceptance_lines(w, w.fetch(), {"due": [], "not_due": []}, False, False)
+        return [c[0] for c in calls[n:]], lines
+    w = waker()
+    seen = [run(w), run(w)]
+    order = [x for a, _ in seen for x in a]
+    agy = next((c for c in calls if c[0] == "agy"), ("", [""], ""))
+    branch, title, body = opened[0] if opened else ("", "", "")
+    pushed = subprocess.run(["git", "-C", str(r.root), "show", f"{branch}:{WAKER.RECORDS}"], capture_output=True).stdout if branch else b""
+    check("W35", order == ["codex", "agy"] and len(opened) == 1 and v in agy[1][-1] and "you are the actor bob" in agy[1][-1]
+          and branch == f"{WAKER.VERDICT_BRANCH}{v[:12]}-0-bob" and title == f"Bob: accept of version {v[:12]}"
+          and "codex is at its usage limit until" in body and "I read the diff." in body and '"status"' not in body
+          and len(set(WAKER.lines_of(pushed)) - set(WAKER.lines_of((r.root / WAKER.RECORDS).read_bytes()))) == 1
+          and not any(own in c[1][-1] for c in calls if c[0] == "agy"),
+          "a closure due for codex while codex is at its usage limit is put to the next reviewer of the roster who is a "
+          "roadmap/acceptor, its verdict checked under its own key and published on a branch the gate admits, the pull request "
+          "saying in whose place and why; its own closure is never put to it", (order, opened, [x for _, x in seen]))
+    now[0] += WAKER.LIMIT_WAIT + 1
+    n = len(calls)
+    back, _ = run(w)
+    check("W36", back[:1] == ["codex"] and v in calls[n][1][-1], "once the rest is over codex is asked first again: the other stands in, it does not "
+          "take the place", back)
+
+    h2 = r.home / "second"
+    h2.mkdir()
+    says["agy"] = ("quota", 0)
+    x = waker(h2)
+    first, second, third = run(x), run(x), run(x)
+    rest = json.loads((h2 / "resting.json").read_text())
+    memo = json.loads((h2 / "accepts" / f"{v}-0-bob.json").read_text())
+    check("W37", sorted(first[0] + second[0]) == ["agy", "codex"] and third[0] == [] and memo["attempts"] == []
+          and rest.get("bob") == now[0] + 2 * 3600 + 39 * 60 + 52 and len(memo["limited"]) == 1
+          and all("usage limit" in l for l in third[1] if "ACCEPT" in l),
+          "agy exits 0 at its quota: its JSON envelope is read, the run is no attempt, it rests until the reset it names, and "
+          "with every acceptor out nobody is woken and nothing is given up", (first, second, third, rest, memo))
+
+    says["agy"] = ("error", 0)
+    h3 = r.home / "broken"
+    h3.mkdir()
+    y = waker(h3)
+    run(y), run(y)
+    [tried] = json.loads((h3 / "accepts" / f"{v}-0-bob.json").read_text())["attempts"]
+    check("W41", tried["exit"] == 1 and tried["error"] == "stream closed" and "unpublished" not in tried,
+          "an agy run that exits 0 with an envelope that says ERROR is a failed attempt, its error kept", tried)
+
+    f = r.home / "envelope"
+
+    def settled(doc):
+        f.write_text(doc if isinstance(doc, str) else json.dumps(doc))
+        return WAKER.settle(f)[:2]
+    got = [settled({"status": "SUCCESS", "response": "The gate says RESOURCE_EXHAUSTED: " + "x" * 700}),
+           settled({"status": "SUCCESS", "response": "Accepted.", "error": quota}), settled({"status": "SUCCESS", "response": quota}),
+           settled({"status": "ERROR", "error": "unknown model"}), settled("not json"),
+           settled({"status": "ERROR", "error": "Individual quota reached. Resets in 144h0m0s."}),
+           settled({"status": "ERROR", "error": "Individual quota reached."})]
+    check("W38", got == [(0, None), (0, None), (1, 9592), (1, None), (1, None), (1, WAKER.MAX_REST), (1, WAKER.LIMIT_WAIT)],
+          "an agy run is done only when its envelope says SUCCESS; its quota is read from a failed run's error or a response "
+          "that is only the notice, never from a review that quotes the words, and rests it a day at most", got)
+
+    lone = waker(r.home / "third", roster=({"actor": "codex", "agent": "codex"}, {"actor": "carol", "agent": "antigravity"}))
+    check("W39", [a["actor"] for a in lone.acceptors(lone.fetch())] == ["codex"],
+          "a reviewer the base's profile gives no roadmap/acceptor is asked for no roadmap verdict: the gate would not count it")
+    a = dict(due_json("a" * 40, pr=21), facts={"author": "alice"})
+    (home / "resting.json").write_text(json.dumps({"codex": now[0] + 60}))
+    away = w.reviewer(a)["actor"]
+    (home / "resting.json").write_text(json.dumps({"codex": now[0] + 60, "bob": now[0] + 60}))
+    both = w.reviewer(a)["actor"]
+    now[0] += 61
+    check("W40", (away, both, w.reviewer(a)["actor"]) == ("bob", "codex", "codex"),
+          "a pull request's head due while the first reviewer is at its limit is put to the next one; with all at their limit, "
+          "or none, to the first", (away, both))
+
+
 if __name__ == "__main__":
     manifests()
     launcher()
@@ -945,6 +1070,7 @@ if __name__ == "__main__":
     carrying()
     asking()
     carrying_answers()
+    standing_in()
     failed = sorted(k for k, v in results.items() if not v)
     print(f"codex plugin: {sum(results.values())} PASS / {len(failed)} FAIL" + (f" ({', '.join(failed)})" if failed else ""))
     sys.exit(1 if failed else 0)
