@@ -1296,7 +1296,7 @@ def at_limit(log, start):
 
 def settle(result):
     """(exit, rest, error) of a finished `agy -p --output-format json` run, whose own exit is 0 also when it failed: exit 1
-    unless its envelope says SUCCESS; `rest`, the seconds it is left alone, when what it says is that its quota is
+    unless its envelope says SUCCESS and holds a response; `rest`, the seconds it is left alone, when what it says is that its quota is
     used up (until the reset it names, at most MAX_REST; LIMIT_WAIT when it names none), else None; and the error it
     gave. The response replaces the envelope in `result`: it is the report a verdict's pull request shows. The words
     count in the envelope's `error`, or as the start of a response that did no turn's work: a review may quote them."""
@@ -1315,6 +1315,8 @@ def settle(result):
         m = RESETS.search(told)
         h, mi, sec = (int(x or 0) for x in m.groups()) if m else (0, 0, 0)
         return 1, min(h * 3600 + mi * 60 + sec, MAX_REST) or LIMIT_WAIT, told[:300]
+    if ok and not said.strip():              # a tool call denied with nobody to ask ends the turn so (2026-12-24)
+        return 1, None, (error or "SUCCESS with an empty response: a tool call was likely denied; see the log")[:300]
     return (0, None, None) if ok else (1, None, (error or f"status {doc.get('status')}")[:300])
 
 

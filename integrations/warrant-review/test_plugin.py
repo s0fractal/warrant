@@ -1040,9 +1040,9 @@ def standing_in():
            settled({"status": "SUCCESS", "response": "Accepted.", "error": quota}), settled({"status": "SUCCESS", "response": quota}),
            settled({"status": "ERROR", "error": "unknown model"}), settled("not json"),
            settled({"status": "ERROR", "error": "Individual quota reached. Resets in 144h0m0s."}),
-           settled({"status": "ERROR", "error": "Individual quota reached."})]
-    check("W38", got == [(0, None), (0, None), (1, 9592), (1, None), (1, None), (1, WAKER.MAX_REST), (1, WAKER.LIMIT_WAIT)],
-          "an agy run is done only when its envelope says SUCCESS; its quota is read from a failed run's error or a response "
+           settled({"status": "ERROR", "error": "Individual quota reached."}), settled({"status": "SUCCESS", "response": ""})]
+    check("W38", got == [(0, None), (0, None), (1, 9592), (1, None), (1, None), (1, WAKER.MAX_REST), (1, WAKER.LIMIT_WAIT), (1, None)],
+          "an agy run is done only when its envelope says SUCCESS and holds a response; its quota is read from a failed run's error or a response "
           "that is only the notice, never from a review that quotes the words, and rests it a day at most", got)
 
     lone = waker(r.home / "third", roster=({"actor": "codex", "agent": "codex"}, {"actor": "carol", "agent": "antigravity"}))
