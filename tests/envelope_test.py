@@ -129,8 +129,8 @@ def grounding_horizon_cases():
 
     # EV3: horizon aggregation tracks active vs expired attests and earliest_until
     r2, _, d2 = _setup_repo_with_families()
-    past_until = r2.t - 10
-    future_until = r2.t + 500
+    past_until = 1_000_000_000
+    future_until = 4_000_000_000
     a1 = r2.attest("bob", d2, until=past_until)
     _, rep_m = _report_for(r2)
     ch2 = r2.put("carol", "challenge", {"target": d2, "statement": "note"}, refs=[d2])
@@ -144,6 +144,33 @@ def grounding_horizon_cases():
           and env_h["horizon"]["active_count"] == 1
           and a1 != a2 and ch2 in rep_h["challenges"],
           env_h["horizon"])
+
+
+    # EV16 (antigravity's findings on #871, 2026-12-24): the guard's match, not the word accept, says which attests count; and the clock
+    # is the reader's: a date in a store is whatever its key wrote
+    r3, late = Repo(roles={**ROLES, "roadmap/acceptor": ["bob"]}), 4_000_000_000
+    asks = lambda **match: {"roles": ["roadmap/acceptor"], "quorum": 1, "match": match, "requires": []}  # noqa: E731
+    other, more, refused = (r3.put("alice", "entity", {"state": state, "key": "G", "text": "t"}, "goal@1", guard=guard)
+                   for state, guard in (("open", asks(ok=True)), ("met", asks(verdict="accept", ok=True)), ("open", asks(verdict="reject"))))
+    r3.attest("bob", refused, verdict="reject")                                                 # counted, and no consent
+    r3.put("bob", "attest", {"target": other, "ok": True, "until": 5}, refs=[other])            # counted, and over
+    r3.attest("bob", other)                                                                     # the word, uncounted
+    r3.put("bob", "attest", {"target": more, "verdict": "accept", "ok": True, "until": late}, refs=[more])
+    r3.attest("bob", more, until=5)
+
+    def cards():
+        view3, rep3 = _report_for(r3)
+        return [EV.envelope_of(rep3, x, view3.recs, r3.profile, r3.root, view3.basis) for x in (other, more, refused)]
+    before = cards()
+    r3.put("eve", "challenge", {"target": other, "statement": "far ahead"}, refs=[other], at=9 * 10 ** 9)
+    r3.store.add_lines([R.line(R.record("attest", "bob", 9 * 10 ** 9, {"target": more, "verdict": "accept"}, refs=[more]), ST.MALLORY)[1]])
+    ahead = cards()
+    check("EV16 a horizon is that of the attests the guard matches, whatever word they use, and passes by the reader's clock: a record "
+          "dated ahead, by a trusted actor or by a key no trust binds, ends nobody's acceptance; a refusal the guard matches vouches for nothing",
+          [(x["horizon"]["earliest_until"], x["horizon"]["expired_count"], x["horizon"]["active_count"]) for x in before[:2]] == [(5, 1, 0), (late, 0, 1)]
+          and [EV.check_provenance(x, min_tier="retold")["allowed"] for x in before] == [False, True, False]
+          and before[2]["reliance"]["provenance_tier"] == "unaccepted"
+          and [x["horizon"] for x in ahead] == [x["horizon"] for x in before], (before, ahead))
 
 
 def drift_timers_cli_agent_cases():
@@ -235,14 +262,14 @@ def drift_timers_cli_agent_cases():
     lin = {"effective": eff}
     checker_actor = "checker sha256:" + "c0" * 32
     recs_chk = {
-        eff: {"kind": "entity", "guard": {"quorum": 1, "roles": ["claim/verifier"]}},
+        eff: {"kind": "entity", "actor": "alice", "guard": {"quorum": 1, "roles": ["claim/verifier"], "match": {"verdict": "accept"}}},
         "a" * 64: {"kind": "attest", "actor": checker_actor, "body": {"target": eff, "verdict": "accept"}},
     }
     rep_chk = {"versions": {eff: {"accepted_by": [checker_actor]}}}
     t1 = EV.provenance_tier(rep_chk, lin, recs_chk)
 
     recs_pin = {
-        eff: {"kind": "entity", "guard": {"quorum": 1, "roles": ["pr/acceptor"]}},
+        eff: {"kind": "entity", "actor": "alice", "guard": {"quorum": 1, "roles": ["pr/acceptor"], "match": {"verdict": "accept"}}},
         "a" * 64: {"kind": "attest", "actor": "claude", "body": {"target": eff, "verdict": "accept", "files": {"warrant/x.py": "f" * 64}}},
     }
     rep_pin = {"versions": {eff: {"accepted_by": ["claude"]}}}
@@ -251,7 +278,7 @@ def drift_timers_cli_agent_cases():
     # Custom profile replayer role vs non-replayer role
     prof_custom = {"roles": {"replayer": ["worker-r"], "claim/verifier": ["codex"], "roadmap/acceptor": ["codex"]}}
     recs_role = {
-        eff: {"kind": "entity", "guard": {"quorum": 1, "roles": ["roadmap/acceptor"]}},
+        eff: {"kind": "entity", "actor": "alice", "guard": {"quorum": 1, "roles": ["roadmap/acceptor"], "match": {"verdict": "accept"}}},
         "a" * 64: {"kind": "attest", "actor": "codex", "body": {"target": eff, "verdict": "accept"}},
     }
     rep_role = {"versions": {eff: {"accepted_by": ["codex"]}}}
@@ -263,7 +290,7 @@ def drift_timers_cli_agent_cases():
         "lineages": {}, "versions": {eff: {"accepted_by": ["bob"]}}, "challenges": {},
         "graph": {"nodes": [], "edges": [["a", "b", eff], [lapsed_att, "attest", eff]]},
     }
-    recs_wall = {lapsed_att: {"kind": "attest", "actor": "bob", "body": {"target": eff, "verdict": "accept", "until": 1_000_000_000}}}
+    recs_wall = {eff: recs_role[eff], lapsed_att: {"kind": "attest", "actor": "bob", "body": {"target": eff, "verdict": "accept", "until": 1_000_000_000}}}
     hrz_wall = EV._horizon_summary(rep_wall, eff, eff, recs_wall)
 
     check("EV8 provenance_tier follows replayer/verifier roles (not files field) and lapsed until expires without as_of",

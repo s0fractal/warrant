@@ -2949,6 +2949,13 @@ def browser_envelope_cases():
     ids["in force"] = work("in force", "bob", until=4_000_000_000)
     for who, verdict in (("eve", "accept"), ("carol", "accept"), ("bob", "reject")):       # no word the guard counts: they bound nothing
         f.attest(who, ids["in force"], verdict=verdict, until=5)
+    for name, state, match, said in (("another word", "open", {"ok": True}, {"ok": True, "until": 5}),
+                                     ("more than the word", "met", {"verdict": "accept", "ok": True}, {"verdict": "accept", "ok": True, "until": 4_000_000_000}),
+                                     ("a refusal asked for", "open", {"verdict": "reject"}, {"verdict": "reject"})):
+        x = ids[name] = f.put("alice", "entity", {"state": state, "key": "G3", "text": name}, "goal@1",
+                              guard={"roles": ["roadmap/acceptor"], "quorum": 1, "match": match, "requires": []})
+        f.put("bob", "attest", dict(said, target=x), refs=[x])
+        f.attest("bob", x, until=6)                                                        # the word alone, which neither guard counts
     ids["saw all"] = work("saw all", "bob", seen={"root": "0" * 64, "challenges": []})
     ids["saw less"] = work("saw less", "bob", seen={"root": "0" * 64, "challenges": []})
     f.put("bob", "challenge", {"target": ids["saw less"], "statement": "later"}, refs=[ids["saw less"]])

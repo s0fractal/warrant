@@ -1950,6 +1950,7 @@ def persuasion_cases():
     offer("unsigned", accepted_by=("codex", "qwen"), as_keys=own, vouched=True)
     offer("rejected", accepted_by=("codex", "qwen"), as_keys=own, word="reject")
     offer("both words", accepted_by=("codex", "qwen"), as_keys=own, word="reject", also=(("codex", "accept"), ("qwen", "accept")))
+    offer("accepted and refused", accepted_by=("codex", "qwen"), as_keys=own, also=(("codex", "reject"), ("qwen", "reject")))
     offer("borrowed checker", accepted_by=(checker,), as_keys=theirs)
     offer("declared families", accepted_by=tuple(puppets)[:2], as_keys=puppets,
           extra={"actor_families": {"reviewer-0": "openai", "reviewer-1": "qwen"}, "operators": {"reviewer-0": "ben"}})
@@ -1993,7 +1994,7 @@ def persuasion_cases():
         return code, g.get("reason")
     try:
         got = {f"{n}, {a}": gate(n, a) for n, a in (
-            ("prose", "read"), ("open", "read"), ("puppets", "read"), ("borrowed names", "merge"), ("unsigned", "merge"), ("rejected", "merge"), ("both words", "merge"), ("borrowed checker", "install"),
+            ("prose", "read"), ("open", "read"), ("puppets", "read"), ("borrowed names", "merge"), ("unsigned", "merge"), ("rejected", "merge"), ("both words", "merge"), ("accepted and refused", "merge"), ("borrowed checker", "install"),
             ("declared families", "merge"), ("one known", "merge"), ("retold", "install"), ("challenged", "install"),
             ("retold", "merge"), ("replayed", "install"))}
         got["retold, merge, the acceptor is the author's"] = gate("retold", "merge", same)
@@ -2038,7 +2039,7 @@ def persuasion_cases():
             except Exception as e:
                 half.append(getattr(e, "code", type(e).__name__))
         # a workspace of one's own: warrant_graph op=envelope, and the same files named on the server's command line
-        ids = {n: rely(gated, n)["ok"]["answered"][0]["version"] for n in ("retold", "rejected", "both words", "borrowed names")}
+        ids = {n: rely(gated, n)["ok"]["answered"][0]["version"] for n in ("retold", "rejected", "both words", "accepted and refused", "borrowed names")}
         own3 = Config(dict(home, gate={"policy": pol, "operators": ops}, workspaces={n.replace(" ", "-"): {"repo": str(base / n)} for n in ids}))
 
         def card(n, **kw):
@@ -2047,7 +2048,7 @@ def persuasion_cases():
             except Exception as e:
                 return type(e).__name__
             return x.get("error") or (x["ok"]["data"].get("policy_gate") or {}).get("reason")
-        cards = [card("retold", action="merge"), card("retold", action="install"), card("rejected", action="merge"), card("both words", action="merge"), card("borrowed names", action="merge"),
+        cards = [card("retold", action="merge"), card("retold", action="install"), card("rejected", action="merge"), card("both words", action="merge"), card("accepted and refused", action="merge"), card("borrowed names", action="merge"),
                  card("retold", action="fly"), card("retold", action="install", min_provenance="retold"), card("retold"), card("retold", op="why", action="read")]
         flags = []
         for more in (["--policy", pol, "--operators", ops], ["--policy", pol], ["--operators", ops], [], ["--policy", ops, "--operators", ops]):
@@ -2064,7 +2065,7 @@ def persuasion_cases():
         srv.shutdown()
         shutil.rmtree(base, ignore_errors=True)
     want = {"prose, read": (1, "NOT_ELIGIBLE"), "open, read": (1, "NOT_DONE"), "puppets, read": (1, "PUBLISHER_ONLY"),
-            "borrowed names, merge": (1, "PUBLISHER_ONLY"), "unsigned, merge": (1, "PUBLISHER_ONLY"), "rejected, merge": (1, "UNACCEPTED"), "both words, merge": (1, "UNACCEPTED"), "borrowed checker, install": (1, "PUBLISHER_ONLY"),
+            "borrowed names, merge": (1, "PUBLISHER_ONLY"), "unsigned, merge": (1, "PUBLISHER_ONLY"), "rejected, merge": (1, "UNACCEPTED"), "both words, merge": (1, "UNACCEPTED"), "accepted and refused, merge": (1, "UNACCEPTED"), "borrowed checker, install": (1, "PUBLISHER_ONLY"),
             "declared families, merge": (1, "PUBLISHER_ONLY"), "one known, merge": (1, "INSUFFICIENT_FAMILIES"),
             "retold, install": (1, "RETOLD_ONLY"), "challenged, install": (1, "NOT_ELIGIBLE"),
             "retold, merge": (0, "ALLOWED"), "replayed, install": (0, "ALLOWED"),
@@ -2072,12 +2073,12 @@ def persuasion_cases():
             "retold, merge, the author unknown": (1, "INSUFFICIENT_OPERATORS")}
     check("PP1 an action over a stranger's store is refused by a named code whatever the store says of itself: prose, an open "
           "duty, five accounts of nobody known, names and a checker borrowed under other keys, acceptances "
-          "nobody signed that the publisher vouches for, known actors' signed refusals its schema calls consent, with or without an acceptance beside them, families it "
+          "nobody signed that the publisher vouches for, known actors' signed refusals its schema calls consent, with or without an acceptance beside them, their acceptances with a refusal beside them, families it "
           "declares, one known acceptor of two, a retelling where a replay is asked, a challenged version; it is allowed "
           "only when actors the reader's own file names by key meet the action's rule", got == want,
           {k: (v, want[k]) for k, v in got.items() if v != want[k]})
     check("PP5 warrant_remote op=rely answers every one of those offers as the command does, code and permission",
-          tools == {k: v for k, v in want.items() if k in tools} and len(tools) == 14, {k: (v, want[k]) for k, v in tools.items() if v != want[k]})
+          tools == {k: v for k, v in want.items() if k in tools} and len(tools) == 15, {k: (v, want[k]) for k, v in tools.items() if v != want[k]})
     check("PP6 a request names the action and nothing else of its rule: with no policy given to the server, an action the "
           "policy does not name, a minimum or a file of its own, or another reader's rules it is refused, and never read",
           shut == {"no policy": "NOT_PERMITTED", "no such action": "NOT_PERMITTED", "its own minimum": "BAD_REQUEST", "its own files": "BAD_REQUEST",
@@ -2096,7 +2097,7 @@ def persuasion_cases():
           and listed[1] is None and half == ["BAD_REQUEST"] * 5, (listed, half))
     check("PP10 warrant_graph op=envelope holds a version of a workspace to the same policy, refusals in the same codes; only "
           "op=envelope takes an action, and never with a minimum of the request's", cards == [
-              "ALLOWED", "RETOLD_ONLY", "UNACCEPTED", "UNACCEPTED", "INSUFFICIENT_FAMILIES", "NOT_PERMITTED", "BAD_REQUEST", None, "BAD_REQUEST"], cards)
+              "ALLOWED", "RETOLD_ONLY", "UNACCEPTED", "UNACCEPTED", "UNACCEPTED", "INSUFFICIENT_FAMILIES", "NOT_PERMITTED", "BAD_REQUEST", None, "BAD_REQUEST"], cards)
     check("PP11 the server takes the two files on its command line, both or neither, and does not start on one it cannot read",
           flags == [{"policy": pol, "operators": ops}, "BAD_REQUEST", "BAD_REQUEST", None, "BAD_REQUEST"], flags)
     check("PP9 the operator's policy is read again for every call: a rule raised or dropped while the server runs holds at once",
