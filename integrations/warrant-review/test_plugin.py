@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Codex plugin and its waker, without Codex and without GitHub (C1-C19, W1-W41).
+"""The Codex plugin and its waker, without Codex and without GitHub (C1-C20, W1-W41).
 
     python3 integrations/warrant-review/test_plugin.py      (C8 needs the optional dependency `mcp`)
 """
@@ -161,6 +161,12 @@ def dry_install():
     check("C13", calls == [["codex", "plugin", "marketplace", "list"]] and not (home / "waker").exists() and not plist.exists(),
           "install --dry-run runs only a read (the marketplace list): no launchctl, codex or pip command, no file "
           "(Codex finding 41141d15bbaf on f2a95e5)", calls)
+    import tomllib
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    needs = {*project["tool"]["setuptools"]["packages"], project["project"]["readme"], "pyproject.toml"}
+    check("C20", needs <= set(INSTALL.PACKAGE), "the installer archives every package pyproject.toml builds: without "
+          "warrant_graph, added on 2026-12-20, the wheel failed and the install stopped half way (b560323f, 2026-12-24)",
+          needs - set(INSTALL.PACKAGE))
 
 
 def waits_for_the_old_waker():

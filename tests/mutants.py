@@ -335,6 +335,7 @@ MUTANTS = [
     ("A50", "warrant_agent/cli.py", '        out = {"error": e.code, "message": e.message}\n', "        raise\n", AGENT, ["I13"]),
     ('P19', 'integrations/warrant-review/waker/waker.py', 'able = [r for r in self.reviewers if r["actor"] != author]', 'able = self.reviewers[:1]', WAKER, ['W15', 'W16']),
     ("P69", "integrations/warrant-review/install.py", "        if not stopped():\n", "        if False:\n", WAKER, ["C16"]),
+    ("P83", "integrations/warrant-review/install.py", '"warrant_agent", "warrant_graph")', '"warrant_agent")', WAKER, ["C20"]),
     ("P70", "integrations/warrant-review/install.py", "capture_output=True).returncode:\n            return True",
      "capture_output=True):\n            return True", WAKER, ["C16"]),
     ("P20", "integrations/warrant-review/waker/waker.py", "        if doc and doc.get(\"attempts\"):\n            named", "        if False:\n            named", WAKER, ["W17"]),
