@@ -219,7 +219,7 @@ def show(a):
         raise Refused(f"{a.id[:64]!r} names {len(set(ids))} records or blobs in this store")
     i = ids[0]
     r = view.recs.get(i)
-    out = {"id": i, "kind": r["kind"] if r else "blob", "schema": r.get("schema") if r else None,
+    out = {"id": i, "kind": r["kind"] if r else "rejected" if i in rep["rejected"] else "blob", "schema": r.get("schema") if r else None,
            "actor": r.get("actor") if r else None, "body": r.get("body") if r else None}
     if i in rep["versions"]:
         root = G.lineage_of(rep, i)
@@ -232,6 +232,8 @@ def show(a):
     out["challenges"] = [{"id": c, "actor": view.recs[c]["actor"], "counted": x["counted"],
                           "statement": str((view.recs[c].get("body") or {}).get("statement", ""))[:200]}
                          for c, x in sorted(rep["challenges"].items()) if x["target"] == i and c in view.recs]
+    if out["kind"] == "rejected":
+        out["rejected"] = rep["rejected"][i]
     out["envelope"] = dict(EV.envelope_of(rep, i, view.recs, profile, root_dir, view.basis), sources_not_read=SRC.unread(read))
     return out
 
@@ -290,6 +292,8 @@ def show_text(x):
     """`show` for a person."""
     who = f" by {x['actor']}" if x["actor"] else ""
     rows = [f"{x['id'][:12]}  {x['kind']}{' ' + x['schema'] if x['schema'] else ''}{who}"]
+    if "rejected" in x:
+        rows.append(f"  not read here: {x['rejected']}")
     b = x["body"] or {}
     for k in ("statement", "text", "title", "verdict", "reason"):
         if isinstance(b.get(k), str):

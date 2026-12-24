@@ -64,8 +64,9 @@ def honest(rnd):
 
 
 def filed(rnd, r, made, ids, who):
-    """The lines a stranger files: every way of speaking about another's record below, each once, in any order."""
-    key, names = STRANGERS[who]
+    """The lines a stranger files: every way of speaking about another's record below, each once, in any order. `who` may also be one of
+    the honest: what a role-holder's own oddities are worth is for every reader to say alike."""
+    key, names = STRANGERS.get(who) or (KEYS[who], (who,))
     lines = r.store.snapshot(r.known).lines
     out = []
 
@@ -111,6 +112,35 @@ def filed(rnd, r, made, ids, who):
         for sig in (json.loads(R.line(env["record"], key)[1])["sig"], None, dict(env["sig"], ed25519="00" * 64)):
             out.append(C.canon({"record": env["record"], "sig": sig}) + b"\n")
     return [x for x in out if rnd.random() < .9]
+
+
+def spoken(rnd, r, made):
+    """The lines of role-holders who speak in every form a card or a frontier reads: verdicts a guard matches or not, bounds and
+    `seen` lists of any shape, questions to each other and what declines them, with a reason or none."""
+    out, actors = [], sorted(KEYS)
+
+    def say(who, kind, body, schema=None, refs=(), guard=None):
+        r.t += 1
+        i, line = R.line(R.record(kind, who, r.t, body, schema, None, refs, guard), KEYS[who])
+        out.append(line)
+        return i
+    for v in rnd.sample(made, 3):
+        for who in rnd.sample(actors, 3):
+            say(who, "attest", {"target": v, "verdict": rnd.choice(["accept", "reject", "decline"]), "ok": rnd.choice([True, 1, None]),
+                                "until": rnd.choice([5, 4 * 10 ** 9, True, "5", -1, 9 * 10 ** 12]), "reason": rnd.choice(["no", " ", "\u00a0", 4]),
+                                "seen": rnd.choice([{"root": "0" * 64, "challenges": c} for c in ([], [1])] + [{"challenges": []}, [], None])}, refs=[v])
+    for k, match in enumerate(({"ok": True}, {"ok": True}, {"verdict": "reject"}, {})):          # a guard that asks for no `accept`
+        v = say("alice", "entity", {"state": "open", "key": f"R{k}", "text": "?"}, "goal@1",
+                guard={"roles": ["roadmap/acceptor"], "quorum": 1, "match": match, "requires": []})
+        say("bob", "attest", {"target": v, **match, "until": 5}, refs=[v])
+        say("bob", "attest", {"target": v, "verdict": rnd.choice(["accept", "reject"]), "until": 4 * 10 ** 9}, refs=[v])
+    for k in range(6):
+        by, to = rnd.choice(HONEST[:2]), rnd.choice(HONEST)
+        q = say(by, "entity", {"state": "open", "key": f"Q{k}", "text": "?", "opened": rnd.choice([{"by": by, "for": to}, {"for": [to]}, [to]])}, "goal@1")
+        for who in rnd.sample(HONEST, 2):
+            say(who, "attest", {"target": q, "verdict": rnd.choice(["decline", "decline", "accept"]),
+                                "reason": rnd.choice(["no", " \t", "\u00a0", "\u2003", None, 7])}, refs=[q])
+    return out
 
 
 def readings(r, made):
