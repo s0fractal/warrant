@@ -11,6 +11,9 @@ warrant intoto verify FILE --receiver .warrant/v3.json  # or --signer HEX: exit 
 warrant intoto blob ID > target.json                    # the target record's canonical bytes (the subject's blob)
 ```
 
+The files named on the command line (an envelope file, `--receiver`, `--store`, `--out`) lie inside the current
+directory, as every `warrant` command's do; the seed lies outside the repository.
+
 ## The predicate: `acceptance-v1`
 
 <a id="acceptance-v1"></a>

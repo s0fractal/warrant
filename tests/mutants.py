@@ -2033,7 +2033,7 @@ MUTANTS = [
      '            pass',
      "tests/envelope_test.py", ["EV10"]),
     # in-toto attestations of acceptances (warrant/intoto.py, docs/INTOTO.md): every refusal of verify, the subjects and the export
-    ('IX1', 'warrant/intoto.py', '            if K.verify(pub, raw.hex(), message):', '            if True:', TOOLS, ['IT3', 'IT6']),
+    ('IX1', 'warrant/intoto.py', 'if K.verify(pub, raw.hex(), message)), None)', 'if True), None)', TOOLS, ['IT3', 'IT6']),
     ('IX2', 'warrant/intoto.py', '    need(stmt.get("predicateType") == PREDICATE,', '    need(True,', TOOLS, ['IT3']),
     ('IX3', 'warrant/intoto.py', '    need(R.verifies(R.rid(r), sig, actor_public), "ACTOR_SIG",', '    need(True, "ACTOR_SIG",', TOOLS, ['IT3']),
     ('IX4', 'warrant/intoto.py', '    need(R.rid(target) == r["body"]["target"],', '    need(True,', TOOLS, ['IT3']),
@@ -2044,7 +2044,7 @@ MUTANTS = [
     ('IX9', 'warrant/intoto.py', '\n                  and ls[0]["record"]["body"].get("verdict") == ACCEPT and any(', '\n                  and any(', TOOLS, ['IT4']),
     ('IX10', 'warrant/intoto.py', '    need(r["kind"] == "attest" and r["body"].get("verdict") == ACCEPT, "RECORD",', '    need(True, "RECORD",', TOOLS, ['IT3']),
     ('IX12', 'warrant/intoto.py', '        if k in out:\n            raise _Twice(json.dumps(k))\n', '', TOOLS, ['IT3']),
-    ('IX13', 'warrant/intoto.py', '                out = confined(a.out, os.getcwd())', '                out = a.out', TOOLS, ['IT7']),
+    ('IX13', 'warrant/intoto.py', '        return Path(confined(path, os.getcwd()))', '        return Path(path)', TOOLS, ['IT7']),
     ('IX11', 'warrant/intoto.py', '    return b"DSSEv1 %d %s %d %s" % (len(t), t, len(payload), payload)', '    return payload', TOOLS, ['IT1']),
     ("EM16", "warrant/envelope.py",
      '    _OBSERVED: 1,',

@@ -5613,8 +5613,8 @@ def intoto_cases():
     seed = r.seed("bob")
     code, out = cli(r.root, "intoto", "export", "--all", "--key", str(seed), "--store", ".warrant")
     envs = [json.loads(x) for x in out.splitlines() if x.strip()]
-    (r.home / "env.jsonl").write_text(out)
-    code2, out2 = cli(r.root, "intoto", "verify", str(r.home / "env.jsonl"), "--receiver", ".warrant/v3.json", "--json")
+    (r.root / "env.jsonl").write_text(out)
+    code2, out2 = cli(r.root, "intoto", "verify", "env.jsonl", "--receiver", ".warrant/v3.json", "--json")
     rep = [json.loads(x) for x in out2.splitlines() if x.strip()]
     check("IT4 `warrant intoto export --all` writes one DSSE envelope per signed acceptance (a decline is none), and "
           "`warrant intoto verify --receiver` verifies it under the store's own trust, first person, actor key bound",
@@ -5638,11 +5638,16 @@ def intoto_cases():
           bcode == 0 and hashlib.sha256(blob_out.getvalue()).hexdigest() == t
           and {"sha256": t} in [x["digest"] for x in stmt.get("subject", [])], (bcode, blob_out.getvalue()[:80]))
     tampered = dict(envs[0], payload=base64.b64encode(base64.b64decode(envs[0]["payload"]).replace(b'"bob"', b'"eve"')).decode()) if envs else {}
-    (r.home / "bad.json").write_text(json.dumps(tampered))
-    code3, out3 = cli(r.root, "intoto", "verify", str(r.home / "bad.json"), "--receiver", ".warrant/v3.json")
-    code4, _ = cli(r.root, "intoto", "verify", str(r.home / "env.jsonl"), "--signer", KEYS["carol"].public)
-    check("IT6 `warrant intoto verify` exits 1 on an envelope changed after signing, and on one no --signer key signed",
-          code3 == 1 and out3.startswith("REFUSED SIGNATURE") and code4 == 1, (code3, out3, code4))
+    (r.root / "bad.json").write_text(json.dumps(tampered))
+    code3, out3 = cli(r.root, "intoto", "verify", "bad.json", "--receiver", ".warrant/v3.json")
+    code4, _ = cli(r.root, "intoto", "verify", "env.jsonl", "--signer", KEYS["carol"].public)
+    (r.home / "env.jsonl").write_text(out)
+    code8, _ = cli(r.root, "intoto", "verify", str(r.home / "env.jsonl"), "--receiver", ".warrant/v3.json")
+    code9, _ = cli(r.root, "intoto", "verify", "env.jsonl", "--receiver", str(r.home / "nowhere.json"))
+    check("IT6 `warrant intoto verify` exits 1 on an envelope changed after signing, and on one no --signer key signed; "
+          "it reads no envelope or receiver outside the current directory (exit 2)",
+          code3 == 1 and out3.startswith("REFUSED SIGNATURE") and code4 == 1 and code8 == 2 and code9 == 2,
+          (code3, out3, code4, code8, code9))
     code7, _ = cli(r.root, "intoto", "export", a, "--key", str(seed), "--store", ".warrant", "--out", str(r.home / "out.jsonl"))
     r.trust["keys"]["bob"] = [KEYS["carol"].public]
     r.write_config()
