@@ -1126,7 +1126,7 @@ MUTANTS = [
     ("G92", "warrant/gate.py", ' and not any(r[0] == "OWNER_PATHS" for r in a.reasons):\n        a.facts["notice"]', ':\n        a.facts["notice"]', GATE, ["E79"]),
     ("G71", "warrant/gate.py", '    if a.facts.get("present") and not (lone and tier == CONSTITUTIONAL):', '    if False:', GATE, ["E67"]),
     ("G72", "warrant/gate.py", '        hours = w["window_hours"] if len(families) >= w["families"] else w["solo_window_hours"]', '        hours = w["window_hours"]', GATE, ["E67"]),
-    ("G73", "warrant/gate.py", '        return bool(families and not blocking and done is not None and now - done >= wait)', '        return bool(families and not blocking), None if done is None else int(done)', GATE, ["E67"]),
+    ("G73", "warrant/gate.py", '        return bool(families and not blocking and done is not None and now - done >= wait)', '        return bool(families and not blocking and (done is None or now - done >= wait))', GATE, ["E67"]),
     ("G74", "warrant/gate.py", '    if until:\n        message += f"\\n\\nwarrant-gate brake until', '    if False:\n        message += f"\\n\\nwarrant-gate brake until', GATE, ["E68"]),
     ("G75", "warrant/gate.py", '(c.get("committer") or {}).get("login") == WEB_FLOW', 'True', GATE, ["E72"]),
     ("G76", "warrant/gate.py", '        if when < since or asked >= 30:', '        if asked >= 30:', GATE, ["E72"]),
