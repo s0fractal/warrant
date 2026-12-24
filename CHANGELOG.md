@@ -10,6 +10,14 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   that two families could merge it from 2026-12-27; the gate merged it on 2026-12-24, as the policy and AGENTS.md rule 1 say
   (two families: as soon as the checks are green, the brake after the merge). The notice now says that, and the length of
   the brake; one family's date is unchanged. Case E131, mutant G347.
+- **A retirement nobody accepted no longer hides a stale claim.** The author of a claim could file its retirement under a guard, and
+  while that waited, the claim still stood, yet `warrant drift`, `verify` and the browser's reader stopped comparing its files: it read
+  `ELIGIBLE` with its evidence changed. They now ask the version that stands. In 3.0.0a15 and earlier too (antigravity, on its release).
+- `impl-js/warrant.mjs` read `PINS_NOT_CHECKED` where the others read `ELIGIBLE`: a guard met by acceptances that name no files, beside one
+  that does; and it did not take an acceptance whose `files` no reader can read for a pinned one. The case that compares the readers on
+  random stores (J41) now asks it too, and its stores hold later versions: retirements, goals said anew, forks.
+- Two readings that ended in an error are answers: a page as seen in a view whose `lens` is no string, and a `witness/1` whose own
+  witness signed a `size` that is no object.
 
 ## 3.0.0a15 — in force, not only accepted
 

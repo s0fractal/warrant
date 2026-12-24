@@ -489,7 +489,7 @@ function acceptances(r) {
 }
 
 // warrant/drift.py drift: {root: effective version} of each lineage whose effective version has a pinned acceptance,
-// a claim@1 one only when its leaf is not retired (a fork, no leaf, is live): the lineages the gate covers.
+// a claim@1 one only when that version is not a retirement (one that waits frees nothing): the lineages the gate covers.
 function covered(r, done) {
   const out = new Map();
   // warrant/drift.py unpinned: the guard is met by acceptances that name no files alone, and only actors it counts pinned it
@@ -498,7 +498,7 @@ function covered(r, done) {
     return Boolean(g) && [...pinning].every((a) => accepted.includes(a)) && accepted.filter((a) => !pinning.has(a)).length >= g.quorum;
   };
   for (const [root, lin] of Object.entries(r.rep.lineages)) {
-    if (lin.schema === CLAIM && (lin.leaf ? r.recs.get(lin.leaf).body.state : null) === "retired") continue;
+    if (lin.schema === CLAIM && lin.state === "retired") continue;
     if (lin.effective && done.get(lin.effective)?.length && !unpinned(lin.effective)) out.set(root, lin.effective);
   }
   return out;

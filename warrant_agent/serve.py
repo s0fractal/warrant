@@ -870,7 +870,7 @@ class App:
                 + ("відтворено точно (той самий root)" if same else
                    f'<b class="PENDING">наближено</b>: тоді root був <code>{E(str(r["body"].get("root"))[:12])}</code>, '
                    f'записи до тієї дати дають <code>{E(past["snapshot"][:12])}</code>'))
-        return past, r["body"].get("lens", "builtin"), note
+        return past, R.word(r["body"].get("lens")) or "builtin", note
 
     def page_lineage(self, store, i, q=None):
         q = q or {}

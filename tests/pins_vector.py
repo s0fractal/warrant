@@ -5,7 +5,8 @@ reliance.
     python3 tests/pins_vector.py --write     # rebuilds tests/vectors/pins-not-checked.json
 
 The store is tools_test's shared claims repository (claims accepted by the claims checker's replay, so pinned), with
-one of its claims retired (its effective version still the accepted one: the gate does not cover a retired claim),
+one of its claims given a retirement nobody accepted (its effective version is still the pinned one, so the gate covers it),
+one retired, the retirement itself accepted by the checker (the gate does not cover a retired claim: ELIGIBLE),
 one obligation accepted with no files (not pinned: ELIGIBLE) and one waiting (PENDING). The vector holds the store's
 lines and v3.json as they are, and `expect`, {lineage: reliance}: what Python reads (warrant.drift.not_checked over the
 engine's report). tests/agent_test.py and tests/impl_js_test.py hold their readers to it."""
@@ -28,10 +29,14 @@ def build():
         r, _ = TT.shared_repo()
     from warrant import claims as CL
     pre = RealRepo(r.root).report()
-    L0 = sorted(CL.live(pre))[0]                         # one pinned claim retired: its effective version stays the
-    leaf = pre["lineages"][L0]["leaf"]                   # accepted one, but a retired claim is not the gate's
-    body = dict(pre["_recs"][leaf]["body"], state="retired", reason="retired for the vector")
-    r.put("alice", "entity", body, CL.CLAIM, lineage=leaf, guard=CL.schema_guard(pre, "backed"))   # waits: the effective version stays the pinned one
+    # two pinned claims retired under a guard: the first waits, so the pinned version is still the effective one; the second
+    # is accepted by the checker, whose acceptance names no files, and a retired claim is not the gate's
+    for k, L in enumerate(sorted(CL.live(pre))[:2]):
+        leaf = pre["lineages"][L]["leaf"]
+        body = dict(pre["_recs"][leaf]["body"], state="retired", reason="retired for the vector")
+        v = r.put("alice", "entity", body, CL.CLAIM, lineage=leaf, guard=CL.schema_guard(pre, "backed"))
+        if k:
+            TT.put_as(r, CL.CHECKER, {"target": v, "verdict": "accept", "commit": "ab" * 20}, [v])
     o = r.entity("alice", "obligation@1", {"state": "done", "statement": "accepted, no files", "serves": []})
     r.attest("bob", o)
     r.entity("alice", "obligation@1", {"state": "done", "statement": "waiting", "serves": []})

@@ -1089,7 +1089,19 @@ def freshness_cases():
           and changed("q") == changed("p") == ["tests/helper.py"], (before, after))
     check("CF5 `warrant status` in a checkout counts those claims STALE as G14 reads them, not ELIGIBLE (observed on master "
           "9e183284: status said ELIGIBLE 612 while 96 claims read STALE)", counted.get(D.STALE) == 2, counted)
-    leaves = {k: RP.Repo(r.root).report()["lineages"][L]["leaf"] for k, L in Ls.items()}
+    rep = RP.Repo(r.root).report()
+    leaves = {k: rep["lineages"][L]["leaf"] for k, L in Ls.items()}
+    r3 = shutil.copytree(r.root, r.root.parent / (r.root.name + "-retiring"))
+    given = R.record("entity", "alice", r.t + 1, dict(rep["_recs"][leaves["q"]]["body"], state="retired", reason="no longer said"), CL.CLAIM,
+                     lineage=leaves["q"], guard=CL.schema_guard(rep, "backed"))
+    given = RP.Repo(r3).store.append(given, KEYS["alice"], r.trust)
+    waits = gated(RP.Repo(r3), Ls["q"])[1]
+    RP.Repo(r3).store.append(R.record("attest", CL.CHECKER, r.t + 2, {"target": given, "verdict": "accept", "commit": "ab" * 20},
+                                      refs=[given]), CHECKER_KEY, r.trust)
+    done = gated(RP.Repo(r3), Ls["q"])[1]
+    check("CF7 a retirement nobody accepted yet frees no claim from the freshness gate: the version that stands is the accepted one, "
+          "and its files changed, so it reads STALE; the retirement accepted, the gate does not ask (antigravity, on 1645ac41)",
+          [waits, done] == [D.STALE, "ELIGIBLE"], (waits, done))
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         filed = CL.replay(RP.Repo(r.root), CHECKER_KEY)
