@@ -42,7 +42,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PATHS = (".agents/plugins/marketplace.json", "integrations/warrant-review")
-PACKAGE = ("pyproject.toml", "README.md", "LICENSE", "warrant", "warrant_agent")   # what builds warrant-graph
+PACKAGE = ("pyproject.toml", "README.md", "LICENSE", "warrant", "warrant_agent", "warrant_graph")   # what builds warrant-graph
 WARRANT = ".warrant"                          # the operator's ~/.warrant and a repository's store
 MARKET = Path.home() / WARRANT / "codex-marketplace"
 HOME = Path.home() / WARRANT / "codex-waker"

@@ -6,6 +6,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A second acceptor when the first is out of budget** (the review waker, not the package). While a reviewer is at its usage limit the
+  waker asks the next one of its roster: for a pull request's head, and for a roadmap version when the base's profile makes it a
+  `roadmap/acceptor`. The first is asked first again once its limit is over, and the verdict's pull request says in whose place it was
+  given. `antigravity` (`agy -p`) is a third agent a reviewer may run. It is given no key: it ends its report with its verdict as
+  JSON and the waker signs that, the one thing it signs; its quota is read before it is woken. Ten versions waited for Codex alone on 2026-12-24, though
+  antigravity had held the role since #851: nothing ever asked it.
 - **A merge policy without a veto.** In `.warrant/merge.json` `veto_role` and `hold_label` are optional now. Where a tier names no veto
   role, nobody's word stops a merge by whose it is: a reviewer's challenge does, or anyone's that a replayer reproduced, before the merge
   and while its brake is open after it (a finding marked P2 or P3 is left to a next change). `brake: "after"` puts the brake after the merge
@@ -17,6 +23,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   read-only queries from one reading of the store. `prepare` with `preview: true` also returns which lineages would change
   state or reliance, and writes nothing. `graph op=voices` says which actors accepted the same versions that someone then
   challenged; actors that were only right together are counted as not measured, not as one voice (WAR-17, by antigravity).
+- `warrant serve` no longer fails when a file of the store goes while it is read: a writer's unfinished file is not looked at, and one
+  deleted meanwhile is read as gone. Since #848 either raised `FileNotFoundError` (found by antigravity).
 - `warrant drift` reads a store where an acceptance names a list as its commit; it stopped with an exception when a file under it had changed.
 
 ## 3.0.0a15 — in force, not only accepted
