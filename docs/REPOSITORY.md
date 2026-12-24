@@ -22,6 +22,7 @@ this repository's records, its `tools/`, the waker and the tests do not (`tests/
 | `warrant/cli.py`, `warrant/graph.py` | the one command `warrant` (the core's verbs, `status`, and `review`, `gate`, `claims`, `roadmap`), and the queries over a report's graph that `status`, the agent's `graph` and `tools/graph.py` share |
 | `warrant/bridge.py` | the bridge: an issue opened through the form becomes one record in a store of voices of the bridge's own (below) |
 | `warrant/merkle.py`, `warrant/snapshot.py` | the store's two Merkle roots (record ids; the reverse index, target → attest and challenge) and proofs checked against a root alone; `snapshot@1`, a witness's lineage of what it saw, refusing a store that lost a witnessed record; `warrant snapshot schema / witness / prove / show` (docs/V3.md §16) |
+| `warrant/intoto.py` | acceptances as in-toto Statement v1 attestations in DSSE envelopes, for Sigstore's and in-toto's tools: export, verify, blob (docs/INTOTO.md) |
 | `warrant/across.py` | one read over every registered store, each assessed alone (docs/HOME.md, `warrant across`, the agent's `across`) |
 | `warrant_agent/` | the agent interface: Python API, CLI, stdio MCP (docs/AGENT.md, docs/V3.md §13) |
 | `warrant_graph/` | the distribution's own name: `python3 -m warrant_graph` is the command `warrant-agent` |

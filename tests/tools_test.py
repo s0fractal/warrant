@@ -5575,6 +5575,82 @@ def files_blob_cases():
           and d_stale_1.get("verdict") == "CHANGED" == d_stale_2.get("verdict") == d_goal_stale.get("verdict")
           and rel_stale_1 == D.STALE == rel_stale_2 == rel_goal_stale,
           (blob_files, files_ref, again, d_fresh_1, rel_fresh_1, verified_ok, missing_failed, d_stale_1, rel_stale_1, rel_goal_stale))
+def intoto_cases():
+    """Acceptances as in-toto attestations (warrant/intoto.py, docs/INTOTO.md): the conformance vectors are the
+    build's, every refusal they list is refused with its code, and a store's acceptance goes out through `warrant
+    intoto export` and comes back through `warrant intoto verify` and `blob`."""
+    import base64
+    import intoto_vectors as IV
+    from warrant import intoto as I
+    vec = IV.build()
+    check("IT1 docs/intoto/vectors/acceptance-v1.json is what tests/intoto_vectors.py builds, byte for byte (RFC 8785 "
+          "statement, deterministic Ed25519)", IV.OUT.read_text() == IV.text(), "run python3 tests/intoto_vectors.py")
+    trust = vec["receiver_trust"]
+    got = I.verify(vec["envelope"], [vec["keys"]["exporter"]], trust)
+    first = I.verify(vec["first_person"], [], trust)
+    check("IT2 the vector's envelope verifies under the exporter's key with the actor's key bound, not first person; "
+          "the actor's own envelope verifies under the receiver's keys alone and is first person; the subjects are the "
+          "target record and its commit",
+          got["verdict"] == "VERIFIED" and got["actor_key_bound"] is True and got["first_person"] is False
+          and first["first_person"] is True and first["signer_actor"] == "codex"
+          and got["subjects"] == ["git:s0fractal/warrant@" + IV.COMMIT, "warrant:record:" + got["target"]], (got, first))
+    wrong = []
+    for c in vec["refused"]:
+        try:
+            I.verify(c["envelope"], c["signers"], c["trust"])
+            wrong.append((c["case"], "VERIFIED"))
+        except I.Refused as e:
+            if e.code != c["code"]:
+                wrong.append((c["case"], e.code, str(e)))
+    check("IT3 every refused vector is refused with its code (another signer, a payload changed after signing, another "
+          "predicate type, a member named twice in the payload, a member that is not its record's, a record whose signature is another key's, changed or none, "
+          "a decline, another target, another subject, an actor key the receiver does not bind)", not wrong and len(vec["refused"]) == 13, wrong)
+    r = Repo()
+    t = r.entity("alice", "pr-head@1", {"state": "head", "commit": "c" * 40, "tree": "d" * 40})
+    a = r.attest("bob", t)
+    o = r.entity("alice", "obligation@1", {"state": "open", "statement": "s", "serves": []})
+    r.attest("bob", o, verdict="decline", reason="r")
+    seed = r.seed("bob")
+    code, out = cli(r.root, "intoto", "export", "--all", "--key", str(seed), "--store", ".warrant")
+    envs = [json.loads(x) for x in out.splitlines() if x.strip()]
+    (r.home / "env.jsonl").write_text(out)
+    code2, out2 = cli(r.root, "intoto", "verify", str(r.home / "env.jsonl"), "--receiver", ".warrant/v3.json", "--json")
+    rep = [json.loads(x) for x in out2.splitlines() if x.strip()]
+    check("IT4 `warrant intoto export --all` writes one DSSE envelope per signed acceptance (a decline is none), and "
+          "`warrant intoto verify --receiver` verifies it under the store's own trust, first person, actor key bound",
+          code == 0 and len(envs) == 1 and envs[0]["payloadType"] == I.PAYLOAD_TYPE and code2 == 0
+          and [(x["verdict"], x["acceptance"], x["actor"], x["first_person"], x["actor_key_bound"]) for x in rep]
+          == [("VERIFIED", a, "bob", True, True)], (code, code2, out2))
+    blob_out = io.BytesIO()
+    old, env = os.getcwd(), os.environ.pop("WARRANT_REPO_ROOT", None)
+    try:
+        os.chdir(r.root)
+        with contextlib.redirect_stdout(io.TextIOWrapper(blob_out, encoding="utf-8")) as w:
+            bcode = I.main(["blob", t, "--store", ".warrant"])
+            w.flush()
+    finally:
+        os.chdir(old)
+        if env is not None:
+            os.environ["WARRANT_REPO_ROOT"] = env
+    stmt = json.loads(base64.b64decode(envs[0]["payload"])) if envs else {}
+    check("IT5 `warrant intoto blob` writes the target record's canonical bytes: their SHA-256 is the statement's "
+          "record subject, the blob a generic tool (cosign verify-blob-attestation) checks the attestation against",
+          bcode == 0 and hashlib.sha256(blob_out.getvalue()).hexdigest() == t
+          and {"sha256": t} in [x["digest"] for x in stmt.get("subject", [])], (bcode, blob_out.getvalue()[:80]))
+    tampered = dict(envs[0], payload=base64.b64encode(base64.b64decode(envs[0]["payload"]).replace(b'"bob"', b'"eve"')).decode()) if envs else {}
+    (r.home / "bad.json").write_text(json.dumps(tampered))
+    code3, out3 = cli(r.root, "intoto", "verify", str(r.home / "bad.json"), "--receiver", ".warrant/v3.json")
+    code4, _ = cli(r.root, "intoto", "verify", str(r.home / "env.jsonl"), "--signer", KEYS["carol"].public)
+    check("IT6 `warrant intoto verify` exits 1 on an envelope changed after signing, and on one no --signer key signed",
+          code3 == 1 and out3.startswith("REFUSED SIGNATURE") and code4 == 1, (code3, out3, code4))
+    r.trust["keys"]["bob"] = [KEYS["carol"].public]
+    r.write_config()
+    code5, _ = cli(r.root, "intoto", "export", a, "--key", str(seed), "--store", ".warrant")
+    code6, _ = cli(r.root, "intoto", "export", o, "--key", str(seed), "--store", ".warrant")
+    check("IT7 export refuses an acceptance no line of which is signed by a key the receiver binds to its actor, and a "
+          "record that is no acceptance", code5 == 2 and code6 == 2, (code5, code6))
+
+
 def envelope_cases():
     import envelope_test
     for fn in envelope_test.SECTIONS:
@@ -5758,5 +5834,6 @@ if __name__ == "__main__":
         subscription_cases,
         files_blob_cases,
         envelope_cases,
+        intoto_cases,
         rebuild_cases,
     ]))

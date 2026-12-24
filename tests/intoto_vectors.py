@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Conformance vectors of Warrant's in-toto predicate `acceptance-v1` (docs/INTOTO.md), built from fixed seeds.
+
+    python3 tests/intoto_vectors.py           # write docs/intoto/vectors/acceptance-v1.json
+    python3 tests/intoto_vectors.py --check   # exit 1 unless the file there is what this build gives
+
+Every byte is a function of the seeds below: RFC 8785 makes the statement's bytes, Ed25519 is deterministic. An
+implementation of another language reproduces `envelope` from `actor_line` and `target_record` and the exporter's
+seed, and refuses each case of `refused` with its code. tests/tools_test.py (section intoto_cases) holds this file
+equal to the build and runs every case."""
+import base64
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from warrant import intoto as I  # noqa: E402
+from warrant import jcs as C  # noqa: E402
+from warrant import keys as K  # noqa: E402
+from warrant import records as R  # noqa: E402
+
+OUT = ROOT / "docs" / "intoto" / "vectors" / "acceptance-v1.json"
+REPO = "s0fractal/warrant"
+ACTOR = K.Key.from_seed_hex("a1" * 32)        # the acceptance's actor, "codex" in these vectors
+EXPORTER = K.Key.from_seed_hex("e1" * 32)     # a store's exporter that is not the actor
+OTHER = K.Key.from_seed_hex("0f" * 32)        # a key nobody binds
+COMMIT, TREE = "4c316d7a915b1447bb8d27466dcbb354f1ae9e08", "67e43e45d8d59a96d0582de26eba6e856d7926de"
+GUARD = R.guard(1, ["pr/acceptor"], {"verdict": "accept"})
+
+
+def head():
+    return R.record("entity", "claude", 1794615501, {"answers": [], "commit": COMMIT, "state": "head", "tree": TREE},
+                    "pr-head@1", guard=GUARD)
+
+
+def stored(target, actor="codex", verdict="accept", key=ACTOR, at=1794616654):
+    r = R.record("attest", actor, at, {"target": R.rid(target), "verdict": verdict}, refs=[R.rid(target)])
+    i, line = R.line(r, key)
+    return json.loads(line)
+
+
+def resigned(stmt, key=EXPORTER):
+    return I.envelope(stmt, key)
+
+
+def build():
+    target = head()
+    line = stored(target)
+    stmt = I.statement(line, ACTOR.public, target, REPO)
+    env = I.envelope(stmt, EXPORTER)
+    first = I.envelope(stmt, ACTOR)
+    trust = {"warrant": "trust/3", "keys": {"codex": [ACTOR.public], "exporter": [EXPORTER.public]}}
+
+    def edited(**predicate):
+        s = json.loads(json.dumps(stmt))
+        s["predicate"].update(predicate)
+        return s
+    other_target = R.record("entity", "claude", 1794615502, {"answers": [], "commit": "1" * 40, "state": "head", "tree": TREE},
+                            "pr-head@1", guard=GUARD)
+    decline = stored(target, verdict="decline")
+    migrated = dict(line, sig=None)
+    bad_sig = OTHER.sign(R.SIG_DOMAIN + bytes.fromhex(R.rid(line["record"])))
+    swapped = json.loads(json.dumps(stmt))
+    swapped["subject"][0]["digest"]["sha256"] = R.rid(other_target)
+    typed = dict(stmt, predicateType="https://in-toto.io/attestation/release/v0.1")
+    payload = json.loads(base64.b64decode(env["payload"]))
+    payload["predicate"]["actor"] = "antigravity"
+    tampered = dict(env, payload=base64.b64encode(C.canon(payload)).decode())
+    canon = C.canon(stmt)
+    twice = b'{"predicateType":"https://in-toto.io/attestation/release/v0.1",' + canon[1:]
+    doubled = {"payloadType": I.PAYLOAD_TYPE, "payload": base64.b64encode(twice).decode(),
+               "signatures": [{"keyid": EXPORTER.id, "sig": base64.b64encode(bytes.fromhex(EXPORTER.sign(I.pae(I.PAYLOAD_TYPE, twice)))).decode()}]}
+    refused = [
+        ("signed by a key not given", env, [OTHER.public], None, "SIGNATURE"),
+        ("payload changed after signing", tampered, [EXPORTER.public], None, "SIGNATURE"),
+        ("another predicate type", resigned(typed), [EXPORTER.public], None, "STATEMENT"),
+        ("a member named twice in the payload (a second predicateType a first-wins reader would not see)", doubled,
+         [EXPORTER.public], None, "STATEMENT"),
+        ("the predicate names another actor than its record", resigned(edited(actor="antigravity")), [EXPORTER.public], None, "PREDICATE"),
+        ("the predicate's time is not its record's", resigned(edited(at=1)), [EXPORTER.public], None, "PREDICATE"),
+        ("actorKey is not the key that signed the record", resigned(edited(actorKey=OTHER.public)), [EXPORTER.public], None, "ACTOR_SIG"),
+        ("the record's signature changed, its key id kept", resigned(edited(record=dict(line, sig=dict(line["sig"], ed25519=bad_sig)))),
+         [EXPORTER.public], None, "ACTOR_SIG"),
+        ("a record with no signature (migrated)", resigned(edited(record=migrated)), [EXPORTER.public], None, "ACTOR_SIG"),
+        ("an attest of verdict decline", resigned(edited(record=decline, acceptance=R.rid(decline["record"]))),
+         [EXPORTER.public], None, "RECORD"),
+        ("a target record that is not the acceptance's target", resigned(edited(targetRecord=other_target)), [EXPORTER.public], None, "TARGET"),
+        ("a subject digest that is not the target record's", resigned(swapped), [EXPORTER.public], None, "SUBJECT"),
+        ("a receiver that binds another key to the actor", env, [EXPORTER.public],
+         {"warrant": "trust/3", "keys": {"codex": [OTHER.public]}}, "UNBOUND"),
+    ]
+    return {
+        "warrant": "intoto-vectors/1",
+        "predicateType": I.PREDICATE,
+        "statementType": I.STATEMENT,
+        "payloadType": I.PAYLOAD_TYPE,
+        "keys": {"actor": ACTOR.public, "exporter": EXPORTER.public, "other": OTHER.public},
+        "repository": REPO,
+        "target_record": target,
+        "actor_line": line,
+        "statement": stmt,
+        "envelope": env,
+        "first_person": first,
+        "receiver_trust": trust,
+        "refused": [{"case": why, "envelope": e, "signers": s, "trust": t, "code": code} for why, e, s, t, code in refused],
+        "interop": {
+            "signer": {"keyid": EXPORTER.id, "public": EXPORTER.public},
+            "other_public": OTHER.public,
+            "target_id": R.rid(target),
+            "target_blob": base64.b64encode(C.canon(target)).decode(),
+            "envelope": env,
+            "tampered": {"envelope": tampered},
+        },
+    }
+
+
+def text():
+    return json.dumps(build(), indent=1, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+def main(argv):
+    if argv == ["--check"]:
+        same = OUT.is_file() and OUT.read_text() == text()
+        print(f"{OUT.relative_to(ROOT)}: {'same' if same else 'DIFFERS from the build'}")
+        return 0 if same else 1
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(text())
+    print(f"wrote {OUT.relative_to(ROOT)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

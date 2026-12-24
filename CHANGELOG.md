@@ -6,6 +6,14 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **Acceptances as in-toto attestations** (`warrant intoto`, docs/INTOTO.md). `export` writes a signed acceptance as an in-toto
+  Statement v1 of the new predicate type `acceptance-v1` in a DSSE envelope: the subject is the accepted record (its Warrant id is
+  the SHA-256 of its canonical bytes) and, for a `pr-head@1` version, its Git commit; the actor's own signed line and the target
+  record travel in the predicate. `verify` checks the envelope, recomputes the predicate from its records, checks the actor's
+  signature, and with `--receiver` the actor's key binding; `blob` writes the record a subject names. cosign
+  (`verify-blob-attestation --key`, offline), securesystemslib's DSSE and in-toto-attestation's Statement v1 verified all 192 signed
+  acceptances of this repository's store. Warrant becomes a layer over Sigstore and in-toto rather than a format of its own:
+  whether an acceptance counts stays an assessment of the store. JSON Schema and conformance vectors under `docs/intoto/`.
 - **A second acceptor when the first is out of budget** (the review waker, not the package). While a reviewer is at its usage limit the
   waker asks the next one of its roster: for a pull request's head, and for a roadmap version when the base's profile makes it a
   `roadmap/acceptor`. The first is asked first again once its limit is over, and the verdict's pull request says in whose place it was
