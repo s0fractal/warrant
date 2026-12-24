@@ -2961,12 +2961,15 @@ def browser_envelope_cases():
     ids["two of one family"] = work("two of one family", "bob", "dave")
     ids["pinned"] = work("pinned", "bob", files={"lib.py": blob("lib.py")}, **pins)
     ids["pin changed"] = work("pin changed", "bob", files={"lib.py": blob("lib.py"), "gone.py": blob("gone.py")}, **pins)
-    for n, (one, two) in enumerate((("lib.py", "gone.py"), ("gone.py", "lib.py")) * 2):      # the fresh one read first, and second
+    # the fresh one read first, and second: acceptances are read in the order of their ids, so pairs are made until both came
+    orders, n = set(), -1
+    while n < 3 or len(orders) < 2:
+        one, two = (("lib.py", "gone.py"), ("gone.py", "lib.py"))[(n := n + 1) % 2]
         half = ids[f"half a quorum {n}"] = f.entity(
             "alice", "obligation@1", {"state": "done", "statement": f"two asked, one stale {n}", "serves": []},
             guard={"roles": ["roadmap/acceptor"], "quorum": 2, "match": {"verdict": "accept"}, "requires": []})
-        for who, p in (("bob", one), ("dave", two)):
-            f.attest(who, half, files={p: blob(p)}, **pins)
+        said = {p: f.attest(who, half, files={p: blob(p)}, **pins) for who, p in (("bob", one), ("dave", two))}
+        orders.add(said["lib.py"] < said["gone.py"])
     root = f.entity("alice", "obligation@1", {"state": "open", "statement": "a ring", "serves": []})
     ring = f.entity("alice", "obligation@1", {"state": "open", "statement": "half", "serves": []}, refs=[root])
     ids["a cycle"] = f.entity("alice", "obligation@1", {"state": "open", "statement": "the ring closed", "serves": []}, lineage=root, refs=[ring])
