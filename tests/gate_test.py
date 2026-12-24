@@ -25,6 +25,7 @@ from pathlib import Path
 from world import KEYS, ROLES, Repo, check, git, run_sections
 
 from warrant import gate as GT
+from warrant import jcs as C
 from warrant.store import _line_id
 from warrant import imports as IM
 from warrant import keys as K
@@ -1062,14 +1063,14 @@ def silence_cases():
     def erase(p):
         p.r.store.file.write_bytes(b"".join(x for x in p.r.store.lines() if b"P1 broken" not in x))
 
-    def late(p, now=NOW):
+    def late(p, hours=5):
         h = p.r.commit("tail")
-        return p.assess(checks=green(h, completed=now - 5 * 3600), now=now, head=h)
+        return p.assess(checks=green(h, completed=NOW - hours * 3600), now=NOW, head=h)
 
     def again(p, answers=()):
         (p.r.root / "code.py").write_text("x = 3\n")
         x = p.r.commit("new code")
-        p.r.entity("alice", "pr-head@1", dict({"state": "head", "commit": x, "tree": git(p.r.root, "rev-parse", f"{x}^{{tree}}")},
+        p.last = p.r.entity("alice", "pr-head@1", dict({"state": "head", "commit": x, "tree": git(p.r.root, "rev-parse", f"{x}^{{tree}}")},
                                               **({"answers": sorted(answers)} if answers else {})), lineage=p.head_v, refs=list(answers))
 
     whole = late(PR(merge=solo, accept=False, before_base=base))
@@ -1093,10 +1094,67 @@ def silence_cases():
         return p
     said, left, gone = late(heads(True)), heads(False), late(heads(False, gone=True))
     unsaid = late(left)
+    seen = heads(False)                     # bob accepts the version after his finding; the author goes on from there alone
+    seen.r.attest("bob", seen.last)
+    seen.r.commit("accepted")
+    seen.head_v = seen.last
+    (seen.r.root / "other.py").write_text("y = 1\n")
+    again(seen)
+    seen = late(seen)
     check("SI2 a finding on an earlier head version stops the silence until a later version names it in `answers` "
-          "(docs/V3.md \u00a75: it stands until a version after it is accepted); erased from the branch, it stops it too",
-          said.eligible and said.facts.get("solo") and codes(unsaid) == {"NO_ACCEPT", "FINDING_UNANSWERED"}
-          and codes(gone) == {"NO_ACCEPT", "RECORDS_REMOVED"}, (said.reasons, unsaid.reasons, gone.reasons))
+          "(docs/V3.md \u00a75: it stands until a version after it is accepted); erased from the branch, it stops it too; one its reviewer accepted a version after does not",
+          seen.eligible and seen.facts.get("solo") and said.eligible and said.facts.get("solo") and codes(unsaid) == {"NO_ACCEPT", "FINDING_UNANSWERED"}
+          and codes(gone) == {"NO_ACCEPT", "RECORDS_REMOVED"}, (said.reasons, unsaid.reasons, gone.reasons, seen.reasons))
+
+    # what a reviewer did to the first form of this rule (antigravity, #874): each merged by silence
+    def swapped(p):                         # the record's own text put among the blobs, under the id it had
+        line = next(x for x in p.r.store.lines() if b"P1 broken" in x)
+        erase(p)
+        p.r.blob(C.canon(json.loads(line)["record"]))
+
+    def own(p):                             # the author's own challenged head version taken out, the finding left with no target
+        p.r.store.file.write_bytes(b"".join(x for x in p.r.store.lines() if C.doc_id(json.loads(x)["record"]) != p.head_v))
+        x = p.r.commit("new code")
+        p.r.entity("alice", "pr-head@1", {"state": "head", "commit": x, "tree": git(p.r.root, "rev-parse", f"{x}^{{tree}}")}, lineage=p.root_v)
+
+    def evidence(p):                        # the finding answered, the file it rests on deleted
+        (p.r.dot / "blobs" / kept["evidence"]).unlink()
+
+    def after_finding(do, answer=False):
+        p = PR(merge=solo, accept=False, before_base=two)
+        kept["evidence"] = p.r.blob(b"how it breaks")
+        f = finding(p, p.head_v, p.x)
+        p.r.commit("bob's finding")
+        do(p)
+        if answer is not None:
+            again(p, [f] if answer else ())
+        return p
+    swap, mine, blobless = (late(after_finding(*x)) for x in ((swapped,), (own, None), (evidence, True)))
+    odd = PR(merge=solo, accept=False, before_base=two)
+    whole_file = odd.r.store.file.read_bytes()
+    odd.r.store.file.write_bytes(whole_file + b"no record\n")
+    odd.r.commit("a line that is no record")
+    odd.r.store.file.write_bytes(whole_file)
+    odd = late(odd)
+
+    def kin(p):                             # carol is of alice's family, and accepts what passes over bob's finding
+        p.r.profile["roles"]["pr/acceptor"] = ["alice", "bob", "carol"]
+        p.r.write_config()
+
+    def accepted_by(who):
+        p = PR(merge=dict(solo, actor_families={"alice": "a", "carol": "a", "bob": "b"}, watched=dict(WATCHED["watched"], veto_role="pr/acceptor")),
+               accept=False, before_base=kin)
+        finding(p, p.head_v, p.x)
+        p.r.commit("bob's finding")
+        again(p)
+        p.r.attest(who, p.last)
+        return late(p, hours=100)
+    same, other = accepted_by("carol"), accepted_by("bob")
+    check("SI4 no way round it: a record swapped for a blob of its text, the author's own challenged head version taken out, "
+          "a finding's evidence deleted, an acceptance by the author's own family; a line on the branch that is no record is an answer, not an error",
+          all("RECORDS_REMOVED" in codes(x) and not x.eligible for x in (swap, mine, blobless, odd))
+          and "FINDING_UNANSWERED" in codes(same) and not same.eligible and other.eligible,
+          [x.reasons for x in (swap, mine, blobless, odd, same, other)])
 
     # the base takes a record out by itself (accepted there): no loss of the pull request's, which merges that in or did the same
     def moved(**how):

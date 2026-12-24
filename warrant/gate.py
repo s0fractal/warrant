@@ -1009,49 +1009,48 @@ def _review(a, root, b, pr, head, rep, checks=None, now=None):
 
 def _passed_over(root, b, rep, lin, head):
     """[(code, detail)] of what no silence merges, for the author's word is all there is for it: a record or a blob the
-    base holds and the head does not, a record another actor filed on this branch that is gone from it, and a finding
-    on an earlier head version that no later one names in `answers` (docs/V3.md §5: it stands until a version after it
-    is accepted). A second family's acceptance has read the change, these too, and merges it."""
+    base holds, or a commit of this branch held, whoever filed it, that is gone from the head; and a finding that counts
+    on an earlier head version, that no later one names in `answers` and after which no other family has accepted one
+    (docs/V3.md §5 has it stand until then; an acceptance by the author's own family is no second pair of eyes). The
+    author's own records are held to it too: a challenge whose target is gone challenges nothing. A second family's
+    acceptance has read the change, these too, and merges it."""
     out = []
     try:
         bases = git(root, "merge-base", "--all", b.commit, head).decode().split()
-        path = git(root, "rev-list", f"{b.commit}..{head}").decode().split()
-    except subprocess.CalledProcessError:
-        return [("RECORDS_REMOVED", "the head's history cannot be compared with the base's")]
-    now, base, forked = _filed(root, head), _filed(root, b.commit), {}
-    own = {rep["_recs"][v]["actor"] for v in lin["path"]}
-    lost = {i for m in bases for i in _filed(root, m) if i in base}
-    for c in path:
-        # each commit against the base it had then: what the base has taken out since is the base's own doing
-        try:
+        now, base = _filed(root, head), _filed(root, b.commit)
+        gone, then = {i for m in bases for i in _filed(root, m) & base}, {}
+        for c in git(root, "rev-list", f"{b.commit}..{head}").decode().split():
+            # each commit against the base it had then: what the base has taken out since is the base's own doing
             m = git(root, "merge-base", c, b.commit).decode().split()[0]
-            forked[m] = forked.get(m) or _filed(root, m, blobs=False)
-            lost |= {i for i, actor in _filed(root, c, blobs=False).items() if actor not in own and i not in forked[m]}
-        except (Refused, subprocess.CalledProcessError) as e:
-            return [("RECORDS_REMOVED", f"what this branch held cannot be read: {e}")]
-    lost -= set(now)
-    if lost:
-        out.append(("RECORDS_REMOVED", f"{len(lost)} record(s) or blob(s) of the base, or another actor's on this branch, are gone "
-                    "from the head: " + ", ".join(i[:12] for i in sorted(lost)[:8]) + "; a second family's acceptance merges that"))
-    answered = {f for v in lin["path"] for f in rep["_recs"][v]["body"].get("answers") or ()}
-    left = sorted({f for v in lin["path"][:-1] for f in rep["versions"][v]["challenged_by"]} - answered)
+            then[m] = then[m] if m in then else _filed(root, m)
+            gone |= _filed(root, c) - then[m]
+    except (Refused, subprocess.CalledProcessError, IndexError) as e:
+        return [("RECORDS_REMOVED", f"what this branch held cannot be read: {e}")]
+    gone -= now
+    if gone:
+        out.append(("RECORDS_REMOVED", f"{len(gone)} record(s) or blob(s) of the base or of this branch's earlier commits are gone from "
+                    "the head: " + ", ".join(f"{kind} {i[:12]}" for kind, i in sorted(gone)[:8]) + "; a second family's acceptance merges that"))
+    path, recs = lin["path"], rep["_recs"]
+    answered = {f for v in path for f in recs[v]["body"].get("answers") or ()}
+    read = [k for k, v in enumerate(path) if {actor_family(b.gate, a) for a in set(rep["versions"][v]["accepted_by"]) & b.holders(ACCEPTOR)}
+            - {actor_family(b.gate, recs[v]["actor"])}]
+    left = sorted(c for c, x in rep["challenges"].items() if x["counted"] and x["target"] in path[:-1] and c not in answered
+                  and not any(k > path.index(x["target"]) for k in read))
     if left:
         out.append(("FINDING_UNANSWERED", f"{len(left)} finding(s) on earlier head versions are named in no later one's `answers`: "
                     + ", ".join(f[:12] for f in left[:8])))
     return out
 
 
-def _filed(root, commit, blobs=True):
-    """{id: actor} of the records of .warrant/records.jsonl at `commit`, and {name: None} of its blobs."""
-    out = {}
+def _filed(root, commit):
+    """{("record", id) of .warrant/records.jsonl at `commit`, ("blob", name) of its blobs}: told apart, for a record's id is
+    also the hash of a blob that holds its text, and one put in the record's place is no record."""
+    out = {("blob", p[len(BLOBS):]) for _, _, _, p in entries(root, commit, ".warrant") if p.startswith(BLOBS)}
     for raw in lines_of(files_at(root, commit, [RECORDS]).get(RECORDS, b"")):
         try:
-            record = C.loads(raw.rstrip(b"\n"))["record"]
-            out[C.doc_id(record)] = record["actor"]
-        except (ValueError, KeyError, TypeError):
-            out[C.digest(raw)] = None                       # no reader reads it, and it was there
-    if blobs:
-        out.update(dict.fromkeys(p[len(BLOBS):] for _, _, _, p in entries(root, commit, ".warrant") if p.startswith(BLOBS)))
+            out.add(("record", C.doc_id(C.loads(raw.rstrip(b"\n"))["record"])))
+        except (ValueError, KeyError, TypeError, RecursionError):
+            out.add(("line", C.digest(raw)))                # no reader reads it, and it was there
     return out
 
 
