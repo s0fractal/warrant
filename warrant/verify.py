@@ -462,7 +462,7 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     ids = sorted(ids | schemas | {M.name_key(n) for n in names})
     out["missing"] = sorted({*out["missing"], *(i for i in schemas if i not in snap.lines)})
     out["frame"] = len(ids)
-    size = (b.get("size") or {}).get("index")
+    size = b["size"].get("index") if isinstance(b.get("size"), dict) else None     # the witness's own body: any JSON value
     # In the package is what its assessment admitted, not a line with that id: a line whose signature does not verify is
     # left out by the engine, and counted here as missing (the analysis session on #393: a challenge kept in the
     # package with its signature spoiled read as present). A line signed under a key this receiver's trust does not bind
@@ -633,10 +633,9 @@ def _root(snap, view, rep, nodes, out, i, checkout):
         L = n["lineage"]["root"]
         lin, g = rep["lineages"][L], n["guard"]
         acc = _accepted(view, i, g["accepted_by"])
-        leaf = view.recs.get(lin["leaf"]) if lin["leaf"] else None
-        # a retired claim is not the freshness gate's (warrant.drift.covered): its pins are not read (Codex a9aa65e7)
-        retired = lin["schema"] == CLAIM and isinstance(leaf, dict) and isinstance(leaf.get("body"), dict) \
-            and leaf["body"].get("state") == "retired"
+        # a retired claim is not the freshness gate's (warrant.drift.covered): its pins are not read (Codex a9aa65e7). One
+        # whose retirement waits is not retired: the version that stands is the pinned one (antigravity, on 1645ac41)
+        retired = lin["schema"] == CLAIM and lin["state"] == "retired"
         pins = {"verdict": "NONE", "acceptances": []} if retired else _pins(view, i, acc, checkout)
         root.update(guard=g, accepted=acc, pins=pins, challenges=_challenges(view, rep, set(lin["versions"])),
                     unavailable=_missing(snap, view, out, {i} | {a["attest"] for a in acc}),

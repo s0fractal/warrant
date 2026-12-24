@@ -1410,6 +1410,19 @@ def witness_requires_cases():
                 broke.append((at, v, type(e).__name__))
     check("WT19 a witness/1 with any one value in it replaced by another kind of value is an answer, never an error of the "
           "verifier", not broke, (len(broke), broke[:4]))
+    unsized = []
+    for size in (1, True, "x", [1], [], None, {}, {"index": "1"}, {"index": [1]}):    # signed by the witness itself
+        doc = json.loads(json.dumps(w))
+        line = next(x for x in doc["lines"] if R.rid(x["record"]) == doc["use"])
+        line["record"]["body"]["size"] = size
+        doc["use"] = R.rid(line["record"])
+        line["sig"]["ed25519"] = KEYS["carol"].sign(R.SIG_DOMAIN + bytes.fromhex(doc["use"]))
+        try:
+            unsized.append(V.verify(package, T, Pf, witness=doc)["rely"])
+        except Exception as e:
+            unsized.append(type(e).__name__)
+    check("WT20 a snapshot its own witness signed with a size that is no {index: number} proves nothing, and is no error of "
+          "the verifier", unsized == [False] * 9 and V.verify(package, T, Pf, witness=w)["rely"], unsized)
     check("WT18 an index leaf whose entry is no [kind, id] is no proof, and no error of the verifier, also under a root that "
           "holds it", all(x == (False, None) for x in odd + read), (odd, read))
 
@@ -1693,7 +1706,7 @@ def pins_overlay_history_cases():
     promoted = re.sub("<[^>]+>", "", page).count("PINS_NOT_CHECKED → ELIGIBLE")
     snap = RP.Repo(roots["publisher"]).store.snapshot()
     viewed = RP.Repo(roots["reader"]).store.append(
-        R.record("attest", "bob", 1800000013, {"target": pinned[0], "verdict": "seen", "lens": "builtin", "root": snap.digest},
+        R.record("attest", "bob", 1800000100, {"target": pinned[0], "verdict": "seen", "lens": "builtin", "root": snap.digest},
                  refs=[pinned[0]]), KEYS["bob"], v["v3"]["trust"])
     then = app.seen_then("publisher", viewed)
     shown = []
