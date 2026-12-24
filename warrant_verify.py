@@ -33,14 +33,14 @@ DIGESTS = {
     "warrant/jcs.py": "2f0d8abc6a9f9e4282adda3907fe0966b36c1d6e13ea4bcaa0ac58dabf0cb6d6",
     "warrant/shapes.py": "290685204b8457314661d2055ab973115a4c1356f6e03ed8b5cae2ad6f0a4761",
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
-    "warrant/merkle.py": "144054782ea94ba35bf2df31d455dc7677a764373a41046a3cfdfa6818477913",
+    "warrant/merkle.py": "0ee4838411e92c3a3f8c4ee7eb2f82288c55115e0019fa5d902bf6351b195c51",
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "c54ba7a6710c949b3765e74b4aac900e2e51483a851383b621178370dc90ac6d",
     "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
     "warrant/store.py": "b6e59ee7e1b1c2cdecdfc2efd98ad0b38b352c783f16c7558a62e4a499bbb706",
     "warrant/engine.py": "47a674e51382efa377540081866483069a07f30a8b41b8f27ffc34da155ed5c6",
-    "warrant/verify.py": "b7417382219442433786b138996b6566c934caebeb878355c1404779345564ad",
+    "warrant/verify.py": "49f8f29348ecb5a6cac3bf97d9b0d88b1bc1837a23dd81a34d3c32ea30b11397",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -487,6 +487,7 @@ EMPTY = hashlib.sha256(b"").hexdigest()
 SAID = ("attest", "challenge")
 VERSION = "version"
 SCHEMA = "schema"
+UNSIGNED = "unsigned"          # the mark of an entry whose line the store held unsigned: a migration alone can vouch for it
 
 
 def _h(b):
@@ -577,34 +578,47 @@ def _schema_name(r):
 
 def schemas_under(recs, ids):
     """(names, schema ids): the schema names the records `ids` of `recs` ({id: record}) are read under, and every schema
-    record there that decides which schema each name means: those of the name, and the versions before and after them."""
+    record that decides which schema each name means: those of the name, the versions before and after them, also one
+    that `recs` lacks, and the same for every other name those versions bore."""
     names = {recs[i]["schema"] for i in ids if i in recs and isinstance(recs[i].get("schema"), str)}
     sch = {i: r for i, r in recs.items() if r.get("kind") == "schema"}
     after = {}
     for i, r in sch.items():
         after.setdefault(r.get("lineage"), []).append(i)
-    seen, todo = set(), [i for i, r in sch.items() if _schema_name(r) in names]
+    named = {}
+    for i, r in sch.items():
+        named.setdefault(_schema_name(r), []).append(i)
+    seen, todo = set(), [i for n in names for i in named.get(n, [])]
     while todo:
         i = todo.pop()
-        if i in sch and i not in seen:
-            seen.add(i)
+        if i in seen or not S.hex64(i):
+            continue
+        seen.add(i)
+        if i in sch:
             todo += [sch[i].get("lineage"), *after.get(i, [])]
+            n = _schema_name(sch[i])
+            if n is not None and n not in names:
+                names.add(n)
+                todo += named[n]
     return names, seen
 
 
 def index_entries(snap):
     """[(target, [[kind, id], ...])] sorted by target: every attest and challenge of the snapshot by what it
-    targets, every later version, a schema's too, by the version it names before it, and every schema by its name."""
+    targets, every later version, a schema's too, by the version it names before it, and every schema by its name. One
+    whose line the store holds unsigned is [kind, id, "unsigned"]: an id says nothing of its line's signature, and a
+    package may bring the record with any other."""
     out = {}
     for i, envs in snap.lines.items():
         r = envs[0]["record"]
+        mark = [UNSIGNED] if any(e["sig"] is None for e in envs) else []
         t = (r.get("body") or {}).get("target") if isinstance(r.get("body"), dict) else None
         if r.get("kind") in SAID and S.hex64(t):
-            out.setdefault(t, []).append([r["kind"], i])
+            out.setdefault(t, []).append([r["kind"], i, *mark])
         elif r.get("kind") in ("entity", "schema") and S.hex64(r.get("lineage")):
-            out.setdefault(r["lineage"], []).append([VERSION, i])
+            out.setdefault(r["lineage"], []).append([VERSION, i, *mark])
         if _schema_name(r) is not None:
-            out.setdefault(name_key(_schema_name(r)), []).append([SCHEMA, i])
+            out.setdefault(name_key(_schema_name(r)), []).append([SCHEMA, i, *mark])
     return [(t, sorted(v)) for t, v in sorted(out.items())]
 
 
@@ -656,7 +670,7 @@ def check(proof, root_hex=None, size=None):
     """(holds, said) of a proof from prove_record / prove_said, against `root_hex` and `size` (its own `root` and `size`
     when None: a caller that has them from a signed snapshot passes them, since RFC 9162 binds the size through the root
     and not through a leaf's path):
-    `said` is the leaf's [[kind, id], ...] for an index leaf present, [] for a key absent from the index, True / False
+    `said` is the leaf's [[kind, id], ...] (index_entries) for an index leaf present, [] for a key absent from the index, True / False
     for a record in / not in the records tree. `holds` False: the proof does not show what it claims."""
     try:
         tree, key, n = proof["tree"], proof["key"], proof["size"]
@@ -675,7 +689,7 @@ def check(proof, root_hex=None, size=None):
                 return True, True
             said = proof["in"].get("said")
             if not (isinstance(said, list) and hashlib.sha256(C.canon(said)).digest() == data[32:]
-                    and all(isinstance(x, list) and len(x) == 2 and x[0] in (*SAID, VERSION, SCHEMA) and S.hex64(x[1]) for x in said)):
+                    and all(isinstance(x, list) and x[2:] in ([], [UNSIGNED]) and x[0] in (*SAID, VERSION, SCHEMA) and S.hex64(x[1]) for x in said)):
                 return False, None
             return True, said
         b, a = proof["before"], proof["after"]
@@ -3314,6 +3328,7 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     # frame counts at all: a later version, another schema of the name, or what backs either, left out, is missing.
     names, schemas = M.schemas_under({i: envs[0]["record"] for i, envs in snap.lines.items()}, ids)
     ids = sorted(ids | schemas | {M.name_key(n) for n in names})
+    out["missing"] = sorted({*out["missing"], *(i for i in schemas if i not in snap.lines)})
     out["frame"] = len(ids)
     size = (b.get("size") or {}).get("index")
     # In the package is what its assessment admitted, not a line with that id: a line whose signature does not verify is
@@ -3323,13 +3338,13 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     # The split is by the actor: one this receiver binds keys to (or a challenge's own named key), whose line it did not
     # admit, is missing: its signature was not delivered, and a line signed again under another key is no less missing.
     # A line of an actor it binds no key to is uncounted: present, and a signature this receiver cannot check (a line
-    # names its key by id, not the key). A line nobody signed has no such excuse: a migration vouches for it, and one that
-    # is not admitted came without its migration, so it is missing; unless this receiver lets nobody migrate, and it
-    # would count nowhere.
+    # names its key by id, not the key). One the witnessed store held unsigned has no such excuse, whatever signature the
+    # package brings it with: a migration vouches for it there, and not admitted here it came without that migration, or
+    # with its line changed, so it is missing; unless this receiver lets nobody migrate, and it would count nowhere.
     migrates = bool(profile.get("roles", {}).get("migrator"))
-    def own_key(x):
+    def own_key(x, mark):
         envs = snap.lines.get(x, [])
-        if not envs or (migrates and any(e["sig"] is None for e in envs)):
+        if not envs or (migrates and mark):
             return False
         return envs[0]["record"]["actor"] not in trust.get("keys", {}) and not R.named_key(envs[0]["record"])
     # A later version left out changes the verdict in the roots' own lineages and in those they require closed, there and
@@ -3352,10 +3367,10 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
         if not holds:
             out["unproved"].append(i)
             continue
-        for kind, x in said:
+        for kind, x, *mark in said:
             if x not in admitted:
                 only_named = kind == M.VERSION and i not in schemas and root_of.get(i, i) not in decides
-                out["uncounted" if own_key(x) else "later" if only_named else "missing"].append(x)
+                out["uncounted" if own_key(x, mark) else "later" if only_named else "missing"].append(x)
     for k in ("missing", "later", "uncounted"):
         out[k] = sorted(set(out[k]))
     out["holds"] = not out["unproved"] and not out["missing"]

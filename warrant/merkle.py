@@ -35,6 +35,7 @@ EMPTY = hashlib.sha256(b"").hexdigest()
 SAID = ("attest", "challenge")
 VERSION = "version"
 SCHEMA = "schema"
+UNSIGNED = "unsigned"          # the mark of an entry whose line the store held unsigned: a migration alone can vouch for it
 
 
 def _h(b):
@@ -125,34 +126,47 @@ def _schema_name(r):
 
 def schemas_under(recs, ids):
     """(names, schema ids): the schema names the records `ids` of `recs` ({id: record}) are read under, and every schema
-    record there that decides which schema each name means: those of the name, and the versions before and after them."""
+    record that decides which schema each name means: those of the name, the versions before and after them, also one
+    that `recs` lacks, and the same for every other name those versions bore."""
     names = {recs[i]["schema"] for i in ids if i in recs and isinstance(recs[i].get("schema"), str)}
     sch = {i: r for i, r in recs.items() if r.get("kind") == "schema"}
     after = {}
     for i, r in sch.items():
         after.setdefault(r.get("lineage"), []).append(i)
-    seen, todo = set(), [i for i, r in sch.items() if _schema_name(r) in names]
+    named = {}
+    for i, r in sch.items():
+        named.setdefault(_schema_name(r), []).append(i)
+    seen, todo = set(), [i for n in names for i in named.get(n, [])]
     while todo:
         i = todo.pop()
-        if i in sch and i not in seen:
-            seen.add(i)
+        if i in seen or not S.hex64(i):
+            continue
+        seen.add(i)
+        if i in sch:
             todo += [sch[i].get("lineage"), *after.get(i, [])]
+            n = _schema_name(sch[i])
+            if n is not None and n not in names:
+                names.add(n)
+                todo += named[n]
     return names, seen
 
 
 def index_entries(snap):
     """[(target, [[kind, id], ...])] sorted by target: every attest and challenge of the snapshot by what it
-    targets, every later version, a schema's too, by the version it names before it, and every schema by its name."""
+    targets, every later version, a schema's too, by the version it names before it, and every schema by its name. One
+    whose line the store holds unsigned is [kind, id, "unsigned"]: an id says nothing of its line's signature, and a
+    package may bring the record with any other."""
     out = {}
     for i, envs in snap.lines.items():
         r = envs[0]["record"]
+        mark = [UNSIGNED] if any(e["sig"] is None for e in envs) else []
         t = (r.get("body") or {}).get("target") if isinstance(r.get("body"), dict) else None
         if r.get("kind") in SAID and S.hex64(t):
-            out.setdefault(t, []).append([r["kind"], i])
+            out.setdefault(t, []).append([r["kind"], i, *mark])
         elif r.get("kind") in ("entity", "schema") and S.hex64(r.get("lineage")):
-            out.setdefault(r["lineage"], []).append([VERSION, i])
+            out.setdefault(r["lineage"], []).append([VERSION, i, *mark])
         if _schema_name(r) is not None:
-            out.setdefault(name_key(_schema_name(r)), []).append([SCHEMA, i])
+            out.setdefault(name_key(_schema_name(r)), []).append([SCHEMA, i, *mark])
     return [(t, sorted(v)) for t, v in sorted(out.items())]
 
 
@@ -204,7 +218,7 @@ def check(proof, root_hex=None, size=None):
     """(holds, said) of a proof from prove_record / prove_said, against `root_hex` and `size` (its own `root` and `size`
     when None: a caller that has them from a signed snapshot passes them, since RFC 9162 binds the size through the root
     and not through a leaf's path):
-    `said` is the leaf's [[kind, id], ...] for an index leaf present, [] for a key absent from the index, True / False
+    `said` is the leaf's [[kind, id], ...] (index_entries) for an index leaf present, [] for a key absent from the index, True / False
     for a record in / not in the records tree. `holds` False: the proof does not show what it claims."""
     try:
         tree, key, n = proof["tree"], proof["key"], proof["size"]
@@ -223,7 +237,7 @@ def check(proof, root_hex=None, size=None):
                 return True, True
             said = proof["in"].get("said")
             if not (isinstance(said, list) and hashlib.sha256(C.canon(said)).digest() == data[32:]
-                    and all(isinstance(x, list) and len(x) == 2 and x[0] in (*SAID, VERSION, SCHEMA) and S.hex64(x[1]) for x in said)):
+                    and all(isinstance(x, list) and x[2:] in ([], [UNSIGNED]) and x[0] in (*SAID, VERSION, SCHEMA) and S.hex64(x[1]) for x in said)):
                 return False, None
             return True, said
         b, a = proof["before"], proof["after"]

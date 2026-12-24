@@ -1282,7 +1282,7 @@ def witness_schema_cases():
           (whole["rely"], whole["absence"], cut["rely"], cut["absence"], nobody["rely"], nobody["absence"]))
 
     # every line and blob of such stores taken out, alone and by twos: no list of what may be hidden, only the oracle
-    made = [store() for _ in range(5)]
+    made = [store() for _ in range(6)]
     for k, (r, first, d, _) in enumerate(made):
         if k == 0:
             r.put("alice", "schema", stricter, lineage=first)
@@ -1302,27 +1302,44 @@ def witness_schema_cases():
             r.put("carol", "attest", {"target": m, "verdict": "migrated"}, R.MIGRATION, refs=[m])
         if k == 4:                                  # nothing against it: the whole is relied on, so the walk is no refusal of all
             r.put("bob", "attest", {"target": first, "verdict": "read"}, refs=[first])
+        if k == 5:                                  # a rival that took the name later: its first version decides that it counts
+            other = r.put("alice", "schema", dict(THING, name="other@1"))
+            r.put("alice", "schema", stricter, lineage=other)
         r.commit("made")
     wrong, relied, tried = [], [], 0
     for k, (r, first, d, _) in enumerate(made):
         cfg = json.loads((r.dot / "v3.json").read_text())
         rp = RP.Repo(r.root)
-        w = SN.prove(rp, SN.witness(rp, "carol", KEYS["carol"]), [d])
+        # proved over every record, not the frame alone: a cut refused only for want of a proof would show nothing
+        w = SN.prove(rp, SN.witness(rp, "carol", KEYS["carol"]), [d, *r.store.snapshot().lines])
         r.commit("seen")
         lines, held = (r.dot / "records.jsonl").read_text().splitlines(), r.store.snapshot().blobs
         parts = [("line", x) for x in lines] + [("blob", h) for h in held]
+        # a line may also stay with another signature, or none: the witness signed record ids, not lines
+        forged = {"key": "00" * 32, "ed25519": "00" * 64}
+        parts += [(how, x) for x in lines for how in ("unsigned", "forged")]
+
         def rely(out):
-            return V.verify(json.dumps({"warrant": "package/3", "roots": [d], "lines": [x for x in lines if ("line", x) not in out],
+            left = []
+            for x in lines:
+                if ("line", x) not in out:
+                    e = json.loads(x)
+                    e["sig"] = None if ("unsigned", x) in out else forged if ("forged", x) in out else e["sig"]
+                    left.append(C.canon(e).decode())
+            return V.verify(json.dumps({"warrant": "package/3", "roots": [d], "lines": left,
                                         "blobs": {h: base64.b64encode(b).decode() for h, b in held.items() if ("blob", h) not in out}}).encode(),
                             cfg["trust"], cfg["profile"], witness=w)["rely"]
         whole = rely(())
         relied.append(whole)
         for out in [(a,) for a in parts] + list(itertools.combinations(parts, 2)):
+            if len(out) == 2 and out[0][1] == out[1][1]:
+                continue
             tried += 1
             if rely(out) and not whole:
                 wrong.append((k, [(p, x[:90]) for p, x in out]))
-    check("WT16 with every line and blob of five stores taken out, alone and by twos, no package is relied on where the whole "
-          "store is not", not wrong and relied == [False] * 4 + [True] and tried > 200, (wrong[:3], relied, tried))
+    check("WT16 with every line and blob of six stores taken out, and every line's signature taken off or replaced, alone and "
+          "by twos, no package is relied on where the whole store is not",
+          not wrong and relied == [False] * 4 + [True, False] and tried > 1000, (len(wrong), wrong[:3], relied, tried))
 
 
 def package_of(r, roots, drop=()):

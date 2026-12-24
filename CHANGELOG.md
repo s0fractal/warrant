@@ -36,11 +36,11 @@ agree in everything.
   withdrew or replaced it, and be relied on: the witnessed index held attests and challenges only. It now holds each version's successors
   too, and one left out of the root's lineage, or of what the root requires, is missing by name. Found by a random walk over
   packages with records taken out, now a test. No store had filed a snapshot of the older form; one is read as showing no absence.
-- **It sees a schema that was left out, and a migration.** Antigravity challenged this release before its tag with two packages the point above
-  still relied on. In one, a schema's later version, under which the record is invalid, was left out. In the other, a challenge an older store's
-  migration had carried was kept and the migration's attest dropped, so the challenge read as a stranger's. The index now holds a schema's versions and every schema of
-  a name (`merkle/3`), and an unsigned record without its migration is missing. The test takes out every line and every blob of five
-  small stores, alone and by twos.
+- **It sees a schema that was left out, and a migration.** Antigravity challenged this release before its tag, and then its repair, with packages the
+  point above still relied on. In some a schema version was left out: a later one, under which the record is invalid, or the first one of a rival
+  schema. In others a challenge that an older store's migration had carried lost the migration, or got a made-up signature, and read as a stranger's. The index now
+  holds a schema's versions, every schema of a name, and which lines the store held unsigned (`merkle/3`). The test takes out every line and
+  blob of six small stores, and takes off or replaces every signature, alone and by twos.
 - **`rely` does not call a retired record reliable.** Where a schema has several states and closes none, every accepted version read
   `RELY`, a retired contract as well as one in force. Each now reads `NOT DONE`, with the state named. A publisher whose schema names
   the states that hold in `closed` is answered as before.
