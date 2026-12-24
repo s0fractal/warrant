@@ -15,8 +15,8 @@ One substitution is made first: the value of `assessment` reads `…` here. It
 names the exact assessment, which includes the identity of the installed
 engine's code, so it differs between installs.
 
-Install it with `pip install --pre warrant-graph` (an alpha; Python 3.11 or later, as
-`pyproject.toml` requires; the only dependency is `cryptography`), or `pip install .` from a checkout.
+Install it with `pip install --pre warrant-graph` (an alpha; Python 3.11 or
+later; the only dependency is `cryptography`), or `pip install .` from a checkout.
 
 ## The four kinds of record
 
