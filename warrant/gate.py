@@ -36,6 +36,9 @@ verdicts computed from the same facts:
     - it changes none of the base's merge.json owner_paths (OWNER_PATHS: the owner merges those), nor a path the
       interpreter could load one of the listed Python files' modules from instead, nor adds a module, a package, a
       link or a directory to a directory the interpreter searches for them, nor changes a .gitattributes (owner_paths);
+    - merged by silence (`solo`), it takes nothing out of the store and passes no finding over: no record or blob of the
+      base, nor a record another actor filed on its branch, is gone from the head (RECORDS_REMOVED), and every finding on
+      an earlier head version is named in a later one's `answers` (FINDING_UNANSWERED);
     - every required check merge.json names is green at the head: the latest GitHub Actions check run of that
       name whose workflow run is the named workflow file concluded success, and none of that name comes from
       another workflow (CHECK_MISSING, CHECK_PENDING, CHECK_RED, CHECK_AMBIGUOUS).
@@ -996,7 +999,59 @@ def _review(a, root, b, pr, head, rep, checks=None, now=None):
     # solo only when something a second family would give is missing: an accepted change is merged as accepted
     # (Codex F1 on #350: a merge accepted by codex was recorded as solo)
     if a.facts.get("solo_ready") and any(c in ("NO_ACCEPT", "WATCHED_FAMILIES") for c, _ in a.reasons):
-        _solo(a, rep, lin, x)
+        passed_over = _passed_over(root, b, rep, lin, head)
+        if passed_over:
+            a.reasons += passed_over
+            a.facts["solo_ready"], a.facts["solo_from"] = False, None
+        else:
+            _solo(a, rep, lin, x)
+
+
+def _passed_over(root, b, rep, lin, head):
+    """[(code, detail)] of what no silence merges, for the author's word is all there is for it: a record or a blob the
+    base holds, or a commit of this branch held, whoever filed it, that is gone from the head; and a finding that counts
+    on an earlier head version, that no later one names in `answers` and after which no other family has accepted one
+    (docs/V3.md §5 has it stand until then; an acceptance by the author's own family is no second pair of eyes). The
+    author's own records are held to it too: a challenge whose target is gone challenges nothing. A second family's
+    acceptance has read the change, these too, and merges it."""
+    out = []
+    try:
+        bases = git(root, "merge-base", "--all", b.commit, head).decode().split()
+        now, base = _filed(root, head), _filed(root, b.commit)
+        gone, then = {i for m in bases for i in _filed(root, m) & base}, {}
+        for c in git(root, "rev-list", f"{b.commit}..{head}").decode().split():
+            # each commit against the base it had then: what the base has taken out since is the base's own doing
+            m = git(root, "merge-base", c, b.commit).decode().split()[0]
+            then[m] = then[m] if m in then else _filed(root, m)
+            gone |= _filed(root, c) - then[m]
+    except (Refused, subprocess.CalledProcessError, IndexError) as e:
+        return [("RECORDS_REMOVED", f"what this branch held cannot be read: {e}")]
+    gone -= now
+    if gone:
+        out.append(("RECORDS_REMOVED", f"{len(gone)} record(s) or blob(s) of the base or of this branch's earlier commits are gone from "
+                    "the head: " + ", ".join(f"{kind} {i[:12]}" for kind, i in sorted(gone)[:8]) + "; a second family's acceptance merges that"))
+    path, recs = lin["path"], rep["_recs"]
+    answered = {f for v in path for f in recs[v]["body"].get("answers") or ()}
+    read = [k for k, v in enumerate(path) if {actor_family(b.gate, a) for a in set(rep["versions"][v]["accepted_by"]) & b.holders(ACCEPTOR)}
+            - {actor_family(b.gate, recs[v]["actor"])}]
+    left = sorted(c for c, x in rep["challenges"].items() if x["counted"] and x["target"] in path[:-1] and c not in answered
+                  and not any(k > path.index(x["target"]) for k in read))
+    if left:
+        out.append(("FINDING_UNANSWERED", f"{len(left)} finding(s) on earlier head versions are named in no later one's `answers`: "
+                    + ", ".join(f[:12] for f in left[:8])))
+    return out
+
+
+def _filed(root, commit):
+    """{("record", id) of .warrant/records.jsonl at `commit`, ("blob", name) of its blobs}: told apart, for a record's id is
+    also the hash of a blob that holds its text, and one put in the record's place is no record."""
+    out = {("blob", p[len(BLOBS):]) for _, _, _, p in entries(root, commit, ".warrant") if p.startswith(BLOBS)}
+    for raw in lines_of(files_at(root, commit, [RECORDS]).get(RECORDS, b"")):
+        try:
+            out.add(("record", C.doc_id(C.loads(raw.rstrip(b"\n"))["record"])))
+        except (ValueError, KeyError, TypeError, RecursionError):
+            out.add(("line", C.digest(raw)))                # no reader reads it, and it was there
+    return out
 
 
 def _solo(a, rep, lin, x):

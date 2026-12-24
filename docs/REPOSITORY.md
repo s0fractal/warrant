@@ -241,7 +241,10 @@ reading of it:
 python3 tools/gate.py gate --base "$(git rev-parse origin/master)" --pr N --json
 ```
 
-(`facts.solo_ready`, `facts.solo_from`: when the solo window opens). A place a listed file implies (a package of its
+(`facts.solo_ready`, `facts.solo_from`: when the solo window opens). Silence merges no loss: a change that
+takes a record or a blob out of the store, or whose head versions pass over a finding (none names it in `answers`,
+`warrant review head --answers ID`), waits for a second family's acceptance (`RECORDS_REMOVED`, `FINDING_UNANSWERED`).
+A place a listed file implies (a package of its
 module's name, a module added where the interpreter searches) is still the owner's. The owner reads every merge on
 `warrant serve`'s «Що змінилось» and says what he doubts; an agent files it as a hypothesis and tests it.
 
