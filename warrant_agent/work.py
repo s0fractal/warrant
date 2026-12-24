@@ -13,7 +13,7 @@
          receiver would read them, chained on the signer's head; with `records` (the list a preview returned,
          unchanged), signed and appended under one lock and one write, all or none. Acts:
            review-open  {pr, title, serves?}            a pull request's review lineage (pr-head@1 open)
-           review-head  {pr, commit?, answers?}         its head version at a commit of the checkout (default HEAD)
+           review-head  {pr, commit?, answers?, awaits?}         its head version at a commit of the checkout (default HEAD)
            close        {obligation, established, evidence? | pr?, residual?, refs?, requires?}
                                                         an obligation's `done` version; `pr` names the evidence as that
                                                         pull request's review lineage
@@ -198,12 +198,15 @@ def _built(api, ws, repo, rep, view, snap, actor, req):
                 a = SimpleNamespace(cmd="open", actor=actor, pr=pr, title=req["title"], serves=serves)
             else:
                 answers = [api._resolve(snap, s) for s in req.get("answers") or []]
+                awaits = req.get("awaits") or []
+                need(isinstance(awaits, list) and all(isinstance(c, str) and c.strip() for c in awaits), "BAD_REQUEST",
+                     "awaits lists the names of required checks")
                 commit = req.get("commit") or "HEAD"
                 need(isinstance(commit, str) and len(commit) <= 64 and not commit.startswith("-"), "BAD_REQUEST",
                      "commit is a revision of the checkout")
                 a = SimpleNamespace(cmd="head", actor=actor, pr=pr, commit=_git(ws.repo, "rev-parse", "--verify",
                                                                                  "--end-of-options", f"{commit}^{{commit}}"),
-                                    answers=answers)
+                                    answers=answers, awaits=awaits)
             return [RV._pr_record(repo, rep, a, name)]
         if act == "close":
             ob = api._resolve(snap, req.get("obligation") or "")
@@ -263,7 +266,7 @@ def _refusals_all(snap, view, trust, profile, records):
 
 
 def act(api, cfg, req):
-    api._closed(req, ("workspace", "act"), ("records", "pr", "title", "serves", "commit", "answers", "obligation",
+    api._closed(req, ("workspace", "act"), ("records", "pr", "title", "serves", "commit", "answers", "awaits", "obligation",
                                             "evidence", "established", "residual", "refs", "requires", "target"))
     need(req["act"] in ACTS, "BAD_REQUEST", f"act is one of {list(ACTS)}")
     ws = cfg.workspace(req["workspace"])
