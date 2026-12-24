@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **An action is no longer held by a stranger's date.** `rely --action` and the envelope's gate answered `HORIZON_EXPIRED` when any attest on the
+  version had an `until` in the past: one word of a trusted actor that holds no role, a rejection even, held an action on anyone's work.
+  Only the acceptances the version's guard counts bound it now, in the browser's reader too. In 3.0.0a15 and earlier. Found by filing, into
+  stores made at random, whatever a key alone allows, and reading everything before and after (`tests/strangers.py`, SX1 and SX2); about
+  10 000 stores moved nothing in the engine, the freshness gate, `verify` and `warrant.mjs`.
 - **A retirement nobody accepted no longer hides a stale claim.** The author of a claim could file its retirement under a guard, and
   while that waited, the claim still stood, yet `warrant drift`, `verify` and the browser's reader stopped comparing its files: it read
   `ELIGIBLE` with its evidence changed. They now ask the version that stands. In 3.0.0a15 and earlier too (antigravity, on its release).

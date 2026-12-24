@@ -1948,11 +1948,12 @@ function groundingCard(r, id, eff) {
            families: [...new Set(by.map((a) => (Object.hasOwn(of, a) ? of[a] : a)))].sort(cmp), distinct_families: known.size || Number(by.length > 0) };
 }
 
-// envelope.py _horizon_summary: what bounds the attests on the version: an `until` that passed, a counted challenge the
+// envelope.py _horizon_summary: what bounds the acceptances the version's guard counts: an `until` that passed, a counted challenge the
 // attest's `seen` does not list.
 function horizonCard(r, id, eff, now) {
   const { into } = graphIndex(r), out = { earliest_until: null, expired_count: 0, active_count: 0 };
-  const atts = new Set([id, eff].filter(Boolean).flatMap((x) => into.get(x) ?? []).filter(([rel]) => rel === "attest").map((e) => e[1]));
+  const counts = (v, x) => x?.body?.target === v && x.body.verdict === "accept" && (r.rep.versions[v]?.accepted_by ?? []).includes(x.actor);
+  const atts = new Set([id, eff].filter(Boolean).flatMap((v) => (into.get(v) ?? []).filter(([rel, a]) => rel === "attest" && counts(v, r.recs.get(a))).map((e) => e[1])));
   for (const a of atts) {
     const body = r.recs.get(a)?.body ?? {}, listed = isPlain(body.seen) ? body.seen.challenges : null;
     const saw = Array.isArray(listed) && listed.every((c) => typeof c === "string") && typeof body.seen.root === "string";

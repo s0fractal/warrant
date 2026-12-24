@@ -2947,6 +2947,8 @@ def browser_envelope_cases():
     f.attest("carol", chal, verdict="reproduces", on=ids["challenged"])
     ids["expired"] = work("expired", "bob", until=5)
     ids["in force"] = work("in force", "bob", until=4_000_000_000)
+    for who, verdict in (("eve", "accept"), ("carol", "accept"), ("bob", "reject")):       # no word the guard counts: they bound nothing
+        f.attest(who, ids["in force"], verdict=verdict, until=5)
     ids["saw all"] = work("saw all", "bob", seen={"root": "0" * 64, "challenges": []})
     ids["saw less"] = work("saw less", "bob", seen={"root": "0" * 64, "challenges": []})
     f.put("bob", "challenge", {"target": ids["saw less"], "statement": "later"}, refs=[ids["saw less"]])

@@ -165,10 +165,9 @@ def _classify_attest_horizon(rep, aid, recs, now):
 
 
 def _horizon_summary(rep, target_id, eff, recs, as_of=None):
-    """Aggregate attestation horizons (`G.horizon` unseen challenges and `until` bounds)."""
-    _, _, into = G.index(rep)
-    scope_ids = {target_id, eff} - {None}
-    att_ids = sorted({a for xid in scope_ids for rel, a in into.get(xid, ()) if rel == _ATTEST})
+    """Aggregate the horizons (`G.horizon` unseen challenges and `until` bounds) of the acceptances the version's guard
+    counts: a word it does not count bounds nothing, or any trusted actor could hold an action by a date in the past."""
+    att_ids = sorted({a for xid in {target_id, eff} - {None} for a, _ in _counted_acceptances(rep, xid, recs)})
     now = _resolve_horizon_now(rep, as_of)
     earliest_until = None
     expired_count = 0

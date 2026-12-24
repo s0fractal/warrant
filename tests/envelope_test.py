@@ -6,12 +6,14 @@
 import contextlib
 import io
 import json
+import random
 import os
 import shutil
 import sys
 import tempfile
 from pathlib import Path
 
+import strangers as ST
 from world import KEYS, ROLES, Repo, check, git, run_sections
 
 from warrant import claims as CL
@@ -258,7 +260,7 @@ def drift_timers_cli_agent_cases():
     # Lapsed until without as_of in report must still count expired against current wall clock
     lapsed_att = "b" * 64
     rep_wall = {
-        "lineages": {}, "versions": {}, "challenges": {},
+        "lineages": {}, "versions": {eff: {"accepted_by": ["bob"]}}, "challenges": {},
         "graph": {"nodes": [], "edges": [["a", "b", eff], [lapsed_att, "attest", eff]]},
     }
     recs_wall = {lapsed_att: {"kind": "attest", "actor": "bob", "body": {"target": eff, "verdict": "accept", "until": 1_000_000_000}}}
@@ -486,7 +488,27 @@ def sourced_card_cases():
           all(x == ("STALE", "CHANGED", ["lib/code.py"]) for x in stale.values()) and counts2.get("STALE") == 1 and not counts.get("PENDING"), (stale, counts, counts2))
 
 
-SECTIONS = [provenance_cases, grounding_horizon_cases, drift_timers_cli_agent_cases, provenance_gate_cases, action_policy_cases, states_that_hold_cases, sourced_card_cases]
+def stranger_cases():
+    """What a key alone allows (tests/strangers.py): on stores nobody chose, whatever is filed by a key no trust binds, and by a
+    trusted actor that holds no role, leaves each reading of everyone else's work as it was."""
+    for case, who, said in (("SX1", "unbound", "a key no trust binds, signing in any name"), ("SX2", "eve", "a trusted actor that holds no role")):
+        moved, held, lines = [], 0, 0
+        for seed in range(8):
+            rnd = random.Random(f"{who} {seed}")
+            r, made, ids = ST.honest(rnd)
+            before = ST.readings(r, made)
+            new = ST.filed(rnd, r, made, ids, who)
+            r.store.add_lines(new)
+            after = ST.readings(r, made)
+            moved += [(seed, k, before[k], after.get(k)) for k in before if after.get(k) != before[k]]
+            held += sum(k[0] == "gate" and x == "ELIGIBLE" for k, x in before.items())
+            lines += len(new)
+            r.tmp.cleanup()
+        check(f"{case} {said}, changes no reading of another's work by the engine, the freshness gate, `verify` or the card an action is "
+              "gated by, whatever it files", not moved and held > 10 and lines > 1000, (len(moved), sorted({k[0] for _, k, _, _ in moved}), moved[:1], held, lines))
+
+
+SECTIONS = [provenance_cases, grounding_horizon_cases, drift_timers_cli_agent_cases, provenance_gate_cases, action_policy_cases, states_that_hold_cases, sourced_card_cases, stranger_cases]
 
 if __name__ == "__main__":
     sys.exit(run_sections(SECTIONS))
