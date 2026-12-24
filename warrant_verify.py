@@ -40,7 +40,7 @@ DIGESTS = {
     "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
     "warrant/store.py": "b6e59ee7e1b1c2cdecdfc2efd98ad0b38b352c783f16c7558a62e4a499bbb706",
     "warrant/engine.py": "47a674e51382efa377540081866483069a07f30a8b41b8f27ffc34da155ed5c6",
-    "warrant/verify.py": "61bec531ec6519dc524dd2bae467b79050c8ee443c878d84dee1fa39e993e990",
+    "warrant/verify.py": "f370907d01589a17b7e297fc732c674d7dde8478fc58fa609006329213a774c8",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -3457,11 +3457,13 @@ def _pins(view, v, accepted, checkout):
     # the claims checker's signed acceptances pin whether or not the version's guard counts them (warrant.drift.pinned):
     # one outside the guard was dropped here before (Codex a41c55aa)
     counted = {a["attest"] for a in accepted}
+    # only a signed `accept` pins: an imported word, or one a guard counts under another verdict, fills its place in the
+    # quorum and names no files to compare, as every other reader has it (antigravity on 5ca0063bcafa)
+    pins = lambda a: view.basis.get(a) == "SIGNED" and view.recs[a]["body"].get("verdict") == "accept"  # noqa: E731
     extra = [{"attest": a, "actor": CHECKER} for a in sorted(view.attests.get(v, []))
-             if a not in counted and view.recs[a]["actor"] == CHECKER and view.basis.get(a) == "SIGNED"
-             and view.recs[a]["body"].get("verdict") == "accept"]
+             if a not in counted and view.recs[a]["actor"] == CHECKER]
     blobs = getattr(view.snap, "blobs", None)
-    for a in accepted + extra:
+    for a in (x for x in accepted + extra if pins(x["attest"])):
         b = view.recs[a["attest"]]["body"]
         files = P.resolve_files(b.get("files"), blobs)
         checker = a["actor"] == CHECKER

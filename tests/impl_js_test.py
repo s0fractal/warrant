@@ -1497,12 +1497,31 @@ def random_acceptances(seed, n):
     from warrant import claims as CL
     from world import git as wgit
     rnd = random.Random(seed)
-    pick, more = rnd.choice, random.Random(f"{seed} later")
+    pick, more, odder = rnd.choice, random.Random(f"{seed} later"), random.Random(f"{seed} odder")
     r = TT.checker_repo()
     people = ["bob", "carol", "dave"]
     r.profile["roles"]["roadmap/acceptor"] = pick([people, sorted([*people, CL.CHECKER])])
     r.profile["roles"]["claim/verifier"] = pick([["carol"], ["carol", CL.CHECKER], [CL.CHECKER], ["bob", "carol"]])
+    r.profile["roles"]["migrator"] = ["alice"]
     r.write_config()
+    carried = []
+
+    def say(who, b, v, unsigned=False):
+        """`who`'s attest on v, signed, or `unsigned` and vouched for by one migration at the end (basis MIGRATED)."""
+        if unsigned:
+            r.t += 1
+            i, line = R.line(R.record("attest", who, r.t, b, refs=[v]), None)
+            r.store.add_lines([line])
+            carried.append(i)
+        elif who == CL.CHECKER:
+            TT.put_as(r, who, b, [v])
+        else:
+            r.put(who, "attest", b, refs=[v])
+
+    def goal(key, match):
+        """A goal met, or, where the guard names no `accept`, said again: goal@1 refuses that guard for `met`."""
+        return ({"state": "met", "key": key, "text": "q", "established": ["e"]} if match.get("verdict") == "accept" else
+                {"state": "open", "key": key, "text": "q, said again"})
     (r.root / "d").mkdir()
     names = [f"d/f{i}.txt" for i in range(8)]
     for p in names:
@@ -1527,14 +1546,20 @@ def random_acceptances(seed, n):
     said += [(m, 1, [("bob", dict(m)), ("bob", {"files": old, "commit": x, "closure": CL.CLOSURE})]) for m in ({"ok": None}, {"ok": 1}, ok)]
     said += [(ok, 1, [("bob", ok), (CL.CHECKER, {**ok, "files": same, "commit": x, "closure": CL.CLOSURE}),
                       (CL.CHECKER, {"files": f, "commit": x, "closure": CL.CLOSURE})]) for f in (old, same)]
+    said = [(dict({"verdict": "accept"}, **m), q, words, ()) for m, q, words in said]
+    # a word the guard counts that is no signed `accept`: under another verdict or none, or carried over by a migration
+    pin = {"files": old, "commit": x, "closure": CL.CLOSURE}
+    for who in ("bob", CL.CHECKER):
+        said += [(ok, 1, [(who, {"verdict": w, **ok, **f})], ()) for w in ("reject", None) for f in (pin, {})]
+        said += [({"verdict": "accept"}, 1, [(who, pin)], (0,)), ({"verdict": "accept"}, 1, [(who, pin), ("carol", pin)], (1,))]
     made = {}
-    for i, (m, q, words) in enumerate(said):
+    for i, (m, q, words, over) in enumerate(said):
         L = r.entity("alice", "goal@1", {"state": "open", "key": f"C{i}", "text": "q"})
-        v = r.entity("alice", "goal@1", {"state": "met", "key": f"C{i}", "text": "q", "established": ["e"]}, lineage=L,
-                     guard={"roles": ["roadmap/acceptor"], "quorum": q, "requires": [], "match": {"verdict": "accept", **m}})
-        for who, b in words:
+        v = r.entity("alice", "goal@1", goal(f"C{i}", m), lineage=L,
+                     guard={"roles": ["roadmap/acceptor"], "quorum": q, "requires": [], "match": m})
+        for k, (who, b) in enumerate(words):
             b = {"target": v, "verdict": "accept", **b}
-            TT.put_as(r, who, b, [v]) if who == CL.CHECKER else r.put(who, "attest", b, refs=[v])
+            say(who, {key: y for key, y in b.items() if (key, y) != ("verdict", None)}, v, k in over)
         made[L] = words
     for i in range(n):
         if rnd.random() < .6:
@@ -1542,7 +1567,9 @@ def random_acceptances(seed, n):
             guard = {"roles": ["roadmap/acceptor"], "quorum": pick([1, 1, 2, 3]), "requires": [],
                      "match": pick([{"verdict": "accept"}] * 3 + [{"verdict": "accept", "ok": True}, {"verdict": "accept", "ok": 1},
                                     {"verdict": "accept", "ok": None}])}
-            v = r.entity("alice", "goal@1", {"state": "met", "key": f"K{i}", "text": "q", "established": ["e"]}, lineage=L, guard=guard)
+            if odder.random() < .2:
+                guard["match"] = {"ok": True}
+            v = r.entity("alice", "goal@1", goal(f"K{i}", guard["match"]), lineage=L, guard=guard)
         else:
             L = v = TT.claim(r, id=f"V3-{i}-1")
         made[L] = []
@@ -1557,8 +1584,9 @@ def random_acceptances(seed, n):
                 b["ok"] = pick([True, True, 1, None])
             if rnd.random() < (.8 if who == CL.CHECKER else .2):
                 b["closure"] = pick([CL.CLOSURE] * 3 + [CL.ALONE] * 2 + ["old"])
-            TT.put_as(r, who, b, [v]) if who == CL.CHECKER else r.put(who, "attest", b, refs=[v])
-            made[L].append((who, b))
+            over = odder.random() < .15
+            say(who, b, v, over)
+            made[L].append((who, b, *(["migrated"] if over else [])))
         claimed, was = v == L, next(e["record"]["body"] for i, (e, *_) in r.store.snapshot().lines.items() if i == v)
         for _ in range(more.choice([0, 0, 0, 1, 1, 2])):           # versions after it: a claim's retirement, a goal said anew; two fork it
             body = dict(was, **({"state": "retired", "reason": f"no longer said {more.random()}"} if claimed
@@ -1571,8 +1599,10 @@ def random_acceptances(seed, n):
                 if more.random() < .5:
                     p = more.choice(names)
                     b.update(files={p: oid[p]}, commit=x, closure=CL.CLOSURE)
-                TT.put_as(r, who, b, [w]) if who == CL.CHECKER else r.put(who, "attest", b, refs=[w])
+                say(who, b, w)
                 made[L].append((who, b))
+    h = r.store.put_blob(C.canon({"map": sorted([i, ["11" * 32], []] for i in carried)}))
+    r.put("alice", "attest", {"target": h, "verdict": "migrated"}, R.MIGRATION, refs=[h])
     for p in names[::2]:
         (r.root / p).write_text("new\n")
     if rnd.random() < .5:
