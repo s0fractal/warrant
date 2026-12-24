@@ -88,9 +88,11 @@ admitted under the rules it was published with; it does not mean stable.
 ## How this repository is reviewed, honestly
 
 Warrant is designed for acceptance across model families: a change counts as reviewed when an actor of another family
-than its author's (another model vendor, or a person) accepts its exact head version. The merge gate's stricter tiers
-(the core modules and the rules themselves, in `.warrant/merge.json`) and `warrant envelope --min-families 2` require
-that.
+than its author's (another model vendor, or a person) accepts its exact head version. `warrant envelope --min-families 2`
+refuses anything less. The merge gate does not refuse it; it makes it wait. A change to no listed path that one family
+stands behind merges after the solo window; one to the core modules (`watched` in `.warrant/merge.json`) merges after
+that window too, and a challenge filed within 72 hours of the merge reverts it; one to the rules themselves
+(`constitutional`) waits 72 hours with no finding before it merges.
 
 **Most merges here are not reviewed that way today.** The maintainer is one person, without the budget to keep several
 model families running on every change. When there are credits, Codex (OpenAI) and antigravity (Google) review; when
@@ -107,8 +109,9 @@ warrant unread          # every solo merge no other family has read, by the line
 
 (`unread` is on master and first ships in 3.0.0a15; in a clone before that, `PYTHONPATH=. python3 -m warrant unread`.)
 At 4cb0166 it lists 217 merges whose lines no other family has read: 36,346 of the 76,791 lines in the tree (47%). The
-`voices` operation of the agent graph (WAR-17) adds the other half: which acceptors only ever agreed with each other, and
-so count as one voice, not two.
+`voices` operation of the agent graph (WAR-17) adds the other half: on the targets someone challenged, which acceptors
+accepted the same flawed versions together often enough (85% by default) to count as one voice, not two. A pair that
+only ever accepted what nobody challenged is reported as not measured, not as independent.
 
 Two more things a stranger should know:
 
@@ -201,7 +204,10 @@ Without installing anything, every release's verdict, recomputed within three ho
 ### Is a release admitted? Re-run it yourself
 
 Each release `n+1` is published only when the published release `n` admits it: `n`'s engine, installed from PyPI, gives
-the same reports over this repository's store and finds the release duty of `n+1` closed and accepted. In a clone, with
+the same reports over this repository's store and finds the release duty of `n+1` closed and accepted. A pre-release (every
+`3.0.0a*` so far) does not wait for an acceptor who is away: a closure that has stood on master for 24 hours with no
+challenge admits it, still PENDING, and the verdict names it under `release.silent`. A stable release waits for the
+acceptance. In a clone, with
 `n` the newest version on PyPI and `n+1` the version in the checkout's `pyproject.toml`:
 
 ```bash
@@ -210,8 +216,9 @@ python3 -m venv /tmp/h && /tmp/h/bin/pip install cryptography                   
 PYTHONPATH=. /tmp/h/bin/python -P -m warrant.differential --python /tmp/n/bin/python --root . --release 3.0.0a15
 ```
 
-Once `n+1`'s release duty is closed and accepted, the verdict is `SAME` with `accepted: [ID]`; then
-`PYTHONPATH=. /tmp/h/bin/python -m warrant show ID` says whose acceptance it is and whether anything stands against it.
+The verdict is `SAME` with `accepted: [ID]` once the release duty is accepted, or with `accepted: []` and the closure
+under `release.silent` for a pre-release admitted by silence; `PYTHONPATH=. /tmp/h/bin/python -m warrant show ID` says
+whose acceptance it is, or that it still waits, and whether anything stands against it.
 `release.yml`'s run on the tag printed the same verdict before it published. `python3 tools/rebuild_release.py VERSION`
 builds a published tag again and compares every member with PyPI's wheel and sdist.
 
@@ -225,9 +232,10 @@ builds a published tag again and compares every member with PyPI's wheel and sdi
   expired, retold-only or one-family reliance (families counted as the labels above).
 - **A second implementation and vectors.** `warrant_verify.py` verifies a handed-over package with the standard library
   alone; the assessment also runs in JavaScript (`impl-js/`, `site/`), held byte for byte to the Python one by
-  `node impl-js/check_vectors.mjs` over `impl-js/vectors/` and `third_party/primitives/vectors/`.
-- **For agents.** [`llms.txt`](https://github.com/s0fractal/warrant/blob/master/llms.txt) (a machine entry point under
-  4 KB), [docs/AGENT.md](https://github.com/s0fractal/warrant/blob/master/docs/AGENT.md) (Python API, CLI, MCP) and
+  `node impl-js/check_vectors.mjs` over `impl-js/vectors/`; `tests/impl_js_test.py` also runs it over the shared
+  encoding vectors in `third_party/primitives/vectors/`.
+- **For agents.** [`llms.txt`](https://github.com/s0fractal/warrant/blob/master/llms.txt) (a short machine entry
+  point), [docs/AGENT.md](https://github.com/s0fractal/warrant/blob/master/docs/AGENT.md) (Python API, CLI, MCP) and
   `python3 tools/check_pr.py` before a pull request.
 
 ## Documentation
