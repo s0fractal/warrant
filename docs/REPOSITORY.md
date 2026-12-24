@@ -210,11 +210,12 @@ gate's (the workflow's bot), never an agent's `gh pr merge` under the owner's lo
 |---|---|---|---|
 | owner | `.github/` (GitHub lets no workflow's token change a workflow), `.warrant/merge.json` (the limits the agents work under) | the owner merges | the owner merges |
 | constitutional | `AGENTS.md`, `.warrant/v3.json`, `.warrant/v3/`, `warrant/gate.py`, `tools/gate.py` | once the checks are green, the brake 72 h after it | after 72 h |
-| watched | the modules the gate imports (engine, store, records, keys, jcs, shapes, `__init__`); what a receiver's `rely` rests on (`warrant/verify.py` and the single-file `warrant_verify.py`, `graph`, `pins`, `merkle`, `snapshot`); and the norm, `docs/V3.md` | once the checks are green, the brake 24 h after it | once the checks are green, the brake 72 h after it |
+| watched | the modules the gate imports (engine, store, records, keys, jcs, shapes, `__init__`); what a receiver's `rely` rests on (`warrant/verify.py` and the single-file `warrant_verify.py`, `graph`, `pins`, `merkle`, `snapshot`); and the norm, `docs/V3.md` | once the checks are green, the brake 24 h after it | an hour after the checks are green (`solo.window_hours`), the brake 72 h after it |
 | everything else | | at once, when accepted | `solo`: an hour after the checks are green (`window_hours` 1), its author a `pr/acceptor` |
 
 The hour is the reviewer's (owner, 2026-12-24): the review waker asks one only once the checks are green, and at 0 hours the gate
-could merge in that same minute, before anyone had read the change. An acceptance ends the wait at once.
+could merge in that same minute, before anyone had read the change. It holds for watched paths too: the core is not merged sooner than
+a README. An acceptance by a second family ends the wait at once.
 
 Nobody's presence is asked (`brake: "after"`): a merge with a brake says so in its commit (`warrant-gate brake until T: #N
 head version V`). Until then a challenge that counts on its head version (a reviewer's, or anyone's a replayer

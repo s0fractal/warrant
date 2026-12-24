@@ -2371,6 +2371,22 @@ def witness_cases():
           and not a1.eligible and {"NO_ACCEPT", "WATCHED_FAMILIES"} <= codes(a1) and late.eligible and late.facts.get("solo"),
           (s1.reasons, a2.reasons, a1.reasons, late.reasons))
 
+    # a policy with an hour for a reader: the core waits it too, once, and its brake is no shorter
+    HOUR = dict(NOVETO, solo={"window_hours": 1})
+    solo, two = PR(merge=HOUR, before_x=core, accept=False, before_base=setup), PR(merge=HOUR, before_x=core, before_base=setup)
+    early, ready, both = read(solo, h=0.98), read(solo, h=1), read(two, h=0)
+    asked = PR(merge={k: v for k, v in dict(HOUR, presence=PRES["presence"]).items() if k != "brake"}, before_x=core, accept=False, before_base=setup)
+    asked = asked.assess(checks=green(head(asked), completed=NOW), now=NOW, present=True)
+    unset = PR(merge={k: v for k, v in HOUR.items() if k != "solo"}, before_x=core, accept=False, before_base=setup)
+    check("E129 the brake `after`: a watched change one family stands behind waits the solo rule's window from its green checks, "
+          "and says when it ends; two families' waits none; its brake stays the tier's; with an owner present, or no solo "
+          "rule, there is nothing to wait for",
+          not early.eligible and codes(early) == {"NO_ACCEPT", "WATCHED_FAMILIES"} and early.facts.get("solo_from") == int(NOW - 0.98 * 3600 + 3600)
+          and ready.eligible and ready.facts.get("solo") and ready.facts.get("brake_hours") == 72 and both.eligible
+          and both.facts.get("solo_from") == int(NOW)
+          and asked.eligible and read(unset, h=0).eligible,
+          (early.reasons, early.facts.get("solo_from"), ready.reasons, both.reasons, asked.reasons, read(unset, h=0).reasons))
+
     # after the merge: evidence pulls it back, a word or a follow-up does not
     class GH:
         def pull(self, n):

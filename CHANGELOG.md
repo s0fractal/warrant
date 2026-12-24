@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **The core waits for a reader too.** Under `brake: "after"` a change to a watched path that one model family stands behind merged as soon as its
+  checks were green, while a change to any other path waited `solo.window_hours`. It now waits the same window; the brake still follows
+  the merge, as long as before. A policy whose `solo.window_hours` is 0, or that has no `solo` rule, merges as it did.
+
 ## 3.0.0a15 — in force, not only accepted
 
 Read first. Upgrade if an agent acts on `rely` or on `warrant envelope --action`: 3.0.0a14 answers `RELY` for a contract its publisher retired
