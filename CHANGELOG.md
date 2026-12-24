@@ -12,9 +12,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - `warrant show` and `warrant envelope` find a line that holds no record at all, by the id `warrant status` gives it, and say why it is not read.
 
 - **Silence merges no loss.** The gate merges one family's change once its window has passed in silence. Until now such a change could also
-  delete another actor's record or evidence from the store, or pass over a reviewer's finding by filing a new head version that does not
-  mention it. Both now wait for a second family's acceptance (`RECORDS_REMOVED`, `FINDING_UNANSWERED`); naming the finding in `answers` is
-  enough to go on alone. Replayed over 124 merges of four repositories, it stops none of them.
+  delete a record or evidence from the store, or pass over a reviewer's finding by filing a new head version that does not mention it. Both now
+  wait for a second family's acceptance (`RECORDS_REMOVED`, `FINDING_UNANSWERED`); naming the finding in `answers` is enough to go on alone. The
+  author's own records are held to it too, or a challenged version could be taken out from under its finding (antigravity found six ways round the
+  first form of this rule, #874). Replayed over 127 merges of four repositories, it stops one, merged by hand: #785.
 
 ## 3.0.0a16 — whose word an answer rests on
 
