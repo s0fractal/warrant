@@ -4,7 +4,8 @@ The reviewer's half of the review loop (docs/REPOSITORY.md, "Reviews as records"
 repository's profile makes a `pr/acceptor`, is woken when a pull request is due for review, reviews it, and files
 its verdict (findings, or an acceptance of the head version) as signed Warrant 3 records through the warrant MCP
 server. The merge gate (`.github/workflows/merge-on-acceptance.yml`) merges a pull request whose accepted head it
-can verify; nobody else has to act. Today the waker wakes Codex (`codex exec`, the actor `codex`).
+can verify; nobody else has to act. The waker wakes Codex (`codex exec`, the actor `codex`) unless its configuration
+names others; one that is out of budget is stood in for (below, Standing in).
 
 The plugin is an [Agent Plugins](https://github.com/agentplugins/agent-plugins-spec) 1.0.0 package: `plugin.json`,
 `skills/` and `mcp.json` are what any conforming client loads. Codex and Claude Code read their own manifests,
@@ -40,6 +41,28 @@ retries. `codex` runs `codex exec` as below; `claude` runs `claude -p --permissi
 plugin>` in the wake's worktree, its last message the result. The prompt names the actor and, when the roster gives
 one, the seed's path (the waker never reads it). Only a reviewer the base's profile makes a `pr/acceptor` counts at
 the gate: the roster chooses whom to wake, the profile whose verdict counts.
+
+### Standing in
+
+A reviewer whose run ended at its usage limit rests (`resting.json` in the entry's `home`: an hour for Codex, whose
+message is not read for a time; for antigravity until the reset it names, a day at most). That is the whole check of
+resources: the agent's own refusal, read from its last run, not a guess before it. While it rests, the next reviewer of the
+roster is asked in its place, for a pull request's head (unless it wrote it) and for a roadmap version (if the base's
+profile makes it a `roadmap/acceptor`, and the version is not its own). Once the rest is over the first is asked first
+again. The pull request of a verdict given in another's place says whose place and why. With every one of them at its
+limit nobody is woken and nothing is given up. The order of the roster is the order of preference:
+
+```json
+"reviewers": [{"actor": "codex", "agent": "codex"},
+              {"actor": "antigravity", "agent": "antigravity", "seed": "/abs/path/antigravity.seed"}]
+```
+
+`antigravity` runs `agy --mode auto --sandbox --output-format json -p` in the wake's worktree (sign in once with an
+interactive `agy`). It exits 0 also when it failed, so the waker reads its JSON envelope: only `SUCCESS` is a run that
+finished. A tool call it would have to ask about is denied, not granted; if its sandbox denies the MCP client, the wake leaves
+no verdict and is retried as any other.
+
+What this does not do: an acceptor never accepts its own version, so antigravity's own closures still wait for Codex.
 
 After the pull requests, the waker runs the base tree's `python -m warrant.roadmap due --actor codex` on the
 base's own records: the roadmap versions due for Codex's verdict (the leaf of a goal or obligation
@@ -92,7 +115,7 @@ to wake that head again), `accepts/<closure>-<item>.json` (the same, one per obl
 head again), `replay-work/`, `logs/`, `results/` (Codex's last message of each wake).
 `~/.warrant/codex-waker` itself holds the configuration, the lock, `venv/` and `HOLD`.
 `WARRANT_WAKER_HOME`, `WARRANT_WAKER_REPLAYERS`, `WARRANT_WAKER_PYTHON`, `WARRANT_WAKER_REPLAY_PYTHON` and
-`WARRANT_WAKER_CODEX` override the defaults.
+`WARRANT_WAKER_CODEX` override the defaults, and `WARRANT_WAKER_CLAUDE` and `WARRANT_WAKER_AGY` name the other agents.
 
 ```bash
 python3 integrations/warrant-review/install.py

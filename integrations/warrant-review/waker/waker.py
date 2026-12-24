@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The review waker: replay the findings, then start a reviewer once per pull request head due for review (the
-first of the entry's `reviewers` that is not its author; codex when the entry names none), and Codex once per
-obligation closure due for his verdict.
+first of the entry's `reviewers` that is not its author and not at its usage limit; codex when the entry names none),
+and an acceptor once per obligation closure due for its verdict: Codex, or, while he is at his limit, the next of the
+reviewers who holds roadmap/acceptor (Waker.choose).
 
 launchd runs it every five minutes (install.py). It serves the repositories WAKER/repositories.json lists
 (`served`; install.py writes s0fractal/warrant as the only entry when the file is absent), one after another,
@@ -51,9 +52,11 @@ each with its own base branch, bare mirror, state directory (below, HOME is that
 One wake per head, and per closure: one whose attempt exited 0 is never woken again (delete its memo
 to wake it again). An attempt that exited otherwise (or never finished) is retried after BACKOFF
 seconds, doubled each time, at most MAX_TRIES attempts in all; then the memo says it gave up. A run that ended at
-Codex's usage limit (LIMIT, the last line of its log) reviewed nothing and is no attempt: the memo keeps it under `limited`,
-and HOME/resting.json holds every wake of that reviewer for this repository for LIMIT_WAIT seconds, so that the next
-one asks again and no head or closure is given up over a limit. An acceptance wake is done only once its verdict reached GitHub: a pull request from its branch of this
+its agent's usage limit (Codex: LIMIT, the last line of its log; antigravity: settle, its JSON envelope) reviewed nothing
+and is no attempt: the memo keeps it under `limited`, and HOME/resting.json holds every wake of that reviewer for this
+repository for LIMIT_WAIT seconds, or until the reset the agent named (at most MAX_REST). Meanwhile the next reviewer of
+the roster who may give the verdict is asked in its place, and the verdict's pull request says so; once the rest is over
+the first is asked first again. No head or closure is given up over a limit. An acceptance wake is done only once its verdict reached GitHub: a pull request from its branch of this
 repository exists, in any state, or the base holds codex's verdict on that item (never published twice).
 An attempt that exited 0 and left nothing to publish is "unpublished", a failed attempt; a publication
 that failed is retried after the same backoff, without waking Codex; the run's lines say which.
@@ -88,7 +91,7 @@ WAKER is $WARRANT_WAKER_HOME or ~/.warrant/codex-waker: the configuration, the l
 is $WARRANT_WAKER_REPLAYERS or ~/.warrant-review-replayer (outside ~/.warrant, which Codex's sandbox may write);
 the Python that runs the base's package is $WARRANT_WAKER_PYTHON or WAKER/venv/bin/python (cryptography and
 warrant-graph, install.py), the one that runs a replay $WARRANT_WAKER_REPLAY_PYTHON or that one; Codex is
-$WARRANT_WAKER_CODEX or `codex` on PATH. A repository whose run fails is reported and the next one served. --dry-run does
+$WARRANT_WAKER_CODEX or `codex` on PATH, claude and agy likewise ($WARRANT_WAKER_CLAUDE, $WARRANT_WAKER_AGY). A repository whose run fails is reported and the next one served. --dry-run does
 steps 1 and 2 and prints each due head's and closure's state; it writes no memo, replays nothing and starts
 nothing.
 
@@ -122,6 +125,10 @@ MAX_TRIES = 3
 BACKOFF = 900
 LIMIT_WAIT = 3600                           # how long a reviewer at its usage limit is left alone before the next try
 LIMIT = re.compile(rb"ERROR: You.{1,3}ve hit your usage limit\b")     # codex exec's last line then; it exits 1
+QUOTA = re.compile(r"RESOURCE_EXHAUSTED|\b(?:individual )?quota (?:reached|exceeded|exhausted)\b", re.I)   # agy's words for its limit
+RESETS = re.compile(r"\bresets in (?=\d)(?:(\d{1,4})h)?(?:(\d{1,4})m)?(?:(\d{1,4})s)?", re.I)
+MAX_REST = 24 * 3600                        # the longest a reviewer rests on its own word before it is asked again
+AGY_TIMEOUT = "60m"                         # agy retries an exhausted quota inside the run until this ends it
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 SANDBOX = "/usr/bin/sandbox-exec"
 CHECKER_PATHS = ("warrant",)               # the checker's whole import closure: the package (warrant.repo.identity)
@@ -141,15 +148,16 @@ STATUS = ("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renam
 COMMITTER = ["-c", "user.name=warrant review waker", "-c", "user.email=review-waker@s0fractal.invalid",
              "-c", "commit.gpgsign=false"]
 REPLAY_TIMEOUT = 3600
-ACCEPTOR = "codex"                          # whose roadmap verdicts the waker publishes: the gate admits them on a
-                                            # branch under VERDICT_BRANCH only (warrant/gate.py, an owner path)
-AGENTS = ("codex", "claude")                # what a reviewer runs: `codex exec` or `claude -p` (Waker.invocation)
+ACCEPTOR = "codex"                          # who is asked for roadmap verdicts first when the roster does not say
+ROADMAP_ACCEPTOR = "roadmap/acceptor"       # the role whose holders in the roster may stand in for it (Waker.acceptors)
+AGENTS = ("codex", "claude", "antigravity")   # what a reviewer runs: `codex exec`, `claude -p` or `agy -p` (Waker.invocation)
 DEFAULT_REVIEWERS = ({"actor": "codex", "agent": "codex"},)
 REVIEWER = ("actor", "agent", "seed")
 ACTOR_ID = re.compile(r"[a-z0-9][a-z0-9_.:-]{0,63}\Z")
 CLIENT = Path("skills") / "warrant-review" / "scripts" / "warrant-mcp-call"   # the skill's stdio MCP client, in the plugin
 PUT_OFF = ("released", "withdrawn")          # the states of a duty or goal that say it is not done, and why
-VERDICT_BRANCH = "codex/verdicts/"          # where the waker publishes Codex's verdict on an obligation closure
+VERDICT_BRANCH = "codex/verdicts/"          # where the waker publishes a verdict on a roadmap version, whoever signed
+                                            # it: the gate admits one on a branch under this prefix only (warrant/gate.py)
 VERDICTS = ("attest", "challenge")          # the kinds of record an acceptance wake may publish
 MAX_PREPARED = 16 << 20                     # bytes of a prepared verdict's records and blobs, all told
 
@@ -437,11 +445,28 @@ def _ids(code):
     return {rid_of(x) for x in lines_of((code / RECORDS).read_bytes())} if (code / RECORDS).is_file() else set()
 
 
+def by(c):
+    """The actor asked for the verdict on `c` (an entry of `roadmap due`; acceptance_lines says who): ACCEPTOR by default."""
+    return c.get("by") or ACCEPTOR
+
+
+def mark(c):
+    """What names the acceptor asked in a path or a branch: nothing for ACCEPTOR, as before there was another."""
+    if not ACTOR_ID.match(by(c)):
+        raise ValueError(f"{by(c)[:70]!r} is not an actor id")
+    return "" if by(c) == ACCEPTOR else "-" + by(c).replace(":", "_")
+
+
+def branch_of(c):
+    """The branch the verdict on `c` is published on."""
+    return f"{VERDICT_BRANCH}{c['closure'][:12]}-{c['item']}{mark(c)}"
+
+
 def held_verdict(code, c):
-    """The id of a verdict by ACCEPTOR on version `c` that the base tree `code` holds already, or None."""
+    """The id of a verdict by the actor asked (`by`) on version `c` that the base tree `code` holds already, or None."""
     for line in lines_of((code / RECORDS).read_bytes()) if (code / RECORDS).is_file() else []:
         rec = record_of(line)
-        if rec and rec.get("actor") == ACCEPTOR and binds(rec, c):
+        if rec and rec.get("actor") == by(c) and binds(rec, c):
             return rid_of(line)
     return None
 
@@ -492,7 +517,7 @@ class Waker:
 
     def __init__(self, entry, python=None, codex=None, plugin=PLUGIN,
                  run=subprocess.run, clock=time.time, replayers=None, replay_python=None, jail=sandboxed, forge=None,
-                 claude=None):
+                 claude=None, agy=None):
         env = os.environ.get
         self.repository, self.branch = entry["repository"], entry["branch"]
         self.home, self.trees, self.mirror = Path(entry["home"]), Path(entry["trees"]), Path(entry["mirror"])
@@ -500,6 +525,7 @@ class Waker:
         self.python = str(python or env("WARRANT_WAKER_PYTHON") or waker_home() / "venv" / "bin" / "python")
         self.codex = str(codex or env("WARRANT_WAKER_CODEX") or shutil.which("codex") or "/opt/homebrew/bin/codex")
         self.claude = str(claude or env("WARRANT_WAKER_CLAUDE") or shutil.which("claude") or "/opt/homebrew/bin/claude")
+        self.agy = str(agy or env("WARRANT_WAKER_AGY") or shutil.which("agy") or "/opt/homebrew/bin/agy")
         self.reviewers = [dict(r) for r in entry.get("reviewers", DEFAULT_REVIEWERS)]
         self.replayers = Path(replayers or env("WARRANT_WAKER_REPLAYERS") or Path.home() / ".warrant-review-replayer")
         self.replay_python = str(replay_python or entry.get("replay_python") or env("WARRANT_WAKER_REPLAY_PYTHON")
@@ -563,15 +589,15 @@ class Waker:
             raise RuntimeError(f"warrant.review due exited {r.returncode}: {err[-800:]}")
         return json.loads(r.stdout)
 
-    def acceptances(self, base):
-        """The base tree's `warrant.roadmap due --actor codex --json` on that tree's own records: {"due": [...]}, the
-        obligation closures due for Codex's verdict (warrant.roadmap due), with "refused" when that
+    def acceptances(self, base, actor=ACCEPTOR):
+        """The base tree's `warrant.roadmap due --actor <actor> --json` on that tree's own records: {"due": [...]}, the
+        obligation closures due for that actor's verdict (warrant.roadmap due), with "refused" when that
         run refused itself (exit 2, e.g. a base older than the `due` command). The receiver-local trust and
         implementation variables are not passed on: the base's records under the base's trust, by its tools."""
         code = self.tree(base)
         env = {k: v for k, v in os.environ.items() if k not in ("WARRANT_IMPL", "WARRANT_CLAIMS_TRUST")}
         env.update(PYTHONPATH=str(code), PYTHONDONTWRITEBYTECODE="1")
-        r = subprocess.run([self.python, "-m", "warrant.roadmap", "--root", str(code), "due", "--actor", ACCEPTOR,
+        r = subprocess.run([self.python, "-m", "warrant.roadmap", "--root", str(code), "due", "--actor", actor,
                             "--json"], capture_output=True, env=env, check=False, cwd=code)
         err = r.stderr.decode(errors="replace").strip()
         if r.returncode == 2:
@@ -801,21 +827,47 @@ class Waker:
             git("-C", str(self.mirror), "worktree", "add", "--detach", "--quiet", str(path), a["head"])
         return path
 
-    def publisher(self):
-        """The reviewer whose roadmap verdicts the waker wakes for and publishes: the roster's ACCEPTOR, or None."""
-        return next((r for r in self.reviewers if r["actor"] == ACCEPTOR), None)
+    def acceptors(self, base):
+        """The reviewers of the roster the waker may ask for a roadmap verdict, in the roster's order: ACCEPTOR, and each
+        one the base's profile makes a roadmap/acceptor (the gate counts no other's). [] when it names none."""
+        try:
+            held = receiver(self.tree(base))["profile"]["roles"].get(ROADMAP_ACCEPTOR, [])
+        except (OSError, ValueError, KeyError, TypeError):
+            held = []
+        return [r for r in self.reviewers if r["actor"] == ACCEPTOR or r["actor"] in held]
+
+    def choose(self, asked):
+        """(entry, why the ones before it were passed over or None) of `asked`, one version's entries of `roadmap due`,
+        one per acceptor it is due for, in the roster's order. A verdict already signed and not yet published comes
+        first. Else the first acceptor who can be asked: one at its usage limit, or given up on, leaves the version to
+        the next, and is asked first again once its rest is over. With nobody left, the first, whose state says why."""
+        out = []
+        for c in asked:
+            _, doc = self.accept_memo(c)
+            what = self.accept_state(doc)[0] if doc else "retry"
+            until = self.resting(by(c))
+            out.append((c, what, f"{by(c)} is at its usage limit until {iso(until)}" if self.clock() < until else
+                        f"{by(c)}'s attempts were given up" if what == GAVE_UP else None))
+        for c, what, _ in out:
+            if what == "publish":
+                return c, None
+        for i, (c, what, why) in enumerate(out):
+            if what != GAVE_UP and (what != "retry" or why is None):
+                return c, "; ".join(w for _, _, w in out[:i] if w) or None
+        return next((c for c, what, _ in out if what != GAVE_UP), out[0][0]), None
 
     def reviewer(self, a):
         """The reviewer of due head `a`: the first of the roster that is not the pull request's author (an attest by
-        the head version's own actor never counts toward its guard), or None. A head keeps the reviewer its memo names."""
+        the head version's own actor never counts toward its guard) and is not at its usage limit; the first that is not
+        the author when all of them are, or None. A head keeps the reviewer whose attempt its memo holds: a run that
+        ended at the limit was none."""
         _, doc = self.memo(a)
-        named = (doc or {}).get("reviewer")
         if doc and doc.get("attempts"):
-            named = named or "codex"                 # a memo from before the roster: Codex was woken
-        if named:
+            named = doc.get("reviewer") or "codex"   # a memo from before the roster: Codex was woken
             return next((r for r in self.reviewers if r["actor"] == named), None)
         author = (a.get("facts") or {}).get("author")
-        return next((r for r in self.reviewers if r["actor"] != author), None)
+        able = [r for r in self.reviewers if r["actor"] != author]
+        return next((r for r in able if self.clock() >= self.resting(r["actor"])), able[0] if able else None)
 
     def command(self, a, path, incomplete=None, rev=None):
         rev = rev or self.reviewer(a)
@@ -830,6 +882,9 @@ class Waker:
         if rev["agent"] == "claude":
             return [self.claude, "-p", "--permission-mode", "auto", "--plugin-dir", str(self.plugin),
                     "--add-dir", str(Path.home() / WARRANT), "--output-format", "text", text], result
+        if rev["agent"] == "antigravity":    # approvals nobody can give are denied; its JSON envelope is read by settle()
+            return [self.agy, "--mode", "auto", "--sandbox", "--add-dir", str(path), "--add-dir", str(Path.home() / WARRANT),
+                    "--print-timeout", AGY_TIMEOUT, "--output-format", "json", "-p", text], result
         return self.codex_exec(path, key, text), None
 
     def codex_exec(self, path, key, text):
@@ -849,7 +904,7 @@ class Waker:
             return self.key(a), (f"not woken: no reviewer of the roster ({', '.join(r['actor'] for r in self.reviewers)}) "
                                  f"but the author {(a.get('facts') or {}).get('author')}")
         doc = doc or {"pr": a["pr"], "head": a["head"], "base": a["base"], "facts": a["facts"], "attempts": []}
-        doc.setdefault("reviewer", rev["actor"])
+        doc["reviewer"] = rev["actor"]
         started, line = self.attempt(p, doc, self.key(a), lambda: self.worktree(a),
                                      lambda path: self.command(a, path, incomplete, rev), rev["actor"])
         last = doc["attempts"][-1] if started else {}
@@ -944,23 +999,30 @@ class Waker:
         with open(logged, "ab") as log, open(result or os.devnull, "wb") as out:
             r = self.run(argv, stdout=out if result else log, stderr=log if result else subprocess.STDOUT,
                          stdin=subprocess.DEVNULL, check=False, timeout=4 * 3600, cwd=str(path))
-        attempt.update(finished=self.clock(), exit=r.returncode)
+        code, rest, said = settle(result) if self.agent(who) == "antigravity" else (0, None, None)
+        attempt.update(finished=self.clock(), exit=r.returncode or code, **({"error": said} if said else {}))
         left = git("-C", str(path), "status", "--porcelain", "--untracked-files=all").decode().splitlines()
         if left:
             attempt["kept"] = left[:20]
         else:
             git("-C", str(self.mirror), "worktree", "remove", str(path))
-        limited = r.returncode != 0 and not left and at_limit(logged, before)
+        if rest is None and r.returncode != 0 and at_limit(logged, before):
+            rest = LIMIT_WAIT
+        limited = rest is not None and not left
         if limited:
             doc["attempts"].pop()
             doc["limited"] = [*doc.get("limited", []), attempt][-20:]
-            rest = self.home / "resting.json"
-            held = json.loads(rest.read_text()) if rest.is_file() else {}
-            rest.write_text(json.dumps({**held, who: attempt["finished"] + LIMIT_WAIT}, indent=1))
+            resting = self.home / "resting.json"
+            held = json.loads(resting.read_text()) if resting.is_file() else {}
+            resting.write_text(json.dumps({**held, who: attempt["finished"] + rest}, indent=1))
         p.write_text(json.dumps(doc, indent=1))
         if limited:
-            return False, f"not reviewed: {who} is at its usage limit; asked again after {iso(attempt['finished'] + LIMIT_WAIT)}"
-        return True, f"woken, {who} exited {r.returncode}" + (f"; worktree kept: {path}" if left else "")
+            return False, f"not reviewed: {who} is at its usage limit; asked again after {iso(attempt['finished'] + rest)}"
+        return True, f"woken, {who} exited {attempt['exit']}" + (f"; worktree kept: {path}" if left else "")
+
+    def agent(self, who):
+        """What reviewer `who` of the roster runs, or None."""
+        return next((r["agent"] for r in self.reviewers if r["actor"] == who), None)
 
     def resting(self, who):
         """The time until which reviewer `who` is not woken here, since its last run ended at its usage limit; 0: none."""
@@ -973,14 +1035,14 @@ class Waker:
         what = self.state(doc)[1] if doc else "not woken yet"
         return what + ("; held (HOME/HOLD)" if held else "; dry run")
 
-    # -- one acceptance wake: an obligation closure due for Codex's verdict
+    # -- one acceptance wake: an obligation closure due for the verdict of the acceptor asked (`by`)
 
     def accept_key(self, c):
-        """<closure>-<item>: a transition that closes several obligations is one wake per item (Codex finding
-        3acb42fc0511)."""
+        """<closure>-<item>, and -<actor> for an acceptor other than ACCEPTOR, whose attempts, worktrees and branch are
+        its own: a transition that closes several obligations is one wake per item (Codex finding 3acb42fc0511)."""
         if type(c["item"]) is not int or c["item"] < 0:
             raise ValueError(f"{c['item']!r} is not an item index")
-        return f"{record_id(c['closure'])}-{c['item']}"
+        return f"{record_id(c['closure'])}-{c['item']}{mark(c)}"
 
     def accept_memo(self, c):
         p = self.home / "accepts" / f"{self.accept_key(c)}.json"
@@ -990,7 +1052,7 @@ class Waker:
         """A detached worktree of the mirror at the base, its own for this closure item, base and attempt `n` (a
         retry starts clean; the earlier attempt's worktree keeps what that attempt left)."""
         self.accept_key(c)
-        path = self.trees / (f"accept-{c['closure'][:12]}-{c['item']}-{commit(base)[:12]}" + (f"-{n}" if n > 1 else ""))
+        path = self.trees / (f"accept-{c['closure'][:12]}-{c['item']}{mark(c)}-{commit(base)[:12]}" + (f"-{n}" if n > 1 else ""))
         if not path.exists():
             self.trees.mkdir(parents=True, exist_ok=True)
             git("-C", str(self.mirror), "worktree", "add", "--detach", "--quiet", str(path), base)
@@ -1030,7 +1092,7 @@ class Waker:
             return True, self.publish(c, base, p, doc)
         key = f"accept-{self.accept_key(c)}"
         doc = doc or {"closure": c["closure"], "item": c["item"], "duty": c["duty"], "base": base, "attempts": []}
-        rev = self.publisher()
+        rev = next(r for r in self.reviewers if r["actor"] == by(c))
         started, line = self.attempt(p, doc, key, lambda: self.accept_worktree(c, base, len(doc["attempts"])),
                                      lambda path: self.invocation(rev, path, key, accept_prompt(self, c, base, path, rev)),
                                      rev["actor"], self.accept_state)
@@ -1046,7 +1108,7 @@ class Waker:
         verdict to publish marks the attempt `unpublished` (Codex is woken again); a publication that failed (Git,
         GitHub, the check's own run) is retried; one that succeeded makes the memo done and removes the worktree."""
         last, code, t = doc["attempts"][-1], self.tree(base), self.clock()
-        branch = f"{VERDICT_BRANCH}{c['closure'][:12]}-{c['item']}"
+        branch = branch_of(c)
         try:
             where = self.published(c, code, branch, base)
             if where is None:
@@ -1072,7 +1134,7 @@ class Waker:
 
     def published(self, c, code, branch, base):
         """Where the verdict on closure item `c` reached GitHub, or None: the base tree `code` holds a verdict of
-        ACCEPTOR on it, or the base branch read again now does (a courier's verdict merged during the wake, its branch
+        the actor asked on it, or the base branch read again now does (a courier's verdict merged during the wake, its branch
         deleted: Codex finding e4706db009eb on #211), or a pull request from `branch` of the repository exists, in any
         state, and that branch carries one (Codex published it himself, an earlier run did, or a courier: never a second
         one). A pull request from the
@@ -1080,12 +1142,12 @@ class Waker:
         and Codex's worktree, the only copy of his signed verdict, was removed)."""
         held = held_verdict(code, c) or held_verdict(self.tree(self.fetch()), c)
         if held:
-            return {"line": f"the base holds {ACCEPTOR}'s verdict {held[:12]}", "record": held}
+            return {"line": f"the base holds {by(c)}'s verdict {held[:12]}", "record": held}
         pulls = self.forge.pulls(branch)
         rid = self.delivered(c, code, branch, base) if pulls else None
         if rid:
             return {"line": f"pull request #{pulls[0][0]} ({str(pulls[0][1]).lower()}) from {branch} carries "
-                            f"{ACCEPTOR}'s verdict {rid[:12]}", "pr": pulls[0][0], "branch": branch, "record": rid}
+                            f"{by(c)}'s verdict {rid[:12]}", "pr": pulls[0][0], "branch": branch, "record": rid}
         return None
 
     def delivered(self, c, code, branch, base):
@@ -1107,13 +1169,13 @@ class Waker:
         and the new blobs, read once. Unpublished unless that is all that changed (no line removed, regular files,
         blobs named by their content), there is at least one line, and verify() finds nothing wrong with them."""
         if not (wt.is_dir() and (wt / ".git").exists()):
-            raise Unpublished(f"Codex left no worktree, so no verdict ({wt.name})")
+            raise Unpublished(f"{by(c)} left no worktree, so no verdict ({wt.name})")
         blobs, size = new_blobs(wt)
         lines, lost = added_lines(wt)
         if lost:
-            raise Unpublished(f"Codex's worktree lost {lost} line(s) of the base's records.jsonl")
+            raise Unpublished(f"{by(c)}'s worktree lost {lost} line(s) of the base's records.jsonl")
         if not lines:
-            raise Unpublished("Codex left no verdict record in his worktree's store")
+            raise Unpublished(f"{by(c)} left no verdict record in its worktree's store")
         if size + sum(map(len, lines)) > MAX_PREPARED:
             raise Unpublished(f"the prepared records and blobs exceed {MAX_PREPARED} bytes")
         why = self.verify(code, c, lines, blobs)
@@ -1123,8 +1185,8 @@ class Waker:
 
     def verify(self, code, c, lines, blobs, actor=None):
         """verify_verdicts on these bytes, in a process of its own with the base tree `code` first on PYTHONPATH:
-        the base's package checks the signatures under the base's keys, as `actor`'s (default ACCEPTOR)."""
-        req = {"code": str(code), "actor": actor or ACCEPTOR, "closure": c["closure"], "asked": bool(c.get("asked")),
+        the base's package checks the signatures under the base's keys, as `actor`'s (default the actor asked)."""
+        req = {"code": str(code), "actor": actor or by(c), "closure": c["closure"], "asked": bool(c.get("asked")),
                "asked_too": bool(c.get("asked_too")),
                "lines": [base64.b64encode(x).decode() for x in lines],
                "blobs": {k: base64.b64encode(v).decode() for k, v in blobs.items()}}
@@ -1160,7 +1222,7 @@ class Waker:
                 raise RuntimeError(f"warrant fmt exited {r.returncode}: {r.stderr.decode(errors='replace').strip()[-200:]}")
             git("-C", str(wt), "add", "--", RECORDS, *[f"{BLOBS}{b}" for b in sorted(blobs)])
             kinds = sorted({("accept" if (record_of(x) or {}).get("kind") == "attest" else "challenge") for x in lines})
-            title = f"Codex: {' and '.join(kinds)} of version {c['closure'][:12]}"
+            title = f"{by(c).capitalize()}: {' and '.join(kinds)} of version {c['closure'][:12]}"
             records = {rid_of(x): x for x in lines}
             git("-C", str(wt), *COMMITTER, "commit", "--quiet", "--no-verify", "-m",
                 verdict_message(c, base, title, records, blobs))
@@ -1232,13 +1294,37 @@ def at_limit(log, start):
     return bool(lines and LIMIT.match(lines[-1]))
 
 
+def settle(result):
+    """(exit, rest, error) of a finished `agy -p --output-format json` run, whose own exit is 0 also when it failed: exit 1
+    unless its envelope says SUCCESS; `rest`, the seconds it is left alone, when what it says is that its quota is
+    used up (until the reset it names, at most MAX_REST; LIMIT_WAIT when it names none), else None; and the error it
+    gave. The response replaces the envelope in `result`: it is the report a verdict's pull request shows. The words
+    count in the envelope's `error`, or as the start of a response that did no turn's work: a review may quote them."""
+    raw = Path(result).read_text(errors="replace")
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        doc = None
+    if not isinstance(doc, dict):
+        return 1, None, "no JSON envelope: " + (raw.strip()[-200:] or "no output")
+    said, error = str(doc.get("response") or ""), str(doc.get("error") or "")
+    Path(result).write_text(said)
+    ok = doc.get("status") == "SUCCESS"      # a finished turn may still carry an earlier one's error (antigravity-cli#1048)
+    told = error if not ok and QUOTA.search(error) else said if QUOTA.search(said.strip()[:120]) and len(said) < 600 else ""
+    if told:
+        m = RESETS.search(told)
+        h, mi, sec = (int(x or 0) for x in m.groups()) if m else (0, 0, 0)
+        return 1, min(h * 3600 + mi * 60 + sec, MAX_REST) or LIMIT_WAIT, told[:300]
+    return (0, None, None) if ok else (1, None, (error or f"status {doc.get('status')}")[:300])
+
+
 def accept_prompt(w, c, base, path, rev=None):
-    """What Codex is told about closure `c`: what to look at and where (the duty's text, the closure's evidence
+    """What the acceptor asked is told about closure `c`: what to look at and where (the duty's text, the closure's evidence
     ids, the references and subject that evidence names), never what the closure says it established."""
     plugin = w.plugin
     def ids(xs):
         return "; ".join(str(x)[:200] for x in xs[:20]) or "none"
-    if c.get("schema") == "schema":      # a schema short of its schema/author quorum, which Codex may back
+    if c.get("schema") == "schema":      # a schema short of its schema/author quorum, which it may back
         return (f"Use the warrant-review skill ($warrant-review), section \"A verdict on a roadmap version\"; {who(rev)}. "
                 f"On {w.repository} {w.branch} M {base}, the schema record T {c['closure']} is short of its schema/author "
                 f"quorum, and you hold schema/author: {json.dumps(c['statement'])}. T's references: {ids(c['refs'])}. "
@@ -1247,10 +1333,10 @@ def accept_prompt(w, c, base, path, rev=None):
                 f"docs/V3.md §4 and the code that files and reads records of it; then back it (an attest with no schema, "
                 f"{{\"verdict\": \"accept\"}}, targeting T: only that counts toward the quorum), or challenge T, "
                 f"through MCP, into this worktree's store. Leave there only that record and the blobs it cites; do not "
-                f"commit, push or open a pull request: the waker checks them under the base's keys for {ACCEPTOR} and "
-                f"publishes them on {VERDICT_BRANCH}{c['closure'][:12]}-{c['item']}. These facts come from "
-                f"`warrant.roadmap due --actor {ACCEPTOR}` at M; check them yourself before you rely on them.")
-    if c.get("asked"):                   # a question addressed to Codex (opened.for), which no guard waits on
+                f"commit, push or open a pull request: the waker checks them under the base's keys for {by(c)} and "
+                f"publishes them on {branch_of(c)}. These facts come from "
+                f"`warrant.roadmap due --actor {by(c)}` at M; check them yourself before you rely on them.")
+    if c.get("asked"):                   # a question addressed to it (opened.for), which no guard waits on
         return (f"Use the warrant-review skill ($warrant-review), section \"A verdict on a roadmap version\"; {who(rev)}. "
                 f"On {w.repository} {w.branch} M {base}, the version T {c['closure']} of the {c.get('schema')} lineage D "
                 f"{c['duty']} asks you a question: its body names you in `opened.for`, and no guard waits on your answer. "
@@ -1260,8 +1346,8 @@ def accept_prompt(w, c, base, path, rev=None):
                 f"specification or a run: an attest on T (its verdict and what you found), or a finding@1 challenge "
                 f"targeting T, through MCP, into this worktree's store. Leave there only that record and the blobs it "
                 f"cites; do not commit, push or open a pull request: the waker checks them under the base's keys for "
-                f"{ACCEPTOR} and publishes them on {VERDICT_BRANCH}{c['closure'][:12]}-{c['item']}. These facts come from "
-                f"`warrant.roadmap due --actor {ACCEPTOR}` at M; check them yourself before you rely on them.")
+                f"{by(c)} and publishes them on {branch_of(c)}. These facts come from "
+                f"`warrant.roadmap due --actor {by(c)}` at M; check them yourself before you rely on them.")
     judge = "Judge whether what D owes is done"
     if c.get("state") in PUT_OFF:
         judge = (f"T's state is `{c['state']}`: it says D is not done and is put off or dropped, for the reasons in its `residual`. "
@@ -1271,17 +1357,17 @@ def accept_prompt(w, c, base, path, rev=None):
     return (f"Use the warrant-review skill ($warrant-review), section \"A verdict on a roadmap version\"; {who(rev)}. "
             f"On "
             f"{w.repository} {w.branch} M {base}, the version T {c['closure']} of the {c.get('schema', 'obligation@1')} lineage D "
-            f"{c['duty']} (goal {c.get('goal')}) awaits a verdict by {ACCEPTOR}. D owes: {json.dumps(c['statement'])}. "
+            f"{c['duty']} (goal {c.get('goal')}) awaits a verdict by {by(c)}. D owes: {json.dumps(c['statement'])}. "
             f"T's evidence: {ids(c['evidence'])}; the pull requests and commits it names: {ids(c['refs'])}; "
             f"T's subject: {c.get('subject') or 'none'}; T requires: {ids(c['requires'])}. Your worktree is {path}, "
             f"detached at M (its remote origin is the repository). The plugin's stdio MCP client is "
             f"{plugin / CLIENT}. {judge}; then accept T (an attest "
             f"{{\"verdict\": \"accept\"}} targeting T), or challenge T, through MCP, into this worktree's store. Leave "
             f"there only that record and the blobs it cites; do not commit, push or open a pull request: after you exit, "
-            f"the waker checks them under the base's keys for {ACCEPTOR} and publishes them itself on the branch "
-            f"{VERDICT_BRANCH}{c['closure'][:12]}-{c['item']}, a pull request into {w.branch} whose description is your "
+            f"the waker checks them under the base's keys for {by(c)} and publishes them itself on the branch "
+            f"{branch_of(c)}, a pull request into {w.branch} whose description is your "
             "final message. These facts come from "
-            f"`warrant.roadmap due --actor {ACCEPTOR}` at M, run by the review waker; check them yourself before you "
+            f"`warrant.roadmap due --actor {by(c)}` at M, run by the review waker; check them yourself before you "
             "rely on them.")
 
 
@@ -1305,25 +1391,29 @@ def pushed_before(wt, theirs, base, lines, blobs):
 def verdict_message(c, base, title, records, blobs):
     return (f"{title} (duty {c['duty'][:12]}), published by the review waker\n\n"
             + "".join(f"record {r}\n" for r in sorted(records)) + "".join(f"blob {b}\n" for b in sorted(blobs))
-            + f"\nCodex filed these through MCP in his acceptance wake of closure {c['closure']} item {c['item']} at "
-            f"base {base[:12]} and left them in his worktree. The review waker checked them under the base's pin for "
-            f"{ACCEPTOR}, committed only these bytes on the base (records and blobs: no generated view), and signed "
+            + f"\n{by(c).capitalize()} filed these through MCP in its acceptance wake of closure {c['closure']} item {c['item']} at "
+            f"base {base[:12]} and left them in its worktree. The review waker checked them under the base's pin for "
+            f"{by(c)}, committed only these bytes on the base (records and blobs: no generated view), and signed "
             "nothing.\n")
 
 
 def verdict_body(c, base, branch, records, blobs, report):
-    """The pull request's description: the facts the waker checked, then Codex's own report (his last message)."""
+    """The pull request's description: the facts the waker checked, then the acceptor's own report (its last message)
+    and, when it was asked in another's place, why."""
     try:
         text = report.read_text(errors="replace").strip()[:50000] if report.is_file() else ""
     except OSError:
         text = ""
-    return (f"Codex's verdict on a roadmap obligation's closure. Codex prepared it in his acceptance wake and signed it "
+    name = by(c).capitalize()
+    return (f"{name}'s verdict on a roadmap obligation's closure. {name} prepared it in its acceptance wake and signed it "
             f"through MCP; the review waker published it on `{branch}` and signed nothing.\n\n"
+            + (f"Asked in another's place: {c['instead']}. A challenge of the version is still open to anyone who reads it "
+               "later.\n\n" if c.get("instead") else "") +
             f"- Duty D: `{c['duty']}` (goal {c.get('goal')})\n- Closure T, item {c['item']}: `{c['closure']}`\n"
             f"- Base M: `{base}`\n"
-            + "".join(f"- Record `{r}`: signed by {ACCEPTOR} with a key the base's v3.json binds to it\n" for r in sorted(records))
+            + "".join(f"- Record `{r}`: signed by {by(c)} with a key the base's v3.json binds to it\n" for r in sorted(records))
             + "".join(f"- Blob `{b}`: cited by the record\n" for b in sorted(blobs))
-            + "\n## Codex's report (his last message in the wake, unedited)\n\n" + (text or "(none)") + "\n")
+            + f"\n## {name}'s report (its last message in the wake, unedited)\n\n" + (text or "(none)") + "\n")
 
 
 def tick(w, dry, held=False):
@@ -1431,19 +1521,29 @@ def hold(w, found, dry, held):
 
 
 def acceptance_lines(w, base, found, dry, held):
-    """The obligation closures due for Codex's verdict at the base: at most one woken per run, none while a
-    verdict pull request is open (or the open pull requests could not be read)."""
-    if w.publisher() is None:
-        return [f"  roadmap verdicts: none woken, {ACCEPTOR} is not in the reviewers"]
-    got = w.acceptances(base)
-    out = [f"  {len(got['due'])} obligation closure(s) due for {ACCEPTOR}'s verdict"
-           + (f"; nothing assessed: {got['refused']}" if got.get("refused") else "")]
+    """The obligation closures due for a verdict at the base, each put to the first acceptor of the roster who can be
+    asked now (Waker.choose): at most one woken per run, none while a verdict pull request is open (or the open pull
+    requests could not be read)."""
+    acceptors = w.acceptors(base)
+    if not acceptors:
+        return [f"  roadmap verdicts: none woken, no {ROADMAP_ACCEPTOR} is in the reviewers"]
+    out, asked = [], {}
+    for r in acceptors:
+        got = w.acceptances(base, r["actor"])
+        out.append(f"  {len(got['due'])} obligation closure(s) due for {r['actor']}'s verdict"
+                   + (f"; nothing assessed: {got['refused']}" if got.get("refused") else ""))
+        for c in got["due"]:
+            asked.setdefault((c["closure"], c["item"]), []).append(dict(c, by=r["actor"]))
     why_not = hold(w, found, dry, held)
-    for c in got["due"]:
+    for entries in asked.values():
+        c, instead = w.choose(entries)
+        if instead:
+            c = dict(c, instead=instead)
         woken, line = w.accept(c, base, why_not)
         if woken:
             why_not = "next run: one verdict at a time"
-        out.append(f"  ACCEPT {c['closure'][:12]} of {c.get('goal') or c.get('schema')} duty {c['duty'][:12]}: {line}")
+        out.append(f"  ACCEPT {c['closure'][:12]} of {c.get('goal') or c.get('schema')} duty {c['duty'][:12]}: {line}"
+                   + (f"; {by(c)} asked: {instead}" if instead else ""))
     return out
 
 
