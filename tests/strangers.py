@@ -22,6 +22,9 @@ HONEST = ("alice", "bob", "carol", "dave")
 STRANGERS = {"unbound": (MALLORY, ("mallory", "key:" + MALLORY.public, *HONEST)),      # it signs in any name it likes
              "eve": (KEYS["eve"], ("eve",))}                       # trusted, and in no role
 ACCEPT = {"verdict": "accept"}
+# what the readers here ask of a record's body (found by a dict that notes each member asked for, 2026-12-24)
+MEMBERS = ("answers", "because", "closed", "commit", "do", "established", "evidence", "files", "id", "if_it_falls", "key", "let_go", "ok", "on",
+           "opened", "pr", "reason", "refs", "residual", "seen", "sources", "state", "subject", "text", "title", "until", "verdict", "work")
 
 
 def honest(rnd):
@@ -91,6 +94,18 @@ def filed(rnd, r, made, ids, who):
         say("attest", {"target": h, "verdict": "migrated"}, R.MIGRATION, refs=[h], name=name, sign=sign)
     for s in rnd.sample(sorted(r.schemas), 2):
         say("schema", dict(next(e for i, (e, *_) in lines.items() if i == r.schemas[s])["record"]["body"], states={"open": None}), lineage=r.schemas[s])
+    for s in sorted(r.schemas):                                     # a schema of a name in use, of no lineage, and one that pins its root
+        body = dict(next(e for i, (e, *_) in lines.items() if i == r.schemas[s])["record"]["body"])
+        say("schema", dict(body, states={"open": None}, closed=[]))
+        say("schema", dict(body, name=f"{s}x", fields=dict(body["fields"], held="obj?"), pinned="held"))
+    for v in made:                                                  # any member a reader asks for, with any value it might meet
+        any_ = lambda: rnd.choice([v, rnd.choice(ids), rnd.choice(names), [v], [], {}, {"for": "alice", "by": "eve"}, 0, 5, True, None, "", "0" * 40])  # noqa: E731
+        some = {k: any_() for k in rnd.sample(MEMBERS, 6)}
+        say("attest", {**some, "target": v}, refs=[v])
+        say("challenge", {**some, "target": v, "statement": "no"}, refs=[v])
+        say("entity", {**some, "state": "open", "statement": "s", "serves": [v], "answers": v}, "obligation@1", refs=[v])
+        say("entity", {"state": "open", "statement": "s", "serves": [], "opened": {"by": who, "for": rnd.choice(HONEST)}}, "obligation@1", refs=[v],
+            guard={"roles": ["roadmap/acceptor"], "quorum": 1, "match": {}, "requires": [v]})
     for i in rnd.sample(ids, 4):                                    # another's record again: under this key, its signature off or spoilt
         env = lines[i][0]
         for sig in (json.loads(R.line(env["record"], key)[1])["sig"], None, dict(env["sig"], ed25519="00" * 64)):
