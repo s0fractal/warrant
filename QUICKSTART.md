@@ -15,8 +15,8 @@ One substitution is made first: the value of `assessment` reads `…` here. It
 names the exact assessment, which includes the identity of the installed
 engine's code, so it differs between installs.
 
-Install it with `pip install --pre warrant-graph` (3.0.0a8, an alpha; Python 3.10 or
-later; the only dependency is `cryptography`), or `pip install .` from a checkout.
+Install it with `pip install --pre warrant-graph` (an alpha; Python 3.11 or later, as
+`pyproject.toml` requires; the only dependency is `cryptography`), or `pip install .` from a checkout.
 
 ## The four kinds of record
 
@@ -116,7 +116,7 @@ It does not rewrite the guard's verdict: the closure stays `done`, its reliance
 drops.
 
 ```sh challenge
-warrant put --store store --actor bob --key bob.key --trust trust.json --at 1040 --kind challenge --ref "$d" "{\"target\": \"$d\", \"statement\": \"the quickstart fails on Python 3.10\"}" > /dev/null
+warrant put --store store --actor bob --key bob.key --trust trust.json --at 1040 --kind challenge --ref "$d" "{\"target\": \"$d\", \"statement\": \"the quickstart fails on Windows\"}" > /dev/null
 warrant show --store store --trust trust.json --profile profile.json "$d" | tail -n +2
 ```
 
@@ -125,7 +125,7 @@ warrant show --store store --trust trust.json --profile profile.json "$d" | tail
   lineage 2d052f78ef3c: done, CHALLENGED (this version)
   guard: MET; accepted by bob
   grounded: no: it, or something it rests on, is not yet effective and ELIGIBLE
-  challenged by bob (counted): the quickstart fails on Python 3.10
+  challenged by bob (counted): the quickstart fails on Windows
 ```
 
 alice answers with a new version; once bob accepts it, the challenge no longer
