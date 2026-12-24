@@ -1,10 +1,11 @@
 """Stores made at random by actors who hold roles, and what someone who holds none files into them: whatever a key alone
-allows. tests/envelope_test.py SX1 and SX2 read each store before and after, with every reader of what others said."""
+allows. tests/envelope_test.py SX1 to SX3 read each store before and after, with every reader of what others said."""
 import copy
 import json
 
 from world import KEYS, ROLES, Repo, git
 
+from warrant import bootstrap as B
 from warrant import drift as D
 from warrant import envelope as EV
 from warrant import graph as G
@@ -12,7 +13,9 @@ from warrant import jcs as C
 from warrant import keys as K
 from warrant import records as R
 from warrant import repo as RP
+from warrant import roadmap as RM
 from warrant import verify as VF
+from warrant_agent import lean as LN
 
 MALLORY = K.Key.from_seed_hex("77" * 32)                            # a key no trust binds
 HONEST = ("alice", "bob", "carol", "dave")
@@ -115,3 +118,47 @@ def readings(r, made):
         out["card", v] = EV.envelope_of(rep, v, recs, r.profile, r.root, rep["_basis"])
         out["against", v], out["stood", v] = G.counted_against(rep, v), G.stood(rep, v, recs)
     return out
+
+
+def planned(rnd, r):
+    """(goals, obligations, pull requests, every id) filed into `r`: obligations under goals or none, pull requests that serve them or
+    nothing, some seen merged, and a lean on each head."""
+    goals = [r.entity("alice", "goal@1", {"state": "open", "key": f"G{n}", "text": "t"}) for n in range(3)]
+    owed = [r.entity("alice", "obligation@1", {"state": "open", "statement": f"o{n}", "answers": rnd.choice(goals), "serves": []}) for n in range(5)]
+    pulls, ids = [], [*goals, *owed]
+    for n in range(5):
+        pulls.append(r.entity("alice", "pr-head@1", {"state": "open", "repository": "o/r", "pr": n, "title": "t", "serves": rnd.sample(owed, rnd.choice([0, 1]))}))
+        head = r.entity("alice", "pr-head@1", {"state": "head", "commit": "1" * 40, "tree": "2" * 40}, lineage=pulls[-1])
+        ids += [pulls[-1], head, r.attest("alice", head, verdict=LN.LEAN, work=goals[0], do="go on", if_it_falls="take it back")]
+        if rnd.random() < .4:
+            r.attest("bob", head, verdict="merged")
+    return goals, owed, pulls, ids
+
+
+def meddled(r, plan, who):
+    """What a stranger files into a plan: each record of it is said to be merged, and so is a pull request of its own that serves each."""
+    key, names = STRANGERS[who]
+    out, (_, owed, _, ids) = [], plan
+
+    def say(kind, body, schema=None, lineage=None, refs=(), guard=None):
+        i, line = R.line(R.record(kind, names[len(out) % len(names)], r.t + 1, body, schema, lineage, refs, guard), key)
+        out.append(line)
+        return i
+
+    guard = next(s for s in B.SCHEMAS if s["name"] == "pr-head@1")["states"]["head"]
+    for o in owed:
+        p = say("entity", {"state": "open", "repository": "o/r", "pr": 99, "title": "mine", "serves": [o]}, "pr-head@1", refs=[o])
+        h = say("entity", {"state": "head", "commit": "1" * 40, "tree": "2" * 40}, "pr-head@1", p, guard=guard)
+        say("attest", {"target": h, "verdict": "merged"}, refs=[h])
+    for i in ids:
+        say("attest", {"target": i, "verdict": "merged"}, refs=[i])
+    return out
+
+
+def answers(r, plan):
+    """{(answer, id): what it says} of the plan, by the views that go on from the engine's: where each version stands for one who leans
+    on it, the leans, and what the sweep asks. Not GOAL, FORK and IDLE: a trusted actor's own open work moves those by design."""
+    rep, ids, now = RP.Repo(r.root).report(), set(plan[3]), r.t + 86_400
+    out = {("ground", v): LN.ground(rep, v) for v in ids if v in rep["versions"]}
+    out |= {("lean", x["id"]): x for x in LN.leans({"here": rep}, now, every=True)["leans"] if x["id"] in ids}
+    return out | {(x["kind"], x["id"]): x for x in RM.reconcile(rep, now) if x["id"] in ids and x["kind"] not in ("GOAL", "FORK", "IDLE")}

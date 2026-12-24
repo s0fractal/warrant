@@ -35,6 +35,7 @@ from .sources import RECORDS
 GOAL, OBLIGATION, OBLIGATION2, PR_HEAD = "goal@1", "obligation@1", "obligation@2", "pr-head@1"
 OBLIGATIONS = (OBLIGATION, OBLIGATION2)
 SCHEMAS = (GOAL, *OBLIGATIONS)
+MERGE_GATE = "merge-gate"          # the actor of the gate's receipts (warrant.receipt), where the store's trust binds it
 UNREACHABLE_DAYS = 14
 # obligation@2 (obligation d485438a, 2026-11-13): obligation@1 whose `released` waits for a roadmap/acceptor other than
 # the releasing actor (a guard never counts a version's own actor, docs/V3.md §6), so that no actor releases its own
@@ -235,10 +236,26 @@ def _away(x):
             + (f"has filed nothing for {x['silent']} days" if x["silent"] is not None else "has never filed here"))
 
 
+def merges_seen(rep):
+    """{pr-head@1 lineage: when it was last observed merged}: the `merged` attests on its versions by the gate (its receipts) or by
+    an actor holding a role the pull request's head waits for. Anyone else's is their word alone: it ends nobody's obligation and
+    holds up nobody's lean. Read under the report's own profile (`_profile`)."""
+    recs, out = rep["_recs"], {}
+    version_of = {v: L for L, lin in rep["lineages"].items() if lin["schema"] == PR_HEAD for v in lin["versions"]}
+    states = recs[rep["schemas"][PR_HEAD]]["body"]["states"] or {} if version_of else {}
+    may = {a for g in states.values() if g for role in g["roles"] for a in rep["_profile"]["roles"].get(role, [])} | {MERGE_GATE}
+    for r in recs.values():
+        if r["kind"] == "attest" and r["body"].get("verdict") == "merged" and r["actor"] in may:
+            L = version_of.get(r["body"]["target"])
+            if L is not None:
+                out[L] = max(out.get(L, 0), r["at"])
+    return out
+
+
 def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None, away=None):
     """Where the plan and the work have parted: the items a sweep decides, each with the decision it asks for. The
     roadmap is the store's goals and obligations; the work is the pull requests the store records (pr-head@1 lineages,
-    their `serves`, and when they were merged: `git_merged`, what `merged_in` read, else their `merged` observations).
+    their `serves`, and when they were merged: `git_merged`, what `merged_in` read, else what `merges_seen` reads).
     Nothing here is decided: an item is closed by the record its decision files, and the next sweep no longer lists it.
 
         ANSWER     an obligation or a goal whose last version a counted challenge holds, accepted or not: file a new version
@@ -274,18 +291,12 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None, away=N
     The order is the list above, then the oldest first. A sweep is regular, not continuous: run it at least weekly
     and after a batch of merges, decide every item, and file the decisions as records in one pull request."""
     recs, keys, horizon = rep["_recs"], goals(rep), now - days * DAY
-    served, merged = {}, {}
+    served, merged = {}, dict(merges_seen(rep), **(git_merged or {}))
     version_of = {v: L for L, lin in rep["lineages"].items() for v in lin["versions"]}
     for L, lin in rep["lineages"].items():
         if lin["schema"] == PR_HEAD:
             for ref in recs[L]["body"].get("serves") or []:
                 served.setdefault(ref, []).append(L)
-    for i, r in recs.items():
-        b = r["body"] if r["kind"] == "attest" else {}
-        L = version_of.get(b.get("target")) if b.get("verdict") == "merged" else None
-        if L is not None and rep["lineages"][L]["schema"] == PR_HEAD:
-            merged[L] = max(merged.get(L, 0), r["at"])
-    merged.update(git_merged or {})
     out = []
 
     def item(kind, rid, goal, text, at, **more):
