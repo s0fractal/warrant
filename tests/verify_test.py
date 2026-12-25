@@ -9,6 +9,7 @@ give the same bytes and the same exit status.
 """
 import base64
 import contextlib
+import functools
 import hashlib
 import io
 import itertools
@@ -24,7 +25,7 @@ from collections import namedtuple
 from pathlib import Path
 from unittest import mock
 
-from world import KEYS, ROLES, ROOT, Repo, check, finish, git
+from world import KEYS, ROLES, ROOT, Repo, check, git, run_sections
 
 from warrant import anchor as AN
 from warrant import engine as E
@@ -48,6 +49,7 @@ import verify_single as SINGLE_SOURCE   # noqa: E402
 SINGLE = ROOT / "warrant_verify.py"
 TMP = Path(tempfile.mkdtemp(prefix="warrant-verify-"))
 RUNS = []           # [argv, exit status, standard output, environment] of every run the one-file verifier repeats
+KEPT = {}           # {section: what it returned}, of the sections whose runs a later one reads
 Receiver = namedtuple("Receiver", "trust profile")
 ACCEPT = {"verdict": "accept"}
 COMPLETENESS = ("completeness: the package holds what its sender chose to include: a challenge or a later version it "
@@ -57,6 +59,23 @@ TOP = {"warrant", "rely", "refused", "package", "receiver", "asked", "checkout",
        "completeness", "execution", "roots", "established", "not_established"}
 ROOT_MEMBERS = {"kind", "schema", "actor", "at", "basis", "rejected", "lineage", "guard", "accepted", "challenges",
                 "pins", "unavailable", "why_not", "rely"}
+
+
+def kept(section):
+    """A section whose runs (RUNS) or answer a later section reads: what it returned is remembered (had)."""
+    @functools.wraps(section)
+    def once():
+        KEPT[section.__name__] = section()
+    return once
+
+
+def had(section):
+    """What `section` returned. Where it has not run (a mutant runs one section alone), it runs now with its checks
+    unsaid: they are that section's own, and tests/mutants.py finds a case by the section that prints it."""
+    if section.__name__ not in KEPT:
+        with mock.patch.dict(globals(), check=lambda *a, **k: None):
+            section()
+    return KEPT[section.__name__]
 
 
 def export(repo, *targets):
@@ -138,6 +157,7 @@ def waits(n=1):
 
 # ---------------------------------------------------------------- the right to rely
 
+@kept
 def reliance_cases():
     src, h, o, d, a = base()
     exp = export(src, d)
@@ -275,6 +295,7 @@ def reliance_cases():
     return src, pkg, d
 
 
+@kept
 def more_reliance_cases():
     w = Repo(roles=dict(ROLES, migrator=["carol"]))
     r = R.record("entity", "bob", w.t, {"state": "open", "statement": "carried over", "serves": []}, "obligation@1")
@@ -392,6 +413,7 @@ def pins_of(ans, d):
     return root(ans, d).get("pins", {})
 
 
+@kept
 def pin_cases():
     r, x, blob, d = pinned()
     a = r.attest("bob", d, commit=x, files={"lib/code.py": blob})
@@ -524,7 +546,10 @@ def pin_cases():
 
 # ---------------------------------------------------------------- refusals, and the command line
 
-def refusal_cases(src, pkg, d):
+@kept
+def refusal_cases():
+    src, pkg, d = had(reliance_cases)
+
     def refused(data, *more):
         code, ans = ask(data, src, *more)
         return code, (ans.get("refused") or {}).get("code"), ans
@@ -653,6 +678,8 @@ def refusal_cases(src, pkg, d):
 # ---------------------------------------------------------------- one answer, by three doors
 
 def shape_cases():
+    for section in (reliance_cases, more_reliance_cases, pin_cases, refusal_cases):
+        had(section)
     bad = []
     for argv, code, text, _ in RUNS:
         if not text:
@@ -672,6 +699,7 @@ def shape_cases():
           "root is relied on exactly when nothing says why not", bad[:3])
 
 
+@kept
 def operator_cases():
     """Operators and model families behind a version, by the receiver's own operators/1 (roadmap WAR-2, 62d7d9a01909): the
     runs are repeated by warrant_verify.py (U37, U38), so both report the same counts."""
@@ -732,6 +760,8 @@ def operator_cases():
 
 
 def single_cases():
+    for section in (reliance_cases, more_reliance_cases, pin_cases, refusal_cases, operator_cases):
+        had(section)
     built = BUILD.build()
     src, order = BUILD.closure()
     digest = {n: hashlib.sha256((ROOT / "warrant" / (n + ".py")).read_bytes()).hexdigest() for n in order}
@@ -2918,48 +2948,49 @@ def refused_code(fn):
 
 def main():
     try:
-        src, pkg, d = reliance_cases()
-        more_reliance_cases()
-        pin_cases()
-        refusal_cases(src, pkg, d)
-        shape_cases()
-        operator_cases()
-        single_cases()
-        signature_cases()
-        merkle_cases()
-        witness_cases()
-        witness_frame_cases()
-        witness_later_cases()
-        witness_schema_cases()
-        witness_requires_cases()
-        witness_walk_cases()
-        anchor_cases()
-        public_anchor_cases()
-        public_anchor_history_cases()
-        public_anchor_block_cases()
-        verify_anchor_cases()
-        forged_witness_cases()
-        two_witnesses_cases()
-        verify_clauses_cases()
-        pins_read_cases()
-        beside_the_witness_cases()
-        more_pins_cases()
-        witness_refuses_cases()
-        forged_anchor_cases()
-        anchor_rely_cases()
-        anchor_address_cases()
-        anchor_init_cases()
-        pins_reader_cases()
-        pins_show_cases()
-        pins_serve_cases()
-        pins_overlay_history_cases()
-        pins_checker_outside_guard_cases()
-        pins_beside_the_quorum_cases()
-        pins_earlier_version_cases()
-        pins_predicate_cases()
+        return run_sections([
+            reliance_cases,
+            more_reliance_cases,
+            pin_cases,
+            refusal_cases,
+            shape_cases,
+            operator_cases,
+            single_cases,
+            signature_cases,
+            merkle_cases,
+            witness_cases,
+            witness_frame_cases,
+            witness_later_cases,
+            witness_schema_cases,
+            witness_requires_cases,
+            witness_walk_cases,
+            anchor_cases,
+            public_anchor_cases,
+            public_anchor_history_cases,
+            public_anchor_block_cases,
+            verify_anchor_cases,
+            forged_witness_cases,
+            two_witnesses_cases,
+            verify_clauses_cases,
+            pins_read_cases,
+            beside_the_witness_cases,
+            more_pins_cases,
+            witness_refuses_cases,
+            forged_anchor_cases,
+            anchor_rely_cases,
+            anchor_address_cases,
+            anchor_init_cases,
+            pins_reader_cases,
+            pins_show_cases,
+            pins_serve_cases,
+            pins_overlay_history_cases,
+            pins_checker_outside_guard_cases,
+            pins_beside_the_quorum_cases,
+            pins_earlier_version_cases,
+            pins_predicate_cases,
+        ])
     finally:
         shutil.rmtree(TMP, ignore_errors=True)
-    return finish("verify_test")
 
 
 if __name__ == "__main__":
