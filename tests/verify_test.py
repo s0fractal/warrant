@@ -2461,6 +2461,155 @@ def forged_witness_cases():
           (held[0], usage))
 
 
+def verify_clauses_cases():
+    """Clauses of the verifier no case above asked for, each found by breaking it (warrant#878's method)."""
+    from warrant import public_anchor as PA
+    r, d, c, s1, T, Pf = witness_repo()
+    w = SN.prove(RP.Repo(r.root), s1, [d])
+    whole, less = (answered(package_of(r, [d], drop=x), T, Pf, witness=w) for x in ((), {c}))
+    bare = answered(package_of(r, [d]), T, Pf, witness=dict(w, said={}))
+    whys = [str(x["absence"]["why"]) for x in (whole, less, bare)]
+    told = lambda x, *words: any(all(k in line for k in words) for line in x["not_established"])  # noqa: E731
+    check("WT36 an absence not shown says why: how many records are missing, or how many ids have no proof; one that is shown "
+          "says neither, nor names later versions or uncounted records where there are none",
+          whole["absence"]["holds"] and whys[0] == "None" and whys[1].startswith("1 record(s) of the frame")
+          and "have no proof against" in whys[2] and not told(whole, "0 later") and not told(whole, "0 record")
+          and told(less, "absence: not shown: 1 record(s)"), whys)
+    shapes = [["warrant", "lines", "use", "said"], dict(w, more=1), dict(w, warrant="witness/2"), {k: w[k] for k in ("warrant", "lines", "use")}]
+    odd = [answered(package_of(r, [d]), T, Pf, witness=x) for x in shapes]
+    check("WT37 a witness/1 is an object of its four members under its own name: anything else proves nothing and says so",
+          all(x["absence"]["holds"] is False and str(x["absence"]["why"]).startswith("WITNESS_SHAPE") and x["rely"] is False
+              for x in odd), [x["absence"] for x in odd])
+
+    stranger = K.Key.from_seed_hex("cd" * 32)
+    said_by = R.record("challenge", "key:" + stranger.public, 1800000500, {"target": d, "statement": "a stranger's no"}, None, refs=[d])
+    q, line = R.line(said_by, stranger)
+    with (r.dot / "records.jsonl").open("ab") as f:
+        f.write(line)
+    r.commit("a stranger objects")
+    s2 = SN.witness(RP.Repo(r.root), "carol", KEYS["carol"])
+    r.commit("carol witnesses it")
+    env = json.loads(line)
+    flip(env)
+    pkg = json.loads(package_of(r, [d]))
+    spoiled = dict(pkg, lines=[json.dumps(env, separators=(",", ":")) if R.rid(json.loads(x)["record"]) == q else x for x in pkg["lines"]])
+    w2 = SN.prove(RP.Repo(r.root), s2, [d])
+    heard, unheard = (answered(json.dumps(x).encode(), T, Pf, witness=w2)["absence"] for x in (pkg, spoiled))
+    check("WT38 a challenge under a key its actor names itself by carries what is needed to check it: with its signature spoiled it "
+          "is missing, never `uncounted` as a line this receiver has no key for",
+          heard["holds"] is True and unheard["holds"] is False and unheard["missing"] == [q] and unheard["uncounted"] == [], (heard, unheard))
+    body = C.canon(next(x for x in map(lambda x: json.loads(x)["record"], pkg["lines"]) if R.rid(x) == d))
+    twice = answered(json.dumps(dict(pkg, blobs={d: base64.b64encode(body).decode()})).encode(), T, Pf)["roots"][d]
+    check("U61 a record whose own bytes the package also carries as a blob is still that record", twice["kind"] == "entity", twice)
+
+    broken = [dict(pkg, blobs=[]), dict(pkg, blobs="x"), dict(pkg, roots={}), dict(pkg, roots=""), dict(pkg, roots=None)]
+    codes = [str(answered(json.dumps(x).encode(), T, Pf).get("refused")) for x in broken]
+    check("U60 a package's blobs are an object and its roots a list: an empty string or object in their place is no package",
+          all("NOT_A_PACKAGE" in x for x in codes), codes)
+
+    t, f, both = put("t.json", T), put("p.json", Pf), put("both.json", {"trust": T, "profile": Pf})
+    path = put("a.json", pkg)
+    asked = [["--profile", f], ["--trust", t], [], ["--config", both, "--trust", t], ["--config", both, "--profile", f]]
+    got = [run([path, *x], keep=False)[0] for x in (*asked, ["--config", both], ["--trust", t, "--profile", f])]
+    check("U62 a receiver is named whole and once: a trust or a profile alone, neither, or one beside --config is a wrong command line, exit 2",
+          got[:5] == [2] * 5 and not {2, 3} & set(got[5:]), got)
+
+    # a public anchor, and an anchor of another store, beside a root that is not to be relied on
+    a, b = anchored_store("s0fractal/vc-a", carol=False), anchored_store("s0fractal/vc-b")
+    a.attest("bob", a.put("alice", "schema", PA.SCHEMA))
+    b.put("alice", "schema", AN.SCHEMA)
+    duty = a.entity("alice", "obligation@1", {"state": "open", "statement": "waits", "serves": []})
+    done = a.entity("alice", "obligation@1", {"state": "done", "statement": "waits", "serves": []}, lineage=duty)
+    a.commit("nobody accepted it")
+    ops = bytes([PA.OP_ATTEST]) + PA.TAG_PENDING + PA.encode_varbytes(PA.encode_varbytes(b"https://a.pool.opentimestamps.org"))
+    PA.record_anchor(RP.Repo(a.root), "alice", KEYS["alice"], PA.build_ots_file(M.roots(a.store.snapshot())["records"], ops))
+    a.commit("stamped")
+    AN.witness(RP.Repo(b.root), a.root, "carol", KEYS["carol"])
+    other = anchored_store("s0fractal/vc-c", carol=False)
+    other.entity("alice", "obligation@1", {"state": "open", "statement": "elsewhere", "serves": []})
+    other.commit("another store")
+    AN.witness(RP.Repo(b.root), other.root, "carol", KEYS["carol"])
+    bundle = AN.export_bundle(RP.Repo(b.root))
+    trust = {"warrant": "trust/3", "keys": {**a.trust["keys"], "carol": b.trust["keys"]["carol"]}}
+    snap = a.store.snapshot()
+    raw = lambda roots=(done,), blobs=True, drop="": json.dumps({  # noqa: E731
+        "warrant": V.PACKAGE, "roots": list(roots), "blobs": {h: base64.b64encode(x).decode() for h, x in snap.blobs.items()} if blobs else {},
+        "lines": [x.decode().strip() for x in snap.raw if json.loads(x)["record"]["schema"] != drop]}).encode()
+    waits = answered(raw(), trust, a.profile, anchors=[bundle])
+    check("VA10 a public anchor and another store's anchor that hold make nothing relied on that waits for its acceptance",
+          waits["public_anchors"]["holds"] is True and waits["anchors"]["holds"] is True and waits["rely"] is False,
+          (waits["rely"], waits["public_anchors"], waits["anchors"]))
+    rows = waits["anchors"]["bundles"][0]["anchors"]
+    check("VA11 of a witness that anchors several stores only the anchor of this one is read: another store's records are not "
+          "missing here", len(rows) == 1 and rows[0]["missing"] == [] and rows[0]["held"] > 0, rows)
+    b.attest("bob", b.put("alice", "schema", PA.SCHEMA))
+    stamp = next(x for x in (json.loads(x)["record"] for x in raw_lines(snap)) if x["schema"] == PA.NAME)
+    named = b.put("carol", "entity", stamp["body"], PA.NAME, refs=stamp["refs"])
+    b.commit("a stamp that names this store, among carol's anchors")
+    mixed = AN.export_bundle(RP.Repo(b.root))
+    mixed = dict(mixed, lines=raw_lines(b.store.snapshot()))
+    beside = answered(raw(), trust, a.profile, anchors=[mixed])["anchors"]
+    check("VA14 a record of another schema that names this store is no anchor of it, whoever signed it",
+          named in b.report()["versions"] and beside["holds"] is True and len(beside["bundles"][0]["anchors"]) == 1, beside)
+    gone = answered(raw(blobs=False), trust, a.profile)["public_anchors"]
+    nameless = answered(raw(drop="rules@1"), trust, a.profile)["public_anchors"]
+    check("VA12 a public anchor whose proof the package lacks says so and does not hold; in a package with no rules@1 identity the "
+          "proof is still checked against the root it names",
+          gone["holds"] is False and gone["anchors"][0]["problem"] == "proof blob missing"
+          and nameless["anchors"][0]["problem"] is None and bool(nameless["anchors"][0]["verified"]), (gone, nameless))
+    size = sum(len(x.encode()) + 1 for x in bundle["lines"]) + sum(len(base64.b64decode(x)) for x in bundle["blobs"].values())
+
+    def unpacked(limit):
+        try:
+            return bool(V.unpack(as_pkg(bundle), limit=limit))
+        except V.Refusal as e:
+            return e.code
+    fits, over = unpacked(size), unpacked(size - 1)
+    check("VA13 an anchor bundle of exactly as many bytes as the receiver reads is read; one more is TOO_LARGE",
+          fits is True and over == "TOO_LARGE", (fits, over))
+
+
+def raw_lines(snap):
+    return [x.decode().strip() for x in snap.raw]
+
+
+def as_pkg(bundle):
+    return {"warrant": V.PACKAGE, "roots": [], "lines": bundle["lines"], "blobs": bundle["blobs"]}
+
+
+def pins_read_cases():
+    """What pins a version, and a checker's pin outside the guard whose bytes are the tree's."""
+    import tools_test as TT
+    from warrant import claims as CL
+    r = Repo(roles=dict(ROLES, **{"roadmap/acceptor": ["bob"]}), git_init=True)
+    (r.root / "a.txt").write_text("old\n")
+    x = r.commit("a file")
+    d = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "q"},
+                 guard={"roles": ["roadmap/acceptor"], "quorum": 1, "match": {"verdict": "reviewed"}, "requires": []})
+    r.put("bob", "attest", {"target": d, "verdict": "reviewed", "commit": x, "files": {"a.txt": "0" * 40}}, refs=[d])
+    a = V.verify(package_of(r, [d]), r.trust, r.profile)["roots"][d]
+    check("VP10 a word the guard counts under another verdict than `accept` names no files to compare: it fills its place and pins nothing",
+          a["rely"] and a["pins"] == {"verdict": "NONE", "acceptances": []}, a)
+    with contextlib.redirect_stdout(io.StringIO()):
+        r = TT.checker_repo()
+    r.profile["roles"]["claim/verifier"] = ["carol"]
+    r.write_config()
+    c = TT.claim(r)
+    r.attest("carol", c)
+    (r.root / "pinned.txt").write_text("as checked\n")
+    x = r.commit("the bytes checked")
+    TT.put_as(r, CL.CHECKER, {"target": c, "verdict": "accept", "commit": x, "closure": CL.CLOSURE,
+                              "files": {"pinned.txt": git(r.root, "rev-parse", f"{x}:pinned.txt")}}, [c])
+    raw = package_of(r, [c])
+    fresh = V.verify(raw, r.trust, r.profile, checkout=V.read_checkout(r.root))["roots"][c]
+    check("VP11 a checker's pin outside the guard whose files are the tree's own bytes makes nothing stale",
+          fresh["pins"]["verdict"] == "FRESH" and fresh["lineage"]["reliance"] == "ELIGIBLE", fresh)
+    att = next(R.rid(json.loads(x)["record"]) for x in json.loads(raw)["lines"] if json.loads(x)["record"]["kind"] == "attest")
+    said = V.verify(package_of(r, [att]), r.trust, r.profile, checkout=V.read_checkout(r.root))
+    check("VP12 a root that is no version has no acceptance to look for: nothing is said of files behind it",
+          not any("nothing ties it to your tree" in t for t in said["not_established"]), said["not_established"])
+
+
 def two_witnesses_cases():
     """Two witnesses of one store, each by its own lineage: what one says is never taken for the other's."""
     r, d, _, s1, _, _ = witness_repo()
@@ -2672,6 +2821,8 @@ def main():
         verify_anchor_cases()
         forged_witness_cases()
         two_witnesses_cases()
+        verify_clauses_cases()
+        pins_read_cases()
         witness_refuses_cases()
         forged_anchor_cases()
         anchor_rely_cases()
