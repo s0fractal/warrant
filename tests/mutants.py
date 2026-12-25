@@ -2677,6 +2677,7 @@ MUTANTS = [
     ('IX49', 'warrant/intoto.py', '    except UnicodeDecodeError:          #', '    except ValueError:          #', TOOLS, ['IT6']),
     ('IX50', 'warrant/intoto.py', 'and _same(p["repository"], p["repository"]), "PREDICATE"', ', "PREDICATE"', TOOLS, ['IT3']),
     ('IX51', 'warrant/intoto.py', 'set(PREDICATE_MEMBERS) - {"record", "targetRecord", "repository"}', 'set(PREDICATE_MEMBERS)', TOOLS, ['IT8']),
+    ('IX52', 'warrant/intoto.py', '    except C.NotCanonical:              # a record', '    except KeyError:              # a record', TOOLS, ['IT1']),
     ("EM16", "warrant/envelope.py",
      '    _OBSERVED: 1,',
      '    _OBSERVED: 3,',

@@ -5793,6 +5793,17 @@ def intoto_cases():
         ("export", "--all", "--key", str(seed), "--store", ".warrant", "--out", ""), ("blob", t, "--store", ""))]
     check("IT13 an option given as an empty string (an unset variable of a shell) is refused, never taken for one left out: with no "
           "receiver the actor's key would go unbound", fallback == 0 and bare == [2, 2, 2, 2], (fallback, bare))
+    deep = Repo()                                       # 8389af88: near the depth limit `export --all` stopped with nothing written
+    root = deep.entity("alice", "pr-head@1", {"state": "head", "commit": "a" * 40, "tree": "b" * 40})
+    low = deep.entity("alice", "pr-head@1", {"state": "head", "commit": "c" * 40, "opened": {"x": IV.nest(252)}})
+    ids = sorted([deep.attest("bob", root), deep.attest("bob", root, x=IV.nest(253)), deep.attest("bob", low)])
+    code, out = cli(deep.root, "intoto", "export", "--all", "--key", str(deep.seed("bob")), "--store", ".warrant")
+    (deep.root / "deep.jsonl").write_text(out)
+    back, said = cli(deep.root, "intoto", "verify", "deep.jsonl", "--receiver", ".warrant/v3.json")
+    check("IT14 an acceptance or a target nested as deep as a store holds one is exported with the others, and verifies: only its "
+          "payload is not in canonical form, which no reader needs", code == 0 and back == 0
+          and sorted(json.loads(base64.b64decode(json.loads(x)["payload"]))["predicate"]["acceptance"] for x in out.splitlines()) == ids
+          and said.count("VERIFIED") == 3, (code, back, said[:300]))
     code7, _ = cli(r.root, "intoto", "export", a, "--key", str(seed), "--store", ".warrant", "--out", str(r.home / "out.jsonl"))
     r.trust["keys"]["bob"] = [KEYS["carol"].public]
     r.write_config()
