@@ -18,6 +18,7 @@ import re
 import sys
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from warrant import keys as K
@@ -481,6 +482,10 @@ def status(a):
     own = Store(store).snapshot()
     snap, srcs, _ = _sourced(store, own, trust, profile)
     root = Path(store).resolve().parent
+    from . import removed as RV
+    beside = ThreadPoolExecutor(1)       # Git reads the history while the store is assessed
+    found = beside.submit(RV.losses, root) if a.as_of is None and Path(store).name == ".warrant" else None
+    beside.shutdown(wait=False)
     view = E.View(snap, trust, profile, a.as_of)
     rep, forks = view.report(), CH.forks(view)
     rep["_blobs"] = view.snap.blobs
@@ -493,6 +498,11 @@ def status(a):
         rep["_recs"], rep["_basis"] = view.recs, view.basis
         D.not_checked(rep)
     brakes = open_brakes(root) if a.as_of is None and Path(store).name == ".warrant" else None
+    gone = None
+    if found:
+        read = {x["name"]: x["commit"] for x in srcs if x["commit"] and not x.get("why")}
+        gone = RV.removed(root, found.result(), snap, own.raw, trust, [(read[s["name"]], set(s["actors"])) for s in
+                                                                       SRC.all_declared(own, SRC.config_doc(root), trust, profile) if s["name"] in read])
     lineages, reliance = {}, {}
     for lin in rep["lineages"].values():
         by, state = lineages.setdefault(lin["schema"], {}), lin["state"] or "none"     # none: no effective version yet
@@ -507,7 +517,7 @@ def status(a):
             "schemas_pending": sorted(rep["schemas_pending"]), "problems": rep["problems"],
             "lineages": {k: dict(sorted(v.items())) for k, v in sorted(lineages.items())},
             "reliance": dict(sorted(reliance.items())),
-            "frontier": G.frontier(rep, profile, a.actor, view.recs) if a.actor else None, "brakes": brakes,
+            "frontier": G.frontier(rep, profile, a.actor, view.recs) if a.actor else None, "brakes": brakes, "removed": gone,
             "sources": srcs}
 
 
@@ -564,6 +574,8 @@ def render(st):
             what = f"{x['records']} record(s) by its actors at {x['commit'][:12]}"
             what += f", {x['left_out']} by others left out" if x["left_out"] else ""
         rows.append(("source", f"{x['name']} at {x['ref'] or 'no ref'}: {what}"))
+    from . import removed as RV
+    rows += RV.rows(st.get("removed"))
     if st.get("brakes") is not None:
         rows.append(("brakes", f"{len(st['brakes'])} open (the owner may veto; the gate reverts a vetoed merge)" if st["brakes"] else "none open"))
         rows += [("", f"#{b['pr']} merged as {b['merge'][:12]}, until {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(b['until']))}"
