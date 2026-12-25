@@ -129,7 +129,8 @@ def actor_of(raw):
     """The actor a raw line names when it is JSON but not canonical, or None: which of a source's lines are whose
     (warrant/sources.py) does not wait for them to be records."""
     try:
-        return C.parse(raw)["record"]["actor"]
+        a = C.parse(raw)["record"]["actor"]
+        return a if isinstance(a, str) else None          # a list is no name, and no member of a set
     except (ValueError, KeyError, TypeError):
         return None
 

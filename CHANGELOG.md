@@ -38,6 +38,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - `warrant serve` no longer fails when a file of the store goes while it is read: a writer's unfinished file is not looked at, and one
   deleted meanwhile is read as gone. Since #848 either raised `FileNotFoundError` (found by antigravity).
 - `warrant drift` reads a store where an acceptance names a list as its commit; it stopped with an exception when a file under it had changed.
+- **`warrant status` names what was taken out.** A signed record that this branch's commits held and that no store read here holds any more is
+  listed with its writer, its target and the commit that took it out. An acceptance cut from a store used to reopen an obligation without a
+  word. It reads Git alone, needs no network, and says when a shallow clone hides the past; what was never committed, or was rewritten out of
+  the history, it cannot see. Held means held signed: a signature spoiled or taken off is the record gone, whatever its kind; a source's archive
+  answers only for the actors that source may speak for; where Git cannot say, the line says `not read` and why (eleven findings of
+  antigravity on #883).
 - **A pull request may ask that no silence merge it.** `warrant review head --awaits-family`: the reviewer is asked as ever, and the gate merges
   it only once a `pr/acceptor` of another declared model family has accepted its last head version (`AWAITS_FAMILY`). A draft was the one way to
   hold it, and no reviewer is offered a draft.
