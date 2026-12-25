@@ -863,6 +863,111 @@ def canon_cases():
           not parted and both(edges[0])[0] == tokens(edges[0]), parted[:3])
 
 
+STEP = {"name": "step@1", "fields": {"state": "str", "n": "int"}, "states": {"open": None, "done": None}, "closed": ["done"],
+        "successors": {}}
+
+
+def engine_clause_cases():
+    """Clauses of the engine no case held by itself on 2026-12-25: each world parts the engine from one without the clause."""
+    def world(**more):
+        w = World()
+        w.roles.update(more)
+        w.put("alice", "schema", STEP)
+        return w
+
+    def said(fn, *args):
+        try:
+            return fn(*args)
+        except Exception as e:                   # noqa: BLE001  a crash is no answer: the case fails by it
+            return f"crash: {e!r}"
+
+    def step(w, n, state="open", lineage=None, requires=(), **more):
+        g = R.guard(0, (), {}, requires) if requires else None
+        return w.put("alice", "entity", {"state": state, "n": n}, "step@1", lineage, guard=g, **more)
+
+    early = []
+    for n in range(16):                          # sixteen worlds: in about half the ids have the later closure met second
+        w = world()
+        first, other, still = step(w, n), step(w, 100 + n), step(w, 200 + n)
+        one = step(w, n, "done", first)
+        step(w, n, "done", one, requires=[other])
+        step(w, 100 + n, "done", other)
+        user = step(w, 300 + n, "done", requires=[first, still])
+        rep = w.report()
+        v, lin = rep["versions"][user], rep["lineages"][user]
+        if (v["guard"], v["waiting"], lin["effective"], lin["reliance"]) != ("PENDING", [f"requires {still} closed"], None, "PENDING"):
+            early.append((n, v, lin))
+    check("EC1 a lineage closed twice over counts once for who requires it: what waits for two lineages is not met by one of "
+          "them closing, and closing again", not early, early[:2])
+
+    w = world(migrator=["carol"])
+    lone, line = R.line(R.record("entity", "bob", 50, {"state": "open", "n": 1}, "step@1"), None)
+    w.lines.append(line)
+    blob = C.canon({"map": [[lone, [], []]]})
+    h = C.digest(blob)
+    w.blobs[h] = blob
+    w.put("carol", "entity", {"target": h, "verdict": "migrated"}, R.MIGRATION, refs=[h])
+    w.put("carol", "challenge", {"target": h, "verdict": "migrated"}, R.MIGRATION, refs=[h])
+    w.put("carol", "attest", {"target": h, "verdict": "accept"}, refs=[h])
+    before = w.report()
+    rows = [said(E._map_rows, {"map": [x]}) for x in (7, None, {"0": lone, "1": [], "2": []})]
+    w.put("carol", "attest", {"target": h, "verdict": "migrated"}, R.MIGRATION, refs=[h])
+    check("EC2 only a migration's own attest vouches for unsigned records: no entity or challenge under its name, and no plain "
+          "attest on the map; and a map with a row that is no list is no map", lone in before["rejected"]
+          and lone in w.report()["versions"] and rows == [None] * 3, (before["rejected"].get(lone), rows))
+
+    w = World()
+    two = {"warrant": "profile/3", "roles": dict(w.roles, **{"schema/author": ["alice", "bob"]}), "quorum": {"schema/author": 2}}
+    mine = w.put("alice", "schema", STEP)
+    assess = lambda: E.assess(Snapshot(w.lines, {}), w.trust, two)["schemas"]
+    w.attest("bob", mine, verdict="reject")
+    refused = assess()
+    w.attest("bob", mine)
+    check("EC3 a schema's quorum is made up of acceptances: a schema author who refused it does not stand behind it",
+          (refused, list(assess())) == ({}, ["step@1"]), refused)
+
+    w = world()
+    w.put("alice", "schema", dict(STEP, name="note@1", states=None, closed=[]))
+    note = w.put("alice", "entity", {"state": "open", "n": 1}, "note@1")
+    w.roles["challenger"] = ["eve"]
+    away = w.put("eve", "challenge", {"target": "ab" * 32, "statement": "x"}, refs=["ab" * 32])
+    root = step(w, 1)
+    here = w.put("eve", "challenge", {"target": root, "statement": "x"}, refs=[root])
+    for verdict in ("accept", "reproduces"):
+        w.attest("carol", here, verdict=verdict, on=root)
+    rep = said(w.report)
+    check("EC4 an entity under a schema without states is INVALID, no crash; a counted challenge of a record not in the view "
+          "stands against nothing; and a challenge's replays are its replays, no other word of a replayer",
+          isinstance(rep, dict) and rep["rejected"].get(note, "").startswith("INVALID: state") and rep["challenges"][away]["counted"]
+          and not rep["challenges"][away]["stands"] and rep["challenges"][here]["replays"] == [[root, "reproduces", "carol"]],
+          rep if isinstance(rep, str) else (rep["rejected"].get(note), rep["challenges"][away], rep["challenges"][here]))
+
+    w = world()
+    good = step(w, 1)
+    back = step(w, 2, at=5)                      # chained to `good` and dated before it
+    rep, at = w.report(), E.head(Snapshot(w.lines, {}), w.trust, "alice")
+    check("EC5 a record dated before the one it follows is unanchored, and no head to go on from",
+          at["id"] != back and rep["chains"]["unanchored"] == [back] and good in rep["versions"], (at, rep["chains"]["unanchored"]))
+
+    w = world()
+    chain = [step(w, 0)]
+    for n in range(1, 12):
+        chain.append(step(w, n, lineage=chain[-1], at=300 - n))
+    told = [p[1] for p in w.report()["problems"] if p[0] == "LINEAGE_BACKDATED"]
+    check("EC6 what is wrong with a version is said once, wherever its id sorts among its lineage's",
+          sorted(told) == sorted(chain[2:]), (len(told), len(chain)))
+
+    keys, roles = World().trust["keys"], World().roles
+    trusts = [[], dict(keys, alice=keys["alice"] * 2), dict(keys, alice="ab" * 32), dict(keys, alice=["AB" * 32]), {"": keys["alice"]}]
+    parts = [{"roles": []}, {"roles": dict(roles, x=["b", "a"])}, {"roles": dict(roles, x="bob")}, {"roles": dict(roles, x=[""])},
+             {"roles": {1: ["bob"]}}, *({"quorum": q} for q in ([], {"r": 0}, {"r": True}, {"r": "1"}))]
+    told = [said(E.trust_problem, {"warrant": "trust/3", "keys": k}) for k in trusts] \
+        + [said(E.profile_problem, dict({"warrant": "profile/3", "roles": roles}, **x)) for x in parts]
+    fine = [E.trust_problem({"warrant": "trust/3", "keys": keys}), E.profile_problem({"warrant": "profile/3", "roles": roles, "quorum": {"r": 1}})]
+    check("EC7 each part of a trust and of a profile has its shape or the whole is refused: an actor's name, its sorted keys, a "
+          "role's sorted actors, a quorum of at least 1", all(x and not x.startswith("crash") for x in told) and fine == [None, None], told)
+
+
 def strict_reader_cases():
     """The strict reader's own edges, each with the reason its author is told, and the two ends of canon's bounds."""
     def told(raw):
@@ -1095,6 +1200,7 @@ def main():
     chain_cases()
     migration_cases()
     canon_cases()
+    engine_clause_cases()
     strict_reader_cases()
     weak_key_cases()
     write_cases()
