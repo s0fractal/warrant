@@ -35,6 +35,7 @@ import os
 import sys
 from pathlib import Path
 
+from . import engine as E
 from . import jcs as C
 from . import keys as K
 from . import records as R
@@ -162,11 +163,21 @@ def export(snap, ids, key, trust, repository):
     return out
 
 
-def acceptances(snap):
-    """The ids of every signed acceptance in `snap`, sorted."""
-    return sorted(i for i, ls in snap.lines.items()
-                  if ls[0]["record"]["kind"] == "attest" and isinstance(ls[0]["record"]["body"], dict)
-                  and ls[0]["record"]["body"].get("verdict") == ACCEPT and any(isinstance(x.get("sig"), dict) for x in ls))
+def acceptances(snap, trust):
+    """(the ids of every acceptance in `snap` that `export` can write, sorted; the number of the others): an export
+    needs a line signed by a key `trust` binds to its actor, and the target in the store. One acceptance it cannot
+    write leaves the others to be written (antigravity's finding on 79b0f876a50d: one line under a rotated key, or an
+    acceptance of a source's record, stopped `export --all` with nothing written)."""
+    ok, other = [], 0
+    for i, ls in sorted(snap.lines.items()):
+        r = ls[0]["record"]
+        if not (r["kind"] == "attest" and isinstance(r["body"], dict) and r["body"].get("verdict") == ACCEPT):
+            continue
+        if _signed(ls, i, trust) and S.hex64(r["body"].get("target")) and r["body"]["target"] in snap.lines:
+            ok.append(i)
+        else:
+            other += 1
+    return ok, other
 
 
 def _b64(text, code, what):
@@ -223,6 +234,7 @@ def verify(env, signers=(), trust=None):
     payload = _b64(env.get("payload"), "ENVELOPE", "payload")
     sigs = env.get("signatures")
     need(isinstance(sigs, list) and sigs, "ENVELOPE", "the envelope has no signatures")
+    need(trust is None or E.trust_problem(trust) is None, "RECEIVER", f"the receiver's {E.trust_problem(trust)}")
     keys = dict.fromkeys(signers)
     if not keys and trust is not None:
         keys = {p: a for a, ps in sorted(trust.get("keys", {}).items()) for p in ps}
@@ -301,18 +313,55 @@ def _read_store(a):
     """(snapshot, trust, repository name, the repository's root) of --store, else of the repository's store."""
     from .repo import Repo
     from .store import Store
+    from .store import read_inside
     dot = _inside(a.store) if a.store else Repo().dot
-    doc = json.loads((dot / "v3.json").read_text())
+    doc = _receiver(read_inside(dot / "v3.json", dot), "v3.json")    # a link out of the store is refused, not followed
+    need(isinstance(doc.get("repository"), str), "RECEIVER", "v3.json names no repository")
     return Store(dot).snapshot(), doc["trust"], doc["repository"], dot.parent
 
 
+def _receiver(raw, what):
+    """A receiver's document (v3.json) whose trust is well formed, or Refused RECEIVER: a trust that is null, or binds
+    a string where a list of keys stands, would let a verifier skip or fake the actor's key binding (antigravity's
+    finding on 79b0f876a50d)."""
+    try:
+        doc = json.loads(raw, object_pairs_hook=_unique)
+    except (ValueError, RecursionError):
+        raise Refused("RECEIVER", f"{what}: not JSON") from None
+    need(isinstance(doc, dict), "RECEIVER", f"{what}: not a receiver's document")
+    why = E.trust_problem(doc.get("trust"))
+    need(why is None, "RECEIVER", f"{what}: {why}")
+    return doc
+
+
 def _envelopes(raw):
+    """The envelopes of a file: one JSON document, or one per line. Each item is an envelope or the Refused that stands
+    for it: an object that names a member twice (two readers would verify two payloads), a value that is no object,
+    or bytes that are no JSON are refused one by one, never a stop of the whole file (antigravity's finding on
+    79b0f876a50d)."""
     text = raw.decode("utf-8")
     try:
-        one = json.loads(text)
-        return [one] if isinstance(one, dict) else one
-    except ValueError:
-        return [json.loads(x) for x in text.splitlines() if x.strip()]
+        one = [_one(text)]
+    except Refused as e:
+        one = None if text.strip().count("\n") else [e]
+    return one if one is not None else [_safe(x) for x in text.splitlines() if x.strip()]
+
+
+def _one(text):
+    try:
+        env = json.loads(text, object_pairs_hook=_unique)
+    except _Twice as e:
+        raise Refused("ENVELOPE", f"the envelope names {e} twice: two readers may verify two payloads") from None
+    except (ValueError, RecursionError):
+        raise Refused("ENVELOPE", "not JSON") from None
+    return env                          # an object or not: verify refuses one that is none
+
+
+def _safe(text):
+    try:
+        return _one(text)
+    except Refused as e:
+        return e
 
 
 def _line(r):
@@ -324,14 +373,16 @@ def _line(r):
 
 
 def _verify_cmd(a):
-    trust = json.loads(_inside(a.receiver).read_text())["trust"] if a.receiver else None
+    trust = _receiver(_inside(a.receiver).read_bytes(), a.receiver)["trust"] if a.receiver else None
     try:
         envs = _envelopes(_inside(a.file).read_bytes())
     except ValueError:                  # UnicodeDecodeError is a ValueError
-        raise Refused("ENVELOPE", f"{a.file}: not JSON") from None
+        raise Refused("ENVELOPE", f"{a.file}: not UTF-8") from None
     results = []
     for env in envs:
         try:
+            if isinstance(env, Refused):
+                raise env
             results.append(verify(env, a.signer, trust))
         except Refused as e:
             results.append({"verdict": "REFUSED", "code": e.code, "why": str(e)})
@@ -353,8 +404,11 @@ def _blob_cmd(a, snap):
 
 def _export_cmd(a, snap, trust, repository, root):
     from .repo import Failed, load_key
-    ids = acceptances(snap) if a.all else a.ids
+    ids, skipped = acceptances(snap, trust) if a.all else (a.ids, 0)
     need(ids, "RECORD", "name acceptances, or --all")
+    if skipped:
+        print(f"SKIPPED {skipped} acceptance(s) with no line signed by a key the receiver binds, or no target in the store",
+              file=sys.stderr)
     try:
         key = load_key(a.key, root)
     except Failed as e:

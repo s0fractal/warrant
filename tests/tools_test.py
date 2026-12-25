@@ -5772,6 +5772,53 @@ def intoto_cases():
     check("IT7 export refuses an acceptance no line of which is signed by a key the receiver binds to its actor, a "
           "record that is no acceptance, and --out outside the current directory", code5 == 2 and code6 == 2 and code7 == 2
           and not (r.home / "out.jsonl").exists(), (code5, code6, code7))
+    # antigravity's findings on head version 79b0f876a50d (commit 5a6bf7a9): an unvalidated receiver, export --all
+    # stopped by one acceptance, a v3.json link followed out of the store, a lax envelope reader
+    r.trust["keys"]["bob"] = [KEYS["bob"].public]
+    r.write_config()
+    for name, doc in (("null.json", {"trust": None}), ("bare.json", {"trust": {"warrant": "trust/3", "keys": {"bob": KEYS["bob"].public}}}),
+                      ("list.json", [1]), ("keys.json", {"trust": {"warrant": "trust/3", "keys": [1]}})):
+        (r.root / name).write_text(json.dumps(doc))
+    got = [cli(r.root, "intoto", "verify", "env.jsonl", "--signer", KEYS["bob"].public, "--receiver", n)[0]
+           for n in ("null.json", "bare.json", "list.json", "keys.json")]
+    bare = {"warrant": "trust/3", "keys": {"bob": KEYS["bob"].public}}
+    try:
+        I.verify(envs[0], [KEYS["bob"].public], bare)
+        why = "VERIFIED"
+    except I.Refused as e:
+        why = e.code
+    check("IT9 verify refuses a receiver whose trust is null, binds a string where a list of keys stands, or is no "
+          "trust at all (exit 2, no traceback): such a receiver skipped or faked the actor's key binding",
+          got == [2, 2, 2, 2] and why == "RECEIVER", (got, why))
+    other = Repo()
+    t2 = other.entity("alice", "pr-head@1", {"state": "head", "commit": "e" * 40, "tree": "f" * 40})
+    good = other.attest("bob", t2)
+    other.attest("carol", t2)
+    other.trust["keys"]["carol"] = [KEYS["dave"].public]
+    other.write_config()
+    code, out = cli(other.root, "intoto", "export", "--all", "--key", str(other.seed("bob")), "--store", ".warrant")
+    rows = [json.loads(base64.b64decode(json.loads(x)["payload"]))["predicate"]["acceptance"] for x in out.splitlines() if x.strip()]
+    check("IT10 export --all writes every acceptance it can and leaves out one whose key the receiver no longer binds, "
+          "where it wrote nothing before", code == 0 and rows == [good], (code, rows))
+    outside = r.home / "elsewhere.json"
+    outside.write_text((r.dot / "v3.json").read_text())
+    (r.dot / "v3.json").unlink()
+    (r.dot / "v3.json").symlink_to(outside)
+    code_l, _ = cli(r.root, "intoto", "export", "--all", "--key", str(seed), "--store", ".warrant")
+    code_b, _ = cli(r.root, "intoto", "blob", t, "--store", ".warrant")
+    (r.dot / "v3.json").unlink()
+    r.write_config()
+    check("IT11 export and blob refuse a store whose v3.json is a link out of it, never reading its trust there",
+          code_l == 2 and code_b == 2, (code_l, code_b))
+    env0 = json.loads(out.splitlines()[0]) if out.strip() else {}
+    twice = '{"payload":"AAAA",' + json.dumps(env0, sort_keys=True)[1:]
+    files = {"twice.json": twice, "scalar.json": "123", "deep.json": "[" * 100000 + "]" * 100000}
+    for n, text in files.items():
+        (r.root / n).write_text(text)
+    res = {n: cli(r.root, "intoto", "verify", n, "--signer", KEYS["bob"].public) for n in files}
+    check("IT12 verify refuses, one by one and with exit 1, an envelope that names a member twice (a first-wins reader "
+          "sees another payload), a value that is no object, and JSON nested past any reader's depth",
+          all(c == 1 and o.startswith("REFUSED ENVELOPE") for c, o in res.values()), res)
 
 
 def envelope_cases():
