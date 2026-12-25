@@ -337,6 +337,8 @@ def _parser():
                    add_help=False)
     sub.add_parser("say", help="a voice on a record, under one's own key, with no rights against it (warrant init --voices)",
                    add_help=False)
+    sub.add_parser("intoto", help="acceptances as in-toto attestations in DSSE envelopes: export, verify, blob "
+                   "(python -m warrant.intoto, its own arguments; docs/INTOTO.md)", add_help=False)
     for n, c in cmds.items():
         if n not in ("key", "trust", "init"):     # show among them: it reads a store
             g = c.add_mutually_exclusive_group()
@@ -687,6 +689,9 @@ def main(argv=None):
         return resolve.run(argv[1:])
     if argv[:1] == ["say"]:
         return say(argv[1:])
+    if argv[:1] == ["intoto"]:
+        from . import intoto
+        return intoto.main(argv[1:])
     a = _parser().parse_args(argv)
     if a.cmd == "across":
         try:

@@ -1,0 +1,454 @@
+"""Warrant acceptances as in-toto attestations: Warrant as a layer over Sigstore and in-toto (docs/INTOTO.md).
+
+An acceptance is an attest record of verdict `accept`, signed by its actor's Ed25519 key over its record id. This
+module writes one as an in-toto Statement v1 whose predicate is of the type `acceptance-v1` below, wrapped in a DSSE
+envelope, so that the tools of that ecosystem (in-toto's libraries, cosign, witness) read and verify it, and it
+verifies such an envelope back with what Warrant alone knows.
+
+Two signatures, two questions. The DSSE signature is the exporter's: whoever holds the key the envelope is signed
+with says "this acceptance is in my store, and its target is this subject". The actor's own signature travels inside
+the predicate as the stored line, so a reader who trusts no exporter checks it offline: the record's id is the SHA-256
+of its canonical bytes and the signature is over that id. When the exporter's key is the actor's, the envelope is
+first person and any in-toto tool that holds the actor's public key has the whole statement.
+
+The subject is the target record itself: `sha256` of its canonical bytes is its Warrant id, so the blob a generic tool
+checks the subject against is `warrant intoto blob ID`. A target that names a Git commit (a `pr-head@1` version) adds
+the commit as a second subject (`gitCommit`, and `gitTree` when it names one), so a tool that knows commits finds the
+acceptance by the code it accepted.
+
+What does not cross: in-toto has no guard, no role, no lineage and no challenge. Whether an acceptance counts (its
+actor holds a role the receiver's guard names, no counted challenge stands) is an assessment of a store under a
+receiver, `warrant status`; an envelope carries one record and its target, not the store. `verify` says so: it
+checks the envelope, the statement and the actor's signature, and with `--receiver` whether the actor's key is the one
+that receiver binds to that actor, never whether the acceptance counts.
+
+    warrant intoto export ID... [--all] --key SEED [--store DIR] [--out FILE]   # DSSE envelopes, one per line
+    warrant intoto verify FILE [--signer HEX]... [--receiver v3.json] [--json]  # exit 0 verified, 1 refused
+    warrant intoto blob ID [--store DIR]                                        # a record's canonical bytes
+
+Every file these commands read or write on the command line (FILE, --receiver, --store, --out) lies inside the
+current directory, as `warrant`'s others do; a seed lies outside the repository (warrant.repo.load_key)."""
+import argparse
+import base64
+import json
+import os
+import sys
+from pathlib import Path
+
+from . import engine as E
+from . import jcs as C
+from . import keys as K
+from . import records as R
+from . import shapes as S
+
+STATEMENT = "https://in-toto.io/Statement/v1"
+PAYLOAD_TYPE = "application/vnd.in-toto+json"
+PREDICATE = "https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md#acceptance-v1"
+PREDICATE_MEMBERS = ("warrant", "acceptance", "actor", "actorKey", "at", "verdict", "target", "schema", "lineage",
+                     "repository", "record", "targetRecord")
+RECORD_SUBJECT = "warrant:record:"
+GIT_SUBJECT = "git:"
+DEPTH = 512        # arrays and objects inside one another in a document read here: a limit the text names, not one this machine's stack sets
+ACCEPT = "accept"
+JSON_SPACE = " \t\r\n"
+
+
+class Refused(ValueError):
+    """An envelope, statement or record this module will not write or verify: `code` names the step."""
+
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code = code
+
+
+def need(ok, code, why):
+    if not ok:
+        raise Refused(code, why)
+
+
+def pae(payload_type, payload):
+    """DSSE's pre-authentication encoding: what a DSSE signature signs."""
+    t = payload_type.encode("utf-8")
+    return b"DSSEv1 %d %s %d %s" % (len(t), t, len(payload), payload)
+
+
+def subjects(target_id, target, repository):
+    """The in-toto subjects of an acceptance of `target` (whose id is `target_id`), sorted by name."""
+    out = [{"name": RECORD_SUBJECT + target_id, "digest": {"sha256": target_id}}]
+    body = target.get("body") if isinstance(target.get("body"), dict) else {}
+    commit = body.get("commit")
+    if target["kind"] == "entity" and S.hex_of(commit, 40):
+        d = {"gitCommit": commit}
+        if S.hex_of(body.get("tree"), 40):
+            d["gitTree"] = body["tree"]
+        out.append({"name": f"{GIT_SUBJECT}{repository}@{commit}", "digest": d})
+    return sorted(out, key=lambda s: s["name"])
+
+
+def predicate(stored, actor_public, target, repository):
+    """The `acceptance-v1` predicate of one stored acceptance line ({"record", "sig"}) and its target record."""
+    r, sig = stored["record"], stored["sig"]
+    tid = r["body"]["target"]
+    lineage = target["lineage"]
+    if lineage is None and target["kind"] == "entity":         # a root version is its own lineage's root
+        lineage = tid
+    return {"warrant": R.VERSION, "acceptance": R.rid(r), "actor": r["actor"], "actorKey": actor_public, "at": r["at"],
+            "verdict": ACCEPT, "target": tid, "schema": target["schema"], "lineage": lineage, "repository": repository,
+            "record": {"record": r, "sig": sig}, "targetRecord": target}
+
+
+def statement(stored, actor_public, target, repository):
+    """The in-toto Statement v1 of one acceptance."""
+    check_acceptance(stored, actor_public, target)
+    tid = stored["record"]["body"]["target"]
+    return {"_type": STATEMENT, "subject": subjects(tid, target, repository), "predicateType": PREDICATE,
+            "predicate": predicate(stored, actor_public, target, repository)}
+
+
+def envelope(stmt, key):
+    """A DSSE envelope of `stmt`, its payload the statement's canonical bytes (RFC 8785, so the same statement always
+    makes the same bytes), signed by `key` (Ed25519 is deterministic: the same envelope too)."""
+    try:
+        payload = C.canon(stmt)
+    except C.NotCanonical:              # a record as deep as a record may be, four levels further down: no reader needs canonical bytes here
+        payload = json.dumps(stmt, sort_keys=True, ensure_ascii=False).encode()
+    return {"payloadType": PAYLOAD_TYPE, "payload": base64.b64encode(payload).decode("ascii"),
+            "signatures": [{"keyid": key.id, "sig": base64.b64encode(bytes.fromhex(key.sign(pae(PAYLOAD_TYPE, payload)))).decode("ascii")}]}
+
+
+def check_acceptance(stored, actor_public, target):
+    """Raise Refused unless `stored` is a well-formed acceptance signed by `actor_public` and `target` its target."""
+    need(isinstance(stored, dict) and set(stored) == {"record", "sig"}, "RECORD", "a stored line is {record, sig}")
+    r, sig = stored["record"], stored["sig"]
+    try:
+        R.check(r)
+        rid = R.rid(r)
+    except (R.Invalid, C.NotCanonical) as e:       # a number or a string with no canonical bytes, and so no id
+        raise Refused("RECORD", f"the acceptance is not a record: {e}") from None
+    need(r["kind"] == "attest" and r["body"].get("verdict") == ACCEPT, "RECORD", "the record is no acceptance (an attest of verdict accept)")
+    need(isinstance(sig, dict) and set(sig) == {"key", "ed25519"}, "ACTOR_SIG",
+         "the acceptance carries no signature of its actor (a migrated record has none)")
+    need(R.verifies(rid, sig, actor_public), "ACTOR_SIG",          # names actorKey by its id, and verifies under it
+         "the actor's signature does not verify over the record's id under actorKey")
+    try:
+        R.check(target)
+        tid = R.rid(target)
+    except (R.Invalid, C.NotCanonical, TypeError) as e:
+        raise Refused("TARGET", f"the target is not a record: {e}") from None
+    need(tid == r["body"]["target"], "TARGET", "the target record's id is not the acceptance's target")
+
+
+def _signed(lines, i, trust):
+    """(stored line, public key): the first line of record `i` signed by a key `trust` binds to its actor, or None."""
+    for stored in lines:
+        sig = stored.get("sig")
+        if not isinstance(sig, dict):
+            continue
+        for pub in trust.get("keys", {}).get(stored["record"]["actor"], []):
+            if K.key_id(pub) == sig.get("key") and R.verifies(i, sig, pub):
+                return stored, pub
+    return None
+
+
+def export(snap, ids, key, trust, repository):
+    """The envelopes of the acceptances `ids` in `snap` (a store read), each signed by `key`. The actor's public key is
+    the one `trust` binds to the actor that verifies the stored signature."""
+    out = []
+    for i in ids:
+        need(S.hex64(i), "RECORD", f"{i}: not a record id")
+        lines = snap.lines.get(i)
+        need(lines, "RECORD", f"{i}: no such record in the store")
+        body = lines[0]["record"].get("body")
+        tid = body.get("target") if isinstance(body, dict) else None
+        tl = snap.lines.get(tid) if S.hex64(tid) else None
+        need(tl, "TARGET", f"{i}: its target is not in the store")
+        chosen = _signed(lines, i, trust)
+        need(chosen, "ACTOR_SIG", f"{i}: no line of it is signed by a key the receiver binds to its actor")
+        out.append(envelope(statement(chosen[0], chosen[1], tl[0]["record"], repository), key))
+    return out
+
+
+def acceptances(snap, trust):
+    """(the ids of every acceptance in `snap` that `export` can write, sorted; the number of the others): an export
+    needs a line signed by a key `trust` binds to its actor, and the target in the store. One acceptance it cannot
+    write leaves the others to be written (antigravity's finding on 79b0f876a50d: one line under a rotated key, or an
+    acceptance of a source's record, stopped `export --all` with nothing written)."""
+    ok, other = [], 0
+    for i, ls in sorted(snap.lines.items()):
+        r = ls[0]["record"]
+        if not (r["kind"] == "attest" and isinstance(r["body"], dict) and r["body"].get("verdict") == ACCEPT):
+            continue
+        if _signed(ls, i, trust) and S.hex64(r["body"].get("target")) and r["body"]["target"] in snap.lines:
+            ok.append(i)
+        else:
+            other += 1
+    return ok, other
+
+
+def _b64(text, code, what):
+    need(isinstance(text, str), code, f"{what} is not base64 text")
+    try:
+        return base64.b64decode(text.encode("ascii"), validate=True)
+    except ValueError:                  # binascii.Error and UnicodeEncodeError are ValueErrors
+        raise Refused(code, f"{what} is not base64") from None
+
+
+def _signer(sigs, keys, message):
+    """The first key of `keys` under which one of the envelope's signatures `sigs` verifies `message`, or None."""
+    for s in sigs:
+        raw = _b64(s.get("sig") if isinstance(s, dict) else None, "ENVELOPE", "a signature")
+        hit = next((pub for pub in keys if K.verify(pub, raw.hex(), message)), None)
+        if hit:
+            return hit
+    return None
+
+
+def _statement(payload):
+    """The in-toto Statement v1 of `acceptance-v1` that `payload` holds, refused unless it is one."""
+    try:
+        stmt = json.loads(payload.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_constant)
+    except _Twice as e:
+        raise Refused("STATEMENT", f"the payload names {e} twice: two parsers may read two statements") from None
+    except (ValueError, RecursionError):
+        raise Refused("STATEMENT", "the payload is not JSON in UTF-8 (RFC 8259)") from None
+    need(C._depth(payload) <= DEPTH, "STATEMENT", f"the payload is nested more than {DEPTH} deep")
+    need(isinstance(stmt, dict) and stmt.get("_type") == STATEMENT, "STATEMENT", f"_type is not {STATEMENT}")
+    need(stmt.get("predicateType") == PREDICATE, "STATEMENT", f"predicateType is not {PREDICATE}")
+    return stmt
+
+
+def _derived(stmt):
+    """The statement's predicate, refused unless every member and every subject derives from its two records."""
+    p = stmt.get("predicate")
+    need(isinstance(p, dict) and set(p) == set(PREDICATE_MEMBERS), "PREDICATE", f"the predicate has exactly {list(PREDICATE_MEMBERS)}")
+    stored, target = p["record"], p["targetRecord"]
+    check_acceptance(stored, p["actorKey"], target)
+    need(isinstance(p["repository"], str) and _same(p["repository"], p["repository"]), "PREDICATE", "repository is not a string with canonical bytes")
+    expect = predicate(stored, p["actorKey"], target, p["repository"])
+    for m in sorted(set(PREDICATE_MEMBERS) - {"record", "targetRecord", "repository"}):      # those three are what the others derive from
+        need(_same(p[m], expect[m]), "PREDICATE", f"{m} is not what the record says")
+    need(_same(stmt.get("subject"), subjects(p["target"], target, p["repository"])), "SUBJECT",
+         "the subjects are not the target record and the commit it names")
+    return p
+
+
+def verify(env, signers=(), trust=None):
+    """Verify one DSSE envelope of an `acceptance-v1` statement. `signers`: Ed25519 public keys (hex) whose signature
+    of the envelope is accepted; `trust` (a receiver's `trust`): with no signers, any key it binds; and the actor's key
+    must be one it binds to that actor. Returns what was verified; raises Refused with the step that failed."""
+    why = None if trust is None else _trust_problem(trust)
+    need(why is None, "RECEIVER", f"the receiver's {why}")
+    need(isinstance(env, dict) and env.get("payloadType") == PAYLOAD_TYPE, "ENVELOPE", f"payloadType is not {PAYLOAD_TYPE}")
+    payload = _b64(env.get("payload"), "ENVELOPE", "payload")
+    sigs = env.get("signatures")
+    need(isinstance(sigs, list) and sigs, "ENVELOPE", "the envelope has no signatures")
+    keys = dict.fromkeys(signers)
+    if not keys and trust is not None:
+        keys = {p: a for a, ps in sorted(trust.get("keys", {}).items()) for p in ps}
+    need(keys, "SIGNATURE", "no key to verify the envelope with (--signer, or a receiver's trust)")
+    signer = _signer(sigs, keys, pae(PAYLOAD_TYPE, payload))
+    need(signer, "SIGNATURE", "no signature of the envelope verifies under the keys given")
+    stmt = _statement(payload)
+    p = _derived(stmt)
+    actor, bound = p["actor"], None
+    if trust is not None:
+        bound = p["actorKey"] in trust.get("keys", {}).get(actor, [])
+        need(bound, "UNBOUND", f"the receiver binds no such key to {actor!r}")
+    return {"verdict": "VERIFIED", "acceptance": p["acceptance"], "actor": actor, "target": p["target"],
+            "schema": p["schema"], "subjects": [x["name"] for x in stmt["subject"]], "signer": K.key_id(signer),
+            "signer_actor": keys.get(signer), "first_person": signer == p["actorKey"], "actor_key_bound": bound,
+            "not_established": "whether the acceptance counts: a guard, a role, a challenge are the store's (warrant status)"}
+
+
+class _Twice(ValueError):
+    pass
+
+
+def _constant(word):
+    raise ValueError(f"{word} is no JSON")          # NaN and Infinity: Python's reader takes them, no other need
+
+
+def _unique(pairs):
+    """An object of the payload, refused when it names a member twice: Python's reader keeps the last, another reader
+    may keep the first, and a verifier and a policy engine would then judge two different statements."""
+    out = {}
+    for k, v in pairs:
+        if k in out:
+            raise _Twice(json.dumps(k))
+        out[k] = v
+    return out
+
+
+def _trust_problem(trust):
+    """Why `trust` is none, or None: an actor's name with a lone surrogate is one no UTF-8 can hold."""
+    return E.trust_problem(trust) or (None if _same(trust, trust) else "trust has no canonical bytes")
+
+
+def _same(a, b):
+    try:
+        return C.canon(a) == C.canon(b)
+    except (ValueError, RecursionError):
+        return False
+
+
+def _parser():
+    ap = argparse.ArgumentParser(prog="warrant intoto", description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="op", required=True)
+    e = sub.add_parser("export", help="DSSE envelopes of acceptances, one JSON line each")
+    e.add_argument("ids", nargs="*")
+    e.add_argument("--all", action="store_true", help="every signed acceptance in the store")
+    e.add_argument("--key", required=True, help="the exporter's seed: a file outside the repository, or - for standard input")
+    e.add_argument("--out", help="write the envelopes to FILE (inside the current directory) instead of standard output")
+    v = sub.add_parser("verify", help="verify DSSE envelopes of acceptances (a file of JSON lines, or one JSON document)")
+    v.add_argument("file")
+    v.add_argument("--signer", action="append", default=[], help="an Ed25519 public key (hex) the envelope may be signed by")
+    v.add_argument("--receiver", help="a receiver's v3.json: its trust binds the actors' keys (and the signers', with no --signer)")
+    v.add_argument("--json", action="store_true")
+    b = sub.add_parser("blob", help="a record's canonical bytes: the blob its subject digest names")
+    b.add_argument("id")
+    for p in (e, b):
+        p.add_argument("--store", help="a .warrant directory (default: the repository's)")
+    return ap
+
+
+def _inside(path):
+    """A file named on the command line, refused unless it lies inside the current directory, as `warrant`'s store,
+    trust and profile files are (warrant.cli.here): a path given on someone's word never reaches a file elsewhere."""
+    from .store import Refused as Outside, confined
+    try:
+        return Path(confined(path, os.getcwd()))
+    except Outside as e:
+        raise Refused("PATH", str(e)) from None
+
+
+def _read_store(a):
+    """(snapshot, trust, repository name, the repository's root) of --store, else of the repository's store."""
+    from .repo import Repo
+    from .store import Store
+    from .store import read_inside
+    dot = _inside(a.store) if a.store is not None else Repo().dot
+    doc = _receiver(read_inside(dot / "v3.json", dot), "v3.json")    # a link out of the store is refused, not followed
+    need(isinstance(doc.get("repository"), str) and _same(doc["repository"], doc["repository"]), "RECEIVER", "v3.json names no repository")
+    return Store(dot).snapshot(), doc["trust"], doc["repository"], dot.parent
+
+
+def _receiver(raw, what):
+    """A receiver's document (v3.json) whose trust is well formed, or Refused RECEIVER: a trust that is null, or binds
+    a string where a list of keys stands, would let a verifier skip or fake the actor's key binding (antigravity's
+    finding on 79b0f876a50d)."""
+    try:
+        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_constant)      # text: of bytes json guesses an encoding
+    except (ValueError, RecursionError):
+        raise Refused("RECEIVER", f"{what}: not JSON in UTF-8") from None
+    need(C._depth(raw) <= DEPTH, "RECEIVER", f"{what}: nested more than {DEPTH} deep")
+    need(isinstance(doc, dict), "RECEIVER", f"{what}: not a receiver's document")
+    why = _trust_problem(doc.get("trust"))
+    need(why is None, "RECEIVER", f"{what}: {why}")
+    return doc
+
+
+def _envelopes(raw):
+    """The envelopes of a file: one JSON document, or one per line. Each item is an envelope or the Refused that stands
+    for it: an object that names a member twice (two readers would verify two payloads), a value that is no object,
+    or bytes that are no JSON are refused one by one, never a stop of the whole file (antigravity's finding on
+    79b0f876a50d)."""
+    text = raw.decode("utf-8")
+    try:
+        one = [_one(text)]
+    except Refused as e:
+        one = None if "\n" in text.strip(JSON_SPACE) else [e]
+    return one if one is not None else [_safe(x) for x in text.split("\n") if x.strip(JSON_SPACE)]       # str.splitlines also cuts at U+2028
+
+
+def _one(text):
+    try:
+        env = json.loads(text, object_pairs_hook=_unique, parse_constant=_constant)
+    except _Twice as e:
+        raise Refused("ENVELOPE", f"the envelope names {e} twice: two readers may verify two payloads") from None
+    except (ValueError, RecursionError):
+        raise Refused("ENVELOPE", "not JSON") from None
+    need(C._depth(text.encode()) <= DEPTH, "ENVELOPE", f"nested more than {DEPTH} deep")
+    return env                          # an object or not: verify refuses one that is none
+
+
+def _safe(text):
+    try:
+        return _one(text)
+    except Refused as e:
+        return e
+
+
+def _line(r):
+    if r["verdict"] != "VERIFIED":
+        return f"REFUSED {r['code']} {r['why']}"
+    return (f"VERIFIED {r['acceptance'][:12]} {r['actor']} accepts {r['target'][:12]} ({r['schema']})"
+            f" signed by {r['signer'][:12]}{' (the actor)' if r['first_person'] else ''}"
+            f"{'' if r['actor_key_bound'] is None else ', actor key bound'}")
+
+
+def _verify_cmd(a):
+    trust = _receiver(_inside(a.receiver).read_bytes(), a.receiver)["trust"] if a.receiver is not None else None
+    try:
+        envs = _envelopes(_inside(a.file).read_bytes())
+    except UnicodeDecodeError:          # not ValueError: Refused is one, and a PATH refused is no envelope
+        raise Refused("ENVELOPE", f"{a.file}: not UTF-8") from None
+    results = []
+    for env in envs:
+        try:
+            if isinstance(env, Refused):
+                raise env
+            results.append(verify(env, a.signer, trust))
+        except Refused as e:
+            results.append({"verdict": "REFUSED", "code": e.code, "why": str(e)})
+    for r in results:
+        print(json.dumps(r, sort_keys=True) if a.json else _line(r))
+    return 0 if results and all(r["verdict"] == "VERIFIED" for r in results) else 1
+
+
+def _blob_cmd(a, snap):
+    need(S.hex64(a.id) and a.id in snap.lines, "RECORD", f"{a.id}: no such record in the store")
+    out = getattr(sys.stdout, "buffer", None)          # bytes as they are hashed, whatever stdout's encoding
+    data = C.canon(snap.lines[a.id][0]["record"])
+    if out is not None:
+        out.write(data)
+    else:
+        sys.stdout.write(data.decode("utf-8"))
+    return 0
+
+
+def _export_cmd(a, snap, trust, repository, root):
+    from .repo import Failed, load_key
+    ids, skipped = acceptances(snap, trust) if a.all else (a.ids, 0)
+    if skipped:                         # said before a refusal too: then nothing could be written, and this is why
+        print(f"SKIPPED {skipped} acceptance(s) with no line signed by a key the receiver binds, or no target in the store",
+              file=sys.stderr)
+    need(ids, "RECORD", "the store has no acceptance to export" if a.all else "name acceptances, or --all")
+    try:
+        key = load_key(a.key, root)
+    except Failed as e:
+        raise Refused(e.code, str(e)) from None
+    text = "".join(C.canon(env).decode() + "\n" for env in export(snap, ids, key, trust, repository))
+    if a.out is not None:                # an option given as "" names no file: refused, not taken for one left out
+        _inside(a.out).write_text(text)
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def main(argv=None):
+    a = _parser().parse_args(argv)
+    try:
+        if a.op == "verify":
+            return _verify_cmd(a)
+        snap, trust, repository, root = _read_store(a)
+        return _blob_cmd(a, snap) if a.op == "blob" else _export_cmd(a, snap, trust, repository, root)
+    except Refused as e:
+        print(f"REFUSED {e.code} {e}", file=sys.stderr)
+        return 2
+    except (OSError, ValueError, KeyError) as e:
+        print(f"REFUSED IO {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
