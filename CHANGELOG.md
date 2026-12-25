@@ -20,6 +20,38 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   trust and said ELIGIBLE. The same held of `--profile`, of `--key` (the act was signed with `WARRANT_KEY`), of `--declared`, `--ots` and `--out`,
   and `fmt --store ""` made an empty `records.jsonl` in the current directory. An option given as an empty string was given.
 
+- **`acceptance-v1` has a specification of its own**, `docs/intoto/acceptance-v1.md`: every field, every check of a verifier and their order, with
+  149 refused and 26 verified vectors beside the two envelopes. `warrant intoto verify` now refuses with a code what it raised on (a value with no canonical
+  bytes in a record stopped a whole file of envelopes) and what it took and no strict JSON reader does (UTF-16, a byte order mark, `NaN`).
+
+- **Acceptances as in-toto attestations** (`warrant intoto`, docs/INTOTO.md). `export` writes a signed acceptance as an in-toto
+  Statement v1 of the new predicate type `acceptance-v1` in a DSSE envelope: the subject is the accepted record (its Warrant id is
+  the SHA-256 of its canonical bytes) and, for a `pr-head@1` version, its Git commit; the actor's own signed line and the target
+  record travel in the predicate. `verify` checks the envelope, recomputes the predicate from its records, checks the actor's
+  signature, and with `--receiver` the actor's key binding; `blob` writes the record a subject names. cosign
+  (`verify-blob-attestation --key`, offline), securesystemslib's DSSE and in-toto-attestation's Statement v1 verified all 192 signed
+  acceptances of this repository's store. Warrant becomes a layer over Sigstore and in-toto rather than a format of its own:
+  whether an acceptance counts stays an assessment of the store. JSON Schema and conformance vectors under `docs/intoto/`.
+- **A second acceptor when the first is out of budget** (the review waker, not the package). While a reviewer is at its usage limit the
+  waker asks the next one of its roster: for a pull request's head, and for a roadmap version when the base's profile makes it a
+  `roadmap/acceptor`. The first is asked first again once its limit is over, and the verdict's pull request says in whose place it was
+  given. `antigravity` (`agy -p`) is a third agent a reviewer may run. It is given no key: it ends its report with its verdict as
+  JSON and the waker signs that, the one thing it signs; its quota is read before it is woken. Ten versions waited for Codex alone on 2026-12-24, though
+  antigravity had held the role since #851: nothing ever asked it.
+- **A merge policy without a veto.** In `.warrant/merge.json` `veto_role` and `hold_label` are optional now. Where a tier names no veto
+  role, nobody's word stops a merge by whose it is: a reviewer's challenge does, or anyone's that a replayer reproduced, before the merge
+  and while its brake is open after it (a finding marked P2 or P3 is left to a next change). `brake: "after"` puts the brake after the merge
+  whoever is there, in place of `presence`; a change to the rules that one model family stands behind still waits its solo window first. A policy written for
+  3.0.0a15 reads as it did. This repository's own policy names no veto role: its owner is a witness who proposes hypotheses.
+- **The gate no longer calls the owner for a change main already holds.** A branch that took main in more than once can have two merge
+  bases with it, and an owner path changed on main alone was read as the pull request's (`OWNER_PATHS`, seen on myc#60).
+- **Several reads of one snapshot, and an act seen before it is filed.** `warrant-agent batch` (MCP `warrant_batch`) answers up to 16
+  read-only queries from one reading of the store. `prepare` with `preview: true` also returns which lineages would change
+  state or reliance, and writes nothing. `graph op=voices` says which actors accepted the same versions that someone then
+  challenged; actors that were only right together are counted as not measured, not as one voice (WAR-17, by antigravity).
+- `warrant serve` no longer fails when a file of the store goes while it is read: a writer's unfinished file is not looked at, and one
+  deleted meanwhile is read as gone. Since #848 either raised `FileNotFoundError` (found by antigravity).
+- `warrant drift` reads a store where an acceptance names a list as its commit; it stopped with an exception when a file under it had changed.
 - **`warrant status` names what was taken out.** A signed record that this branch's commits held and that no store read here holds any more is
   listed with its writer, its target and the commit that took it out. An acceptance cut from a store used to reopen an obligation without a
   word. It reads Git alone, needs no network, and says when a shallow clone hides the past; what was never committed, or was rewritten out of

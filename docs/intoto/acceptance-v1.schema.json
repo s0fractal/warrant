@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/s0fractal/warrant/blob/master/docs/intoto/acceptance-v1.schema.json",
+  "title": "Warrant acceptance, in-toto predicate acceptance-v1",
+  "description": "The predicate of an in-toto Statement v1 whose predicateType is https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md#acceptance-v1: one Warrant 3 acceptance (an attest record of verdict accept), its actor's own signature and its target record. Every member but record, targetRecord and repository is derived from those two records; a verifier recomputes them and refuses a predicate that differs (docs/INTOTO.md).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["warrant", "acceptance", "actor", "actorKey", "at", "verdict", "target", "schema", "lineage", "repository", "record", "targetRecord"],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "a Warrant record id: SHA-256 of the record's RFC 8785 bytes, lower-case hex"},
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["warrant", "kind", "actor", "at", "prev", "schema", "lineage", "refs", "guard", "body"],
+      "properties": {
+        "warrant": {"const": "3"},
+        "kind": {"enum": ["schema", "entity", "attest", "challenge"]},
+        "actor": {"type": "string"},
+        "at": {"type": "integer", "minimum": 0},
+        "prev": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]},
+        "schema": {"type": ["string", "null"]},
+        "lineage": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]},
+        "refs": {"type": "array", "items": {"$ref": "#/$defs/id"}, "uniqueItems": true},
+        "guard": {"type": ["object", "null"]},
+        "body": {"type": "object"}
+      }
+    }
+  },
+  "properties": {
+    "warrant": {"const": "3", "description": "the Warrant record version"},
+    "acceptance": {"$ref": "#/$defs/id", "description": "the acceptance's record id"},
+    "actor": {"type": "string", "description": "the acceptance's actor: a name a receiver's trust binds to keys"},
+    "actorKey": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "the Ed25519 public key (hex) whose signature the acceptance carries; its SHA-256 is record.sig.key"},
+    "at": {"type": "integer", "minimum": 0, "description": "the acceptance's time, seconds since the epoch, as its actor wrote it"},
+    "verdict": {"const": "accept"},
+    "target": {"$ref": "#/$defs/id", "description": "the accepted record's id: the sha256 digest of the statement's warrant:record subject"},
+    "schema": {"type": ["string", "null"], "description": "the target's schema name, e.g. pr-head@1, claim@1"},
+    "lineage": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}], "description": "the target's lineage root (the target itself when it is the root version); null for a target that is no entity"},
+    "repository": {"type": "string", "description": "the name the exporting store gives itself (its v3.json): data, not an identity"},
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["record", "sig"],
+      "description": "the acceptance's stored line, as its actor signed it",
+      "properties": {
+        "record": {"$ref": "#/$defs/record"},
+        "sig": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["key", "ed25519"],
+          "description": "Ed25519 over the bytes \"warrant-sig-v3:\" followed by the record id's 32 bytes",
+          "properties": {
+            "key": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "ed25519": {"type": "string", "pattern": "^[0-9a-f]{128}$"}
+          }
+        }
+      }
+    },
+    "targetRecord": {"$ref": "#/$defs/record", "description": "the accepted record: its RFC 8785 bytes hash to target"}
+  }
+}
