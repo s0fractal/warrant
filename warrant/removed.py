@@ -40,7 +40,7 @@ def _files(root, commit, under, want):
     holds names that are no UTF-8, and a branch of another's may hold one."""
     for row in git(root, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit, "--", under, raw=True).split(b"\0"):
         meta, _, path = row.partition(b"\t")
-        if want(path) and meta.split()[0] in (b"100644", b"100755"):
+        if want(path) and _regular(meta.split()[0]):
             yield _split(git(root, "cat-file", "blob", meta.split()[2].decode(), raw=True))
 
 
@@ -49,18 +49,28 @@ def _split(data):
 
 
 def _shrunk(root, pairs):
-    """[(commit, parent)] of `pairs`, each commit once, whose step takes at least one line out of the records file."""
+    """{(commit, parent)} of `pairs`, each commit once, whose step takes at least one line out of the records file, or the file itself
+    out of what `_lines` reads: the two must never disagree on what a commit holds (antigravity's 9fd6ffaf on #883)."""
     given = "".join(f"{c} {p}\n" for c, p in pairs).encode()
-    out = subprocess.run(["git", "--no-replace-objects", "-C", str(root), "diff-tree", "--stdin", "-r", "--numstat", "--text",
+    out = subprocess.run(["git", "--no-replace-objects", "-C", str(root), "diff-tree", "--stdin", "-r", "--raw", "--numstat", "--text",
                           "--no-renames", "--no-ext-diff", "--no-textconv", "--", RECORDS], input=given, capture_output=True, check=True).stdout
-    parent, at, hit = dict(pairs), None, []
+    parent, at, hit = dict(pairs), None, set()
     for row in out.split(b"\n")[:-1]:                              # bytes: a name in it need not be UTF-8, nor stay on what str calls a line
         cells = row.split(b"\t")
         if len(cells) == 1:
             at = row.decode()
+        elif row.startswith(b":"):                                  # :OLD NEW ...: a link that keeps the file's bytes loses no line to
+            old, new = row[1:].split()[:2]                          # numstat, and _lines reads none there
+            if _regular(old) and not _regular(new):
+                hit.add((at, parent[at]))
         elif cells[1] != b"0":
-            hit.append((at, parent[at]))
+            hit.add((at, parent[at]))
     return hit
+
+
+def _regular(mode):
+    """Whether a tree's entry of this mode is a file whose lines are read here."""
+    return mode in (b"100644", b"100755")
 
 
 def _archived(root, commit, actors=None):
@@ -82,8 +92,10 @@ def losses(root):
     except (OSError, subprocess.CalledProcessError):
         return None
     try:
+        # every commit with the parents it has, not Git's own choice of those that touched the file: asked for a path beside --parents,
+        # it leaves out commits that did, between a merge and an older ancestor merged into it again
         shallow = git(root, "rev-parse", "--is-shallow-repository") == "true"
-        rows = [row.split() for row in git(root, "rev-list", "--first-parent", "--full-history", "--parents", "HEAD", "--", RECORDS).splitlines()]
+        rows = [row.split() for row in git(root, "rev-list", "--first-parent", "--parents", "HEAD").splitlines()]
         parts = []
         for n in range(1, max(map(len, rows), default=1)):
             steps = [(r[0], r[n]) for r in rows if len(r) > n]

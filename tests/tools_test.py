@@ -5557,6 +5557,85 @@ def odd_names_cases():
           got == [(acc, turned)], got)
 
 
+def random_history_cases():
+    """`losses` against a brute force that asks Git for nothing but trees and blobs, on histories no one chose: the records file
+    a link, a directory, a submodule, gone, spelled with odd bytes, merges of any earlier commits. Two of its answers were wrong
+    before: a link that keeps the file's bytes (antigravity's 9fd6ffaf), and a merge whose second parent is an earlier ancestor of its first,
+    behind which `git rev-list --first-parent --parents -- PATH` leaves commits out."""
+    import random
+    from warrant import removed as RD
+    path = RD.RECORDS
+
+    def repo():
+        root = Path(tempfile.mkdtemp())
+        git(root, "init", "-q", "-b", "m")
+        blobs = {}
+
+        def run(*a, data=None):
+            return subprocess.run(["git", "-C", str(root), *a], input=data, capture_output=True, check=True,
+                                  env=dict(os.environ, GIT_INDEX_FILE=str(root / ".git" / "ix"), GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                                           GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")).stdout.strip().decode()
+
+        def blob(data):
+            if data not in blobs:
+                blobs[data] = run("hash-object", "-w", "--stdin", data=data)
+            return blobs[data]
+
+        def commit(kind, data, parents):
+            rows = [f"100644 {blob(b'k')}\tk".encode()] + {
+                "tree": [f"100644 {blob(data)}\t{path}/f".encode() + b"\xff"], "gone": [], "up": [f"120000 {blob(data)}\t.warrant".encode()],
+                "160000": [f"160000 {'1' * 40}\t{path}".encode()]}.get(kind, [f"{kind} {blob(data)}\t{path}".encode()])
+            run("read-tree", "--empty")
+            run("update-index", "-z", "--index-info", data=b"\0".join(rows) + b"\0")
+            return run("commit-tree", run("write-tree"), *[x for p in parents for x in ("-p", p)], "-m", "x")
+        return root, run, commit
+
+    def answers(root, run, head):
+        run("update-ref", "refs/heads/m", head)
+        held = {}
+
+        def lines(c):
+            if c not in held:
+                row = run("ls-tree", c, "--", path).split()
+                data = subprocess.run(["git", "-C", str(root), "cat-file", "blob", row[2]], capture_output=True, check=True).stdout \
+                    if row and row[0] in ("100644", "100755") else b""
+                held[c] = {x + b"\n" for x in data.split(b"\n") if x}
+            return held[c]
+        want = {(c, x) for c, *ps in map(str.split, run("rev-list", "--first-parent", "--parents", "HEAD").splitlines())
+                for p in ps for x in lines(p) - lines(c)}
+        hits = RD.losses(root).get("hits", [])
+        return want, {(c, x) for c, p in hits for x in RD._lines(root, p) - RD._lines(root, c)}
+    root, run, commit = repo()
+    a = commit("100644", b"one\ntwo\n", [])
+    link = commit("120000", b"one\ntwo\n", [a])
+    more = commit("120000", b"one\ntwo\nthree\n", [a])
+    got = [answers(root, run, commit("100644", b"three\n", [c])) for c in (link, more)]
+    check("RM19 a commit that turns the records file into a link takes every line out of it, though the link's own bytes keep them all",
+          all(w == g and len(w) == 2 for w, g in got), got)
+    a = commit("100644", b"one\ntwo\n", [commit("100644", b"one\n", [])])
+    b = commit("100644", b"one\n", [a])
+    c = commit("100644", b"one\nthree\n", [b])
+    got = answers(root, run, commit("100644", b"one\nfour\n", [c, a]))
+    check("RM20 a merge whose second parent is a grandparent of its first hides nothing that went before it", got[0] == got[1] and (b, b"two\n") in got[1], got)
+    rnd, wrong, lost = random.Random(883), [], 0
+    for n in range(8):
+        root, run, commit = repo()
+        ls, commits = [], []
+        for _ in range(7):
+            for _ in range(rnd.randint(0, 3)):
+                if ls and rnd.random() < .4:
+                    ls = ls[:-1] if rnd.random() < .5 else ls[1:]
+                else:
+                    ls = ls + [rnd.choice([b"a", b"b", b"", b"d\r", b"e\0", b"\xff", "l\u2028m".encode()])]
+            kind = rnd.choices(["100644", "100755", "120000", "160000", "tree", "gone", "up"], [8, 1, 2, 1, 1, 1, 1])[0]
+            more = rnd.sample(commits[:-1], 1) if len(commits) > 2 and rnd.random() < .4 else []
+            commits.append(commit(kind, b"\n".join(ls) + b"\n" * (rnd.random() < .8), commits[-1:] + more))
+        want, got = answers(root, run, commits[-1])
+        lost += len(want)
+        wrong += [(n, sorted(want ^ got)[:3])] if want != got else []
+    check("RM21 on random histories the losses are those a brute force over every commit and every parent finds", not wrong and lost > 10, (wrong, lost))
+
+
 def roadmap_clause_cases():
     """Conditions of warrant.roadmap that no other case noticed when each was taken out alone (2026-12-25)."""
     r = Repo()
@@ -6146,6 +6225,7 @@ if __name__ == "__main__":
         removed_records_cases,
         removed_records_review_cases,
         odd_names_cases,
+        random_history_cases,
         roadmap_clause_cases,
         roadmap_view_cases,
         sources_cases,
