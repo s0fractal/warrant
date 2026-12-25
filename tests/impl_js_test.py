@@ -227,7 +227,7 @@ def capture_core_worlds():
 
     E.assess, ST.Snapshot.__init__ = assess, init
     try:
-        for fn in (CT.lineage_cases, CT.schema_cases, CT.pin_cases, CT.guard_cases, CT.release_cases, CT.challenge_cases, CT.misread_cases, CT.unseen_cases,
+        for fn in (CT.lineage_cases, CT.ended_cases, CT.schema_cases, CT.pin_cases, CT.guard_cases, CT.release_cases, CT.challenge_cases, CT.misread_cases, CT.unseen_cases,
                    CT.store_cases, CT.chain_cases, CT.migration_cases):
             label[0] = fn.__name__
             with contextlib.redirect_stdout(io.StringIO()):
@@ -363,6 +363,10 @@ def receiver_cases():
         "profile quorum 2^60": (t, dict(p, quorum={"schema/author": 2 ** 60})), "profile with a fourth member": (t, dict(p, x=1)),
         "a role named __proto__": (t, dict(p, roles=dict(p["roles"], __proto__=["bob"], constructor=["carol"]))),
         "an empty profile's roles": (t, dict(p, roles={})), "no keys at all": (dict(t, keys={}), p),
+        **{f"trust ending {n}": (dict(t, ended=x), p) for n, x in {
+            "nothing": {}, "bob's key, leaving it nothing": {t["keys"]["bob"][0]: []}, "null": None, "a list": [], "an actor": {"bob": []}, "a key in capitals": {t["keys"]["bob"][0].upper(): []},
+            "a key, ids unsorted": {t["keys"]["bob"][0]: ["ff" * 32, "00" * 32]}, "a key, ids that are none": {t["keys"]["bob"][0]: ["x"]}, "a key, one id alone": {t["keys"]["bob"][0]: "ff" * 32},
+            "a key no actor has": {"ab" * 32: ["cd" * 32]}}.items()},
     }
     out = [(f"receiver: {n}", dict(lines=list(w.lines), blobs={}, trust=tt, profile=pp, as_of=None)) for n, (tt, pp) in cases.items()]
     out += [(f"receiver: as_of {a}", dict(rc, lines=list(w.lines), blobs={}, as_of=a)) for a in (0, 105, 108, 10 ** 12)]

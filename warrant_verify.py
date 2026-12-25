@@ -39,8 +39,8 @@ DIGESTS = {
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "5f4904b4e7c44baf1fad8fa3f9a2e95c85bd308097926c48e6d5ed68c94815bc",
     "warrant/store.py": "3e4decd6a06eece8263faf0d026c089132a8841891ae48a8490fe8b83ee63b70",
-    "warrant/engine.py": "9f3ac48e3020139950d0d87f1c35c21deab42735c9914fa71e03d0f0ce087992",
-    "warrant/verify.py": "c3eb7c00c449882df1ea51ce2944758d06a2bd7251ca8a3bd7125e13ab7c551e",
+    "warrant/engine.py": "02878da01bd95ab1b7dbb11478ed37d626789deae7b534d6ad9cdb92b914a308",
+    "warrant/verify.py": "97f2950db446ccd66692d559846c0d03a252ba45e6a974e76983215b1d1f4dfd",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -2338,6 +2338,7 @@ SOURCES["engine"] = r'''"""Assessment (docs/V3.md §§3-7, 10): one pure pass ov
 profile. Authentication, actor chains, schemas, lineages with FORK, guards, challenges, reliance
 and the graph come out of the same View."""
 import json
+import bisect
 import hashlib
 import unicodedata
 from pathlib import Path
@@ -2377,9 +2378,33 @@ def code_identity():
 
 
 def trust_problem(t):
-    ok = isinstance(t, dict) and set(t) == {"warrant", "keys"} and t["warrant"] == "trust/3" and isinstance(t["keys"], dict) \
-        and all(S.is_actor(a) and R.is_list(ks, S.hex64, True) for a, ks in t["keys"].items())
-    return None if ok else "trust is {warrant: trust/3, keys: {actor: [sorted public hex]}}"
+    ok = isinstance(t, dict) and {"warrant", "keys"} <= set(t) <= {"warrant", "keys", "ended"} and t["warrant"] == "trust/3" and isinstance(t["keys"], dict) \
+        and all(S.is_actor(a) and R.is_list(ks, S.hex64, True) for a, ks in t["keys"].items()) \
+        and isinstance(t.get("ended", {}), dict) and all(S.hex64(k) and R.is_list(ids, S.hex64, True) for k, ids in t.get("ended", {}).items())
+    return None if ok else "trust is {warrant: trust/3, keys: {actor: [sorted public hex]}, ended?: {public hex: [sorted record ids]}}"
+
+
+def bound(trust, r):
+    """The keys whose signature `trust` takes for the actor of record `r`: the ones it binds to that name, and the one a challenge names itself by."""
+    return trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
+
+
+def counts(trust, public, i):
+    """Whether a signature by `public` still counts under the record whose id is `i`: one by a key the trust ended counts under the records the
+    trust names there and no other. The bound is that list and no time: a record's `at` is the word of whoever holds the key."""
+    ids = trust.get("ended", {}).get(public)
+    n = 0 if ids is None else bisect.bisect_left(ids, i)
+    return ids is None or ids[n:n + 1] == [i]
+
+
+def signers(trust, r, i):
+    """Those of `bound` whose signature counts under record `r`, whose id is `i`."""
+    return [k for k in bound(trust, r) if counts(trust, k, i)]
+
+
+def may_sign(trust, actor, public):
+    """Whether a new record signed by `public` counts for `actor`: the trust binds the key and has not ended it."""
+    return public in trust["keys"].get(actor, []) and public not in trust.get("ended", {})
 
 
 def profile_problem(p):
@@ -2402,11 +2427,13 @@ def _authentic(snap, trust, as_of, only=None):
             later += 1
             continue
         sigs = [e["sig"] for e in envs if e["sig"] is not None]
-        keys = trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
+        keys = signers(trust, r, i)
         if any(snap.reading.verifies(r, i, s, k) for s in sigs for k in keys):
             recs[i], basis[i] = r, "SIGNED"
         elif any(e["sig"] is None for e in envs):          # a bad signature beside it never revokes the unsigned line's basis
             recs[i], basis[i] = r, "UNSIGNED"
+        elif any(snap.reading.verifies(r, i, s, k) for s in sigs for k in bound(trust, r)):
+            bad[i] = "KEY_ENDED: signed by a key the trust has ended, and not among the records of it that still count"
         else:
             bad[i] = "BAD_SIGNATURE: no signature verifies under a key the trust binds to the actor, or a challenge's own"
     return recs, basis, bad, later
@@ -3313,7 +3340,7 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     r = use["record"]
     actor, b = r["actor"], r["body"]
     signed = lambda ln: bool(ln["sig"]) and any(R.verifies(ln["record"], R.rid(ln["record"]), ln["sig"], k)
-                                                for k in trust.get("keys", {}).get(ln["record"]["actor"], []))
+                                                for k in E.signers(trust, ln["record"], R.rid(ln["record"])))
     if not (r["kind"] == "entity" and r["schema"] == SNAPSHOT and signed(use)):
         return dict(out, why=f"{doc['use'][:12]} is no snapshot@1 signed with a key this receiver binds to {actor!r}")
     if actor not in (profile.get("roles", {}).get(WITNESS_ROLE) or []):
@@ -3387,8 +3414,11 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     # names its key by id, not the key). One the witnessed store held unsigned has no such excuse, whatever signature the
     # package brings it with: a migration vouches for it there, and not admitted here it came without that migration, or
     # with its line changed, so it is missing; unless this receiver lets nobody migrate, and it would count nowhere.
+    # And one signed by a key this receiver ended is here with its signature: the end is the receiver's word, not a gap in the package.
     migrates = bool(profile.get("roles", {}).get("migrator"))
     def own_key(x, mark):
+        if rep["rejected"].get(x, "").startswith("KEY_ENDED"):
+            return True
         envs = snap.lines.get(x, [])
         if not envs or (migrates and mark):
             return False
@@ -3645,7 +3675,7 @@ def _sentences(ans):
     if ab and ab["uncounted"]:
         no.append(f"absence: {_n(len(ab['uncounted']), 'record')} the witness saw against the frame "
                   f"{'is' if len(ab['uncounted']) == 1 else 'are'} in the package, of an actor your trust binds no key "
-                  "to: their signatures cannot be checked here and you count them for nothing; they are not hidden from you")
+                  "to, or signed by a key it ended: you count them for nothing; they are not hidden from you")
     _anchor_sentences(ans, yes, no)
     if co["unavailable"]:
         no.append(f"completeness: {_n(len(co['unavailable']), 'record or blob', 'records or blobs')} that the roots rest "

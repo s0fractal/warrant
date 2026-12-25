@@ -37,6 +37,7 @@ from pathlib import Path
 
 from . import bootstrap as B
 from . import chains as CH
+from . import engine as E
 from . import gate as GT
 from . import records as R
 from . import shapes as S
@@ -142,7 +143,7 @@ def replay(repo, key):
     ran (this tool's own, wherever --root points) and its environment."""
     me = identity(repo.root)
     trust, profile, _ = repo.config()
-    if key.public not in trust["keys"].get(REPLAYER, []):
+    if not E.may_sign(trust, REPLAYER, key.public):
         raise Failed("SIGNER", f"the seed's key is not one .warrant/v3.json binds to {REPLAYER}")
     rep = repo.report()
     head = git(repo.root, "rev-parse", "HEAD")

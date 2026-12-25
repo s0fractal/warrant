@@ -63,6 +63,47 @@ class World:
         return E.assess(Snapshot(self.lines, self.blobs), self.trust, prof, as_of)
 
 
+def ended_cases():
+    """A key the trust has ended (docs/V3.md §10): the records it names still count, and nothing else the key signs, whatever its date."""
+    w = World()
+    first, second = w.claim(), w.claim(text="y")
+    good = w.attest("bob", first)
+    old, new = w.keys["bob"], K.Key.from_seed_hex("0b" * 32)
+    before = w.report()
+    w.trust = dict(w.trust, keys=dict(w.trust["keys"], bob=sorted([old.public, new.public])), ended={old.public: [good]})
+    rep = w.report()
+    check("EK1 what an ended key signed and the trust names still counts", before["lineages"][first]["reliance"] == rep["lineages"][first]["reliance"] == "ELIGIBLE"
+          and rep["rejected"] == before["rejected"] == {}, rep["rejected"])
+    thief = w.put("bob", "attest", {"verdict": "accept", "target": second}, refs=[second], at=1)
+    late = w.put("bob", "attest", {"verdict": "accept", "target": second, "note": "now"}, refs=[second])
+    rep = w.report()
+    check("EK2 a record it signs that the trust does not name is KEY_ENDED, dated before the end or after it, and counts for nothing",
+          rep["lineages"][second]["reliance"] == "PENDING" and all(rep["rejected"].get(i, "").startswith("KEY_ENDED") for i in (thief, late)), rep["rejected"])
+    check("EK3 the actor's chain goes on from the last record that counts, not from what the ended key added",
+          E.head(Snapshot(w.lines, {}), w.trust, "bob")["id"] == good, E.head(Snapshot(w.lines, {}), w.trust, "bob"))
+    w.keys["bob"], w.heads["bob"] = new, good
+    w.attest("bob", second)
+    rep = w.report()
+    check("EK4 the key that replaced it signs on for the same actor", rep["lineages"][second]["reliance"] == "ELIGIBLE" and not rep["chains"]["forks"], rep["lineages"][second])
+    again = R.line(next(json.loads(x)["record"] for x in w.lines if R.rid(json.loads(x)["record"]) == late), new)[1]
+    w.lines.append(again)
+    check("EK5 a record the ended key signed counts once its actor signs it with a key that counts", late not in w.report()["rejected"] and thief in w.report()["rejected"], w.report()["rejected"])
+    lone = K.Key.from_seed_hex("0c" * 32)
+    me = f"key:{lone.public}"
+    w.keys[me] = lone
+    objection = w.put(me, "challenge", {"target": first, "statement": "no"}, refs=[first])
+    heard = objection not in w.report()["rejected"]
+    w.trust = dict(w.trust, ended=dict(w.trust["ended"], **{lone.public: []}))
+    check("EK6 a key that a challenge names itself by is ended in the same way, and an empty list leaves a key nothing", heard and w.report()["rejected"].get(objection, "").startswith("KEY_ENDED"),
+          w.report()["rejected"])
+    t = {"warrant": "trust/3", "keys": {"bob": [old.public]}}
+    a, b = sorted([good, late])
+    shapes = [{}, {old.public: []}, {old.public: [a, b]}, None, [], {"bob": []}, {old.public.upper(): []}, {old.public: [b, a]}, {old.public: [a, a]}, {old.public: ["x"]}, {old.public: None}, {old.public: a}]
+    check("EK7 `ended` is {public hex: [sorted record ids]}", [E.trust_problem(dict(t, ended=x)) is None for x in shapes] == [True] * 3 + [False] * 9,
+          [E.trust_problem(dict(t, ended=x)) for x in shapes])
+    check("EK8 a new record may be signed by a key that is bound and not ended", [E.may_sign(w.trust, who, k.public) for who, k in (("bob", new), ("bob", old), ("eve", new))] == [True, False, False], None)
+
+
 def lineage_cases():
     w = World()
     c1 = w.claim()
@@ -1494,6 +1535,7 @@ def refused_input_cases():
 
 def main():
     lineage_cases()
+    ended_cases()
     graph_cases()
     hand_made_report_cases()
     refused_input_cases()

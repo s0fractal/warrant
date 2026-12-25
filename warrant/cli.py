@@ -99,7 +99,7 @@ def signer(a, kind=None):
         raise Refused("a signing seed is needed: --key FILE or WARRANT_KEY")
     key = K.Key.from_seed_hex(seed)
     trust = json.loads(Path(here(a.trust)).read_text()) if a.trust else receiver(a, store_dir(a))[0]
-    if key.public not in trust["keys"].get(a.actor, []) and not (kind == "challenge" and a.actor == f"key:{key.public}"):
+    if not E.may_sign(trust, a.actor, key.public) and not (kind == "challenge" and a.actor == f"key:{key.public}"):
         raise Refused(f"the trust does not bind this key to {a.actor!r}")
     return key, trust
 
@@ -178,6 +178,7 @@ HELP = {
     "init": "make a store here (.warrant/, with AGENTS.md and the MCP server for agents), or --store DIR",
     "key": "make a signing key (an Ed25519 seed) at --out",
     "trust": "write a trust file binding each key to its actor (--bind ACTOR=SEED)",
+    "end": "end a key in the store's v3.json: what it signed until now still counts, but --except ID and what followed it; nothing it signs later",
     "bootstrap": "file the five schemas (claim, goal, obligation, pull request head, finding) as --actor",
     "put": "file one record (--kind entity|schema|attest|challenge); the schema's guard for its state by default",
     "attest": "file an attest on a record, an acceptance by default (--body '{\"verdict\": ...}')",
@@ -378,6 +379,9 @@ def _parser():
     cmds["key"].add_argument("--out", required=True)
     cmds["trust"].add_argument("--trust", required=True)
     cmds["trust"].add_argument("--bind", action="append", required=True, metavar="ACTOR=SEED")
+    cmds["end"].add_argument("key", metavar="PUBLIC", help="the public key, as v3.json names it")
+    cmds["end"].add_argument("--except", action="append", default=[], dest="but", metavar="ID",
+                             help="a record its owner did not sign (repeatable): neither it nor what the key signed after it in the chain counts")
     c = cmds["put"]
     c.add_argument("--kind", required=True, choices=R.KINDS)
     c.add_argument("--schema")
@@ -441,6 +445,18 @@ def _trust(a):
         raise Refused("--trust names a file of the current directory")
     Path(os.getcwd(), name).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
     return doc
+
+
+def _end(a):
+    from . import ended
+    store = store_dir(a)
+    if Path(store).name != ".warrant":
+        raise Refused("a key is ended in a repository's .warrant/v3.json")
+    trust, profile, _ = receiver(a, store)
+    root = Path(store).resolve().parent
+    doc, said = ended.end(root, _sourced(store, Store(store).snapshot(), trust, profile)[0], json.loads(read_inside(Path(store) / RECEIVER, store)), a.key, a.but)
+    ended.write(root, doc)
+    return said
 
 
 def _assess(a):
@@ -739,6 +755,8 @@ def main(argv=None):
             out = {"public": k.public}
         elif a.cmd == "trust":
             out = _trust(a)
+        elif a.cmd == "end":
+            out = _end(a)
         elif a.cmd == "bootstrap":
             out = {"schemas": [put(a, "schema", s) for s in B.SCHEMAS]}
         elif a.cmd == "put":

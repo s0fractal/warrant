@@ -399,7 +399,7 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     r = use["record"]
     actor, b = r["actor"], r["body"]
     signed = lambda ln: bool(ln["sig"]) and any(R.verifies(ln["record"], R.rid(ln["record"]), ln["sig"], k)
-                                                for k in trust.get("keys", {}).get(ln["record"]["actor"], []))
+                                                for k in E.signers(trust, ln["record"], R.rid(ln["record"])))
     if not (r["kind"] == "entity" and r["schema"] == SNAPSHOT and signed(use)):
         return dict(out, why=f"{doc['use'][:12]} is no snapshot@1 signed with a key this receiver binds to {actor!r}")
     if actor not in (profile.get("roles", {}).get(WITNESS_ROLE) or []):
@@ -473,8 +473,11 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     # names its key by id, not the key). One the witnessed store held unsigned has no such excuse, whatever signature the
     # package brings it with: a migration vouches for it there, and not admitted here it came without that migration, or
     # with its line changed, so it is missing; unless this receiver lets nobody migrate, and it would count nowhere.
+    # And one signed by a key this receiver ended is here with its signature: the end is the receiver's word, not a gap in the package.
     migrates = bool(profile.get("roles", {}).get("migrator"))
     def own_key(x, mark):
+        if rep["rejected"].get(x, "").startswith("KEY_ENDED"):
+            return True
         envs = snap.lines.get(x, [])
         if not envs or (migrates and mark):
             return False
@@ -731,7 +734,7 @@ def _sentences(ans):
     if ab and ab["uncounted"]:
         no.append(f"absence: {_n(len(ab['uncounted']), 'record')} the witness saw against the frame "
                   f"{'is' if len(ab['uncounted']) == 1 else 'are'} in the package, of an actor your trust binds no key "
-                  "to: their signatures cannot be checked here and you count them for nothing; they are not hidden from you")
+                  "to, or signed by a key it ended: you count them for nothing; they are not hidden from you")
     _anchor_sentences(ans, yes, no)
     if co["unavailable"]:
         no.append(f"completeness: {_n(len(co['unavailable']), 'record or blob', 'records or blobs')} that the roots rest "

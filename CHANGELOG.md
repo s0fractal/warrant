@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **[protocol] A key can end** (docs/V3.md §10). A trust may hold `"ended": {public hex: [record ids]}`: what the key signed and the list names still counts, and nothing
+  else it signs, whatever date it writes; such a record is `KEY_ENDED`. Until now the only way to stop a lost key was to take its binding away, and every record
+  it ever signed went with it. `warrant end PUBLIC [--except ID]` writes the list from the store. An older reader refuses a trust with this member.
 - **[protocol] At most 256 arrays and objects inside one another, an empty innermost one counted.** `jcs.canon` (and the
   JavaScript port) refused a value 257 levels down but let an empty array or object stand there, so a record of 257 containers had
   canonical bytes and an id. The domain now ends at 256 containers, the outermost counted, as acceptance-v1 section 1 states it; a

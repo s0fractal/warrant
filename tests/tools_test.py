@@ -5245,6 +5245,82 @@ def status_brakes_cases():
           and [(b["pr"], b["revertable"]) for b in second] == [(7, False)] and "x.txt" in second[0].get("why", ""), (first, second))
 
 
+def end_key_cases():
+    """`warrant end` (warrant/ended.py): the list of what an ended key signed that still counts, and what every writer and reader does with it."""
+    from warrant import intoto as I
+    from warrant import repo as RP
+    from warrant.store import Snapshot
+    r = Repo(git_init=True)
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g", "horizon": "h"})
+    ids = [r.attest("bob", goal, n=n) for n in range(4)]
+    old, new = KEYS["bob"].public, K.Key.from_seed_hex("0d" * 32)
+    r.trust["keys"]["bob"] = sorted([old, new.public])
+    r.write_config()
+    beside = R.record("attest", "bob", r.t + 50, {"target": goal, "verdict": "accept", "beside": 1}, refs=[goal])    # chained to nothing: `except` names it by itself
+    r.store.add_lines([R.line(beside, KEYS["bob"])[1]])
+    shelf = r.dot / "archive" / "old"
+    shelf.mkdir(parents=True)
+    was = r.store.lines()
+    line = {R.rid(json.loads(x)["record"]): x for x in was}
+    (shelf / "records.jsonl").write_bytes(line[ids[0]])
+    r.store.write_lines([x for i, x in line.items() if i != ids[0]])
+    config = lambda: json.loads((r.dot / "v3.json").read_text())                                                # noqa: E731
+    first = config()
+    bad = [cli(r.root, "end", *x)[0] for x in ((KEYS["eve"].seed_hex(),), ("bob",), (old, "--except", goal), (old, "--except", "ab" * 32))]
+    same = config() == first
+    code, out = cli(r.root, "end", old, "--except", ids[2], "--except", R.rid(beside))
+    said, doc = json.loads(out or "{}"), config()
+    check("EN1 `warrant end KEY --except ID` leaves the key what it signed here and on the shelf, but the record named and what followed it in the chain, and touches nothing else in v3.json",
+          code == 0 and said.get("counts") == 2 and set(said.get("left_out", [])) == {ids[2], ids[3], R.rid(beside)} and doc["trust"]["ended"] == {old: sorted(ids[:2])}
+          and said["keys_left"] == {"bob": [new.public]} and dict(doc, trust={k: v for k, v in doc["trust"].items() if k != "ended"}) == first, (said, doc["trust"].get("ended")))
+    check("EN2 a key the trust binds to nobody, and an exception the key did not sign, are refused, and nothing is written", bad == [2] * 4 and same, bad)
+    code, out = cli(r.root, "end", old)
+    check("EN3 ended again, a key gets nothing back; and what is taken is taken from what was left", code == 0 and config()["trust"]["ended"] == {old: sorted(ids[:2])}
+          and cli(r.root, "end", old, "--except", ids[1])[0] == 0 and config()["trust"]["ended"] == {old: [ids[0]]}, out)
+    r.trust = config()["trust"]
+    held = r.store.lines()
+    code, _ = cli(r.root, "attest", goal, "--actor", "bob", "--key", str(r.seed("bob")))
+    try:
+        RP.Repo(r.root).file("bob", KEYS["bob"], [R.record("attest", "bob", r.t + 60, {"target": goal, "verdict": "accept"}, refs=[goal])])
+        why = "filed"
+    except RP.Failed as e:
+        why = e.code
+    check("EN4 no writer files a record under an ended key: no reader would count it", code == 2 and why == "SIGNER" and r.store.lines() == held, (code, why))
+    env = I.native(json.loads(line[ids[0]])) if "dsse" in json.loads(line[ids[0]])["sig"] else None
+    trust = r.trust
+    say = lambda e, signers=(), t=trust: _refusal(I.verify_record, e, signers, t)                                  # noqa: E731
+    dsse = {i: json.loads(R.line(json.loads(line[i])["record"], KEYS["bob"], "dsse")[1]) for i in ids}
+    got = [say(I.native(dsse[ids[0]])), say(I.native(dsse[ids[1]])), say(I.native(dsse[ids[1]]), [old]), say(I.native(dsse[ids[1]]), [old], None)]
+    check("EN5 the in-toto reader of records goes by it too", env is None and got == ["VERIFIED", "ENDED", "ENDED", "VERIFIED"], got)
+    snap = Snapshot(was, {})
+    boxes = {i: I.export(snap, [i], KEYS["carol"], dict(trust, ended={}), "s0fractal/warrant")[0] for i in ids[:2]}
+    by = dict(trust, ended=dict(trust["ended"], **{KEYS["carol"].public: []}))
+    got = [_refusal(I.verify, boxes[i], s, t) for i, s, t in ((ids[0], (), trust), (ids[1], (), trust), (ids[0], (), by), (ids[0], (KEYS["carol"].public,), None))]
+    check("EN6 and the reader of acceptances: by the key of the acceptance, and by the key of whoever wrapped it", got == ["VERIFIED", "ENDED", "ENDED", "VERIFIED"], got)
+    r.store.write_lines([x for x in was if R.rid(json.loads(x)["record"]) != ids[0]] + [line[ids[0]]])
+    (shelf / "records.jsonl").unlink()
+    r.commit("all of it in one place")
+    r.store.write_lines([x for i, x in line.items() if i not in ids[:2]])
+    with contextlib.chdir(r.root):
+        lost = [x["id"] for x in CLI.status(CLI._parser().parse_args(["status"]))["removed"]["records"]]
+    check("EN8 a record that went is a loss only when its signature counts: one of an ended key that the trust names, and none it does not", lost == [ids[0]], lost)
+    from warrant_agent import overlay as OV
+    mine = {"warrant": "trust/3", "keys": {"alice": [KEYS["alice"].public]}}
+    theirs = {"a": trust, "b": dict(trust, ended={old: sorted(ids[:2])}), "c": {k: v for k, v in trust.items() if k != "ended"}}
+    joined, _, _ = OV.receiver(mine, {"roles": {}}, theirs)
+    own = OV.receiver(dict(mine, keys=dict(mine["keys"], bob=[old])), {"roles": {}}, theirs)[0]
+    check("EN7 a reader that takes a key from stores that ended it takes the end with it, by what all of them still count; its own binding is its own word",
+          joined.get("ended") == {old: [ids[0]]} and "ended" not in own, (joined.get("ended"), own.get("ended")))
+
+
+def _refusal(f, *a):
+    from warrant import intoto
+    try:
+        return f(*a)["verdict"]
+    except intoto.Refused as e:
+        return e.code
+
+
 def removed_records_cases():
     """`warrant status` names a signed record that this checkout's history held and no store read here holds (SIG-5). Observed
     2026-12-25: an acceptance cut from the middle of its writer's chain reopened an obligation, and status said nothing."""
@@ -6519,6 +6595,7 @@ if __name__ == "__main__":
         roadmap_cases,
         schemas_due_cases,
         status_brakes_cases,
+        end_key_cases,
         removed_records_cases,
         removed_records_review_cases,
         odd_names_cases,

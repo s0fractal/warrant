@@ -592,7 +592,7 @@ def replay(repo, key, into=None):
     root = repo.root
     me = identity(root)
     trust, _, _ = repo.config()
-    if key.public not in trust["keys"].get(CHECKER, []):
+    if not E.may_sign(trust, CHECKER, key.public):
         raise Failed("SIGNER", f"the seed's key is not one .warrant/v3.json binds to {CHECKER}")
     commit, tree = tree_id(root)
     rep, problems = check(repo)
