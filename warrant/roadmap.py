@@ -412,9 +412,9 @@ def _obligation_view(rep, o, olin, b, away=None):
     eff = rep["_recs"][olin["effective"]]["body"] if olin.get("effective") else b
     v = rep["versions"][olin["leaf"]] if olin["leaf"] else {"guard": "FORK", "waiting": []}
     leaf_state = b.get("state")
-    kind = f" {leaf_state}" if v["guard"] == "PENDING" and leaf_state and leaf_state != olin["state"] else ""
+    kind = f" {leaf_state}" if leaf_state and leaf_state != olin["state"] else ""
     p_res = "; ".join(r for r in (b.get("residual") or []) if isinstance(r, str) and r)
-    p_note = f" [{p_res}]" if v["guard"] == "PENDING" and leaf_state == "released" and p_res else ""
+    p_note = f" [{p_res}]" if leaf_state == "released" and p_res else ""
     wait = f"; leaf{kind} {v['guard']}: {'; '.join(v['waiting'])}{p_note}" if v["guard"] == "PENDING" else ""
     eff_res = "; ".join(r for r in (eff.get("residual") or []) if isinstance(r, str) and r)
     tail = f" — {eff_res}" if olin["state"] in ("released", "done") and eff_res else ""
