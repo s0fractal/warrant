@@ -246,6 +246,8 @@ takes a record or a blob out of the store, or whose head versions pass over a fi
 `warrant review head --answers ID`), waits for a second family's acceptance (`RECORDS_REMOVED`, `FINDING_UNANSWERED`).
 A required check that turns green only on a reviewer's word (interdict-mesh ADR-0041) is named by the head version,
 `warrant review head --awaits CHECK`: the reviewer is then asked while it has failed (not cancelled, timed out or skipped), and the merge still waits for it.
+`warrant review head --awaits-family` says that no silence merges this one: the reviewer is asked as ever, and only a `pr/acceptor` of
+another declared model family merges it (`AWAITS_FAMILY`). It stands for every later head version of the pull request.
 A place a listed file implies (a package of its
 module's name, a module added where the interpreter searches) is still the owner's. The owner reads every merge on
 `warrant serve`'s «Що змінилось» and says what he doubts; an agent files it as a hypothesis and tests it.

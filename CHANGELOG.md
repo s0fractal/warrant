@@ -12,6 +12,13 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   the history, it cannot see. Held means held signed: a signature spoiled or taken off is the record gone, whatever its kind; a source's archive
   answers only for the actors that source may speak for; where Git cannot say, the line says `not read` and why (five findings of antigravity
   on #883).
+- **A pull request may ask that no silence merge it.** `warrant review head --awaits-family`: the reviewer is asked as ever, and the gate merges
+  it only once a `pr/acceptor` of another declared model family has accepted its last head version (`AWAITS_FAMILY`). A draft was the one way to
+  hold it, and no reviewer is offered a draft.
+
+- **One refused merge no longer stops the gate.** It tried the first eligible pull request alone, so one that GitHub refused kept every other
+  waiting (interdict-mesh: #207, accepted, behind #206). It now goes on to the next, still at most one merge a run, and carries a pull request of
+  verdicts whose branch fell behind the base as it carried one in conflict.
 
 ## 3.0.0a17 — what silence may not merge
 

@@ -402,6 +402,18 @@ def merge_cases():
     gone = GH(tip="e" * 40)
     m = GT.merge_one(b, a, gone)
     check("E22 ... and the base again: a base moved since the assessment is not merged", not m["merged"] and not gone.merged, m)
+    from types import SimpleNamespace as NS
+    said = {1: {"merged": False, "why": "GitHub refused the merge: HTTP 405"}, 2: {"merged": True, "why": None}, 3: {"merged": True, "why": None},
+            4: {"merged": False, "why": "BASE_MOVED: master is at x"}}
+
+    def order(*ns, revert=(), waits=()):
+        """The pull requests a run tries, in order."""
+        xs = [NS(pr={"number": n}, eligible=n not in waits, facts={"revert": "m"} if n in revert else {}) for n in ns]
+        with mock.patch.object(GT, "merge_one", lambda b_, x, g_: dict(said[x.pr["number"]], pr=x.pr["number"])):
+            return [x["pr"] for x in GT.merge_next(b, xs, None)]
+    got = [order(1, 2, 3), order(4, 2), order(1, 2, 3, revert=(3,)), order(1, 2, 3, waits=(2,)), order(1), order(2, waits=(2,))]
+    check("NX1 a pull request GitHub refuses keeps no other eligible one waiting: the run tries the next, a revert before all, and ends at its one "
+          "merge or once the base moved", got == [[1, 2], [4], [3], [1, 3], [1], []], got)
     ok = GH()
     m = GT.merge_one(b, a, ok)
     check("E27 an eligible pull request is merged at the head assessed, and the required workflows dispatched",
@@ -1238,6 +1250,37 @@ def awaited_check_cases():
           and then.eligible, (asked.reasons, asked.not_due, plain.not_due, other.not_due, pending.not_due, still.reasons, then.reasons))
 
 
+def family_awaited_cases():
+    """A head version may ask that no silence merge it (GT.AWAITS_FAMILY). A draft was the only way to hold one, and no reviewer is
+    offered a draft (warrant#881, 2026-12-25)."""
+    fams = {"alice": "a", "carol": "a", "bob": "b"}
+    roles = dict(ROLES, **{"pr/acceptor": ["alice", "bob", "carol", "dave"]})
+
+    def pull(line, by=None, again=False, roles_=roles):
+        def set_roles(p):
+            p.r.roles = roles_
+            p.r.profile = dict(p.r.profile, roles={k: sorted(v) for k, v in sorted(roles_.items())})
+            p.r.write_config()
+        p = PR(accept=False, before_base=set_roles, merge=dict(MERGE, solo={"window_hours": 1, "veto_role": "pr/acceptor"}, actor_families=fams))
+        t = git(p.r.root, "rev-parse", f"{p.x}^{{tree}}")
+        v = p.r.entity("alice", "pr-head@1", dict({"state": "head", "commit": p.x, "tree": t}, **({"residual": [line]} if line else {})), lineage=p.head_v)
+        if again:
+            v = p.r.entity("alice", "pr-head@1", {"state": "head", "commit": p.x, "tree": t}, lineage=v)
+        if by:
+            p.r.attest(by, v)
+        h = p.r.commit("head version")
+        return p.assess(checks=green(h, completed=NOW - 5 * 3600), now=NOW, head=h)
+    plain, held, forgot = pull(None), pull(GT.AWAITS_FAMILY), pull(GT.AWAITS_FAMILY, again=True)
+    same, unknown, other = (pull(GT.AWAITS_FAMILY, by=a) for a in ("carol", "dave", "bob"))
+    check("AF1 a head version that waits for another model family is offered to the reviewer and merged by no silence, a later head that forgets the "
+          "line included; the same change without the line merges once its window passed",
+          plain.eligible and plain.facts.get("solo") and held.due and forgot.due and codes(held) == codes(forgot) == {"NO_ACCEPT", "AWAITS_FAMILY"},
+          [(x.reasons, x.not_due) for x in (plain, held, forgot)])
+    check("AF2 an acceptance by the author's own family, or by an actor no family is declared for, does not merge it; one of another family does",
+          codes(same) == codes(unknown) == {"AWAITS_FAMILY"} and other.eligible and not other.facts.get("solo"),
+          [x.reasons for x in (same, unknown, other)])
+
+
 def _records(p):
     from warrant import jcs as C
     return [(C.doc_id(e["record"]), e["record"]) for e in (json.loads(x) for x in p.r.store.lines())]
@@ -1491,6 +1534,11 @@ def refresh_cases():
     dirty, clean = GH("dirty"), GH("clean")
     out = GT.refresh_verdicts(r.root, b, dirty, [a])
     GT.refresh_verdicts(r.root, b, clean, [a])
+    late = GH("behind")
+    GT.refresh_verdicts(r.root, b, late, [a])
+    made = [[c[0] for c in x.calls if c[1] == "POST"] for x in (dirty, late, clean)]
+    check("NX2 verdicts whose branch lacks the base's last commits, where the repository's rules ask for them, are carried as ones in conflict are "
+          "(interdict-mesh#206 stood refused run after run)", made[0] == made[1] != [] == made[2], made)
     sent = next((c[2] for c in dirty.calls if c[0] == "git/blobs"), {})
     union = base64.b64decode(sent.get("content", "")) if sent else b""
     want = b"".join(sorted(set(GT.lines_of(base_lines) + GT.lines_of(head_lines)), key=_line_id))
@@ -2839,6 +2887,7 @@ if __name__ == "__main__":
         brake_cases,
         solo_record_cases,
         awaited_check_cases,
+        family_awaited_cases,
         silence_cases,
         presence_cases,
         notice_owner_cases,
