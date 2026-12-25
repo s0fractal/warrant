@@ -994,7 +994,7 @@ def store_clause_cases():
     why = set(read.rejected.values())
     check("SR2 a line is {record, sig} and its sig null or {key, ed25519}, each of its shape: sixteen others are refused for that, and stop no reader",
           len(read.rejected) == len(odd) and not read.lines
-          and why == {"line: a line is {record, sig}", "line: sig is null or {key, ed25519}"}, why)
+          and why == {"line: a line is {record, sig}", "line: sig is null, {key, ed25519} or {key, dsse}"}, why)
 
     w = World()
     snap = Snapshot(w.lines, {})
@@ -1176,7 +1176,7 @@ def weak_key_cases():
     names = [R.named_key({"kind": k, "actor": a}) for k, a in
              (("challenge", "key:" + pub), ("challenge", "yek:" + pub), ("entity", "key:" + pub))]
     check("K46 a signature names the key that made it: under another key's id it is none; and only `key:` before a challenge's "
-          "actor names a key", R.verifies(i, sig, one.public) and not R.verifies(i, dict(sig, key=other.id), one.public)
+          "actor names a key", R.verifies(r, i, sig, one.public) and not R.verifies(r, i, dict(sig, key=other.id), one.public)
           and names == [pub, None, None], names)
 
 
@@ -1544,6 +1544,50 @@ def write_cases():
               st.snapshot().blobs.get(h) == b"second" and st.put_blob(b"second") == h)
 
 
+def signature_form_cases():
+    """The two forms of a signature (docs/V3.md section 2): over the record's id, or over the record as an in-toto statement in a DSSE envelope."""
+    key, other = K.Key.from_seed_hex("11" * 32), K.Key.from_seed_hex("22" * 32)
+    r = R.record("entity", "alice", 5, {"commit": "c" * 40, "tree": "d" * 40, "é": "\u2028"}, "thing@1")
+    i, raw = R.line(r, key, "dsse")
+    # written out by hand: what docs/INTOTO.md says a DSSE tool rebuilds
+    text = ('{"_type":"https://in-toto.io/Statement/v1","predicate":' + C.canon(r).decode() + ',"predicateType":"https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md#record-v1",'
+            '"subject":[{"digest":{"gitCommit":"' + "c" * 40 + '","gitTree":"' + "d" * 40 + '"},"name":"git:' + "c" * 40 + '"},{"digest":{"sha256":"' + i + '"},"name":"warrant:' + i + '"}]}').encode()
+    sig = json.loads(raw)["sig"]
+    check("SF1 a line signed in the form `dsse` holds the actor's DSSE signature of the record as an in-toto statement, whose bytes are the record's own between fixed ones",
+          set(sig) == {"key", "dsse"} and R.statement(r, i) == text == C.canon(json.loads(text))
+          and K.verify(key.public, sig["dsse"], b"DSSEv1 28 application/vnd.in-toto+json %d " % len(text) + text), text)
+    old = json.loads(R.line(r, key)[1])["sig"]
+    swapped = [{"key": key.id, "dsse": old["ed25519"]}, {"key": key.id, "ed25519": sig["dsse"]}, dict(sig, key=other.id)]
+    later = dict(r, at=6)
+    check("SF2 a signature counts in its own form alone, for its own record and under its own key's name",
+          R.verifies(r, i, sig, key.public) and R.verifies(r, i, old, key.public) and not any(R.verifies(r, i, s, key.public) for s in swapped)
+          and not R.verifies(later, R.rid(later), sig, key.public) and not R.verifies(r, i, sig, other.public))
+    snap = Snapshot([raw], {})
+    first = [snap.reading.verifies(r, i, s, key.public) for s in (sig, swapped[1], old, swapped[0])]
+    check("SF3 what one call has checked is remembered by the form too: the same digits under the other name are asked anew", first == [True, False, True, False], first)
+    shapes = [dict(sig, ed25519=old["ed25519"]), {"dsse": sig["dsse"]}, dict(sig, dsse=sig["dsse"].upper()), dict(sig, dsse=sig["dsse"][:-1]), dict(sig, dsse=7), dict(sig, key="x"), dict(sig, more=1)]
+    bad = Snapshot([C.canon({"record": r, "sig": s}) + b"\n" for s in shapes], {})
+    check("SF4 both forms at once, or one not of its shape, are no signature a line may hold", len(bad.rejected) == len(shapes) and not bad.lines, bad.rejected)
+
+    dot = Path(__file__).resolve().parents[1] / ".warrant"
+    doc = json.loads((dot / "v3.json").read_text())
+    here = Store(dot).snapshot()
+    keys = {a: K.Key.from_seed_hex(C.digest(a.encode())) for a in doc["trust"]["keys"]}
+    trust = dict(doc["trust"], keys={a: [keys[a].public] if ks else [] for a, ks in doc["trust"]["keys"].items()})
+    was = E.assess(here, doc["trust"], doc["profile"])
+    signed = [(i, e) for i, envs in here.lines.items() for e in envs if e["sig"] and any(R.verifies(e["record"], i, e["sig"], k) for k in doc["trust"]["keys"].get(e["record"]["actor"], []))]
+    keep = [C.canon(e) + b"\n" for envs in here.lines.values() for e in envs if e["sig"] is None]
+
+    def told(form):
+        """This store with every signature made again by keys of this test, in the form `form(n)` names: what its assessment says."""
+        lines = [R.line(e["record"], keys[e["record"]["actor"]], form(n))[1] for n, (_, e) in enumerate(signed)]
+        rep = E.assess(Snapshot(lines + keep, here.blobs, sort=True), trust, doc["profile"])
+        return {k: v for k, v in rep.items() if k not in ("snapshot", "trust", "assessment")}
+    bare = {k: v for k, v in was.items() if k not in ("snapshot", "trust", "assessment")}
+    check("SF5 this repository's whole store gets the same assessment whichever form signed it: every line in the present one, every line as DSSE, or one in two",
+          len(signed) > 2000 and all(told(f) == bare for f in (lambda n: "ed25519", lambda n: "dsse", lambda n: R.SIG_FORMS[n % 2])), len(signed))
+
+
 def unicode_cases():
     """minds #94 (2026-11-13): whether an actor id is in NFC, and of an allowed category, follows the interpreter's
     Unicode tables ("\U00016D67\U00016D67" is an actor under Unicode 14 and 15, not under 16 and 17), so a verdict could
@@ -1563,5 +1607,6 @@ def unicode_cases():
           "another code", here != other, (here, other))
 
 if __name__ == "__main__":
+    signature_form_cases()
     unicode_cases()
     sys.exit(main())

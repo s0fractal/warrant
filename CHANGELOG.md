@@ -22,6 +22,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   and `fmt --store ""` made an empty `records.jsonl` in the current directory. An option given as an empty string was given. Every command of
   `warrant`, `warrant-agent`, the MCP server and the tools now refuses one (exit 2) before it reads, asks or files anything; `--expect-head ""`
   alone says something, that the actor has no signed record yet. A file a tool cannot read or write is `REFUSED IO`, not a traceback.
+- **[protocol] A second form of signature: the record as an in-toto statement** (docs/V3.md §2, docs/INTOTO.md `record-v1`). A line's `sig` may be `{"key", "dsse"}`: the
+  actor's Ed25519 signature over the DSSE encoding of the statement the record makes, so the line is an in-toto attestation as it stands and `warrant intoto records`
+  writes its envelope with no key. All readers here take both forms (the package, `warrant_verify.py`, `impl-js`, the browser's reader), record ids are the same, and no old line
+  changes. Nothing writes the new form yet, since every release before this one rejects such a line: upgrade readers first.
+  This repository's whole store, signed again in either form or in both by turns, gets the same assessment (`SF5`), and so do 136 worlds of the tests in two languages (`JF1`, `JF2`).
 
 - **Acceptances are read by cosign `verify-attestation`, in-toto-golang and go-witness**, each refusing another key, a changed payload and
   another subject (`tests/intoto_interop.py`, docs/INTOTO.md "What verifies with what"), and what those tools do not take is written beside it.

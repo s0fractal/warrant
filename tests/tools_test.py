@@ -3616,7 +3616,7 @@ def identity_cases():
           "store, in graph and in across, though the copying store admits it; the original keeps its identity",
           forged_id == g and not rep["problems"] and g in rep["lineages"] and got["identity"] is None
           and "signed by no key" in got["why"] and head.get("identity") is None and ids[0]["identity"] == g
-          and not any(R.verifies(g, json.loads(forged)["sig"], k) for k in rec["body"]["trust"]["keys"]["bob"])
+          and not any(R.verifies(rec, g, json.loads(forged)["sig"], k) for k in rec["body"]["trust"]["keys"]["bob"])
           and rogue.public in rec["body"]["trust"]["keys"]["alice"],
           (got, head.get("identity"), rep["problems"]))
 
@@ -6264,6 +6264,86 @@ def files_blob_cases():
           and d_stale_1.get("verdict") == "CHANGED" == d_stale_2.get("verdict") == d_goal_stale.get("verdict")
           and rel_stale_1 == D.STALE == rel_stale_2 == rel_goal_stale,
           (blob_files, files_ref, again, d_fresh_1, rel_fresh_1, verified_ok, missing_failed, d_stale_1, rel_stale_1, rel_goal_stale))
+def native_envelope_cases():
+    """A line signed in the form `dsse` is an in-toto attestation already (docs/INTOTO.md, record-v1): `warrant intoto records` writes its
+    envelope with no key and no new signature, and `verify` holds it to the record it carries."""
+    import base64
+    import intoto_vectors as IV
+    from warrant import intoto as I
+    from warrant import jcs as C
+    kept = json.loads(IV.NATIVE.read_text())
+    vtrust = {"warrant": "trust/3", "keys": {a: [kept["actorKey"]] for a in ("codex", "claude")}}
+
+    def held(x):
+        try:
+            return I.verify_record(x["envelope"], [], vtrust)["record"] == x["id"] == R.rid(x["line"]["record"]) and I.native(x["line"]) == x["envelope"]
+        except I.Refused as e:
+            return e.code
+    got = [held(x) for x in kept["lines"]]
+    check("IT28 docs/intoto/vectors/record-v1.json is what tests/intoto_vectors.py builds, and each of its lines is the envelope beside it",
+          IV.NATIVE.read_text() == IV.text(IV.natives) and got == [True] * 9, got)
+    r = Repo()
+    t = r.entity("alice", "pr-head@1", {"state": "head", "commit": "c" * 40, "tree": "d" * 40})
+    old = r.attest("bob", t)
+    rec = R.record("attest", "bob", r.t + 1, {"target": t, "verdict": "accept"}, refs=[t], prev=old)
+    i, line = R.line(rec, KEYS["bob"], "dsse")
+    r.store.add_lines([line])
+    code, out = cli(r.root, "intoto", "records", "--all", "--store", ".warrant")
+    rows = [json.loads(x) for x in out.splitlines() if x.startswith("{")]
+    env = rows[0] if rows else {}
+    stmt = json.loads(base64.b64decode(env.get("payload", "e30=")))
+    check("IT21 records --all writes the envelope of each line signed as DSSE, and no other line's: the record is the predicate, its signature the "
+          "actor's own", code == 0 and len(rows) == 1 and stmt.get("predicate") == rec and stmt["predicateType"] == R.PREDICATE
+          and base64.b64decode(env["signatures"][0]["sig"]).hex() == json.loads(line)["sig"]["dsse"], (code, out[:300]))
+    one, wrote = cli(r.root, "intoto", "records", i, "--store", ".warrant", "--out", "one.jsonl")
+    none = [cli(r.root, "intoto", "records", x, "--store", ".warrant")[0] for x in (old, "f" * 64)]
+    check("IT22 records ID writes that record's envelope to a file; an id signed in the other form alone, or not held, is refused",
+          one == 0 and json.loads((r.root / "one.jsonl").read_text()) == env and none == [2, 2], (one, wrote, none))
+
+    def said(e, signers=(), trust=None):
+        try:
+            return I.verify_record(e, signers, trust)["verdict"]
+        except I.Refused as x:
+            return x.code
+        except Exception as x:                          # noqa: BLE001 - a crash is a verdict of this case, not of the run
+            return repr(x)[:80]
+
+    def carrying(payload, key=KEYS["bob"]):
+        payload = payload if isinstance(payload, bytes) else C.canon(payload)
+        return {"payloadType": I.PAYLOAD_TYPE, "payload": base64.b64encode(payload).decode(),
+                "signatures": [{"keyid": key.id, "sig": base64.b64encode(bytes.fromhex(key.sign(R.pae(I.PAYLOAD_TYPE, payload)))).decode()}]}
+    bob, trust = KEYS["bob"].public, r.trust
+    good = [said(env, [bob]), said(env, [], trust), said(env, [bob], trust), said(carrying(stmt), [bob])]
+    check("IT23 the envelope verifies under the signer's key, under a receiver's trust, and under both", good == ["VERIFIED"] * 4, good)
+    text = base64.b64decode(env["payload"])
+    challenge = R.record("challenge", f"key:{KEYS['eve'].public}", 5, {"target": t, "statement": "s"}, refs=[t])
+    bad = {"another signer": said(env, [KEYS["eve"].public]), "signed by another": said(carrying(stmt, KEYS["eve"]), [], trust),
+           "a signer the receiver does not bind": said(env, [KEYS["eve"].public], trust), "no key": said(env), "no trust": said(env, [], {"keys": 7}),
+           "a space more": said(carrying(text + b" "), [bob]), "another subject": said(carrying(dict(stmt, subject=stmt["subject"][:1] * 2)), [bob]),
+           "another type": said(carrying(dict(stmt, predicateType="x")), [bob]), "no record": said(carrying(dict(stmt, predicate=dict(rec, warrant="4"))), [bob]),
+           "a record of no shape": said(carrying(dict(stmt, predicate=7)), [bob]), "no predicate": said(carrying({"predicateType": R.PREDICATE}), [bob]),
+           "a list": said(carrying([]), [bob]), "not JSON": said(carrying(b"{"), [bob]), "no signature": said(dict(env, signatures=[]), [bob])}
+    want = {"another signer": "SIGNATURE", "signed by another": "SIGNATURE", "a signer the receiver does not bind": "UNBOUND", "no key": "SIGNATURE", "no trust": "RECEIVER",
+            "a space more": "STATEMENT", "another subject": "STATEMENT", "another type": "STATEMENT", "no record": "RECORD", "a record of no shape": "RECORD",
+            "no predicate": "STATEMENT", "a list": "STATEMENT", "not JSON": "STATEMENT", "no signature": "ENVELOPE"}
+    check("IT24 an envelope that is not the one its record makes, or not signed by a key asked for, is refused by its reason", bad == want,
+          {k: v for k, v in bad.items() if want[k] != v})
+    named = I.native(json.loads(R.line(challenge, KEYS["eve"], "dsse")[1]))
+    check("IT25 a challenge under key:<hex> is held to the key it names, with no entry in the receiver's trust",
+          said(named, [], trust) == "VERIFIED" and said(carrying(json.loads(base64.b64decode(named["payload"]))), [], trust) == "SIGNATURE")
+    (r.root / "two.jsonl").write_text(json.dumps(env) + "\n" + json.dumps(carrying(text + b" ")) + "\n")
+    ok, bad = (cli(r.root, "intoto", "verify", n, "--receiver", ".warrant/v3.json") for n in ("one.jsonl", "two.jsonl"))
+    check("IT26 `warrant intoto verify` reads such an envelope by its predicate's type, and one bad among several is a refusal",
+          ok[0] == 0 and "VERIFIED" in ok[1] and bad[0] != 0, (ok, bad))
+    rep = r.report()
+    left = cli(r.root, "intoto", "export", i, "--key", str(r.seed("bob")), "--store", ".warrant")[0]
+    code, out = cli(r.root, "intoto", "export", "--all", "--key", str(r.seed("bob")), "--store", ".warrant")
+    wrote = [json.loads(base64.b64decode(json.loads(x)["payload"]))["predicate"]["acceptance"] for x in out.splitlines() if x.startswith("{")]
+    check("IT27 the store counts that acceptance as any other; acceptance-v1, which names the other form alone, is not written for it, and "
+          "export --all still writes the others", rep["basis"].get("SIGNED", 0) > 0 and not rep["rejected"] and left == 2 and (code, wrote) == (0, [old]),
+          (left, rep["rejected"], code, wrote, old))
+
+
 def intoto_cases():
     """Acceptances as in-toto attestations (warrant/intoto.py, docs/INTOTO.md): the conformance vectors are the
     build's, every refusal they list is refused with its code, and a store's acceptance goes out through `warrant
@@ -6673,6 +6753,6 @@ if __name__ == "__main__":
         subscription_cases,
         files_blob_cases,
         envelope_cases,
-        intoto_cases,
+        intoto_cases, native_envelope_cases,
         rebuild_cases,
     ]))

@@ -377,8 +377,7 @@ def _witness_lines(doc):
     out = {}
     for ln in doc["lines"]:
         sig = ln.get("sig") if isinstance(ln, dict) else None
-        if not (isinstance(ln, dict) and set(ln) == {"record", "sig"} and isinstance(sig, dict) and set(sig) == {"key", "ed25519"}
-                and S.hex64(sig["key"]) and S.hex128(sig["ed25519"])):
+        if not (isinstance(ln, dict) and set(ln) == {"record", "sig"} and R.signature_shape(sig)):
             raise ValueError("a line is {record, sig}, signed")
         R.check(ln["record"])
         out[R.rid(ln["record"])] = ln
@@ -399,7 +398,7 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
         return dict(out, why="the snapshot it uses is not among its lines")
     r = use["record"]
     actor, b = r["actor"], r["body"]
-    signed = lambda ln: bool(ln["sig"]) and any(R.verifies(R.rid(ln["record"]), ln["sig"], k)
+    signed = lambda ln: bool(ln["sig"]) and any(R.verifies(ln["record"], R.rid(ln["record"]), ln["sig"], k)
                                                 for k in trust.get("keys", {}).get(ln["record"]["actor"], []))
     if not (r["kind"] == "entity" and r["schema"] == SNAPSHOT and signed(use)):
         return dict(out, why=f"{doc['use'][:12]} is no snapshot@1 signed with a key this receiver binds to {actor!r}")

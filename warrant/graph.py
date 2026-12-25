@@ -522,21 +522,21 @@ def identity(rep, snap):
     return {"identity": root, "by": RULES}
 
 
-def _self_signed(i, env, verifies=None):
-    """Whether envelope `env` of record `i` is signed by a key the record's own body binds to its actor (a rules body's
-    trust.keys)."""
+def _self_signed(i, env, verifies=None, body=None):
+    """Whether envelope `env` of record `i` is signed by a key that `body`, the record's own unless given, binds to its actor
+    (a rules body's trust.keys). The signature is of the record as it is, whoever's body names the key."""
     rec, sig = env.get("record") or {}, env.get("sig")
-    trust = (rec.get("body") or {}).get("trust")
+    trust = ((rec.get("body") if body is None else body) or {}).get("trust")
     keys = trust.get("keys") if isinstance(trust, dict) else None
     keys = keys.get(rec.get("actor")) if isinstance(keys, dict) else None
     if not isinstance(sig, dict) or not isinstance(keys, list):
         return False
-    return any(isinstance(k, str) and _verifies(i, sig, k, verifies) for k in keys)
+    return any(isinstance(k, str) and _verifies(rec, i, sig, k, verifies) for k in keys)
 
 
-def _verifies(i, sig, public, verifies):
+def _verifies(r, i, sig, public, verifies):
     try:
-        return (verifies or R.verifies)(i, sig, public)
+        return (verifies or R.verifies)(r, i, sig, public)
     except (ValueError, TypeError, KeyError):
         return False
 
@@ -754,4 +754,4 @@ def _is_rules(r):
 
 def _signed_under(body, i, env):
     """Whether envelope `env` of record `i` is signed by a key that the rules `body` bind to the record's actor."""
-    return _self_signed(i, dict(env, record=dict(env["record"], body=body)))
+    return _self_signed(i, env, body=body)

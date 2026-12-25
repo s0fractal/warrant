@@ -67,7 +67,7 @@ def _authentic(snap, trust, as_of, only=None):
             continue
         sigs = [e["sig"] for e in envs if e["sig"] is not None]
         keys = trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
-        if any(snap.reading.verifies(i, s, k) for s in sigs for k in keys):
+        if any(snap.reading.verifies(r, i, s, k) for s in sigs for k in keys):
             recs[i], basis[i] = r, "SIGNED"
         elif any(e["sig"] is None for e in envs):          # a bad signature beside it never revokes the unsigned line's basis
             recs[i], basis[i] = r, "UNSIGNED"

@@ -36,11 +36,11 @@ DIGESTS = {
     "warrant/merkle.py": "c8ebbcb9cacacf4a4b7d712e17daaacac469d8fe161db76ad158c5d4415e8130",
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
-    "warrant/records.py": "c54ba7a6710c949b3765e74b4aac900e2e51483a851383b621178370dc90ac6d",
-    "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
-    "warrant/store.py": "e2770e03f92685ada3ed190042d714c8affc16c21996af536c98fda94939c738",
-    "warrant/engine.py": "c3b390e25ad6bfd9490f822b997aa10167c38bf0964add8f6db8dfa20edfb268",
-    "warrant/verify.py": "543a5443ca502b25233914a7ce8a334a10adc82db93df1c713f456ed78d8b926",
+    "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
+    "warrant/graph.py": "5f4904b4e7c44baf1fad8fa3f9a2e95c85bd308097926c48e6d5ed68c94815bc",
+    "warrant/store.py": "a8f445352ead26f4245de8e51f013fe8fe59ce8889d9b5c5ef4f3929134eaecf",
+    "warrant/engine.py": "6b5035f0f0ca00d2f2b1e0b9bdf8601a09970eb8b78f52dc331f55224b52d753",
+    "warrant/verify.py": "aa764cd689d9bbf749132e1644cc30b9b11320eb55ad0c5059b223a2d65e8f85",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -1115,6 +1115,10 @@ KINDS = ("schema", "entity", "attest", "challenge")
 MEMBERS = ("warrant", "kind", "actor", "at", "prev", "schema", "lineage", "refs", "guard", "body")
 GUARD = ("quorum", "roles", "match", "requires")
 SIG_DOMAIN = b"warrant-sig-v3:"
+SIG_FORMS = ("ed25519", "dsse")  # what a line's signature may be over (§2): the record's id, or the record as an in-toto statement
+STATEMENT = "https://in-toto.io/Statement/v1"
+PREDICATE = "https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md#record-v1"
+PAYLOAD_TYPE = "application/vnd.in-toto+json"
 BODY_MAX = 16384
 LINE_MAX = 65536
 TYPES = ("str", "int", "bool", "strs", "ref", "refs", "obj")
@@ -1200,15 +1204,44 @@ def rid(r):
     return C.doc_id(r)
 
 
-def line(r, key=None):
-    """The stored line of `r`, signed by `key` (None: a migrated record, sig null)."""
+def pae(payload_type, payload):
+    """DSSE's pre-authentication encoding: what a DSSE signature signs."""
+    t = payload_type.encode("utf-8")
+    return b"DSSEv1 %d %s %d %s" % (len(t), t, len(payload), payload)
+
+
+def statement(r, i):
+    """The bytes of the in-toto statement that record `r`, whose id is `i`, is (docs/INTOTO.md, `record-v1`): its predicate the
+    record's canonical bytes as they stand, its subject what the record speaks of. Members in canonical order, so for any
+    record not nested to the limit these are the statement's own canonical bytes."""
+    of = r["body"]["target"] if r["kind"] in ("attest", "challenge") else i
+    subject = [{"name": "warrant:" + of, "digest": {"sha256": of}}]
+    commit, tree = r["body"].get("commit"), r["body"].get("tree")
+    if r["kind"] == "entity" and S.hex_of(commit, 40):
+        subject.insert(0, {"name": "git:" + commit, "digest": dict({"gitCommit": commit}, **({"gitTree": tree} if S.hex_of(tree, 40) else {}))})
+    return b'{"_type":%s,"predicate":%s,"predicateType":%s,"subject":%s}' % tuple(map(C.canon, (STATEMENT, r, PREDICATE, subject)))
+
+
+def signature_shape(sig):
+    """Whether `sig` is one a line may hold: {key, ed25519} or {key, dsse}, never both and nothing beside them."""
+    return isinstance(sig, dict) and any(set(sig) == {"key", f} and S.hex128(sig[f]) for f in SIG_FORMS) and S.hex64(sig["key"])
+
+
+def _signed_bytes(r, i, form):
+    return pae(PAYLOAD_TYPE, statement(r, i)) if form == "dsse" else SIG_DOMAIN + bytes.fromhex(i)
+
+
+def line(r, key=None, form="ed25519"):
+    """The stored line of `r`, signed by `key` (None: a migrated record, sig null) in one of SIG_FORMS."""
     i = rid(r)
-    sig = None if key is None else {"key": key.id, "ed25519": key.sign(SIG_DOMAIN + bytes.fromhex(i))}
+    sig = None if key is None else {"key": key.id, form: key.sign(_signed_bytes(r, i, form))}
     return i, C.canon({"record": r, "sig": sig}) + b"\n"
 
 
-def verifies(r_id, sig, public):
-    return K.verify(public, sig["ed25519"], SIG_DOMAIN + bytes.fromhex(r_id)) and sig["key"] == K.key_id(public)
+def verifies(r, i, sig, public):
+    """Whether `sig` is `public`'s signature of record `r`, whose id is `i`."""
+    form = "dsse" if "dsse" in sig else "ed25519"
+    return K.verify(public, sig[form], _signed_bytes(r, i, form)) and sig["key"] == K.key_id(public)
 
 
 def type_ok(t, v):
@@ -1758,21 +1791,21 @@ def identity(rep, snap):
     return {"identity": root, "by": RULES}
 
 
-def _self_signed(i, env, verifies=None):
-    """Whether envelope `env` of record `i` is signed by a key the record's own body binds to its actor (a rules body's
-    trust.keys)."""
+def _self_signed(i, env, verifies=None, body=None):
+    """Whether envelope `env` of record `i` is signed by a key that `body`, the record's own unless given, binds to its actor
+    (a rules body's trust.keys). The signature is of the record as it is, whoever's body names the key."""
     rec, sig = env.get("record") or {}, env.get("sig")
-    trust = (rec.get("body") or {}).get("trust")
+    trust = ((rec.get("body") if body is None else body) or {}).get("trust")
     keys = trust.get("keys") if isinstance(trust, dict) else None
     keys = keys.get(rec.get("actor")) if isinstance(keys, dict) else None
     if not isinstance(sig, dict) or not isinstance(keys, list):
         return False
-    return any(isinstance(k, str) and _verifies(i, sig, k, verifies) for k in keys)
+    return any(isinstance(k, str) and _verifies(rec, i, sig, k, verifies) for k in keys)
 
 
-def _verifies(i, sig, public, verifies):
+def _verifies(r, i, sig, public, verifies):
     try:
-        return (verifies or R.verifies)(i, sig, public)
+        return (verifies or R.verifies)(r, i, sig, public)
     except (ValueError, TypeError, KeyError):
         return False
 
@@ -1990,7 +2023,7 @@ def _is_rules(r):
 
 def _signed_under(body, i, env):
     """Whether envelope `env` of record `i` is signed by a key that the rules `body` bind to the record's actor."""
-    return _self_signed(i, dict(env, record=dict(env["record"], body=body)))
+    return _self_signed(i, env, body=body)
 '''
 
 SOURCES["store"] = r'''"""The store (docs/V3.md §8): `records.jsonl`, one canonical line per record, and `blobs/<sha256>`.
@@ -2092,11 +2125,11 @@ class Reading:
     def key(self, raw):
         return self.line(raw)[1]
 
-    def verifies(self, i, sig, public):
-        asked = (i, sig["key"], sig["ed25519"], public)
+    def verifies(self, r, i, sig, public):
+        asked = (i, *sorted(sig.items()), public)       # the member's name too: the same digits in another form are another signature
         if asked not in self.signatures:
             # a line labelled with another key fails by its label, before the signature is computed a second time
-            self.signatures[asked] = S.hex64(public) and sig["key"] == K.key_id(public) and R.verifies(i, sig, public)
+            self.signatures[asked] = S.hex64(public) and sig["key"] == K.key_id(public) and R.verifies(r, i, sig, public)
         return self.signatures[asked]
 
     def view(self, snap, trust, profile):
@@ -2126,8 +2159,7 @@ def _parse(raw):
             R.need(isinstance(env, dict) and set(env) == {"record", "sig"}, "a line is {record, sig}")
             R.check(env["record"])
             sig = env["sig"]
-            R.need(sig is None or (isinstance(sig, dict) and set(sig) == {"key", "ed25519"} and S.hex64(sig["key"])
-                                   and S.hex128(sig["ed25519"])), "sig is null or {key, ed25519}")
+            R.need(sig is None or R.signature_shape(sig), "sig is null, {key, ed25519} or {key, dsse}")
             return env, (R.rid(env["record"]), raw), None, env["record"]["actor"]
         except UNREADABLE as e:
             why = e
@@ -2398,7 +2430,7 @@ def _authentic(snap, trust, as_of, only=None):
             continue
         sigs = [e["sig"] for e in envs if e["sig"] is not None]
         keys = trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
-        if any(snap.reading.verifies(i, s, k) for s in sigs for k in keys):
+        if any(snap.reading.verifies(r, i, s, k) for s in sigs for k in keys):
             recs[i], basis[i] = r, "SIGNED"
         elif any(e["sig"] is None for e in envs):          # a bad signature beside it never revokes the unsigned line's basis
             recs[i], basis[i] = r, "UNSIGNED"
@@ -3304,8 +3336,7 @@ def _witness_lines(doc):
     out = {}
     for ln in doc["lines"]:
         sig = ln.get("sig") if isinstance(ln, dict) else None
-        if not (isinstance(ln, dict) and set(ln) == {"record", "sig"} and isinstance(sig, dict) and set(sig) == {"key", "ed25519"}
-                and S.hex64(sig["key"]) and S.hex128(sig["ed25519"])):
+        if not (isinstance(ln, dict) and set(ln) == {"record", "sig"} and R.signature_shape(sig)):
             raise ValueError("a line is {record, sig}, signed")
         R.check(ln["record"])
         out[R.rid(ln["record"])] = ln
@@ -3326,7 +3357,7 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
         return dict(out, why="the snapshot it uses is not among its lines")
     r = use["record"]
     actor, b = r["actor"], r["body"]
-    signed = lambda ln: bool(ln["sig"]) and any(R.verifies(R.rid(ln["record"]), ln["sig"], k)
+    signed = lambda ln: bool(ln["sig"]) and any(R.verifies(ln["record"], R.rid(ln["record"]), ln["sig"], k)
                                                 for k in trust.get("keys", {}).get(ln["record"]["actor"], []))
     if not (r["kind"] == "entity" and r["schema"] == SNAPSHOT and signed(use)):
         return dict(out, why=f"{doc['use'][:12]} is no snapshot@1 signed with a key this receiver binds to {actor!r}")
