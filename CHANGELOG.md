@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **[protocol] At most 256 arrays and objects inside one another, an empty innermost one counted.** `jcs.canon` (and the
+  JavaScript port) refused a value 257 levels down but let an empty array or object stand there, so a record of 257 containers had
+  canonical bytes and an id. The domain now ends at 256 containers, the outermost counted, as acceptance-v1 section 1 states it; a
+  string, a number, `true`, `false` or `null` may still stand 256 levels down. No record of this repository's store is affected (0
+  lines rejected under the new rule). Found by antigravity on #862 (finding fd97d83f).
 - **`acceptance-v1` has a specification of its own**, `docs/intoto/acceptance-v1.md`: every field, every check of a verifier and their order, with
   149 refused and 26 verified vectors beside the two envelopes. `warrant intoto verify` now refuses with a code what it raised on (a value with no canonical
   bytes in a record stopped a whole file of envelopes) and what it took and no strict JSON reader does (UTF-16, a byte order mark, `NaN`).

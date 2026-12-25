@@ -106,7 +106,7 @@ def well_formed():
         ("an actor with a space inside", b(actor="a b")),
         ("a body of 16384 bytes", b(body={"x": "a" * fits})),
         ("a number 256 levels below the record", b(body={"x": nest(254)})),
-        ("an empty array 256 levels below the record", b(body={"x": nest(254, [])})),
+        ("an empty array 255 levels below the record: the 256th array or object", b(body={"x": nest(253, [])})),
         ("a schema of 100 code points", b(schema="é" * 100)),
         ("a guard that asks nothing", b(guard={"quorum": 0, "roles": [], "match": {}, "requires": []})),
         ("a guard of two roles and two records, two refs", b(guard=g, refs=[H1, H2], prev=H1)),
@@ -241,8 +241,8 @@ def build():
     tid, by = R.rid(target), [EXPORTER.public]
     good, bad = well_formed()
     verified += [("no signer given: every key of the trust is one", env)]
-    verified += [(f"an acceptance with {what} 256 levels below it", resigned(whole(target, acceptance(target, body={"target": tid, "verdict": "accept", "x": nest(254, x)}))))
-                 for what, x in (("a number", 1), ("an empty array", []))]
+    verified += [(f"an acceptance with {what} below it", resigned(whole(target, acceptance(target, body={"target": tid, "verdict": "accept", "x": nest(n, x)}))))
+                 for what, n, x in (("a number 256 levels", 254, 1), ("an empty array 255 levels, the 256th array or object,", 253, []))]
     verified += [("a target at the edge of section 4: " + why, resigned(whole(t))) for why, t in good]
     refused += [("a target that is not well formed: " + why, resigned(whole(t)), by, None, "TARGET") for why, t in bad]
     refused += [("an acceptance that is not well formed: " + why, resigned(whole(target, acceptance(target, **kw))), by, None, "RECORD") for why, kw in [
@@ -258,8 +258,8 @@ def build():
     typed_env = {"payloadType": other_type, "payload": env["payload"],
                  "signatures": [{"keyid": EXPORTER.id, "sig": b64(bytes.fromhex(EXPORTER.sign(I.pae(other_type, base64.b64decode(env["payload"])))))}]}
 
-    def deep(x):                           # a target one level past what has canonical bytes; every id is the one its RFC 8785 text would have
-        t = C.canon(dict(target, body={"x": "@"})).replace(b'"@"', b"[" * 255 + x + b"]" * 255)
+    def deep(x, n=255):                    # a target one level past what has canonical bytes; every id is the one its RFC 8785 text would have
+        t = C.canon(dict(target, body={"x": "@"})).replace(b'"@"', b"[" * n + x + b"]" * n)
         i = C.digest(t)
         fit = dict(target, body={"x": "@"})
         st = whole(fit, acceptance(fit, body={"target": i, "verdict": "accept"}, refs=[i]))
@@ -288,6 +288,7 @@ def build():
         ("a member no reader needs, 513 deep", raw(b'{"x":' + b"[" * 512 + b"]" * 512 + b"," + canon[1:]), by, None, "STATEMENT"),
         ("a member no reader needs, 20001 deep", raw(b'{"x":' + b"[" * 20000 + b"]" * 20000 + b"," + canon[1:]), by, None, "STATEMENT"),
 *[(f"a body whose {what} stands 257 levels below the record", deep(x), by, None, "TARGET") for what, x in (("number", b"1"), ("empty array", b"[]"))],
+        ("a body whose empty array stands 256 levels below the record: the 257th array or object", deep(b"[]", 254), by, None, "TARGET"),
         ("a payload that is no JSON", raw(b"x"), by, None, "STATEMENT"),
         ("another statement type", resigned(dict(stmt, _type="https://in-toto.io/Statement/v0.1")), by, None, "STATEMENT"),
         ("a member named twice deep in a record", spelled(b'"verdict":"accept"},"guard":null', b'"verdict":"decline","verdict":"accept"},"guard":null'), by, None, "STATEMENT"),

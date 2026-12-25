@@ -13,7 +13,7 @@ MUST, MUST NOT and MAY are RFC 2119's.
 
 - **hexN**: a string of exactly N characters, each `0`-`9` or `a`-`f` (lower case; a trailing newline makes it another string).
 - **canon(v)**: the RFC 8785 (JCS) bytes of a JSON value. It exists only for values made of objects, arrays, strings, `true`, `false`,
-  `null` and **integers** from -(2^53-1) to 2^53-1, no value more than 256 levels below the outermost (a member's value or an array's item is one level below what holds it, so an empty array may stand at level 256 and nothing inside it), with no lone surrogate in a string or a member name. Members are ordered by the UTF-16 code units of their names, and a
+  `null` and **integers** from -(2^53-1) to 2^53-1, with at most 256 arrays and objects inside one another (the value itself is the first), with no lone surrogate in a string or a member name. Members are ordered by the UTF-16 code units of their names, and a
   character outside ASCII is written as itself, in UTF-8, not as a `\u` escape. A number
   written with a fraction or an exponent (`1.0`, `1e3`) is no integer here. A value outside this domain **has no canonical bytes**.
 - **Same**: two values are the same when both have canonical bytes and these are equal. `1` and `true` are not the same.

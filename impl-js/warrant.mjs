@@ -366,9 +366,9 @@ export function canonStr(value) {
   while (stack.length) {
     const [tag, v, depth] = stack.pop();
     if (tag === "s") { out.push(v); continue; }
-    if (depth > MAX_DEPTH) throw new NotCanonical("nested too deep");
     const t = scalar(v);
     if (t !== undefined) { out.push(t); continue; }
+    if ((Array.isArray(v) || isObj(v)) && depth >= MAX_DEPTH) throw new NotCanonical("nested too deep");   // the 257th, though empty
     if (Array.isArray(v)) {
       stack.push(["s", "]", 0]);
       for (let i = v.length - 1; i >= 0; i--) { stack.push(["v", v[i], depth + 1]); if (i) stack.push(["s", ",", 0]); }
