@@ -4,6 +4,7 @@ replay checker (warrant/review.py), the roadmap (warrant/roadmap.py) and what a 
 
     python3 tests/tools_test.py
 """
+import argparse
 import contextlib
 import hashlib
 import io
@@ -38,7 +39,7 @@ from warrant import records as R
 from warrant import repo as RP
 from warrant import review as RV
 from warrant import roadmap as RM
-from warrant.store import Snapshot, Store
+from warrant.store import Args, Snapshot, Store
 
 SPEC = "## 3. Lineage\n\nA record whose `lineage` is L **succeeds** L.\n\nFORK is a core verdict.\n"
 TEST = '''def check(name, ok):
@@ -6503,11 +6504,14 @@ def intoto_cases():
                 return I.main(list(argv))
             except SystemExit as e:
                 return e.code
-    bare = [direct(*x) for x in (
+    unset = (
         ("verify", "env.jsonl", "--signer", KEYS["bob"].public, "--receiver", ""), ("export", "--all", "--key", str(seed), "--store", ""),
-        ("export", "--all", "--key", str(seed), "--store", ".warrant", "--out", ""), ("blob", t, "--store", ""))]
+        ("export", "--all", "--key", str(seed), "--store", ".warrant", "--out", ""), ("blob", t, "--store", ""))
+    bare = [direct(*x) for x in unset]
+    with mock.patch.object(Args, "_get_value", argparse.ArgumentParser._get_value):       # and the code behind the parser takes none either
+        behind = [direct(*x) for x in unset]
     check("IT13 an option given as an empty string (an unset variable of a shell) is refused, never taken for one left out: with no "
-          "receiver the actor's key would go unbound", fallback == 0 and bare == [2, 2, 2, 2], (fallback, bare))
+          "receiver the actor's key would go unbound", fallback == 0 and bare == behind == [2, 2, 2, 2], (fallback, bare, behind))
     # the third round (308e41ed, dacd1d7f, fd97d83f, 57eaba26). No vector holds a lone surrogate in a trust: some languages could not read the file
     odd = {"warrant": "trust/3", "keys": {"\ud800": [], "bob": [KEYS["bob"].public]}}
     text = json.dumps({"trust": r.trust, "x": "\u2241"}, ensure_ascii=False)
