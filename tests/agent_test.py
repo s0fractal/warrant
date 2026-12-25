@@ -492,7 +492,8 @@ def admission_cases():
     lines = repo.store.snapshot().lines
     check("A24 commit admits a record on the store as it is under the writers' lock: another actor's append between "
           "prepare and commit cannot leave the store refused (Codex 01cb8aa7c0de on 94021033: both filed, every later "
-          "operation RESOURCE_LIMIT)", "ok" in after and not thread.is_alive() and not (R.rid(a) in lines and R.rid(b) in lines),
+          "operation RESOURCE_LIMIT); the admission says so, before the writer's own look", sorted(err(x) or "ok" for x in results.values()) == ["INVALID_RECORD", "ok"]
+          and "ok" in after and not thread.is_alive() and not (R.rid(a) in lines and R.rid(b) in lines),
           {"alice": err(results.get("alice", {})) or "ok", "bob": err(results.get("bob", {})) or "ok", "workspace": err(after) or "ok"})
 
     def exercise(rejected):

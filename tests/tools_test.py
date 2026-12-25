@@ -5298,6 +5298,13 @@ def writer_reads_back_cases():
         beside = tried(r, lambda: goal(r, "as deep as the deepest", links[-2]))
         check("WB1 a chain of requires past its limit is refused where it is written, at its top or beneath it, and one at the limit is filed",
               no in top and "5 deep" in top and no in under and "5 deep" in under and beside == "filed" and r.report()["canonical"], (top, under, beside))
+        r = Repo()                           # a record may be required before it is filed: its id is known before
+        awaited = R.record("entity", "bob", r.t + 9, {"state": "open", "key": "G1", "text": "awaited"}, "goal@1")
+        links = [R.rid(awaited)]
+        for n in range(4):
+            links.append(goal(r, n, links[-1]))
+        late = tried(r, lambda: r.store.append(awaited, KEYS["bob"], r.trust))
+        check("WB6 so is the record a chain at its limit already waits for, which requires nothing itself", no in late and "5 deep" in late, late)
         r, cur = Repo(), None
         for n in range(5):
             cur = goal(r, n, of=cur)

@@ -1080,6 +1080,7 @@ MUTANTS = [
     ("WB4M", "warrant/engine.py", 'if rec(i) is not None and climb(i)[1] > LIMITS["depth"]:', "if False:", TOOLS, ["WB2"]),
     ("WB5M", "warrant/store.py", "[*snap.raw, *(beside.raw if beside else ()), *data]", "data", TOOLS, ["WB1"]),
     ("WB7M", "warrant/store.py", "            if refused:\n                raise Refused(f\"no reader would read the record", "            if False:\n                raise Refused(f\"no reader would read the record", TOOLS, ["WB5"]),
+    ("WB8M", "warrant/engine.py", "            x in new for envs in", "            False for envs in", TOOLS, ["WB6"]),
     ("FG76", 'warrant/jcs.py', '            elif b == 0x5C:\n                esc = True\n',
      '', 'tests/core_test.py', ['K44']),
     ("FG77", 'warrant/jcs.py', '        elif b in (0x5D, 0x7D):\n            depth -= 1\n',

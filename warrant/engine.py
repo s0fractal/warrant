@@ -129,7 +129,8 @@ def _within(snap, trust, new):
     for i in new:
         if rec(i) is not None and climb(i)[1] > LIMITS["depth"]:
             raise R.Invalid(f"store beyond limits: a lineage {climb(i)[1]} links deep, more than {LIMITS['depth']}")
-    if any((snap.lines[i][0]["record"]["guard"] or {}).get("requires") for i in new):
+    if any((snap.lines[i][0]["record"]["guard"] or {}).get("requires") for i in new) or any(
+            x in new for envs in snap.lines.values() for x in (envs[0]["record"]["guard"] or {}).get("requires", ())):
         deps = {}
         for i, envs in snap.lines.items():
             asks = (envs[0]["record"]["guard"] or {}).get("requires")

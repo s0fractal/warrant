@@ -39,7 +39,7 @@ DIGESTS = {
     "warrant/records.py": "c54ba7a6710c949b3765e74b4aac900e2e51483a851383b621178370dc90ac6d",
     "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
     "warrant/store.py": "718d6cb5331312e9159203039ef5e7bf1e2413837629f304d8b0e5e6aec7299c",
-    "warrant/engine.py": "46fad076bc28f4ab2223975b2eaec4de1c935d927b6b9ffd8a39b92b7e39ed47",
+    "warrant/engine.py": "0b865131cd7ff1813ed449ee32b14cee16778faf88e39e203e09e02b3b4c36c1",
     "warrant/verify.py": "f370907d01589a17b7e297fc732c674d7dde8478fc58fa609006329213a774c8",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
@@ -2442,7 +2442,8 @@ def _within(snap, trust, new):
     for i in new:
         if rec(i) is not None and climb(i)[1] > LIMITS["depth"]:
             raise R.Invalid(f"store beyond limits: a lineage {climb(i)[1]} links deep, more than {LIMITS['depth']}")
-    if any((snap.lines[i][0]["record"]["guard"] or {}).get("requires") for i in new):
+    if any((snap.lines[i][0]["record"]["guard"] or {}).get("requires") for i in new) or any(
+            x in new for envs in snap.lines.values() for x in (envs[0]["record"]["guard"] or {}).get("requires", ())):
         deps = {}
         for i, envs in snap.lines.items():
             asks = (envs[0]["record"]["guard"] or {}).get("requires")
