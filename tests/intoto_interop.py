@@ -7,7 +7,7 @@ checks is what a stranger's tools see. Run it with an interpreter that has `secu
 and `crane` (its registry runs on this machine alone, in memory, for the length of the case); `go` (tests/interop_go: in-toto-golang and
 go-witness, versions and digests in its go.mod and go.sum; the first run downloads them); `witness`:
 
-    python3 tests/intoto_interop.py docs/intoto/vectors/acceptance-v1.json
+    python3 tests/intoto_interop.py docs/intoto/vectors/acceptance-v1.json      # or record-v1.json: a stored line as it stands
 
 Each case prints `ok`, `FAIL` or `skip`; exit 1 on any FAIL. Nothing is sent to a log or a registry of anybody else's."""
 import base64
@@ -95,11 +95,11 @@ def intoto_case(v):
     try:
         env = ITEnvelope.from_dict(v["envelope"])
         stmt = json.loads(env.payload)
-        check("IO4 in-toto's Envelope reads it as an in-toto Statement v1 of the acceptance-v1 predicate",
+        check("IO4 in-toto's Envelope reads it as an in-toto Statement v1 of its predicate type",
               stmt["_type"] == "https://in-toto.io/Statement/v1" and stmt["predicateType"] == PREDICATE
               and {"sha256": v["target_id"]} in [x["digest"] for x in stmt["subject"]], stmt.get("predicateType"))
     except Exception as e:  # noqa: BLE001
-        check("IO4 in-toto's Envelope reads it as an in-toto Statement v1 of the acceptance-v1 predicate", False, repr(e))
+        check("IO4 in-toto's Envelope reads it as an in-toto Statement v1 of its predicate type", False, repr(e))
 
 
 def attestation_case(v):
@@ -287,7 +287,9 @@ def versions():
 
 
 def main(argv):
+    global PREDICATE
     v = json.loads(Path(argv[0] if argv else "docs/intoto/vectors/acceptance-v1.json").read_text())["interop"]
+    PREDICATE = v.get("predicate_type", PREDICATE)
     versions()
     for case in (sslib_case, keyid_case, intoto_case, attestation_case, cosign_case, cosign_registry_case, go_case, witness_case):
         case(copy.deepcopy(v))            # securesystemslib's from_dict takes members out of the dict it reads

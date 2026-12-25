@@ -81,11 +81,11 @@ class Reading:
     def key(self, raw):
         return self.line(raw)[1]
 
-    def verifies(self, i, sig, public):
-        asked = (i, sig["key"], sig["ed25519"], public)
+    def verifies(self, r, i, sig, public):
+        asked = (i, *sorted(sig.items()), public)       # the member's name too: the same digits in another form are another signature
         if asked not in self.signatures:
             # a line labelled with another key fails by its label, before the signature is computed a second time
-            self.signatures[asked] = S.hex64(public) and sig["key"] == K.key_id(public) and R.verifies(i, sig, public)
+            self.signatures[asked] = S.hex64(public) and sig["key"] == K.key_id(public) and R.verifies(r, i, sig, public)
         return self.signatures[asked]
 
     def view(self, snap, trust, profile):
@@ -115,8 +115,7 @@ def _parse(raw):
             R.need(isinstance(env, dict) and set(env) == {"record", "sig"}, "a line is {record, sig}")
             R.check(env["record"])
             sig = env["sig"]
-            R.need(sig is None or (isinstance(sig, dict) and set(sig) == {"key", "ed25519"} and S.hex64(sig["key"])
-                                   and S.hex128(sig["ed25519"])), "sig is null or {key, ed25519}")
+            R.need(sig is None or R.signature_shape(sig), "sig is null, {key, ed25519} or {key, dsse}")
             return env, (R.rid(env["record"]), raw), None, env["record"]["actor"]
         except UNREADABLE as e:
             why = e

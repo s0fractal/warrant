@@ -9,6 +9,10 @@ KINDS = ("schema", "entity", "attest", "challenge")
 MEMBERS = ("warrant", "kind", "actor", "at", "prev", "schema", "lineage", "refs", "guard", "body")
 GUARD = ("quorum", "roles", "match", "requires")
 SIG_DOMAIN = b"warrant-sig-v3:"
+SIG_FORMS = ("ed25519", "dsse")  # what a line's signature may be over (§2): the record's id, or the record as an in-toto statement
+STATEMENT = "https://in-toto.io/Statement/v1"
+PREDICATE = "https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md#record-v1"
+PAYLOAD_TYPE = "application/vnd.in-toto+json"
 BODY_MAX = 16384
 LINE_MAX = 65536
 TYPES = ("str", "int", "bool", "strs", "ref", "refs", "obj")
@@ -94,15 +98,44 @@ def rid(r):
     return C.doc_id(r)
 
 
-def line(r, key=None):
-    """The stored line of `r`, signed by `key` (None: a migrated record, sig null)."""
+def pae(payload_type, payload):
+    """DSSE's pre-authentication encoding: what a DSSE signature signs."""
+    t = payload_type.encode("utf-8")
+    return b"DSSEv1 %d %s %d %s" % (len(t), t, len(payload), payload)
+
+
+def statement(r, i):
+    """The bytes of the in-toto statement that record `r`, whose id is `i`, is (docs/INTOTO.md, `record-v1`): its predicate the
+    record's canonical bytes as they stand, its subject what the record speaks of. Members in canonical order, so for any
+    record not nested to the limit these are the statement's own canonical bytes."""
+    of = r["body"]["target"] if r["kind"] in ("attest", "challenge") else i
+    subject = [{"name": "warrant:" + of, "digest": {"sha256": of}}]
+    commit, tree = r["body"].get("commit"), r["body"].get("tree")
+    if r["kind"] == "entity" and S.hex_of(commit, 40):
+        subject.insert(0, {"name": "git:" + commit, "digest": dict({"gitCommit": commit}, **({"gitTree": tree} if S.hex_of(tree, 40) else {}))})
+    return b'{"_type":%s,"predicate":%s,"predicateType":%s,"subject":%s}' % tuple(map(C.canon, (STATEMENT, r, PREDICATE, subject)))
+
+
+def signature_shape(sig):
+    """Whether `sig` is one a line may hold: {key, ed25519} or {key, dsse}, never both and nothing beside them."""
+    return isinstance(sig, dict) and any(set(sig) == {"key", f} and S.hex128(sig[f]) for f in SIG_FORMS) and S.hex64(sig["key"])
+
+
+def _signed_bytes(r, i, form):
+    return pae(PAYLOAD_TYPE, statement(r, i)) if form == "dsse" else SIG_DOMAIN + bytes.fromhex(i)
+
+
+def line(r, key=None, form="ed25519"):
+    """The stored line of `r`, signed by `key` (None: a migrated record, sig null) in one of SIG_FORMS."""
     i = rid(r)
-    sig = None if key is None else {"key": key.id, "ed25519": key.sign(SIG_DOMAIN + bytes.fromhex(i))}
+    sig = None if key is None else {"key": key.id, form: key.sign(_signed_bytes(r, i, form))}
     return i, C.canon({"record": r, "sig": sig}) + b"\n"
 
 
-def verifies(r_id, sig, public):
-    return K.verify(public, sig["ed25519"], SIG_DOMAIN + bytes.fromhex(r_id)) and sig["key"] == K.key_id(public)
+def verifies(r, i, sig, public):
+    """Whether `sig` is `public`'s signature of record `r`, whose id is `i`."""
+    form = "dsse" if "dsse" in sig else "ed25519"
+    return K.verify(public, sig[form], _signed_bytes(r, i, form)) and sig["key"] == K.key_id(public)
 
 
 def type_ok(t, v):

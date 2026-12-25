@@ -2627,6 +2627,10 @@ def beside_the_witness_cases():
     got = [ask(dict(w, lines=[*w["lines"], x])) for x in bent]
     check("WT40 a line of a witness/1 is a record and a signature written as such, and nothing more",
           all(x["holds"] is False and str(x["why"]).startswith("WITNESS_SHAPE") for x in got), got)
+    use = next(x for x in w["lines"] if R.rid(x["record"]) == w["use"])
+    again = lambda key: ask(dict(w, lines=[x for x in w["lines"] if x is not use] + [json.loads(R.line(use["record"], key, "dsse")[1])]))  # noqa: E731
+    check("WTD1 a witness's snapshot signed as a DSSE envelope is as good as one signed over its id, and by another's key as bad",
+          again(KEYS["carol"])["holds"] is True and again(eve)["holds"] is False, (again(KEYS["carol"]), again(eve)))
     o = r.entity("alice", "obligation@1", {"state": "open", "statement": "apart", "serves": []})
     later = r.entity("alice", "obligation@1", {"state": "open", "statement": "apart, reworded", "serves": []}, lineage=o)
     apart = ask(w, json.loads(package_of(r, [d], drop={o})))

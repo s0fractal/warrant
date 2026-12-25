@@ -41,8 +41,7 @@ from . import keys as K
 from . import records as R
 from . import shapes as S
 
-STATEMENT = "https://in-toto.io/Statement/v1"
-PAYLOAD_TYPE = "application/vnd.in-toto+json"
+STATEMENT, PAYLOAD_TYPE, pae = R.STATEMENT, R.PAYLOAD_TYPE, R.pae
 PREDICATE = "https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md#acceptance-v1"
 PREDICATE_MEMBERS = ("warrant", "acceptance", "actor", "actorKey", "at", "verdict", "target", "schema", "lineage",
                      "repository", "record", "targetRecord")
@@ -64,12 +63,6 @@ class Refused(ValueError):
 def need(ok, code, why):
     if not ok:
         raise Refused(code, why)
-
-
-def pae(payload_type, payload):
-    """DSSE's pre-authentication encoding: what a DSSE signature signs."""
-    t = payload_type.encode("utf-8")
-    return b"DSSEv1 %d %s %d %s" % (len(t), t, len(payload), payload)
 
 
 def subjects(target_id, target, repository):
@@ -128,7 +121,7 @@ def check_acceptance(stored, actor_public, target):
     need(r["kind"] == "attest" and r["body"].get("verdict") == ACCEPT, "RECORD", "the record is no acceptance (an attest of verdict accept)")
     need(isinstance(sig, dict) and set(sig) == {"key", "ed25519"}, "ACTOR_SIG",
          "the acceptance carries no signature of its actor (a migrated record has none)")
-    need(R.verifies(rid, sig, actor_public), "ACTOR_SIG",          # names actorKey by its id, and verifies under it
+    need(R.verifies(r, rid, sig, actor_public), "ACTOR_SIG",          # names actorKey by its id, and verifies under it
          "the actor's signature does not verify over the record's id under actorKey")
     try:
         R.check(target)
@@ -142,10 +135,10 @@ def _signed(lines, i, trust):
     """(stored line, public key): the first line of record `i` signed by a key `trust` binds to its actor, or None."""
     for stored in lines:
         sig = stored.get("sig")
-        if not isinstance(sig, dict):
+        if not isinstance(sig, dict) or "ed25519" not in sig:       # acceptance-v1 names that form alone; a record signed as DSSE is its own envelope
             continue
         for pub in trust.get("keys", {}).get(stored["record"]["actor"], []):
-            if K.key_id(pub) == sig.get("key") and R.verifies(i, sig, pub):
+            if K.key_id(pub) == sig.get("key") and R.verifies(stored["record"], i, sig, pub):
                 return stored, pub
     return None
 
@@ -166,6 +159,81 @@ def export(snap, ids, key, trust, repository):
         need(chosen, "ACTOR_SIG", f"{i}: no line of it is signed by a key the receiver binds to its actor")
         out.append(envelope(statement(chosen[0], chosen[1], tl[0]["record"], repository), key))
     return out
+
+
+def native(stored):
+    """The DSSE envelope a line signed in the form `dsse` is: its record as an in-toto statement (`record-v1`) and the actor's own
+    signature, which no exporter adds to. Built from the line alone, byte for byte the same whoever builds it."""
+    r, sig = stored["record"], stored["sig"]
+    need(isinstance(sig, dict) and "dsse" in sig, "ACTOR_SIG", "the line is not signed as a DSSE envelope")
+    return {"payloadType": PAYLOAD_TYPE, "payload": base64.b64encode(R.statement(r, R.rid(r))).decode("ascii"),
+            "signatures": [{"keyid": sig["key"], "sig": base64.b64encode(bytes.fromhex(sig["dsse"])).decode("ascii")}]}
+
+
+def natives(snap, ids=None):
+    """(the envelopes of the lines signed in the form `dsse`, in the order of their records; how many of `ids` have none)."""
+    out, other = [], 0
+    for i in sorted(snap.lines) if ids is None else ids:
+        need(S.hex64(i) and i in snap.lines, "RECORD", f"{i}: no such record in the store")
+        found = [native(x) for x in snap.lines[i] if x["sig"] and "dsse" in x["sig"]]
+        out += found
+        other += not found
+    return out, other
+
+
+def verify_record(env, signers=(), trust=None):
+    """Verify one DSSE envelope of a `record-v1` statement: the payload is the one statement its record makes, and the signature
+    is by one of `signers` or, with a receiver's trust, by a key it binds to the record's actor. Returns what was verified."""
+    _receiver_ok(trust)
+    payload = _payload(env)
+    try:
+        stmt = _json(str(payload, "utf-8"))
+        need(isinstance(stmt, dict) and "predicate" in stmt, "STATEMENT", "the payload is no statement with a predicate")
+    except Refused:
+        raise
+    except (ValueError, RecursionError):
+        raise Refused("STATEMENT", "the payload is not JSON in UTF-8") from None
+    r = stmt["predicate"]
+    try:
+        R.check(r)
+        i = R.rid(r)
+        need(R.statement(r, i) == payload, "STATEMENT", "the payload is not the statement its record makes, byte for byte")
+    except (TypeError, R.Invalid, C.NotCanonical) as e:
+        raise Refused("RECORD", f"the predicate is not a record: {e}") from None
+    keys = dict.fromkeys(signers)
+    if trust is not None:
+        bound = trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
+        keys = dict.fromkeys(k for k in bound if not keys or k in keys)
+        need(keys, "UNBOUND", f"the receiver binds no such key to {r['actor']!r}")
+    need(keys, "SIGNATURE", "no key given: --signer, or a receiver's trust")
+    signer = _signer(env["signatures"], keys, pae(PAYLOAD_TYPE, payload))
+    need(signer, "SIGNATURE", "no signature of the envelope verifies under the keys given")
+    return {"verdict": "VERIFIED", "record": i, "kind": r["kind"], "actor": r["actor"], "schema": r["schema"], "signer": K.key_id(signer),
+            "subjects": [x["name"] for x in stmt["subject"]], "actor_key_bound": None if trust is None else True,
+            "not_established": "whether the record counts: a guard, a role, a challenge are the store's (warrant status)"}
+
+
+def _receiver_ok(trust):
+    """Refused RECEIVER unless `trust` is None, no receiver at all, or a well-formed trust."""
+    why = None if trust is None else _trust_problem(trust)
+    need(why is None, "RECEIVER", f"the receiver's {why}")
+
+
+def _payload(env):
+    """The payload's bytes of an envelope whose shape holds, or Refused ENVELOPE."""
+    need(isinstance(env, dict) and env.get("payloadType") == PAYLOAD_TYPE, "ENVELOPE", f"payloadType is not {PAYLOAD_TYPE}")
+    payload = _b64(env.get("payload"), "ENVELOPE", "payload")
+    need(isinstance(env.get("signatures"), list) and env["signatures"], "ENVELOPE", "the envelope has no signatures")
+    return payload
+
+
+def is_record(env):
+    """Whether an envelope says it is of a `record-v1` statement: which of the two verifiers it is for, nothing more."""
+    try:
+        stmt = _json(str(_payload(env), "utf-8"))
+        return isinstance(stmt, dict) and stmt.get("predicateType") == R.PREDICATE
+    except (ValueError, RecursionError):
+        return False
 
 
 def acceptances(snap, trust):
@@ -236,12 +304,8 @@ def verify(env, signers=(), trust=None):
     """Verify one DSSE envelope of an `acceptance-v1` statement. `signers`: Ed25519 public keys (hex) whose signature
     of the envelope is accepted; `trust` (a receiver's `trust`): with no signers, any key it binds; and the actor's key
     must be one it binds to that actor. Returns what was verified; raises Refused with the step that failed."""
-    why = None if trust is None else _trust_problem(trust)
-    need(why is None, "RECEIVER", f"the receiver's {why}")
-    need(isinstance(env, dict) and env.get("payloadType") == PAYLOAD_TYPE, "ENVELOPE", f"payloadType is not {PAYLOAD_TYPE}")
-    payload = _b64(env.get("payload"), "ENVELOPE", "payload")
-    sigs = env.get("signatures")
-    need(isinstance(sigs, list) and sigs, "ENVELOPE", "the envelope has no signatures")
+    _receiver_ok(trust)
+    payload, sigs = _payload(env), env["signatures"]
     keys = dict.fromkeys(signers)
     if not keys and trust is not None:
         keys = {p: a for a, ps in sorted(trust.get("keys", {}).items()) for p in ps}
@@ -310,6 +374,10 @@ def _parser():
     e.add_argument("--all", action="store_true", help="every signed acceptance in the store")
     e.add_argument("--key", required=True, help="the exporter's seed: a file outside the repository, or - for standard input")
     e.add_argument("--out", help="write the envelopes to FILE (inside the current directory) instead of standard output")
+    n = sub.add_parser("records", help="the DSSE envelopes the store's lines are, where the actor signed one: no key is needed")
+    n.add_argument("ids", nargs="*")
+    n.add_argument("--all", action="store_true", help="every line signed as a DSSE envelope")
+    n.add_argument("--out", help="write the envelopes to FILE (inside the current directory) instead of standard output")
     v = sub.add_parser("verify", help="verify DSSE envelopes of acceptances (a file of JSON lines, or one JSON document)")
     v.add_argument("file")
     v.add_argument("--signer", action="append", default=[], help="an Ed25519 public key (hex) the envelope may be signed by")
@@ -317,7 +385,7 @@ def _parser():
     v.add_argument("--json", action="store_true")
     b = sub.add_parser("blob", help="a record's canonical bytes: the blob its subject digest names")
     b.add_argument("id")
-    for p in (e, b):
+    for p in (e, n, b):
         p.add_argument("--store", help="a .warrant directory (default: the repository's)")
     return ap
 
@@ -392,6 +460,9 @@ def _safe(text):
 def _line(r):
     if r["verdict"] != "VERIFIED":
         return f"REFUSED {r['code']} {r['why']}"
+    if "record" in r:
+        return (f"VERIFIED {r['record'][:12]} {r['actor']} signed {'a' if r['kind'] in ('schema', 'challenge') else 'an'} {r['kind']}"
+                f"{' of ' + r['schema'] if r['schema'] else ''}{'' if r['actor_key_bound'] is None else ', actor key bound'}")
     return (f"VERIFIED {r['acceptance'][:12]} {r['actor']} accepts {r['target'][:12]} ({r['schema']})"
             f" signed by {r['signer'][:12]}{' (the actor)' if r['first_person'] else ''}"
             f"{'' if r['actor_key_bound'] is None else ', actor key bound'}")
@@ -408,7 +479,7 @@ def _verify_cmd(a):
         try:
             if isinstance(env, Refused):
                 raise env
-            results.append(verify(env, a.signer, trust))
+            results.append((verify_record if is_record(env) else verify)(env, a.signer, trust))
         except Refused as e:
             results.append({"verdict": "REFUSED", "code": e.code, "why": str(e)})
     for r in results:
@@ -438,7 +509,20 @@ def _export_cmd(a, snap, trust, repository, root):
         key = load_key(a.key, root)
     except Failed as e:
         raise Refused(e.code, str(e)) from None
-    text = "".join(C.canon(env).decode() + "\n" for env in export(snap, ids, key, trust, repository))
+    return _write(a, export(snap, ids, key, trust, repository))
+
+
+def _records_cmd(a, snap):
+    need(a.all or a.ids, "RECORD", "name records, or --all")
+    envs, other = natives(snap, None if a.all else a.ids)
+    if other:
+        print(f"SKIPPED {other} record(s) not signed as a DSSE envelope: `export` writes an acceptance among them", file=sys.stderr)
+    need(envs, "ACTOR_SIG", "no line is signed as a DSSE envelope")
+    return _write(a, envs)
+
+
+def _write(a, envs):
+    text = "".join(C.canon(env).decode() + "\n" for env in envs)
     if a.out is not None:                # an option given as "" names no file: refused, not taken for one left out
         _inside(a.out).write_text(text)
     else:
@@ -452,7 +536,9 @@ def main(argv=None):
         if a.op == "verify":
             return _verify_cmd(a)
         snap, trust, repository, root = _read_store(a)
-        return _blob_cmd(a, snap) if a.op == "blob" else _export_cmd(a, snap, trust, repository, root)
+        if a.op != "export":
+            return _blob_cmd(a, snap) if a.op == "blob" else _records_cmd(a, snap)
+        return _export_cmd(a, snap, trust, repository, root)
     except Refused as e:
         print(f"REFUSED {e.code} {e}", file=sys.stderr)
         return 2
