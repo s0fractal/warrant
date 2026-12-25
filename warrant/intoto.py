@@ -50,6 +50,7 @@ RECORD_SUBJECT = "warrant:record:"
 GIT_SUBJECT = "git:"
 DEPTH = 512        # arrays and objects inside one another in a document read here: a limit the text names, not one this machine's stack sets
 ACCEPT = "accept"
+JSON_SPACE = " \t\r\n"
 
 
 class Refused(ValueError):
@@ -235,7 +236,8 @@ def verify(env, signers=(), trust=None):
     """Verify one DSSE envelope of an `acceptance-v1` statement. `signers`: Ed25519 public keys (hex) whose signature
     of the envelope is accepted; `trust` (a receiver's `trust`): with no signers, any key it binds; and the actor's key
     must be one it binds to that actor. Returns what was verified; raises Refused with the step that failed."""
-    need(trust is None or E.trust_problem(trust) is None, "RECEIVER", f"the receiver's {E.trust_problem(trust)}")
+    why = None if trust is None else _trust_problem(trust)
+    need(why is None, "RECEIVER", f"the receiver's {why}")
     need(isinstance(env, dict) and env.get("payloadType") == PAYLOAD_TYPE, "ENVELOPE", f"payloadType is not {PAYLOAD_TYPE}")
     payload = _b64(env.get("payload"), "ENVELOPE", "payload")
     sigs = env.get("signatures")
@@ -275,6 +277,11 @@ def _unique(pairs):
             raise _Twice(json.dumps(k))
         out[k] = v
     return out
+
+
+def _trust_problem(trust):
+    """Why `trust` is none, or None: an actor's name with a lone surrogate is one no UTF-8 can hold."""
+    return E.trust_problem(trust) or (None if _same(trust, trust) else "trust has no canonical bytes")
 
 
 def _same(a, b):
@@ -321,7 +328,7 @@ def _read_store(a):
     from .store import read_inside
     dot = _inside(a.store) if a.store is not None else Repo().dot
     doc = _receiver(read_inside(dot / "v3.json", dot), "v3.json")    # a link out of the store is refused, not followed
-    need(isinstance(doc.get("repository"), str), "RECEIVER", "v3.json names no repository")
+    need(isinstance(doc.get("repository"), str) and _same(doc["repository"], doc["repository"]), "RECEIVER", "v3.json names no repository")
     return Store(dot).snapshot(), doc["trust"], doc["repository"], dot.parent
 
 
@@ -330,12 +337,12 @@ def _receiver(raw, what):
     a string where a list of keys stands, would let a verifier skip or fake the actor's key binding (antigravity's
     finding on 79b0f876a50d)."""
     try:
-        doc = json.loads(raw, object_pairs_hook=_unique, parse_constant=_constant)
+        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_constant)      # text: of bytes json guesses an encoding
     except (ValueError, RecursionError):
-        raise Refused("RECEIVER", f"{what}: not JSON") from None
+        raise Refused("RECEIVER", f"{what}: not JSON in UTF-8") from None
     need(C._depth(raw) <= DEPTH, "RECEIVER", f"{what}: nested more than {DEPTH} deep")
     need(isinstance(doc, dict), "RECEIVER", f"{what}: not a receiver's document")
-    why = E.trust_problem(doc.get("trust"))
+    why = _trust_problem(doc.get("trust"))
     need(why is None, "RECEIVER", f"{what}: {why}")
     return doc
 
@@ -349,8 +356,8 @@ def _envelopes(raw):
     try:
         one = [_one(text)]
     except Refused as e:
-        one = None if text.strip().count("\n") else [e]
-    return one if one is not None else [_safe(x) for x in text.splitlines() if x.strip()]
+        one = None if "\n" in text.strip(JSON_SPACE) else [e]
+    return one if one is not None else [_safe(x) for x in text.split("\n") if x.strip(JSON_SPACE)]       # str.splitlines also cuts at U+2028
 
 
 def _one(text):

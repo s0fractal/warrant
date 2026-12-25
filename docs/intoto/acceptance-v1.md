@@ -13,7 +13,7 @@ MUST, MUST NOT and MAY are RFC 2119's.
 
 - **hexN**: a string of exactly N characters, each `0`-`9` or `a`-`f` (lower case; a trailing newline makes it another string).
 - **canon(v)**: the RFC 8785 (JCS) bytes of a JSON value. It exists only for values made of objects, arrays, strings, `true`, `false`,
-  `null` and **integers** from -(2^53-1) to 2^53-1, with at most 256 arrays and objects inside one another (the value itself is the first), with no lone surrogate in a string or a member name. Members are ordered by the UTF-16 code units of their names, and a
+  `null` and **integers** from -(2^53-1) to 2^53-1, no value more than 256 levels below the outermost (a member's value or an array's item is one level below what holds it, so an empty array may stand at level 256 and nothing inside it), with no lone surrogate in a string or a member name. Members are ordered by the UTF-16 code units of their names, and a
   character outside ASCII is written as itself, in UTF-8, not as a `\u` escape. A number
   written with a fraction or an exponent (`1.0`, `1e3`) is no integer here. A value outside this domain **has no canonical bytes**.
 - **Same**: two values are the same when both have canonical bytes and these are equal. `1` and `true` are not the same.
@@ -89,8 +89,8 @@ under `keys` is one. The checks run in this order, and the first that fails
 refuses with its code. A verifier MUST answer with a code for every input: no input may stop it.
 
 0. `RECEIVER`, only with a trust: it is an object of exactly `warrant`, which is `"trust/3"`, and `keys`, an object each of whose names is as `actor` in
-   section 4 and each of whose values is an array of hex64, strictly ascending. A trust that is anything else is no trust: it MUST NOT be read as an
-   absent one.
+   section 4 and each of whose values is an array of hex64, strictly ascending; and it has canonical bytes. A trust that is anything else is no
+   trust: it MUST NOT be read as an absent one.
 1. `ENVELOPE`: the envelope is an object, and, read from bytes, JSON in which no object names a member twice (two readers would verify two payloads); `payloadType` is the string of section 2; `payload` is BASE64; `signatures` is an array that is not empty.
 2. `SIGNATURE`: there is at least one signer, and one of `signatures` verifies under one of the signers. The signatures are tried in order until one
    does; one tried whose `sig` is absent or no BASE64 is refused as `ENVELOPE`. `keyid` is a hint: it MUST NOT decide anything. Members of

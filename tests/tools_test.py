@@ -5725,7 +5725,7 @@ def intoto_cases():
     check("IT3 every refused vector is refused with its code (another signer, a payload changed after signing, another "
           "predicate type, a member named twice in the payload, a member that is not its record's, a record whose signature is another key's, changed or none, "
           "a decline, another target, another subject, an actor key the receiver does not bind; bytes that are no JSON in UTF-8, a value with no canonical bytes)",
-          not wrong and len(vec["refused"]) == 148, wrong)
+          not wrong and len(vec["refused"]) == 149, wrong)
     said, off = 0, []
     for c in vec["verified"]:
         try:
@@ -5733,7 +5733,7 @@ def intoto_cases():
         except ValueError as e:
             off.append((c["case"], str(e)[:100]))
     check("IT8 what the document leaves open verifies: spaces, a member it does not name, a wrong keyid, a signature of another before the right one; and so do a record outside ASCII, a later version, a target that is no entity, and what lies at the edge of each limit",
-          said == 24 and not off, (said, off))
+          said == 26 and not off, (said, off))
     r = Repo()
     t = r.entity("alice", "pr-head@1", {"state": "head", "commit": "c" * 40, "tree": "d" * 40})
     a = r.attest("bob", t)
@@ -5793,6 +5793,37 @@ def intoto_cases():
         ("export", "--all", "--key", str(seed), "--store", ".warrant", "--out", ""), ("blob", t, "--store", ""))]
     check("IT13 an option given as an empty string (an unset variable of a shell) is refused, never taken for one left out: with no "
           "receiver the actor's key would go unbound", fallback == 0 and bare == [2, 2, 2, 2], (fallback, bare))
+    # the third round (308e41ed, dacd1d7f, fd97d83f, 57eaba26). No vector holds a lone surrogate in a trust: some languages could not read the file
+    odd = {"warrant": "trust/3", "keys": {"\ud800": [], "bob": [KEYS["bob"].public]}}
+    text = json.dumps({"trust": r.trust, "x": "\u2241"}, ensure_ascii=False)
+    deeper = json.dumps({"trust": r.trust, "a": "\u2241", "x": IV.nest(600)}, ensure_ascii=False)
+    for n, raw in (("odd.json", json.dumps({"trust": odd}).encode()), ("u16.json", text.encode("utf-16-le")), ("bom.json", b"\xef\xbb\xbf" + text.encode()),
+                   ("deep16.json", deeper.encode("utf-16-le")), ("deep8.json", deeper.encode()), ("u8.json", text.encode())):
+        (r.root / n).write_bytes(raw)
+    got = {n: cli(r.root, "intoto", "verify", "env.jsonl", "--signer", KEYS["bob"].public, "--receiver", n)[0]
+           for n in ("odd.json", "u16.json", "bom.json", "deep16.json", "deep8.json", "u8.json")}
+    try:
+        I.verify(envs[0], [KEYS["bob"].public], odd)
+        why = "VERIFIED"
+    except I.Refused as e:
+        why = e.code
+    check("IT15 a receiver is JSON in UTF-8 with no byte order mark, nested 512 deep at most, and its trust has canonical bytes", why == "RECEIVER"
+          and got == {"odd.json": 2, "u16.json": 2, "bom.json": 2, "deep16.json": 2, "deep8.json": 2, "u8.json": 0}, (why, got))
+    lines = [json.dumps(dict(envs[0], note=f"a{c}b"), ensure_ascii=False) for c in "\u2028\u2029\x85"]
+    (r.root / "seps.jsonl").write_bytes("\r\n".join(lines + [""]).encode())
+    code, said = cli(r.root, "intoto", "verify", "seps.jsonl", "--signer", KEYS["bob"].public)
+    check("IT16 a file of envelopes is cut at newlines alone: U+2028, U+2029 and U+0085 may stand in a JSON string", code == 0
+          and said.count("VERIFIED") == 3, (code, said[:200]))
+    store = json.loads((r.dot / "v3.json").read_text())
+    (r.dot / "v3.json").write_text(json.dumps(dict(store, repository="\ud800")))
+    try:
+        with contextlib.chdir(r.root):
+            I._read_store(I._parser().parse_args(["export", "--all", "--key", str(seed), "--store", ".warrant"]))
+        why = "read"
+    except I.Refused as e:
+        why = e.code
+    r.write_config()
+    check("IT17 a store whose repository is no name UTF-8 can hold is refused as RECEIVER, before anything is written", why == "RECEIVER", why)
     deep = Repo()                                       # 8389af88: near the depth limit `export --all` stopped with nothing written
     root = deep.entity("alice", "pr-head@1", {"state": "head", "commit": "a" * 40, "tree": "b" * 40})
     low = deep.entity("alice", "pr-head@1", {"state": "head", "commit": "c" * 40, "opened": {"x": IV.nest(252)}})
