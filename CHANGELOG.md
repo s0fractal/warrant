@@ -11,6 +11,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   removal the Git history no longer shows; `verify` names a challenge or a later version that the sender left out. A proof never makes a record count, and with none every answer is as before.
   A log that is not on this machine is asked only with `--irrevocable`. Nothing of this repository was shown to a public log.
 
+- **[protocol] At most 256 arrays and objects inside one another, an empty innermost one counted.** `jcs.canon` (and the
+  JavaScript port) refused a value 257 levels down but let an empty array or object stand there, so a record of 257 containers had
+  canonical bytes and an id. The domain now ends at 256 containers, the outermost counted, as acceptance-v1 section 1 states it; a
+  string, a number, `true`, `false` or `null` may still stand 256 levels down. No record of this repository's store is affected (0
+  lines rejected under the new rule). Found by antigravity on #862 (finding fd97d83f).
 - **[protocol] A second form of signature: the record as an in-toto statement** (docs/V3.md §2, docs/INTOTO.md `record-v1`). A line's `sig` may be `{"key", "dsse"}`: the
   actor's Ed25519 signature over the DSSE encoding of the statement the record makes, so the line is an in-toto attestation as it stands and `warrant intoto records`
   writes its envelope with no key. All readers here take both forms (the package, `warrant_verify.py`, `impl-js`, the browser's reader), record ids are the same, and no old line

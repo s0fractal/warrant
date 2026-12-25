@@ -9,6 +9,9 @@ What it answered, before anybody told it anything: 192 of 192 vectors and all 25
 the list of what it had found unclear was never written. An earlier session, over the document as it stood before, got 176 of 177 vectors; its list led to
 the sentences on Unicode, the cofactor, the spare bits of BASE64 and `-0`.
 
+Since then the document changed in one rule (warrant#887): an empty array or object inside 255 others is the last that may stand. `SHARPENED` in
+`tests/intoto_odd.py` names the one vector on which this reader still gives the older answer.
+
 What this does not show: that the document can be followed by everybody. It is one family, asked twice, and in Python both times.
 
 `tests/tools_test.py` holds the two readers against each other (case `IT19`).
