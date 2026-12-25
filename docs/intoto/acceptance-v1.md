@@ -82,8 +82,9 @@ A record is well formed when it has canonical bytes and every line holds:
 
 ## 5. What a verifier does
 
-Input: an envelope; the public keys the caller accepts as its signer (`signers`); and, where the caller has one, a receiver's trust: for each
-actor's name, the public keys bound to it. With no `signers`, every key of the trust is one. The checks run in this order, and the first that fails
+Input: an envelope; the public keys the caller accepts as its signer (`signers`); and, where the caller has one, a receiver's trust, an
+object `{"warrant": "trust/3", "keys": {ACTOR: [KEY, ...]}}` that binds to each actor's name its public keys (hex64). With no `signers`, every key
+under `keys` is one. The checks run in this order, and the first that fails
 refuses with its code. A verifier MUST answer with a code for every input: no input may stop it.
 
 1. `ENVELOPE`: the envelope is an object; `payloadType` is the string of section 2; `payload` is BASE64; `signatures` is an array that is not empty.
