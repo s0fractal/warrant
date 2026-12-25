@@ -5266,7 +5266,7 @@ def removed_records_cases():
         return git(r.root, "rev-parse", "HEAD").strip()
     whole, said = st()
     check("RM1 a store that lost nothing says that nothing its commits held is missing",
-          whole == {"records": [], "shallow": False} and len(said) == 1 and "no signed record" in said[0], (whole, said))
+          whole == {"records": [], "archived": 0, "shallow": False} and len(said) == 1 and "no signed record" in said[0], (whole, said))
     was = cut(one)
     here = st()
     r.commit("one gone")
@@ -5294,7 +5294,7 @@ def removed_records_cases():
     bare = Path(tempfile.mkdtemp()) / "plain"
     shutil.copytree(r.dot, bare / ".warrant")
     check("RM4 a shallow clone says that it does not see what went before its first commit; a store outside Git says nothing of it",
-          part[0] == {"records": [], "shallow": True} and "shallow" in part[1][0] and st(bare) == (None, []), (part, st(bare)))
+          part[0] == {"records": [], "archived": 0, "shallow": True} and "shallow" in part[1][0] and st(bare) == (None, []), (part, st(bare)))
     lines = [x + b"\n" for x in was.split(b"\n") if x]
     lost = {R.rid(json.loads(x)["record"]): x for x in lines}
     f.write_bytes(b"".join(x for x in lines if R.rid(json.loads(x)["record"]) != two))
@@ -5302,7 +5302,7 @@ def removed_records_cases():
     shelf.mkdir(parents=True)
     (shelf / "records.jsonl").write_bytes(lost[two])
     r.commit("one is back, the other on the shelf")
-    back = st()[0]["records"]
+    back, shelved = st()[0]["records"], st()
     doc = json.loads(lost[one])
     doc["record"]["body"]["note"] = "never signed"
     forged = JCS.canon(doc) + b"\n"
@@ -5311,8 +5311,8 @@ def removed_records_cases():
     r.commit("a line in bob's name")
     f.write_bytes(kept)
     r.commit("and out again")
-    check("RM5 a record that is back, or lies in the archive beside the store, is not missing; nor is a line that no trusted key signed",
-          back == [] and st()[0]["records"] == [], (back, st()))
+    check("RM5 a record that is back is not missing, nor is a line that no trusted key signed; one moved to this store's own archive is counted apart",
+          back == [] and st()[0]["records"] == [] and shelved[0]["archived"] == 1 and "1 lie(s) in this store's own archive" in shelved[1][0], (back, shelved, st()))
     git(r.root, "checkout", "-q", "--orphan", "stores/shelf")
     (shelf / "records.jsonl").replace(r.home / "shelved")
     git(r.root, "rm", "-rq", "--cached", ".")
@@ -5328,6 +5328,124 @@ def removed_records_cases():
         {"name": "shelf", "ref": "refs/heads/stores/shelf", "actors": ["bob"]}]}))
     check("RM6 one that moved to the archive of a declared source is not missing, and is when no source is declared",
           gone == [two] and st()[0]["records"] == [], (gone, st()))
+
+
+def removed_records_review_cases():
+    """What antigravity found on #883 (2026-12-25), and its neighbours: a removal that `warrant status` passed over."""
+    def world():
+        r = Repo(git_init=True)
+        goal = r.entity("alice", "goal@1", {"state": "open", "text": "t", "key": "G1"})
+        acc = r.attest("bob", goal)
+        r.commit("a goal, accepted")
+        return r, goal, acc
+
+    def lines(r):
+        return {R.rid(json.loads(x)["record"]): x + b"\n" for x in (r.dot / "records.jsonl").read_bytes().split(b"\n") if x}
+
+    def put(r, *raw):
+        (r.dot / "records.jsonl").write_bytes(b"".join(raw))
+
+    def without(r, *ids):
+        put(r, *(x for i, x in lines(r).items() if i not in ids))
+
+    def st(r):
+        with contextlib.chdir(r.root):
+            return CLI.status(CLI._parser().parse_args(["status"]))["removed"]
+
+    def named(r):
+        return [(x["id"], x["commit"]) for x in st(r).get("records", [])]
+
+    def respelled(raw, sig):
+        doc = json.loads(raw)
+        doc["sig"] = sig(doc["sig"])
+        return JCS.canon(doc) + b"\n"
+    spoil = lambda s: dict(s, ed25519=("0" if s["ed25519"][0] != "0" else "1") + s["ed25519"][1:])       # noqa: E731
+    r, goal, acc = world()
+    finding = r.put("bob", "challenge", {"target": goal, "statement": "P1 bug", "severity": "P1", "what": "w", "where": ["a:1"],
+                                         "commit": "0" * 40, "tree": "0" * 40, "test": None}, "finding@1", refs=[goal])
+    r.commit("a finding")
+    without(r, goal, finding)
+    r.commit("both gone")
+    got = st(r)["records"]
+    check("RM7 a goal and a finding that went are named with their schema, though the schemas are not among what went (aae57f9e)",
+          {(x["id"], x.get("schema")) for x in got} == {(goal, "goal@1"), (finding, "finding@1")}, got)
+    seen = []
+    for sig in (spoil, lambda s: None):
+        r, goal, acc = world()
+        put(r, *(respelled(x, sig) if i == acc else x for i, x in lines(r).items()))
+        r.commit("the signature changed")
+        seen.append([i for i, _ in named(r)] == [acc])
+    check("RM8 an acceptance whose signature was spoiled, or taken off, is gone: its line is there and counts for nothing (7df5a0bd)", seen == [True, True], seen)
+    r, goal, acc = world()
+    mine = r.attest("alice", goal)
+    r.commit("alice's too")
+    had = lines(r)
+    without(r, acc, mine)
+    r.commit("two gone")
+    git(r.root, "checkout", "-q", "--orphan", "stores/alice")
+    git(r.root, "rm", "-rq", "--cached", ".")
+    git(r.root, "clean", "-fdq")
+    (r.dot / "archive" / "2027-01").mkdir(parents=True)
+    (r.dot / "archive" / "2027-01" / "records.jsonl").write_bytes(had[acc] + had[mine])
+    r.commit("alice's shelf holds bob's line too")
+    git(r.root, "checkout", "-q", "master")
+    (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+        {"name": "alice", "ref": "refs/heads/stores/alice", "actors": ["alice"]}]}))
+    check("RM9 a source's archive answers for the actors it may speak for, and hides no other's record (4bc02788)", [i for i, _ in named(r)] == [acc], named(r))
+    r, goal, acc = world()
+    kept = (r.dot / "records.jsonl").read_bytes()
+    put(r, kept, respelled(lines(r)[acc], lambda s: None))
+    r.commit("an unsigned copy")
+    put(r, kept)
+    r.commit("the copy cleaned up")
+    without(r, acc)
+    here = named(r)
+    last = r.commit("the acceptance gone")
+    then = named(r)
+    put(r, kept)
+    r.commit("back")
+    without(r, acc)
+    again = r.commit("gone again")
+    left = (r.dot / "records.jsonl").read_bytes()
+    put(r, left, respelled(next(x + b"\n" for x in kept.split(b"\n") if x and R.rid(json.loads(x)["record"]) == acc), lambda s: None))
+    r.commit("an unsigned copy, later")
+    put(r, left)
+    r.commit("cleaned up too")
+    check("RM10 the loss is told of the signed line, not of an unsigned copy cleaned up before or after it, and of the last time it went (3a1e06a6)",
+          here == [(acc, None)] and then == [(acc, last)] and named(r) == [(acc, again)], (here, then, named(r)))
+    r, goal, acc = world()
+    out = r.home / "outside.jsonl"
+    out.write_bytes(lines(r)[acc])
+    without(r, acc)
+    (r.dot / "archive" / "x").mkdir(parents=True)
+    os.symlink(out, r.dot / "archive" / "x" / "records.jsonl")
+    (r.dot / "archive" / "y" / "records.jsonl").mkdir(parents=True)
+    loose = named(r)
+    last = r.commit("a link in the archive")
+    git(r.root, "update-index", "--add", "--cacheinfo", f"160000,{last},.warrant/archive/z/records.jsonl")
+    git(r.root, "commit", "-q", "-m", "a submodule in the archive")
+    check("RM11 an archive is what HEAD's tree holds as a regular file: a link out of the repository hides nothing, and a directory or a "
+          "submodule in its place stops nothing (d0da863d)", loose == [(acc, None)] and named(r) == [(acc, last)], (loose, named(r)))
+    r, goal, acc = world()
+    git(r.root, "checkout", "-q", "-b", "side", "HEAD~1")
+    (r.root / "x.txt").write_text("x\n")
+    r.commit("work beside")
+    was = (r.dot / "records.jsonl").read_bytes()
+    git(r.root, "merge", "-q", "--no-ff", "-s", "ours", "master", "-m", "master taken in, its records left out")
+    turned = git(r.root, "rev-parse", "HEAD")
+    check("RM12 a merge made from the side that never had the records loses them as any commit does, and is named",
+          (r.dot / "records.jsonl").read_bytes() == was and sorted(named(r)) == sorted([(goal, turned), (acc, turned)]), named(r))
+    real = P.git
+
+    def broken(root, *a, **k):
+        if a[0] == "rev-list":
+            raise subprocess.CalledProcessError(128, ["git"], stderr=b"fatal: missing blob object")
+        return real(root, *a, **k)
+    from warrant import removed as RD
+    with mock.patch.object(RD, "git", broken):
+        why = st(r)
+    check("RM13 where Git cannot say, status says so and why, and does not leave the line out", why == {"unread": "git: fatal: missing blob object"}
+          and RD.rows(why) == [("removed", "not read: git: fatal: missing blob object")], why)
 
 
 def schemas_due_cases():
@@ -5845,6 +5963,7 @@ if __name__ == "__main__":
         schemas_due_cases,
         status_brakes_cases,
         removed_records_cases,
+        removed_records_review_cases,
         sources_cases,
         source_blobs_cases,
         misnamed_source_cases,

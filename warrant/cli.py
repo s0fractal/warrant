@@ -498,8 +498,11 @@ def status(a):
         rep["_recs"], rep["_basis"] = view.recs, view.basis
         D.not_checked(rep)
     brakes = open_brakes(root) if a.as_of is None and Path(store).name == ".warrant" else None
-    gone = RV.removed(root, found.result(), snap, own.raw, trust, profile,
-                      [x["commit"] for x in srcs if x.get("commit")]) if found else None
+    gone = None
+    if found:
+        read = {x["name"]: x["commit"] for x in srcs if x["commit"] and not x.get("why")}
+        gone = RV.removed(root, found.result(), snap, own.raw, trust, [(read[s["name"]], set(s["actors"])) for s in
+                                                                       SRC.all_declared(own, SRC.config_doc(root), trust, profile) if s["name"] in read])
     lineages, reliance = {}, {}
     for lin in rep["lineages"].values():
         by, state = lineages.setdefault(lin["schema"], {}), lin["state"] or "none"     # none: no effective version yet

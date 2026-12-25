@@ -9,7 +9,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **`warrant status` names what was taken out.** A signed record that this branch's commits held and that no store read here holds any more is
   listed with its writer, its target and the commit that took it out. An acceptance cut from a store used to reopen an obligation without a
   word. It reads Git alone, needs no network, and says when a shallow clone hides the past; what was never committed, or was rewritten out of
-  the history, it cannot see.
+  the history, it cannot see. Held means held signed: a signature spoiled or taken off is the record gone, whatever its kind; a source's archive
+  answers only for the actors that source may speak for; where Git cannot say, the line says `not read` and why (five findings of antigravity
+  on #883).
 
 ## 3.0.0a17 — what silence may not merge
 
