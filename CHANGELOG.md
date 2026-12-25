@@ -23,6 +23,17 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   `warrant`, `warrant-agent`, the MCP server and the tools now refuses one (exit 2) before it reads, asks or files anything; `--expect-head ""`
   alone says something, that the actor has no signed record yet. A file a tool cannot read or write is `REFUSED IO`, not a traceback.
 
+- **Acceptances are read by cosign `verify-attestation`, in-toto-golang and go-witness**, each refusing another key, a changed payload and
+  another subject (`tests/intoto_interop.py`, docs/INTOTO.md "What verifies with what"), and what those tools do not take is written beside it.
+
+- **`acceptance-v1`, read by a stranger.** A model of another family (antigravity) wrote a verifier from the specification and its schema alone, in a
+  sandbox with no way to this code. It answered 176 of the 177 vectors right and, over 2580 mutated envelopes, agreed with this verifier on every one.
+  What it had to guess is now said: the assigned code points of Unicode 14.0.0 are published beside the document
+  (`docs/intoto/unicode-14.0.0-assigned.txt`), the equation of a signature is the one without the cofactor, the spare bits of BASE64 are not looked at,
+  `-0` is 0, and what a verifier with no signer does. It also led to a defect here: a payload with an integer of more than 4300 digits in a member the document
+  says is ignored was refused as no JSON (Python's own limit). 155 refused and 35 verified vectors; mutants `IX60` to `IX76`; every rule of the document is a claim now (43). A second session, over
+  the document as it stands, answered all 192 vectors and 2581 mutated envelopes right; its verifier is kept as it was written (`tests/second_reader`), and the
+  tests hold the two readers against each other (`tests/intoto_odd.py`).
 - **`acceptance-v1` has a specification of its own**, `docs/intoto/acceptance-v1.md`: every field, every check of a verifier and their order, with
   149 refused and 26 verified vectors beside the two envelopes. `warrant intoto verify` now refuses with a code what it raised on (a value with no canonical
   bytes in a record stopped a whole file of envelopes) and what it took and no strict JSON reader does (UTF-16, a byte order mark, `NaN`).

@@ -77,21 +77,39 @@ exporter.
 
 Each line was run on this repository's vectors (`python3 tests/intoto_interop.py`). `warrant intoto verify`,
 securesystemslib, in-toto-attestation and cosign were also run on all 192 signed acceptances of this repository's
-store as of 2026-12-24 (`warrant intoto export --all`, an exporter key of no actor): all 192 verified.
+store as of 2026-12-24 (`warrant intoto export --all`, an exporter key of no actor): all 192 verified. On 2026-12-25 in-toto-golang's
+verifier, go-witness and cosign 3.1.7 were run on all 214 there were then: all verified.
 
 | Tool | What it checks | Result |
 | --- | --- | --- |
-| `warrant intoto verify` | envelope, statement, predicate derived from its records, the actor's signature, subjects; with `--receiver`, the actor's key binding | verified; each of the 148 refusals in the vectors refused with its code |
+| `warrant intoto verify` | envelope, statement, predicate derived from its records, the actor's signature, subjects; with `--receiver`, the actor's key binding | verified; each of the 155 refusals in the vectors refused with its code |
 | [securesystemslib](https://github.com/secure-systems-lab/securesystemslib) `dsse.Envelope.verify` with an `ed25519` `SSlibKey` | the DSSE signature | verified; refuses another key and a changed payload |
 | [in-toto](https://github.com/in-toto/in-toto) `models.metadata.Envelope` | reads the payload as a Statement v1 | read |
 | [in-toto-attestation](https://github.com/in-toto/attestation) `v1.Statement.validate()` | the Statement v1 and its resource descriptors | valid |
 | [cosign](https://github.com/sigstore/cosign) v2.6 `verify-blob-attestation --key KEY.pem --type <predicateType> --insecure-ignore-tlog=true BLOB` | the DSSE signature under an Ed25519 PEM key, and that the blob's SHA-256 is a subject | verified with `BLOB` = `warrant intoto blob <target>`; refuses another blob and a changed payload |
+| cosign v3.1 `verify-attestation --key KEY.pem --type <predicateType> --insecure-ignore-tlog=true IMAGE@sha256:<target>` | the DSSE signature, and that the image's digest is a subject | verified; refuses another key, another type, a changed payload and another image |
+| [in-toto-golang](https://github.com/in-toto/in-toto-golang) v0.11: the DSSE verifier it uses (go-securesystemslib), with `Statement.Validate()` of in-toto's Go bindings | the DSSE signature, the Statement v1, the subject's digest | verified; refuses another key, a changed payload and another subject |
+| [go-witness](https://github.com/in-toto/go-witness) v0.12, the library of witness: `dsse.Envelope.Verify` | the same | the same |
+
+**An image that is a record.** `cosign verify-attestation` reads what is attached to an image in a registry. A record is not an image, but its id
+is the SHA-256 of its canonical bytes, and a registry names a manifest by the SHA-256 of its bytes: put the bytes of `warrant intoto blob
+<target>` into a registry as a manifest, `cosign attach attestation --attestation ENVELOPE.json IMAGE@sha256:<target>`, and the two digests are
+one. The test does so in a registry that lives in memory on the machine that runs it.
+
+**Three bounds, each held by a case of the test**, so a version that lifts one is noticed:
+
+- The command `witness verify` weighs a policy over collections of witness's own predicate type and refuses every other statement, whoever wrote
+  it (`predicate type is not a collection predicate type`). What verifies an acceptance is its library.
+- in-toto-golang's `LoadMetadata` takes a link or a layout and no other statement.
+- securesystemslib, in Python and in Go, passes over a signature whose `keyid` is not the id its key was given under, and the Go one makes an id of its own for a key
+  given under none. Give it the key under Warrant's id (the SHA-256 of the 32 bytes of the public key). cosign and go-witness try the key whatever
+  its id.
 
 `--insecure-ignore-tlog=true` because nothing here is uploaded to a transparency log: cosign then warns and verifies
 against the key alone. An Ed25519 public key in PEM is the 12 bytes `302a300506032b6570032100` and the 32-byte key,
 base64 (RFC 8410).
 
-Not tried: in-toto-golang and witness (no Go policy run here), the in-toto JavaScript library.
+Not tried: the in-toto JavaScript library.
 
 ## What stays Warrant's
 
