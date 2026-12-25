@@ -2551,6 +2551,11 @@ def verify_clauses_cases():
     beside = answered(raw(), trust, a.profile, anchors=[mixed])["anchors"]
     check("VA14 a record of another schema that names this store is no anchor of it, whoever signed it",
           named in b.report()["versions"] and beside["holds"] is True and len(beside["bundles"][0]["anchors"]) == 1, beside)
+    view = V.E.View(snap, trust, a.profile)
+    named = json.loads(next(x for x in raw_lines(snap) if json.loads(x)["record"]["schema"] == PA.NAME))["record"]["body"]["records"]
+    stamped = [V._public_anchors(snap, view, view.report(), x) for x in ({"records": named}, {"records": "0" * 64}, None)]
+    check("VA15 a public anchor is compared with the records root the witness signed, where a witness spoke, and with none otherwise",
+          [x["anchors"][0]["matches_witness"] for x in stamped] == [True, False, None], stamped)
     gone = answered(raw(blobs=False), trust, a.profile)["public_anchors"]
     nameless = answered(raw(drop="rules@1"), trust, a.profile)["public_anchors"]
     check("VA12 a public anchor whose proof the package lacks says so and does not hold; in a package with no rules@1 identity the "
@@ -2567,6 +2572,43 @@ def verify_clauses_cases():
     fits, over = unpacked(size), unpacked(size - 1)
     check("VA13 an anchor bundle of exactly as many bytes as the receiver reads is read; one more is TOO_LARGE",
           fits is True and over == "TOO_LARGE", (fits, over))
+
+
+def beside_the_witness_cases():
+    """What lies beside a witness's snapshot in its document, and beside the roots in the package, decides nothing."""
+    r, d, c, s1, T, Pf = witness_repo()
+    pkg = json.loads(package_of(r, [d]))
+    w = SN.prove(RP.Repo(r.root), s1, [d])
+    real = next(x["record"] for x in w["lines"] if R.rid(x["record"]) == s1)
+    eve = K.Key.from_seed_hex("ab" * 32)
+    line = lambda key, *a, **k: json.loads(R.line(R.record(*a, **k), key)[1])  # noqa: E731
+    more = {"another witness": line(KEYS["bob"], "entity", "bob", real["at"], real["body"], SN.NAME, refs=real["refs"]),
+            "its other record": line(KEYS["carol"], "entity", "carol", real["at"], {"state": "open", "statement": "x", "serves": []}, "obligation@1"),
+            "its attest": line(KEYS["carol"], "attest", "carol", real["at"], {"target": s1, "verdict": "accept"}, SN.NAME, refs=[s1]),
+            "one in its name": line(eve, "entity", "carol", real["at"] + 1, real["body"], SN.NAME, refs=real["refs"])}
+    ask = lambda doc, p=pkg: answered(json.dumps(p).encode(), T, Pf, witness=doc)["absence"]  # noqa: E731
+    got = {k: ask(dict(w, lines=[*w["lines"], x])) for k, x in more.items()}
+    check("WT39 a witness shows two histories by two snapshots of its own, signed: another actor's snapshot, its record of another "
+          "schema, its attest or one signed by a key that is not its own, in the same document, shows none",
+          all(x["holds"] is True and x["equivocation"] == [] for x in got.values()), got)
+    env = w["lines"][0]
+    bent = [dict(env, more=1), dict(env, sig=dict(env["sig"], key="x")), dict(env, sig=dict(env["sig"], ed25519="x")),
+            dict(env, sig=dict(env["sig"], ed25519=7))]
+    got = [ask(dict(w, lines=[*w["lines"], x])) for x in bent]
+    check("WT40 a line of a witness/1 is a record and a signature written as such, and nothing more",
+          all(x["holds"] is False and str(x["why"]).startswith("WITNESS_SHAPE") for x in got), got)
+    o = r.entity("alice", "obligation@1", {"state": "open", "statement": "apart", "serves": []})
+    later = r.entity("alice", "obligation@1", {"state": "open", "statement": "apart, reworded", "serves": []}, lineage=o)
+    apart = ask(w, json.loads(package_of(r, [d], drop={o})))
+    check("WT41 a record of the package outside the roots' frame, whose earlier version the package lacks, leaves nothing of the "
+          "frame missing", later and apart["holds"] is True and apart["missing"] == [], apart)
+    torn = answered(json.dumps(dict(pkg, lines=[*pkg["lines"], "not a\nrecord"])).encode(), T, Pf)
+    check("U63 a line that is no record is counted once, though it holds a second newline too",
+          "1 line(s) of the package are not records" in json.dumps(torn), torn.get("refused"))
+    both = put("both.json", {"trust": T, "profile": Pf})
+    codes = [run([put("a.json", pkg), "--config", both, "--max-bytes", n], keep=False) for n in ("0", "1")]
+    check("U64 --max-bytes 1 is a bound like another: the package is larger than that and refused, where 0 is a wrong command line",
+          [x[0] for x in codes] == [2, 1] and "larger than 1 bytes" in json.dumps(codes[1][1]), codes)
 
 
 def raw_lines(snap):
@@ -2823,6 +2865,7 @@ def main():
         two_witnesses_cases()
         verify_clauses_cases()
         pins_read_cases()
+        beside_the_witness_cases()
         witness_refuses_cases()
         forged_anchor_cases()
         anchor_rely_cases()
