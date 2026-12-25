@@ -44,7 +44,7 @@ class _Stay(urllib.request.HTTPRedirectHandler):
 def endpoint(url, irrevocable):
     """The address entries are posted to, or Failed: a log elsewhere is asked over https, and only by who says that it stays."""
     at = urllib.parse.urlsplit(url)
-    if at.scheme not in ("http", "https") or not at.hostname or at.username or at.query or at.fragment:
+    if at.scheme not in ("http", "https") or not at.hostname or "@" in at.netloc or at.query or at.fragment:
         raise Failed("LOG", f"{url!r} is not the address of a log")
     if at.hostname not in HERE:
         if at.scheme != "https":
@@ -71,7 +71,7 @@ def show(r, address, logs, timeout=30, opener=None):
     try:
         with opener(req, timeout=timeout) as resp:
             raw = resp.read(ANSWER_MAX + 1)
-        entry = parse(raw)
+        entry = T.the_object(raw, "ENTRY", "the answer")
         return entry, T.check(entry, T.digest(r), logs)
     except urllib.error.HTTPError as e:
         raise Failed("LOG", f"the log answered {e.code}: {e.read(300).decode('utf-8', 'replace')}") from None

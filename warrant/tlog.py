@@ -34,7 +34,7 @@ from .store import Snapshot
 
 LOGS = "logs/1"
 KIND = ("hashedrekord", "0.0.2")
-_NAME = re.compile(r"[^\s+]{1,200}\Z")                       # a signed note's key name: no space, no plus (C2SP signed-note)
+_NAME = re.compile(r"[^\s+\ud800-\udfff]{1,200}\Z")          # a signed note's key name: UTF-8, no space, no plus (C2SP signed-note)
 _SIZE = re.compile(r"(0|[1-9][0-9]{0,18})\Z", re.ASCII)
 _SIGNED = "\u2014 "                                          # what a signature's line of a note begins with
 
@@ -82,14 +82,16 @@ def _b64(text, code, what):
     return raw
 
 
-def _json(raw, code, what):
-    """The object in `raw`, no member of it named twice: two readers would take two values."""
+def the_object(raw, code, what):
+    """The object in `raw`: no member of it named twice, two readers would take two values, and no half of a surrogate pair, which has no bytes."""
     def one(pairs):
         d = dict(pairs)
         need(len(d) == len(pairs), code, f"{what} names a member twice")
         return d
     try:
         v = json.loads(raw.decode("utf-8"), object_pairs_hook=one)
+        if b"\\u" in raw:
+            json.dumps(v, ensure_ascii=False).encode()
     except Bad:
         raise
     except (ValueError, RecursionError):
@@ -133,7 +135,7 @@ def check(entry, wanted, logs):
     """{"log", "index", "size", "root"} of a log's answer `entry` about the digest `wanted` (32 bytes); Bad otherwise. Of the answer, only what is
     in the tree or signed is believed: the entry's own bytes and the checkpoint. The index is believed since the path leads from it."""
     body = _b64(_at(entry, "canonicalizedBody"), "ENTRY", "the entry's body")
-    doc = _json(body, "ENTRY", "the entry's body")
+    doc = the_object(body, "ENTRY", "the entry's body")
     data = _at(doc, "spec", "hashedRekordV002", "data")
     need((doc.get("kind"), doc.get("apiVersion")) == KIND and _at(data, "algorithm") == "SHA2_256", "ENTRY", "not a hashedrekord 0.0.2 over a SHA-256")
     need(_b64(_at(data, "digest"), "ENTRY", "the digest") == wanted, "DIGEST", "the entry is of something else")
@@ -161,7 +163,7 @@ def read(raw, logs):
             continue
         got = {"record": None, "raw": None, "env": None, "problem": None}
         try:
-            doc = _json(text, "LINE", "the line")
+            doc = the_object(text, "LINE", "the line")
             need(set(doc) == {"entry", "line"}, "LINE", "not {entry, line}")
             try:
                 stored = C.canon(doc["line"]) + b"\n"

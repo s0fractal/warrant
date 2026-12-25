@@ -50,7 +50,8 @@ the entry's bytes lie at the index it names in the tree of that checkpoint. Othe
 `ENTRY`, `DIGEST`, `LOG`, `CHECKPOINT`, `INCLUSION`.
 
 `verify` then says which records of the package a log was shown, and names a verdict, a challenge or a later version that a log was shown, that a key of
-your trust signed, that speaks of a record of the package, and that the package leaves out. Such a package is not relied on. `status` names every such record that the
+your trust signed, that speaks of a record of the package, and that the package leaves out. One the package brings with its signature
+changed, or without the schema it is read under, weighs nothing, so it is named too, with the reason. Such a package is not relied on. `status` names every such record that the
 store, its sources and their archives lack.
 
 ## Showing

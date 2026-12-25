@@ -40,8 +40,8 @@ DIGESTS = {
     "warrant/graph.py": "5f4904b4e7c44baf1fad8fa3f9a2e95c85bd308097926c48e6d5ed68c94815bc",
     "warrant/store.py": "3e4decd6a06eece8263faf0d026c089132a8841891ae48a8490fe8b83ee63b70",
     "warrant/engine.py": "9f3ac48e3020139950d0d87f1c35c21deab42735c9914fa71e03d0f0ce087992",
-    "warrant/tlog.py": "77cee04f1cc021d3f25a45288de6d1b57576166be030db6fd4c5c0d76f9bdfdd",
-    "warrant/verify.py": "b45e849bc47b24d5f83f4dfa74e4c6d22dd318a6c7e144098d002d03d29b86e2",
+    "warrant/tlog.py": "672472e4e090021c66e6040accd5ca656f0e331ec8807bcfa34a17cb54ecb9fd",
+    "warrant/verify.py": "58c77e9c5dbbc8ed896dd6bfacb84410a8169dd6fbc446c3035095f5cb67e812",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'tlog', 'verify')
 SOURCES = {}
@@ -2949,7 +2949,7 @@ from .store import Snapshot
 
 LOGS = "logs/1"
 KIND = ("hashedrekord", "0.0.2")
-_NAME = re.compile(r"[^\s+]{1,200}\Z")                       # a signed note's key name: no space, no plus (C2SP signed-note)
+_NAME = re.compile(r"[^\s+\ud800-\udfff]{1,200}\Z")          # a signed note's key name: UTF-8, no space, no plus (C2SP signed-note)
 _SIZE = re.compile(r"(0|[1-9][0-9]{0,18})\Z", re.ASCII)
 _SIGNED = "\u2014 "                                          # what a signature's line of a note begins with
 
@@ -2997,14 +2997,16 @@ def _b64(text, code, what):
     return raw
 
 
-def _json(raw, code, what):
-    """The object in `raw`, no member of it named twice: two readers would take two values."""
+def the_object(raw, code, what):
+    """The object in `raw`: no member of it named twice, two readers would take two values, and no half of a surrogate pair, which has no bytes."""
     def one(pairs):
         d = dict(pairs)
         need(len(d) == len(pairs), code, f"{what} names a member twice")
         return d
     try:
         v = json.loads(raw.decode("utf-8"), object_pairs_hook=one)
+        if b"\\u" in raw:
+            json.dumps(v, ensure_ascii=False).encode()
     except Bad:
         raise
     except (ValueError, RecursionError):
@@ -3048,7 +3050,7 @@ def check(entry, wanted, logs):
     """{"log", "index", "size", "root"} of a log's answer `entry` about the digest `wanted` (32 bytes); Bad otherwise. Of the answer, only what is
     in the tree or signed is believed: the entry's own bytes and the checkpoint. The index is believed since the path leads from it."""
     body = _b64(_at(entry, "canonicalizedBody"), "ENTRY", "the entry's body")
-    doc = _json(body, "ENTRY", "the entry's body")
+    doc = the_object(body, "ENTRY", "the entry's body")
     data = _at(doc, "spec", "hashedRekordV002", "data")
     need((doc.get("kind"), doc.get("apiVersion")) == KIND and _at(data, "algorithm") == "SHA2_256", "ENTRY", "not a hashedrekord 0.0.2 over a SHA-256")
     need(_b64(_at(data, "digest"), "ENTRY", "the digest") == wanted, "DIGEST", "the entry is of something else")
@@ -3076,7 +3078,7 @@ def read(raw, logs):
             continue
         got = {"record": None, "raw": None, "env": None, "problem": None}
         try:
-            doc = _json(text, "LINE", "the line")
+            doc = the_object(text, "LINE", "the line")
             need(set(doc) == {"entry", "line"}, "LINE", "not {entry, line}")
             try:
                 stored = C.canon(doc["line"]) + b"\n"
@@ -3331,22 +3333,34 @@ def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX
     return ans
 
 
+def _speaks_of(r):
+    """The id a record is about: the target of a verdict or a challenge, the version a later one follows; None for a first one."""
+    return r["body"]["target"] if r["kind"] in ("attest", "challenge") else r["lineage"]
+
+
 def _shown(shown, snap, view, trust):
     """What the proofs of `shown` say of this package: `records`, those of its records a log was shown; `refused`, the proofs that do not hold;
-    `left_out`, records a log was shown, signed under the receiver's trust and absent here, that speak of one here: a verdict or a
-    challenge on it, or a later version of it. Others absent are counted: a package is a part of a store. The time that leaves a record
+    `left_out`, records a log was shown, signed under the receiver's trust and not admitted here, that speak of one here: a verdict or a
+    challenge on it, or a later version of it, also by way of others not admitted. `why` says what became of one whose line the package does bring: with
+    its signature changed, or its schema left out, it weighs nothing, and the package must not be read as if it had been weighed. Others are counted: a
+    package is a part of a store. The time that leaves a record
     out is the one the receiver named, never the package's own latest: what came after it is what a package hides."""
     rows = T.read(shown[0], shown[1]["logs"])
     good = [g for g in rows if g["problem"] is None]
     held = {i for i, b in view.basis.items() if b == "SIGNED"}
+    mine = [g for g in good if g["record"] not in view.recs and T.signed(g, trust)]
+    # an id is its content's hash, so what a record speaks of is known from any copy, whatever became of its signature
+    known = {i: envs[0]["record"] for i, envs in snap.lines.items() if envs[0]["record"]["actor"] in trust["keys"]}
+    known.update((g["record"], g["env"]["record"]) for g in mine)
     out, more = {}, set()
-    for g in good:
+    for g in mine:
         r = g["env"]["record"]
-        if g["record"] in snap.lines or not T.signed(g, trust):
-            continue
-        of = r["body"]["target"] if r["kind"] in ("attest", "challenge") else r["lineage"]
-        if of in view.recs and (shown[2] is None or r["at"] <= shown[2]):
-            out[g["record"]] = {"record": g["record"], "kind": r["kind"], "actor": r["actor"], "of": of, "log": g["log"], "index": g["index"]}
+        of = at = _speaks_of(r)
+        while at in known and at not in view.recs:
+            at = _speaks_of(known[at])
+        if at in view.recs and (shown[2] is None or r["at"] <= shown[2]):
+            out[g["record"]] = {"record": g["record"], "kind": r["kind"], "actor": r["actor"], "of": of, "log": g["log"], "index": g["index"],
+                                "why": view.bad.get(g["record"], "its line does not read") if g["record"] in snap.lines else None}
         else:
             more.add(g["record"])
     refused = [{"line": n, "record": g["record"], "problem": g["problem"]} for n, g in enumerate(rows, 1) if g["problem"] is not None]
@@ -3900,7 +3914,8 @@ def _anchor_sentences(ans, yes, no):
         if sh["refused"]:
             no.append("shown: proofs that do not hold: " + "; ".join(f"line {r['line']} ({r['problem']})" for r in sh["refused"]))
         if sh["left_out"]:
-            no.append("shown: a log holds what the package leaves out: " + "; ".join(f"{r['kind']} {r['record'][:12]} by {r['actor']} on {r['of'][:12]}" for r in sh["left_out"]))
+            no.append("shown: a log holds what the package leaves out: " + "; ".join(f"{r['kind']} {r['record'][:12]} by {r['actor']} on {r['of'][:12]}"
+                                                                                       + (f" (brought, and not admitted: {r['why']})" if r["why"] else "") for r in sh["left_out"]))
     pa = ans.get("public_anchors")
     if pa:
         if pa["holds"]:

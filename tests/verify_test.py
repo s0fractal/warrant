@@ -3014,14 +3014,21 @@ def shown_cases():
     check("TL9 a file of proofs is read line by line: what is no {entry, line} with a signed Warrant line says so, and the lines beside it are read",
           [(g["problem"] or "").split(":")[0] for g in got] == ["", *["LINE"] * 7, "ENTRY", "LINE", "LINE"] and got[0]["index"] == 4 and got[8]["record"] == R.rid(recs[4]),
           [g["problem"] for g in got])
+    half = [json.dumps(dict(lines[0], entry=json.loads(json.dumps(good), object_hook=lambda o: dict(o, envelope="\ud800\n" + o["envelope"]) if "envelope" in o else o))),
+            json.dumps(dict(lines[0], entry=dict(good, x="\ud800")))]
+    try:
+        cut = [g["problem"][:4] for g in TL.read("\n".join([*half, json.dumps(dict(lines[0], entry=dict(good, x="\u00e9\U0001F600")))]).encode(), mine) if g["problem"]]
+    except Exception as e:                               # NOSONAR
+        cut = repr(e)
+    check("TL20 half of a surrogate pair, which JSON can write and no bytes hold, is a line that does not hold", cut == ["LINE"] * 2, cut)
     keys = {"keys": {"bob": [KEYS["bob"].public]}}
     eve = TL.read(json.dumps({"entry": good, "line": json.loads(R.line(recs[4], KEYS["eve"])[1])}).encode(), mine)[0]
     check("TL10 anyone may show a log a record in another's name: whose key signed the line is asked apart",
           TL.signed(got[0], keys) and eve["problem"] is None and not TL.signed(eve, keys) and not TL.signed(got[1], keys), None)
-    docs = [{"warrant": "logs/1", "logs": x} for x in (mine, {}, [], {"a b": LOG_KEY.public}, {"a+b": LOG_KEY.public}, {"a\n": LOG_KEY.public}, {"a": "x"}, {"a": 7}, {"a": "00" * 32})] \
+    docs = [{"warrant": "logs/1", "logs": x} for x in (mine, {}, [], {"a b": LOG_KEY.public}, {"a+b": LOG_KEY.public}, {"a\n": LOG_KEY.public}, {"a\ud800": LOG_KEY.public}, {"a": "x"}, {"a": 7}, {"a": "00" * 32})] \
         + [[], {"warrant": "logs/2", "logs": {}}, {"warrant": "logs/1"}, {"warrant": "logs/1", "logs": {}, "x": 1}]
     check("TL11 a logs/1 document is {warrant, logs}, each name one a note may carry and each key a strong Ed25519 key",
-          [TL.logs_problem(d) is None for d in docs] == [True, True] + [False] * 11, [TL.logs_problem(d) for d in docs])
+          [TL.logs_problem(d) is None for d in docs] == [True, True] + [False] * 12, [TL.logs_problem(d) for d in docs])
 
 
 def shown_package_cases():
@@ -3061,6 +3068,32 @@ def shown_package_cases():
     code, ans = ask(thin, me, "--shown", put("shown.jsonl", json.dumps(rows[1]).encode()), "--logs", logs)
     check("TL16 a proof never makes an acceptance count: one the package lacks is said to be left out, and its version waits as before",
           code == 1 and ask(thin, me)[1]["roots"] == ans["roots"] and [x["record"] for x in ans["shown"]["left_out"]] == [a], ans.get("shown"))
+    # antigravity on #892: a line the package brings and no reader counts was taken for one it holds
+    spoilt = lambda e, sig: C.canon(dict(e, sig=sig)).decode()                                  # noqa: E731
+    turned = lambda e: spoilt(e, dict(e["sig"], ed25519=("0" if e["sig"]["ed25519"][0] != "0" else "1") + e["sig"]["ed25519"][1:]))      # noqa: E731
+    schemas = {json.loads(x)["record"]["body"].get("name"): x for x in pkg["lines"] if json.loads(x)["record"]["kind"] == "schema"}
+    finding, line = R.line(R.record("challenge", "bob", r.t + 96, {"target": d, "statement": "s", "severity": "P1"}, "finding@1", refs=[d]), KEYS["bob"])
+    ways = {"no signature": (rows[2], spoilt(envs[2], None)), "a changed signature": (rows[2], turned(envs[2])), "a challenge with a changed signature": (rows[3], turned(envs[3])),
+            "a challenge under a schema the package lacks": ({"entry": logged([entry_of(TL.digest(json.loads(line)["record"]))], 0), "line": json.loads(line)}, line.decode().strip())}
+    got = {}
+    for name, (x, brought) in ways.items():
+        lines = sorted([*pkg["lines"], brought], key=lambda t: R.rid(json.loads(t)["record"]))
+        lines = lines if "schema" not in name else [t for t in lines if t != schemas.get("finding@1")]
+        c, g = ask(dict(pkg, lines=lines), me, "--shown", put("shown.jsonl", json.dumps(x).encode()), "--logs", logs)
+        blind = ask(dict(pkg, lines=lines), me)[0]
+        got[name] = blind, c, [y["record"] for y in g.get("shown", {}).get("left_out", [])] == [R.rid(x["line"]["record"])], any("brought, and not admitted" in y for y in g.get("not_established", []))
+    check("TL18 a record a log was shown, which the package brings with its signature taken off or changed, or without its schema, so that it weighs nothing, is named like "
+          "one left out", set(got.values()) == {(0, 1, True, True)}, got)
+    after = R.line(R.record("entity", "alice", r.t + 97, {"state": "open", "statement": "a third", "serves": []}, "obligation@1", late, guard=envs[2]["record"]["guard"]), KEYS["alice"])
+    on = R.line(R.record("attest", "bob", r.t + 98, {"target": after[0], "verdict": "accept"}, refs=[after[0]]), KEYS["bob"])
+    far = [json.loads(x[1]) for x in (after, on)]
+    proofs = [{"entry": logged([entry_of(TL.digest(e["record"])) for e in far], n), "line": e} for n, e in enumerate(far)]
+    alone = told(proofs[1])[1]["shown"]
+    both = told(*proofs)[1]["shown"]
+    lines = sorted([*pkg["lines"], spoilt(envs[2], None)], key=lambda t: R.rid(json.loads(t)["record"]))
+    c, g = ask(dict(pkg, lines=lines), me, "--shown", put("shown.jsonl", b"\n".join(json.dumps(x).encode() for x in proofs)), "--logs", logs)
+    check("TL19 what speaks of the package by way of a version that is not admitted is followed as far as the proofs and the lines at hand go; where a link is in neither it is counted apart",
+          alone["elsewhere"] == 1 and both["elsewhere"] == 2 and not both["left_out"] and c == 1 and {x["record"] for x in g["shown"]["left_out"]} == {after[0], on[0]}, (alone, both, g["shown"]))
     file = put("shown.jsonl", b"")
     bad = [["--shown", file], ["--logs", logs], ["--shown", file, "--logs", file], ["--shown", "nowhere", "--logs", logs], ["--shown", file, "--logs", put("l.json", {"warrant": "logs/1"})]]
     check("TL17 the proofs and the logs go together, and a file that cannot be read is a wrong command line", [ask(pkg, me, *x)[0] for x in bad] == [2] * 5, None)

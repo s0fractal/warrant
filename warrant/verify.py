@@ -228,22 +228,34 @@ def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX
     return ans
 
 
+def _speaks_of(r):
+    """The id a record is about: the target of a verdict or a challenge, the version a later one follows; None for a first one."""
+    return r["body"]["target"] if r["kind"] in ("attest", "challenge") else r["lineage"]
+
+
 def _shown(shown, snap, view, trust):
     """What the proofs of `shown` say of this package: `records`, those of its records a log was shown; `refused`, the proofs that do not hold;
-    `left_out`, records a log was shown, signed under the receiver's trust and absent here, that speak of one here: a verdict or a
-    challenge on it, or a later version of it. Others absent are counted: a package is a part of a store. The time that leaves a record
+    `left_out`, records a log was shown, signed under the receiver's trust and not admitted here, that speak of one here: a verdict or a
+    challenge on it, or a later version of it, also by way of others not admitted. `why` says what became of one whose line the package does bring: with
+    its signature changed, or its schema left out, it weighs nothing, and the package must not be read as if it had been weighed. Others are counted: a
+    package is a part of a store. The time that leaves a record
     out is the one the receiver named, never the package's own latest: what came after it is what a package hides."""
     rows = T.read(shown[0], shown[1]["logs"])
     good = [g for g in rows if g["problem"] is None]
     held = {i for i, b in view.basis.items() if b == "SIGNED"}
+    mine = [g for g in good if g["record"] not in view.recs and T.signed(g, trust)]
+    # an id is its content's hash, so what a record speaks of is known from any copy, whatever became of its signature
+    known = {i: envs[0]["record"] for i, envs in snap.lines.items() if envs[0]["record"]["actor"] in trust["keys"]}
+    known.update((g["record"], g["env"]["record"]) for g in mine)
     out, more = {}, set()
-    for g in good:
+    for g in mine:
         r = g["env"]["record"]
-        if g["record"] in snap.lines or not T.signed(g, trust):
-            continue
-        of = r["body"]["target"] if r["kind"] in ("attest", "challenge") else r["lineage"]
-        if of in view.recs and (shown[2] is None or r["at"] <= shown[2]):
-            out[g["record"]] = {"record": g["record"], "kind": r["kind"], "actor": r["actor"], "of": of, "log": g["log"], "index": g["index"]}
+        of = at = _speaks_of(r)
+        while at in known and at not in view.recs:
+            at = _speaks_of(known[at])
+        if at in view.recs and (shown[2] is None or r["at"] <= shown[2]):
+            out[g["record"]] = {"record": g["record"], "kind": r["kind"], "actor": r["actor"], "of": of, "log": g["log"], "index": g["index"],
+                                "why": view.bad.get(g["record"], "its line does not read") if g["record"] in snap.lines else None}
         else:
             more.add(g["record"])
     refused = [{"line": n, "record": g["record"], "problem": g["problem"]} for n, g in enumerate(rows, 1) if g["problem"] is not None]
@@ -797,7 +809,8 @@ def _anchor_sentences(ans, yes, no):
         if sh["refused"]:
             no.append("shown: proofs that do not hold: " + "; ".join(f"line {r['line']} ({r['problem']})" for r in sh["refused"]))
         if sh["left_out"]:
-            no.append("shown: a log holds what the package leaves out: " + "; ".join(f"{r['kind']} {r['record'][:12]} by {r['actor']} on {r['of'][:12]}" for r in sh["left_out"]))
+            no.append("shown: a log holds what the package leaves out: " + "; ".join(f"{r['kind']} {r['record'][:12]} by {r['actor']} on {r['of'][:12]}"
+                                                                                       + (f" (brought, and not admitted: {r['why']})" if r["why"] else "") for r in sh["left_out"]))
     pa = ans.get("public_anchors")
     if pa:
         if pa["holds"]:

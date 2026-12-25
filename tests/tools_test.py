@@ -5445,6 +5445,11 @@ def shown_store_cases():
         shelved = st()[0]
         check("LG5 one that lies in this store's own archive is counted apart, not lost", shelved["archived"] == 1 and shelved["lost"] == [] and shelved["held"] == 2, shelved)
         f.write_bytes(was)
+        shutil.rmtree(r.dot / "archive")
+        f.write_bytes(b"".join((JCS.canon(dict(json.loads(x), sig=None)) if R.rid(json.loads(x)["record"]) == two else x) + b"\n" for x in was.split(b"\n") if x))
+        bare = st()[0]
+        check("LG11 so is one whose signature was taken off where it lies", [x["id"] for x in bare["lost"]] == [two] and bare["held"] == 2, bare)
+        f.write_bytes(was)
         line = json.loads(R.line(dict(json.loads(was.split(b"\n")[0])["record"], actor="alice", at=1), KEYS["eve"])[1])
         log.take({"hashedRekordRequestV002": {"digest": base64.b64encode(TL.digest(line["record"])).decode()}})
         (r.root / "bad.jsonl").write_bytes(TL.row(logged(log.bodies, len(log.bodies) - 1), JCS.canon(line)) + b"{}\n")
@@ -5452,20 +5457,21 @@ def shown_store_cases():
         check("LG6 a line no trusted key signed is no loss, and a proof that does not hold is said by its line",
               bad[0]["lost"] == [] and [x["line"] for x in bad[0]["refused"]] == [1, 2] and "line 2 of the proofs does not hold: LINE" in bad[1], bad[0])
         asked = len(log.asked)
-        no = [show(goal, url=u, out="x.jsonl", name=n) for u, n in (("https://log.example", LOG), ("http://log.example", LOG), ("ftp://127.0.0.1", LOG), ("https://u@log.example", LOG),
+        no = [show(goal, url=u, out="x.jsonl", name=n) for u, n in (("https://log.example", LOG), ("http://log.example", LOG), ("ftp://127.0.0.1", LOG), ("https://u@log.example", LOG), ("https://:secret@log.example", LOG),
                                                                      (log.url, "log.other"), (log.url, None))] \
             + [show(out="x.jsonl"), show("ab" * 32, out="x.jsonl"), show(goal, "--accepts", out="x.jsonl"), show("--irrevocable", goal, url="http://log.example", out="x.jsonl")]
         check("LG7 nothing leaves this machine unasked: a log elsewhere needs https and --irrevocable, and one whose key the file lacks, or a record the store lacks, is asked nothing",
-              [c for c, *_ in no] == [2] * 10 and "--irrevocable" in no[0][2] and "https alone" in no[1][2] and "https alone" in no[9][2] and "is not the address" in no[3][2] and "could not be checked" in no[4][2] and len(log.asked) == asked
+              [c for c, *_ in no] == [2] * 11 and "--irrevocable" in no[0][2] and "https alone" in no[1][2] and "https alone" in no[10][2] and all("is not the address" in no[k][2] for k in (3, 4)) and "could not be checked" in no[5][2] and len(log.asked) == asked
               and not (r.root / "x.jsonl").exists() and SHOW.endpoint("https://log.example/", True) == "https://log.example/api/v2/log/entries", no)
         bends = [lambda a, n: dict(a, logIndex="0"), lambda a, n: (409, b"already here"), lambda a, n: b"[" * 9, lambda a, n: (302, b""), lambda a, n: logged(log.bodies, 0),
-                 lambda a, n: b" " * (SHOW.ANSWER_MAX + 2), lambda a, n: logged(log.bodies, len(log.bodies) - 1, key=KEYS["eve"])]
+                 lambda a, n: b" " * (SHOW.ANSWER_MAX + 2), lambda a, n: logged(log.bodies, len(log.bodies) - 1, key=KEYS["eve"]),
+                 lambda a, n: dict(a, x="\ud800")]
         got = []
         for log.bend in bends:
             got.append(show(goal, out="x.jsonl"))
         check("LG8 an answer that does not hold, a refusal or a redirect is a failure that says why, and is not kept",
-              [c for c, *_ in got] == [1] * 7 and (r.root / "x.jsonl").read_bytes() == b"" and "409" in str(got[1][1]) and not any(p == "/elsewhere" for p, _ in log.asked)
-              and all("answer does not hold" in str(got[k][1]) for k in (0, 4, 6)), got)
+              [c for c, *_ in got] == [1] * 8 and (r.root / "x.jsonl").read_bytes() == b"" and "409" in str(got[1][1]) and not any(p == "/elsewhere" for p, _ in log.asked)
+              and all("answer does not hold" in str(got[k][1]) for k in (0, 4, 6, 7)), got)
         log.bend = lambda a, n: (500, b"down") if n % 2 else a
         half = show(one, two, out="y.jsonl")
         log.bend = lambda a, n: a
