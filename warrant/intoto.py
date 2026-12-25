@@ -325,7 +325,7 @@ def _receiver(raw, what):
     a string where a list of keys stands, would let a verifier skip or fake the actor's key binding (antigravity's
     finding on 79b0f876a50d)."""
     try:
-        doc = json.loads(raw, object_pairs_hook=_unique)
+        doc = json.loads(raw, object_pairs_hook=_unique, parse_constant=_constant)
     except (ValueError, RecursionError):
         raise Refused("RECEIVER", f"{what}: not JSON") from None
     need(isinstance(doc, dict), "RECEIVER", f"{what}: not a receiver's document")
@@ -349,7 +349,7 @@ def _envelopes(raw):
 
 def _one(text):
     try:
-        env = json.loads(text, object_pairs_hook=_unique)
+        env = json.loads(text, object_pairs_hook=_unique, parse_constant=_constant)
     except _Twice as e:
         raise Refused("ENVELOPE", f"the envelope names {e} twice: two readers may verify two payloads") from None
     except (ValueError, RecursionError):

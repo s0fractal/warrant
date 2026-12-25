@@ -5812,12 +5812,12 @@ def intoto_cases():
           code_l == 2 and code_b == 2, (code_l, code_b))
     env0 = json.loads(out.splitlines()[0]) if out.strip() else {}
     twice = '{"payload":"AAAA",' + json.dumps(env0, sort_keys=True)[1:]
-    files = {"twice.json": twice, "scalar.json": "123", "deep.json": "[" * 100000 + "]" * 100000}
+    files = {"twice.json": twice, "nan.json": '{"a":NaN,' + json.dumps(env0, sort_keys=True)[1:], "scalar.json": "123", "deep.json": "[" * 100000 + "]" * 100000}
     for n, text in files.items():
         (r.root / n).write_text(text)
     res = {n: cli(r.root, "intoto", "verify", n, "--signer", KEYS["bob"].public) for n in files}
     check("IT12 verify refuses, one by one and with exit 1, an envelope that names a member twice (a first-wins reader "
-          "sees another payload), a value that is no object, and JSON nested past any reader's depth",
+          "sees another payload) or holds NaN, a value that is no object, and JSON nested past any reader's depth",
           all(c == 1 and o.startswith("REFUSED ENVELOPE") for c, o in res.values()), res)
 
 
