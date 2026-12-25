@@ -1296,6 +1296,55 @@ def graph_cases():
           "nobody, to another's key, to what is no list of keys, or unsigned, it names none, and none of these is an error",
           named_by({"bob": bob}) is True and odd == [False] * 8 and named_by({"bob": bob}, sig=False) is False, odd)
 
+    def tried(fn, *args, **kw):
+        try:
+            return fn(*args, **kw)
+        except Exception as e:
+            return repr(e)
+    saw = [{"root": "r", "challenges": []}, {"root": 7, "challenges": []}, {"challenges": []}, {"root": "r", "challenges": [7]},
+           {"root": "r", "challenges": "c"}, ["root", "challenges"], None]
+    seen = [tried(G.horizon, rep, "a", {"a": {"body": {"target": met, "seen": x}}}) for x in saw]
+    against = w.put("eve", "challenge", {"target": met, "statement": "no"}, refs=[met])
+    later = w.report()
+    shown = [G.around(later, i)["node"].get("challenge") for i in (against, met)]
+    check("GR7 an acceptance whose `seen` has another shape names no horizon, nor does one this report does not hold; a report "
+          "read without its records names no author who stood; a record "
+          "shown by itself says what became of it as a challenge", seen == [{"root": "r", "unseen": []}] + [None] * 6
+          and tried(G.horizon, rep, "f" * 64) is None and tried(G.stood, later, met) == {} and shown == [later["challenges"].get(against, 0), None], (seen, shown))
+    key = w.trust["keys"]["bob"]
+    shapes = [["warrant", "actors"], {"warrant": "operators/1", "actors": ["bob"]}, {"warrant": "operators/1", "actors": None}, None, 7]
+    problems = [tried(G.operators_problem, x) for x in shapes]
+    kept = {"warrant": "operators/1", "actors": {"bob": {"operator": "o2", "keys": key}}}
+    unheld, held = (tried(G.behind, rep, met, kept, k) for k in (None, {"bob": key}))
+    alone = tried(G.behind_text, G.behind(rep, met, {"warrant": "operators/1", "actors": {}}))
+    check("GR8 an operators file of another shape is refused by the word for it, and one that names nobody leaves an "
+          "acceptance unnamed: neither is an error, nor is a reader who holds no keys", G.operators_problem(ops) is None
+          and all(isinstance(x, str) and x.startswith("operators is {") for x in problems)
+          and [x["accepted"]["unnamed"] if isinstance(x, dict) else x for x in (unheld, held)] == [["bob"], []]
+          and alone[0] == [] and len(alone[1]) == 1 and "names no operator for it" in alone[1][0], (problems, unheld, held, alone))
+
+    x = World()
+    body = {"warrant": "repository/3", "repository": "r", "trust": {"warrant": "trust/3", "keys": {"bob": bob}},
+            "profile": {"warrant": "profile/3", "roles": x.roles}, "state": "in force"}
+    first = x.put("bob", "entity", body, G.RULES)
+    served = {k: v for k, v in body.items() if k != "state"}
+    beside = [("entity", dict(body, state="proposed"), G.RULES), ("entity", body, "notes@1"), ("attest", dict(body, target=first), G.RULES),
+              ("entity", [body], G.RULES)]
+
+    def led(extra=()):
+        """What the store's rules lead to with one more record of bob's beside the genesis."""
+        snap = Snapshot(x.lines, {})
+        for kind, b, schema in extra:
+            i, line = R.line(dict(json.loads(x.lines[-1])["record"], kind=kind, body=b, schema=schema), x.keys["bob"])
+            snap.lines[i] = [json.loads(line)]
+        got = tried(G.rules, snap, served)
+        return (got["state"], got["identity"] == first) if isinstance(got, dict) else got
+    twin = led([("entity", dict(body, repository="s"), G.RULES)])
+    said = [led([b]) for b in beside]
+    check("GR9 the publisher's rules are its rules@1 entities in force: a draft of them, a record of another schema or kind, and "
+          "one whose body is no object stand beside them and change nothing, where a second genesis does",
+          led() == ("CURRENT", True) and twin == ("TWO", False) and said == [("CURRENT", True)] * 4, (led(), twin, said))
+
 
 def refused_input_cases():
     """What the engine and the store refuse before they read or write anything."""
