@@ -5245,6 +5245,78 @@ def status_brakes_cases():
           and [(b["pr"], b["revertable"]) for b in second] == [(7, False)] and "x.txt" in second[0].get("why", ""), (first, second))
 
 
+def roadmap_clause_cases():
+    """Conditions of warrant.roadmap that no other case noticed when each was taken out alone (2026-12-25)."""
+    r = Repo()
+    g = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "goal"})
+    o = r.entity("alice", "obligation@1", {"state": "open", "statement": "owed", "answers": g, "serves": []})
+    pr = r.entity("alice", "pr-head@1", {"state": "open", "pr": 1, "repository": "o/r", "title": "t", "serves": []})
+    body = {"state": "head", "answers": []}
+    for k in "ab":
+        r.entity("alice", "pr-head@1", dict(body, commit=k * 40, tree=k * 40), lineage=pr)
+    rep = lambda: RP.Repo(r.root).report()                                       # noqa: E731
+    apart = rep()["lineages"][pr]["verdict"], RM.check(rep())
+    for k in ("one", "two"):
+        r.entity("alice", "obligation@1", {"state": "open", "statement": k, "answers": g, "serves": []}, lineage=o)
+    both = RM.check(rep())
+    check("P40 a forked obligation is a problem of the roadmap, a forked pull request is none of its own",
+          apart == ("FORK", []) and both == [f"{o[:12]} (obligation@1) forks"], (apart, both))
+    for k in ("one", "two"):
+        r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": k}, lineage=g)
+
+    def refused(*argv):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+            try:
+                code = RP.main(RM.run, ["--root", str(r.root), *argv, "--actor", "alice", "--key", str(r.seed("alice"))])
+            except KeyError as e:
+                code = f"raised KeyError {e}"
+        return code, said.getvalue()
+    was = (r.dot / "records.jsonl").read_bytes()
+    forked, unknown = refused("oblige", "--goal", "G1", "--statement", "x"), refused("revise", "--obligation", "f" * 64, "--statement", "x")
+    check("P41 an obligation is not filed under a goal with two last versions, nor a revision of one this store does not hold: each is refused "
+          "in words, and nothing is written", forked[0] == unknown[0] == 2 and "is forked" in forked[1] and "not an obligation lineage" in unknown[1]
+          and (r.dot / "records.jsonl").read_bytes() == was, (forked, unknown))
+
+
+def roadmap_view_cases():
+    """The view's line of one obligation and the sweep's rows over reports written by hand: a clause at a time (2026-12-25)."""
+    def line(state, guard, leaf, eff=None, residual=("why",)):
+        """The line's words between its id and the statement, and after it."""
+        body = {"statement": "S", "state": leaf, "residual": list(residual)}
+        rep = {"_recs": {"e": {"body": eff or body}}, "versions": {"v": {"guard": guard, "waiting": ["w"]}}}
+        return RM._obligation_view(rep, "o" * 64, {"effective": "e", "leaf": "v", "state": state, "reliance": "R"}, body).split("`", 2)[2].strip()
+    was = {"statement": "S", "state": "open"}
+    got = [line("open", "PENDING", "done", was), line("open", "PENDING", "open", was), line("open", "OK", "done", was),
+           line("open", "PENDING", "released", was, ("a", "", 7, "b")), line("open", "PENDING", "released", was, ()), line("open", "PENDING", None, was),
+           line("done", "OK", "done"), line("open", "OK", "open"), line("done", "OK", "done", None, ())]
+    check("P43 the view says what the last version would make of an obligation only while it waits and differs, gives the reason of a release that waits, "
+          "and what is left of one that ended",
+          got == ["**open** (R; leaf done PENDING: w) S", "**open** (R; leaf PENDING: w) S", "**open** (R) S",
+                  "**open** (R; leaf released PENDING: w [a; b]) S", "**open** (R; leaf released PENDING: w) S", "**open** (R; leaf PENDING: w) S",
+                  "**done** (R) S — why", "**open** (R) S", "**done** (R) S"], got)
+    r = Repo()
+    goals = {k: r.entity("alice", "goal@1", {"state": "open", "key": k, "text": k}) for k in ("G1", "G2")}
+    end = r.entity("alice", "goal@1", {"state": "met", "key": "G2", "text": "G2"}, lineage=goals["G2"])
+    r.attest("bob", end)
+    owed = r.entity("alice", "obligation@1", {"state": "open", "statement": "owed", "answers": goals["G1"], "serves": []})
+    pr = r.entity("alice", "pr-head@1", {"state": "open", "pr": 1, "repository": "o/r", "title": "t", "serves": []})
+    rep = RP.Repo(r.root).report()
+    day = 86400
+    at = {x: rep["_recs"][x]["at"] for x in (end, owed, pr)}
+
+    def rows(now, merged, **over):
+        doc = dict(rep, lineages={L: dict(x, **over.get(L[:8], {})) for L, x in rep["lineages"].items()})
+        return {(x["kind"], x["id"]) for x in RM.reconcile(doc, now, days=1, git_merged=merged)}
+    edge = rows(at[owed] + day, {pr: at[owed]}), rows(at[owed] + day + 1, {pr: at[owed]})
+    check("P44 the sweep's window is whole: at its last second a merge outside the plan is listed and an open obligation is not yet idle, a second later "
+          "it is the other way round", ("UNPLANNED", pr) in edge[0] and ("IDLE", owed) not in edge[0]
+          and ("UNPLANNED", pr) not in edge[1] and ("IDLE", owed) in edge[1], edge)
+    stale = {goals["G2"][:8]: {"reliance": "STALE"}, owed[:8]: {"reliance": "STALE"}}
+    got = rep["lineages"][goals["G2"]]["state"], rows(at[owed], {}, **stale)
+    check("P45 a goal that was met is asked for no next step, and is stale once its acceptance is; an open obligation is not, for nothing rests on it",
+          got[0] == "met" and ("STALE", goals["G2"]) in got[1] and ("STALE", owed) not in got[1] and not {("GOAL", g) for g in goals.values()} & got[1], got)
+
+
 def schemas_due_cases():
     """A schema short of its schema/author quorum is due for each holder who may back it (gate.schemas_due, `roadmap
     due`, the review waker's queue): rules@1 (e8aacad8, #400) waited for Codex with no duty naming him."""
@@ -5847,6 +5919,8 @@ if __name__ == "__main__":
         roadmap_cases,
         schemas_due_cases,
         status_brakes_cases,
+        roadmap_clause_cases,
+        roadmap_view_cases,
         sources_cases,
         source_blobs_cases,
         misnamed_source_cases,

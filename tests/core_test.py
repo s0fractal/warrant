@@ -1357,6 +1357,99 @@ def graph_cases():
           led() == ("CURRENT", True) and twin == ("TWO", False) and said == [("CURRENT", True)] * 4, (led(), twin, said))
 
 
+def hand_made_report_cases():
+    """The readers of warrant.graph over a report written by hand: each row differs from one that is listed in one thing."""
+    from warrant import graph as G
+
+    def tried(fn, *args):
+        try:
+            return fn(*args)
+        except Exception as e:                                                                    # noqa: BLE001
+            return f"{type(e).__name__}: {e}"
+
+    def report(kinds, edges, **more):
+        """`kinds`: {id: (kind, actor)}; each entity is the one version of a lineage of its own."""
+        rows = {i: (k, who) for i, (k, who) in kinds.items()}
+        return dict({"graph": {"nodes": [[i, k, "t@1", who, 1, None] for i, (k, who) in rows.items()], "edges": edges},
+                     "lineages": {i: {"leaf": i, "schema": "t@1", "actor": who, "reliance": "PENDING", "versions": [i]}
+                                  for i, (k, who) in rows.items() if k == "entity"},
+                     "versions": {}, "challenges": {}}, **more)
+
+    waits = {"guard": "PENDING", "short": True, "open": [], "roles": ["r"], "waiting": "r"}
+    rep = report({i: ("entity", "you") for i in ("due", "seen", "cited", "open", "full", "theirs", "acted", "held", "backed", "s", "sb", "sa")}
+                 | {"mine": ("entity", "me"), "so": ("entity", "me"), "a1": ("attest", "you"), "a2": ("attest", "me"), "a3": ("challenge", "me")},
+                 [["a1", "attest", "seen"], ["mine", "ref", "cited"], ["a2", "attest", "acted"], ["a3", "challenge", "sa"]])
+    rep["versions"] = {i: waits for i in ("due", "seen", "cited", "acted")} | {
+        "open": dict(waits, open=["x"]), "full": dict(waits, short=False), "theirs": dict(waits, roles=["other"])}
+    rep["lineages"]["held"].update(reliance="CHALLENGED")
+    rep["schemas_pending"] = {i: {"name": i, "backed_by": ["me"] if i == "sb" else []} for i in ("s", "sb", "sa", "so")}
+    roles = {"r": ["me"], "other": ["you"], "schema/author": ["me"]}
+    front = G.frontier(rep, {"roles": roles}, "me", {})
+    lost = dict(rep, lineages=dict(rep["lineages"], mine=dict(rep["lineages"]["mine"], reliance="CHALLENGED")))
+    got = [[x["version"] for x in front["attest"]], front["challenged"], G.frontier(lost, {"roles": roles}, "me", {})["challenged"],
+           [x["version"] for x in front["schemas"]]]
+    check("GR11 what waits for an actor: versions short of an attest by a role it holds and of nothing else, which another's word or its "
+          "own mere citation does not answer; its own challenged lineages and no other's; the schemas it neither filed, backed nor answered",
+          got == [["cited", "due", "seen"], [], ["mine"], ["s"]], got)
+
+    asks = lambda whom: {"body": {"opened": {"for": whom}}}                                                   # noqa: E731
+    declines = lambda who, **kw: {"body": dict({"verdict": "decline", "reason": "no"}, **kw)}                 # noqa: E731
+    rep = report({i: ("entity", "you") for i in ("q", "r", "s", "t")} | {"d": ("attest", "me"), "e": ("attest", "she"), "f": ("challenge", "me"),
+                                                                        "g": ("attest", "me")},
+                 [["d", "attest", "q"], ["e", "attest", "r"], ["f", "challenge", "s"], ["g", "attest", "t"]])
+    recs = {i: asks("me") for i in "qrst"} | {i: declines("me") for i in "def"} | {"g": {"body": None}}
+    nodes, _, into = G.index(rep)
+    rows = lambda *a: [x["version"] for x in got] if isinstance(got := tried(G.declined_by, rep, nodes, into, "me", *a), list) else got  # noqa: E731
+    got = [rows(recs), rows({k: v for k, v in recs.items() if k != "g"}), rows(), [G.opened_for({"opened": {"for": f}}) for f in ("me", "", 1, ["me"])]]
+    check("GR12 a decline is the actor's own attest: another's, or its challenge that says the same word, declines nothing; a record that is "
+          "not held or has no body answers as none does, and an ask names an actor by a string that is not empty",
+          got == [["q"], ["q"], [], ["me", None, None, None]], got)
+
+    counted = {"c": {"target": "v", "counted": True}, "o": {"target": "w", "counted": True}, "u": {"target": "v", "counted": False}}
+    near = lambda listed: tried(G.horizon, {"challenges": counted}, "a", {"a": {"body": {"target": "v", "seen": {"root": "r", "challenges": listed}}}})  # noqa: E731
+    got = [G.counted_against({"challenges": counted}, "v"), near([]), near(["c"]), near([1]), near(["c", None])]
+    check("GR13 a horizon leaves out the counted challenges against its own target alone, and a list that holds anything but ids is no horizon",
+          got == [["c"], {"root": "r", "unseen": ["c"]}, {"root": "r", "unseen": []}, None, None], got)
+
+    # a planted flaw: commitment `k`, the version `v` after it, the reveal `c`; `z` is what `v` cites besides
+    body, salt = {"text": "v"}, "ab" * 32
+    good = json.loads(G.opening(body, "flaw", salt))
+
+    def planted(doc=good, target="v"):
+        recs = {"k": {"refs": ["blob"], "actor": "p"}, "z": {"refs": ["y"], "actor": "p"}, "y": {"refs": [], "actor": "p"},
+                "v": {"body": body, "actor": "me", "refs": ["z", "k"]}, "c": {"body": {"statement": "flaw"}, "actor": "p", "refs": ["blob"]}}
+        rep = {"challenges": {"c": {"target": target, "replays": [(target, "reproduces", "x")]}}}
+        return tried(G.canaries, rep, recs, {"blob": C.canon(doc)})
+    got = [planted(), planted(dict(good, canary="canary/2")), planted(dict(good, salt="short")), planted(dict(good, salt=None)), planted([good]), planted(target="gone")]
+    check("GR14 a plant is read by its own opening: one of another format, with a salt that is none, or of a version this reader does not hold plants "
+          "nothing; what the version cites beside the commitment hides nothing", got == [[("v", "c")]] + [[]] * 5, got)
+
+    def charged(at):
+        """Whether an acceptance dated `at` of a version refuted at 5 is charged, where neither cites the other."""
+        rep = report({"v": ("entity", "you"), "m": ("attest", "me"), "c": ("challenge", "she"), "r": ("attest", "x")},
+                     [["m", "attest", "v"], ["c", "challenge", "v"], ["r", "attest", "c"]],
+                     versions={"v": {"accepted_by": ["me"]}}, challenges={"c": {"target": "v", "replays": [("v", "reproduces", "x")]}})
+        rec = lambda kind, who, t, **b: {"kind": kind, "actor": who, "at": t, "refs": [], "body": b}         # noqa: E731
+        recs = {"v": dict(rec("entity", "you", 0), guard={"match": {"verdict": "accept"}}), "m": rec("attest", "me", at, verdict="accept"),
+                "c": rec("challenge", "she", 1, statement="s"), "r": rec("attest", "x", 5, verdict="reproduces", on="v")}
+        got = tried(G.ledger, rep, recs, {})
+        return got["me"]["refuted"] if isinstance(got, dict) else got
+    got = [charged(4), charged(5), charged(6)]
+    check("GR15 where neither cites the other, an acceptance dated no later than the replay is charged, one of the same moment too",
+          got == [[["v", "c"]], [["v", "c"]], []], got)
+
+    w = World()
+    w.claim()
+    env = json.loads(w.lines[-1])
+    first = R.rid(env["record"])
+    key = next(iter(w.trust["keys"][env["record"]["actor"]]))
+    bound = lambda keys: dict(env, record=dict(env["record"], body={"trust": {"keys": {env["record"]["actor"]: keys}}}))  # noqa: E731
+    got = [tried(G._self_signed, first, e) for e in (bound([key]), bound([1, key]), bound([None]), {"sig": env["sig"]},
+                                                     dict(env, record=dict(env["record"], body=None)))]
+    check("GR16 a record signs itself by a key its own body binds to its actor: beside a key that is no string the next one counts, and an "
+          "envelope with no record, or a record with no body, is signed by none", got == [True, True, False, False, False], got)
+
+
 def refused_input_cases():
     """What the engine and the store refuse before they read or write anything."""
     w = World()
@@ -1393,6 +1486,7 @@ def refused_input_cases():
 def main():
     lineage_cases()
     graph_cases()
+    hand_made_report_cases()
     refused_input_cases()
     record_shape_cases()
     schema_cases()
