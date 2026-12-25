@@ -863,8 +863,56 @@ def canon_cases():
           not parted and both(edges[0])[0] == tokens(edges[0]), parted[:3])
 
 
+def record_shape_cases():
+    """Every sentence of a record's shape (docs/V3.md §2), broken one at a time on a record that is well-formed."""
+    H, Q = "a" * 64, "b" * 64
+    good = {"entity": R.record("entity", "alice", 5, {"x": 1}, "thing@1", lineage=H, refs=[H], guard=R.guard(1, ["r"], {}, [H]), prev=Q),
+            "schema": R.record("schema", "alice", 5, {"name": "thing@1"}),
+            "attest": R.record("attest", "bob", 5, {"target": H}, refs=[H]),
+            "challenge": R.record("challenge", "bob", 5, {"target": H}, refs=[H])}
+    guards = [dict(good["entity"]["guard"], **x) for x in (
+        {"quorum": -1}, {"quorum": True}, {"quorum": "1"}, {"roles": ["b", "a"]}, {"roles": ["a", "a"]}, {"roles": [7]}, {"roles": "a"},
+        {"match": []}, {"match": None}, {"requires": [Q, H]}, {"requires": ["x"]}, {"requires": None}, {"more": 1})] + [
+        {k: v for k, v in good["entity"]["guard"].items() if k != "match"}, [], "g", 0]
+    bad = [("entity", {"guard": g}) for g in guards]
+    bad += [("entity", x) for x in ({"warrant": 3}, {"kind": "note"}, {"actor": ""}, {"at": -1}, {"at": True}, {"at": 1.0}, {"prev": "x"},
+                                    {"lineage": 7}, {"refs": [Q, H]}, {"refs": [H, H]}, {"refs": {}}, {"body": []}, {"more": 1},
+                                    {"body": {"x": "y" * R.BODY_MAX}}, {"schema": None}, {"schema": ""}, {"schema": "s" * 101}, {"schema": 7})]
+    bad += [("schema", {"schema": "thing@1"}), ("schema", {"schema": ""})]
+    for kind in ("attest", "challenge"):
+        bad += [(kind, x) for x in ({"body": {}}, {"body": {"target": None}}, {"body": {"target": "x"}, "refs": []}, {"refs": []},
+                                    {"body": {"target": Q}}, {"lineage": H}, {"guard": R.guard()})]
+
+    def refused(r):
+        try:
+            R.check(r)
+        except R.Invalid:
+            return True
+        except Exception:                                # an error that is not the shape's own is no refusal
+            return False
+        return False
+    admitted = [(kind, x) for kind, x in bad if not refused({**good[kind], **x})]
+    check("RS1 a record is refused for each sentence of its shape alone: a guard's quorum, roles, match and requires; a schema "
+          "record that names a schema, an entity that names none; an attest or challenge whose target is no id or not in "
+          "refs, or that has a lineage or a guard", not any(refused(r) for r in good.values()) and not admitted, admitted)
+    k = K.Key.from_seed_hex("07" * 32)
+    sig = k.sign(b"m")
+    odd = [(None, sig), (7, sig), ("x" * 64, sig), (k.public[:-2], sig), (k.public.upper(), sig), (k.public, None), (k.public, 7),
+           (k.public, "x" * 128), (k.public, sig[:-2]), (k.public, sig + "00"), (k.public + "\n", sig)]
+
+    def verdict(p, s):
+        try:
+            return K.verify(p, s, b"m")
+        except Exception as e:
+            return repr(e)
+    said = [verdict(*x) for x in odd]
+    check("RS2 a key or a signature of another shape verifies nothing, and is no error: hex of another length or case, another "
+          "kind of value, a newline after it", K.verify(k.public, sig, b"m") is True and said == [False] * len(odd), said)
+
+
 def main():
     lineage_cases()
+    record_shape_cases()
     schema_cases()
     pin_cases()
     guard_cases()

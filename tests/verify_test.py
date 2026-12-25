@@ -2243,6 +2243,21 @@ def verify_anchor_cases():
           and c_bad == 1 and ans_bad["rely"] is False and ans_bad["public_anchors"]["holds"] is False,
           (c_ok, ans_ok.get("public_anchors"), c_bad, ans_bad.get("public_anchors")))
 
+    # VA9: a public-anchor lineage of two histories, each version's proof good on its own
+    pa_env = next(json.loads(x) for x in pkg_ok["lines"] if json.loads(x)["record"].get("schema") == PA.NAME)["record"]
+    pa_first = R.rid(pa_env)
+    later = [R.line(R.record("entity", "alice", pa_env["at"], dict(pa_env["body"], calendar=f"https://{n}.example"), PA.NAME,
+                             lineage=pa_first, prev=pa_first, refs=pa_env["refs"]), KEYS["alice"])[1].decode().strip() for n in "xy"]
+    grew = answered(json.dumps(dict(pkg_ok, lines=[*pkg_ok["lines"], later[0]])).encode(), r.trust, r.profile)
+    split = answered(json.dumps(dict(pkg_ok, lines=[*pkg_ok["lines"], *later])).encode(), r.trust, r.profile)
+    check("VA9 a public anchor whose lineage forked is no anchor, though each version's proof verifies alone: the problem is "
+          "named, the package is not relied on, and the sentences say verified only where it holds",
+          grew["public_anchors"]["holds"] and any(x.startswith("public-anchor: 1 ") for x in grew["established"])
+          and not split["public_anchors"]["holds"] and not split["rely"]
+          and "forked" in (split["public_anchors"]["anchors"][0]["problem"] or "")
+          and any(x.startswith("public-anchor: verification failed") for x in split["not_established"])
+          and not any(x.startswith("public-anchor:") for x in split["established"]), (grew["public_anchors"], split["public_anchors"]))
+
     # VA2: cross-store anchor/1 export + verify --anchor detects HELD vs NOT_HELD after history rewrite
     a, b = anchored_store("s0fractal/va2-a", carol=False), anchored_store("s0fractal/va2-b")
     b.put("alice", "schema", AN.SCHEMA)
@@ -2327,6 +2342,217 @@ def verify_anchor_cases():
           (files_blob_id in pkg_blob["blobs"], code_b0, ans_b0.get("established"), code_b1, code_drop, pins_of(ans_drop_b, db)))
 
 
+def answered(raw, trust, profile, **how):
+    """The verifier's answer; where it fails instead, one that satisfies no case (a crash is never an answer)."""
+    try:
+        return V.verify(raw, trust, profile, **how)
+    except Exception as e:                       # any error of the verifier's own is what the cases below look for
+        row = {"holds": None, "problem": f"crashed: {e!r}", "anchors": [], "one_account": []}
+        return {"rely": None, "absence": {"holds": None, "why": row["problem"], "equivocation": []},
+                "anchors": {"holds": None, "bundles": [row]}, "public_anchors": {"holds": None, "anchors": [row]},
+                "established": [], "not_established": []}
+
+
+def forged_witness_cases():
+    """What a sender can make up instead of a witness's word: each forgery is one step from a witness/1 that holds."""
+    r, d, c, s1, T, Pf = witness_repo()
+    rp = RP.Repo(r.root)
+    w = SN.prove(rp, s1, [d])
+    without = SN.prove(rp, s1, [d])
+    # the store as the sender would have it: no challenge c in it, its trees made from what is left
+    lines = [x for x in (r.dot / "records.jsonl").read_text().splitlines() if R.rid(json.loads(x)["record"]) != c]
+    less = V.snapshot([x.encode() + b"\n" for x in lines], {})
+    real = rp.report()["_recs"][s1]
+    eve = K.Key.from_seed_hex("ab" * 32)
+
+    def made(key=None, schema=SN.NAME, kind="entity", spoil=False, **body):
+        rec = R.record(kind, "carol", real["at"], {**real["body"], **M.roots(less), **body}, schema, prev=real["prev"])
+        i, line = R.line(rec, key or KEYS["carol"])
+        env = json.loads(line)
+        if spoil:
+            flip(env)
+        entries = M.index_entries(less)
+        frame = [*w["said"]["proofs"], *(t for t, _ in entries)]
+        said = M.pack({k: M.prove_said(less, k) for k in set(frame)})
+        return dict(without, lines=[env], use=i, said=said)
+    ask = lambda doc: answered(package_of(r, [d], drop={c}), T, Pf, witness=doc)
+    signed = ask(made())
+    forged = {"another key": ask(made(key=eve)), "a spoiled signature": ask(made(spoil=True)),
+              "another schema": ask(made(schema="draft@1"))}
+    check("WT21 a snapshot naming the witness but signed with a key the receiver does not bind to it, with its signature "
+          "spoiled, or of another schema is no word of the witness: over a store the sender emptied of a challenge it "
+          "proves nothing and the package is not relied on, where the witness's own snapshot of that store would hold",
+          signed["absence"]["holds"] and signed["rely"]
+          and all(not x["absence"]["holds"] and not x["rely"] and "is no snapshot@1 signed" in x["absence"]["why"]
+                  for x in forged.values()), (signed["absence"], {k: x["absence"] for k, x in forged.items()}))
+    bodies = [{"index": None}, {"index": "0" * 63}, {"records": 7}, {"records": ["0" * 64]}]
+    unnamed = [ask(made(**b)) for b in bodies]
+    check("WT22 a snapshot its witness signed with no index or records root is an answer that proves nothing and says so",
+          all(not x["absence"]["holds"] and not x["rely"] and x["absence"]["why"] == "the snapshot names no records and index roots"
+              for x in unnamed), [x["absence"]["why"] for x in unnamed])
+    twin_id, twin = R.line(R.record("entity", "carol", real["at"], dict(real["body"], commit="0" * 40), SN.NAME, prev=real["prev"]),
+                           KEYS["carol"])
+    two = answered(package_of(r, [d]), T, Pf, witness=dict(w, lines=[*w["lines"], json.loads(twin)]))
+    one = answered(package_of(r, [d]), T, Pf, witness=w)
+    check("WT23 a witness that signed two snapshots after the same one is not believed on either: both are named, "
+          "`absence` does not hold and the package is not relied on",
+          one["absence"]["holds"] and two["absence"]["equivocation"] == [sorted([s1, twin_id])]
+          and not two["absence"]["holds"] and not two["rely"], (one["absence"], two["absence"]))
+    says = lambda ans, part, start: any(x.startswith(start) for x in ans[part])
+    after = [R.line(R.record("entity", "carol", real["at"], dict(real["body"], commit=n * 40), SN.NAME, prev=s1),
+                    KEYS["carol"])[1].decode().strip() for n in "12"]
+    own = next(x for x in (r.dot / "records.jsonl").read_text().splitlines() if R.rid(json.loads(x)["record"]) == s1)
+    order = lambda xs: answered(json.dumps({"warrant": "package/3", "roots": [s1], "lines": [own, *xs], "blobs": {}}).encode(), T, Pf)
+    line_, split = order(after[:1]), order(after)
+    check("WT26 the answer's sentences say it too: absence is established only where it holds, not shown (with why) where it "
+          "does not, and unmentioned where no witness was given; a writer whose order forks in the package is named",
+          says(one, "established", "absence: every") and not says(one, "not_established", "absence: not shown")
+          and says(two, "not_established", "absence: not shown: carol showed two histories") and not says(two, "established", "absence:")
+          and not says(split, "established", "absence:") and not says(split, "not_established", "absence:")
+          and says(split, "not_established", "completeness: 1 writer with two records naming the same earlier one")
+          and not any("naming the same earlier one" in x for x in line_["not_established"]),
+          (one["established"][-1:], two["not_established"], split["not_established"], line_["not_established"]))
+    snap = r.store.snapshot()
+    keys, top = [t for t, _ in M.index_entries(snap)], M.roots(snap)["index"]
+    leaf = lambda j: M.prove_said(snap, keys[j])["in"]
+    mid = len(keys) // 2
+    claim = lambda b, a: M.check(dict(M.prove_said(snap, keys[mid]), **{"in": None, "before": leaf(b), "after": leaf(a)}), top)
+    empty = V.snapshot([], {})
+    check("WT24 two neighbours on the same side of a key, below it or above it, do not prove it absent; in the empty tree "
+          "every key is",
+          mid >= 2 and mid + 2 < len(keys) and claim(mid - 2, mid - 1) == (False, None) and claim(mid + 1, mid + 2) == (False, None)
+          and M.check(M.prove_said(empty, d)) == (True, []) and M.check(M.prove_record(empty, d)) == (True, False),
+          (mid, len(keys), claim(mid - 2, mid - 1), claim(mid + 1, mid + 2)))
+    usage = [run([put("p.json", package_of(r, [d])), "--config", str(r.dot / "v3.json"), *more], keep=False)
+             for more in (["--extends", s1], ["--extends", s1[:12], "--witness", put("w.json", w)])]
+    held = run([put("p.json", package_of(r, [d])), "--config", str(r.dot / "v3.json"), "--extends", s1, "--witness",
+                put("w.json", w)], keep=False)
+    check("WT25 --extends without --witness, or with part of an id, is a usage error: it is never taken and left unread",
+          held[0] in (0, 1) and held[1]["absence"]["holds"] and all(code not in (0, 1) and not ans.get("rely") for code, ans in usage),
+          (held[0], usage))
+
+
+def witness_refuses_cases():
+    """What a witness's own tool refuses to sign, prove or check: a store that is not the one a snapshot names."""
+    r, d, _, s1, _, _ = witness_repo()
+    rp = RP.Repo(r.root)
+    b = rp.report()["_recs"][s1]["body"]
+    head = git(r.root, "rev-parse", "HEAD")
+    trace = Path(tempfile.mkdtemp(dir=TMP)) / "written"
+
+    def code(fn):
+        try:
+            fn()
+            return None
+        except RP.Failed as e:
+            return e.code
+        except Exception as e:                       # an error that is no refusal of the tool's
+            return repr(e)
+    snap_of = lambda **x: r.put("carol", "entity", dict(b, **x), SN.NAME, lineage=s1)
+    asked = {}
+    r2_lines = (r.dot / "records.jsonl").read_bytes()
+    for name, change in (("a word for a commit", {"commit": "HEAD"}), ("an option for a commit", {"commit": f"--output={trace}"}),
+                         ("part of a commit", {"commit": head[:12]}), ("a commit with a newline", {"commit": head + "\n"})):
+        i = snap_of(**change)
+        asked[name] = [code(lambda: SN.check_snapshot(rp, i)), code(lambda: SN.prove(rp, i, [d])),
+                       code(lambda: SN.witness(rp, "carol", KEYS["carol"]))]
+        (r.dot / "records.jsonl").write_bytes(r2_lines)
+    check("WT27 the commit a snapshot names reaches Git only as a full commit id: a branch's name, an option, part of an id "
+          "or an id with a newline is refused (SNAPSHOT_COMMIT) by check, prove and the next witness, and nothing is written",
+          all(x == ["SNAPSHOT_COMMIT"] * 3 for x in asked.values()) and not trace.exists(), asked)
+    i = snap_of(index="0" * 64)
+    lied = [code(lambda: SN.prove(rp, i, [d])), code(lambda: SN.witness(rp, "carol", KEYS["carol"]))]
+    (r.dot / "records.jsonl").write_bytes(r2_lines)
+    i = snap_of(records="0" * 64)
+    lied.append(code(lambda: SN.witness(rp, "carol", KEYS["carol"])))
+    (r.dot / "records.jsonl").write_bytes(r2_lines)
+    snap_of(heads={})
+    snap_of(heads={"x": s1})
+    split = code(lambda: SN.witness(rp, "carol", KEYS["carol"]))
+    (r.dot / "records.jsonl").write_bytes(r2_lines)
+    unknown = [code(lambda: fn(i)) for i in (d, "f" * 64) for fn in (lambda i: SN.prove(rp, i, [d]), lambda i: SN.check_snapshot(rp, i))]
+    check("WT28 a witness files nothing after a snapshot of its own whose roots are not its commit's store's, nor after two "
+          "histories; prove refuses such a snapshot too; an id that is no snapshot@1 here is named so, not read as one",
+          lied == ["SNAPSHOT_ROOTS"] * 3 and split == "SNAPSHOT_FORKED" and unknown == ["SNAPSHOT_UNKNOWN"] * 4
+          and code(lambda: SN.prove(rp, s1, [d])) is None, (lied, split, unknown))
+    key = put("carol.seed", b"")
+    said = [code(lambda: SN.run(["--root", str(r.root), *x])) for x in (
+        ["witness", "--actor", "carol", "--key", key, "--commit", "HEAD"], ["check", s1[:12]], ["prove", "--use", s1[:12], "--roots", d],
+        ["prove", "--use", s1, "--roots", d, d[:12]])]
+    check("WT29 the command takes full ids alone: part of a commit's or a record's id is BAD_REQUEST before anything is read",
+          said == ["BAD_REQUEST"] * 4, said)
+
+
+def forged_anchor_cases():
+    """An anchor bundle is read by the receiver alone: what a sender can put into one, each a step from one that holds."""
+    a, b = anchored_store("s0fractal/fa-a", carol=False), anchored_store("s0fractal/fa-b")
+    b.put("alice", "schema", AN.SCHEMA)
+    duty = a.entity("alice", "obligation@1", {"state": "open", "statement": "anchored", "serves": []})
+    done = a.entity("alice", "obligation@1", {"state": "done", "statement": "anchored", "serves": []}, lineage=duty)
+    a.attest("bob", done)
+    a.commit("done")
+    AN.witness(RP.Repo(b.root), a.root, "carol", KEYS["carol"])
+    good = AN.export_bundle(RP.Repo(b.root))
+    trust = {"warrant": "trust/3", "keys": {**a.trust["keys"], "carol": b.trust["keys"]["carol"]}}
+    package = json.dumps({"warrant": V.PACKAGE, "roots": [done], "blobs": {},
+                          "lines": [x.decode().strip() for x in a.store.snapshot().raw]}).encode()
+    env = next(json.loads(x) for x in good["lines"] if json.loads(x)["record"]["schema"] == AN.NAME)
+    first, rec = R.rid(env["record"]), env["record"]
+    ids = V._ids_of_anchor_blob(base64.b64decode(good["blobs"][rec["body"]["added"]]))
+    rest = [x for x in good["lines"] if R.rid(json.loads(x)["record"]) != first]
+
+    def bundle(*versions, keep=True):
+        """The good bundle with further versions of carol's anchor: [(ids its blob holds, body changes, after the first)]."""
+        lines, blobs, prev = list(good["lines"]) if keep else list(rest), dict(good["blobs"]), first if keep else None
+        for n, (raw, change, lineage) in enumerate(versions):
+            h = hashlib.sha256(raw).hexdigest()
+            blobs[h] = base64.b64encode(raw).decode()
+            body = dict(rec["body"], added=h, **change)
+            i, line = R.line(R.record("entity", "carol", rec["at"], body, AN.NAME, lineage=lineage, prev=prev,
+                                      refs=sorted({*rec["refs"], h} - {rec["body"]["added"]})), KEYS["carol"])
+            lines.append(line.decode().strip())
+            prev = i
+        return dict(good, lines=lines, blobs=blobs)
+    raw = lambda xs: b"".join(bytes.fromhex(x) for x in xs)
+    ask = lambda doc, t=trust, p=package: answered(p, t, a.profile, anchors=[doc])
+    whole = ask(good)
+    more = "f" * 64
+    grown = {"records": M.root([bytes.fromhex(x) for x in sorted([*ids, more])]), "size": len(ids) + 1}
+    bad = {"holds two histories": (bundle((raw([more]), grown, first), (raw([]), {}, first)), "FORKED"),
+           "a blob cut short": (bundle((raw([more])[:-1], grown, first)), "no blob of sorted ids"),
+           "a blob out of order": (bundle((raw(sorted(ids, reverse=True)), {}, None), keep=False), "no blob of sorted ids"),
+           "an id twice over": (bundle((raw(sorted([ids[0], more])), grown, first)), "an earlier version had"),
+           "a root its ids do not make": (bundle((raw([more]), {"size": len(ids) + 1}, first)), "do not make the records root"),
+           "a size its ids do not make": (bundle((raw([more]), {"records": grown["records"]}, first)), "do not make the records root")}
+    got = {k: (ask(doc), why) for k, (doc, why) in bad.items()}
+    check("VA6 an anchor lineage whose witness showed two histories, or whose blobs are cut, out of order, repeat an id or do "
+          "not make the root and size it signed, holds nothing: the problem is named and the package is not relied on, "
+          "though every line of the bundle is signed by the witness",
+          whole["rely"] and whole["anchors"]["holds"]
+          and all(not x["rely"] and not x["anchors"]["holds"]
+                  and any(why in (row["problem"] or "") for row in x["anchors"]["bundles"][0]["anchors"]) for x, why in got.values()),
+          (whole["anchors"], {k: x["anchors"]["bundles"] for k, (x, _) in got.items()}))
+    as_package = {"warrant": V.PACKAGE, "roots": [], "lines": good["lines"], "blobs": good["blobs"]}
+    shapes = [[], "x", 7, None, dict(good, warrant="anchor/2"), dict(good, warrant=None), {}, dict(good, lines=None)]
+    refused = [ask(x) for x in shapes]
+    check("VA7 an anchor bundle is an anchor/1, or a package/3 holding the same lines; anything else is an invalid bundle, "
+          "said, never an error of the verifier and never relied on",
+          ask(as_package)["anchors"]["holds"] and all(not x["rely"] and not x["anchors"]["holds"]
+              and (x["anchors"]["bundles"][0]["problem"] or "").startswith("invalid anchor bundle") for x in refused),
+          [x["anchors"]["bundles"] for x in refused])
+    # carol writes in the anchored store too, or one key is two names' there: the anchor is that account's word
+    shared = dict(trust, keys=dict(trust["keys"], bob=sorted({*trust["keys"]["bob"], *trust["keys"]["carol"]})))
+    nameless = json.dumps({"warrant": V.PACKAGE, "roots": [done], "blobs": {}, "lines": [
+        x.decode().strip() for x in a.store.snapshot().raw if json.loads(x)["record"]["schema"] != "rules@1"]}).encode()
+    alone = ask(good, p=nameless)
+    check("VA8 an anchor whose key is also a writer's of the store is named as one account; a package with no rules@1 "
+          "identity cannot be told to be the anchored store, so no anchor holds for it",
+          whole["anchors"]["bundles"][0]["one_account"] == []
+          and ask(good, shared)["anchors"]["bundles"][0]["one_account"] == ["carol"]
+          and not alone["rely"] and "no rules@1 identity" in (alone["anchors"]["bundles"][0]["problem"] or ""),
+          (ask(good, shared)["anchors"]["bundles"], alone["anchors"]))
+
+
 def refused_code(fn):
     try:
         fn()
@@ -2357,6 +2583,9 @@ def main():
         public_anchor_history_cases()
         public_anchor_block_cases()
         verify_anchor_cases()
+        forged_witness_cases()
+        witness_refuses_cases()
+        forged_anchor_cases()
         anchor_rely_cases()
         anchor_address_cases()
         anchor_init_cases()
