@@ -921,16 +921,20 @@ def graph_cases():
           front("alice")["pending"] == [waits] and front("carol")["pending"] == []
           and [x["version"] for x in front("bob")["attest"]] == [waits], (front("alice"), front("bob")))
 
-    def asks(whom, text):
-        """An entity version that asks `whom` for something."""
-        return w.put("alice", "entity", {"state": "open", "statement": text, "serves": [], "opened": {"for": whom}}, "obligation@1")
-    hers, theirs = asks("bob", "p"), asks("carol", "q")
-    said = {i: w.attest("bob", i, verdict="decline", reason="no key") for i in (hers, theirs, waits)}
+    def asks(whom, text, actor="alice", lineage=None):
+        """An entity version of `actor`'s that asks `whom` for something."""
+        return w.put(actor, "entity", {"state": "open", "statement": text, "serves": [], "opened": {"for": whom}}, "obligation@1", lineage)
+    hers, theirs, own, forked = asks("bob", "p"), asks("carol", "q"), asks("bob", "r", "bob"), asks("bob", "s")
+    sides = [asks("bob", x, lineage=forked) for x in ("s1", "s2")]
+    said = {i: w.attest("bob", i, verdict="decline", reason="no key") for i in (hers, theirs, waits, own, forked, *sides)}
     recs = {R.rid(json.loads(x)["record"]): json.loads(x)["record"] for x in w.lines}
     rep = dict(w.report(), _recs=recs)
-    declined = G.frontier(rep, {"roles": w.roles}, "bob")["declined"]
+    try:
+        declined = G.frontier(rep, {"roles": w.roles}, "bob")["declined"]
+    except KeyError as e:
+        declined = [{"version": repr(e), "decline": None, "reason": None}]
     check("GR2 `declined` lists what was asked of the actor and it answered with a decline; a decline of what was asked of "
-          "another, or of nobody, answers no ask", [(x["version"], x["decline"], x["reason"]) for x in declined] == [(hers, said[hers], "no key")],
+          "another, of nobody or of itself, or in a lineage with two latest versions, answers no ask", [(x["version"], x["decline"], x["reason"]) for x in declined] == [(hers, said[hers], "no key")],
           declined)
     named = {"target": met, "verdict": "accept", "seen": {"root": "r", "challenges": []}}
     bare = G.with_seen(rep, {"target": met, "verdict": "accept"})
@@ -1003,10 +1007,11 @@ def refused_input_cases():
         got = [why(lambda: st.extend(rs, w.keys["alice"], w.trust)) for rs in (
             [rec("alice", 9, 1)], [rec("alice", 11, 1), rec("alice", 10, 2)], [rec("alice", 11, 1), rec("bob", 12, 2)])]
         kept = st.lines() == before
-        ids = st.extend([rec("alice", 10, 1), rec("alice", 11, 2)], w.keys["alice"], w.trust)
+        ids = []
+        took = why(lambda: ids.extend(st.extend([rec("alice", 10, 1), rec("alice", 11, 2)], w.keys["alice"], w.trust)))
         check("ST2 records are filed as one actor's chain, each no earlier than the last: an earlier date, or another's record "
-              "among them, refuses them all and writes none", got == ["Refused"] * 3 and kept and len(ids) == 2
-              and len(st.lines()) == 3, (got, kept))
+              "among them, refuses them all and writes none", got == ["Refused"] * 3 and kept and took is None
+              and len(ids) == 2 and len(st.lines()) == 3, (got, kept, took))
 
 
 def main():

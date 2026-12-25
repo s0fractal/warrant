@@ -22,6 +22,7 @@ import tempfile
 import threading
 from collections import namedtuple
 from pathlib import Path
+from unittest import mock
 
 from world import KEYS, ROLES, ROOT, Repo, check, finish, git
 
@@ -2417,13 +2418,18 @@ def forged_witness_cases():
     keys, top = [t for t, _ in M.index_entries(snap)], M.roots(snap)["index"]
     leaf = lambda j: M.prove_said(snap, keys[j])["in"]
     mid = len(keys) // 2
-    claim = lambda b, a: M.check(dict(M.prove_said(snap, keys[mid]), **{"in": None, "before": leaf(b), "after": leaf(a)}), top)
+    beside = lambda b, a: M.check(dict(M.prove_said(snap, keys[mid]), **{"in": None, "before": b, "after": a}), top)
+    claim = lambda b, a: beside(leaf(b), leaf(a))
+    # in the key's own place, a leaf that is not there: its neighbour's
+    lie = lambda j: dict(leaf(mid), data=leaf(j)["data"])
+    denied = [claim(mid - 1, mid), claim(mid, mid + 1), beside(leaf(mid - 1), lie(mid + 1)), beside(lie(mid - 1), leaf(mid + 1))]
     empty = V.snapshot([], {})
-    check("WT24 two neighbours on the same side of a key, below it or above it, do not prove it absent; in the empty tree "
-          "every key is",
+    check("WT24 two neighbours on the same side of a key, below it or above it, do not prove it absent, nor does the key's own "
+          "leaf as a neighbour, nor a leaf the tree does not hold in its place; in the empty tree every key is",
+          denied == [(False, None)] * 4 and
           mid >= 2 and mid + 2 < len(keys) and claim(mid - 2, mid - 1) == (False, None) and claim(mid + 1, mid + 2) == (False, None)
           and M.check(M.prove_said(empty, d)) == (True, []) and M.check(M.prove_record(empty, d)) == (True, False),
-          (mid, len(keys), claim(mid - 2, mid - 1), claim(mid + 1, mid + 2)))
+          (mid, len(keys), claim(mid - 2, mid - 1), claim(mid + 1, mid + 2), denied))
     usage = [run([put("p.json", package_of(r, [d])), "--config", str(r.dot / "v3.json"), *more], keep=False)
              for more in (["--extends", s1], ["--extends", s1[:12], "--witness", put("w.json", w)])]
     held = run([put("p.json", package_of(r, [d])), "--config", str(r.dot / "v3.json"), "--extends", s1, "--witness",
@@ -2458,12 +2464,14 @@ def witness_refuses_cases():
     for name, change in (("a word for a commit", {"commit": "HEAD"}), ("an option for a commit", {"commit": f"--output={place}"}),
                          ("part of a commit", {"commit": head[:12]}), ("a commit with a newline", {"commit": head + "\n"})):
         i = snap_of(**change)
-        asked[name] = [code(lambda: SN.check_snapshot(rp, i)), code(lambda: SN.prove(rp, i, [d])),
-                       code(lambda: SN.witness(rp, "carol", KEYS["carol"]))]
+        with mock.patch.object(SN, "git", side_effect=AssertionError("Git was asked")):
+            asked[name] = [code(lambda: SN.at_commit(r.root, change["commit"]))]
+        asked[name] += [code(lambda: SN.check_snapshot(rp, i)), code(lambda: SN.prove(rp, i, [d])),
+                        code(lambda: SN.witness(rp, "carol", KEYS["carol"]))]
         (r.dot / "records.jsonl").write_bytes(r2_lines)
     check("WT27 the commit a snapshot names reaches Git only as a full commit id: a branch's name, an option, part of an id "
           "or an id with a newline is refused (SNAPSHOT_COMMIT) by check, prove and the next witness, and nothing is written",
-          all(x == ["SNAPSHOT_COMMIT"] * 3 for x in asked.values()) and not trace.exists(), asked)
+          all(x == ["SNAPSHOT_COMMIT"] * 4 for x in asked.values()) and not trace.exists(), asked)
     i = snap_of(index="0" * 64)
     lied = [code(lambda: SN.prove(rp, i, [d])), code(lambda: SN.witness(rp, "carol", KEYS["carol"]))]
     (r.dot / "records.jsonl").write_bytes(r2_lines)
@@ -2483,8 +2491,12 @@ def witness_refuses_cases():
     said = [code(lambda: SN.run(["--root", str(r.root), *x])) for x in (
         ["witness", "--actor", "carol", "--key", key, "--commit", "HEAD"], ["check", s1[:12]], ["prove", "--use", s1[:12], "--roots", d],
         ["prove", "--use", s1, "--roots", d, d[:12]])]
-    check("WT29 the command takes full ids alone: part of a commit's or a record's id is BAD_REQUEST before anything is read",
-          said == ["BAD_REQUEST"] * 4, said)
+    seed = put("carol.seed", KEYS["carol"].seed_hex().encode())
+    with contextlib.redirect_stdout(io.StringIO()):
+        took = [code(lambda: SN.run(["--root", str(r.root), "witness", "--actor", "carol", "--key", seed, *x])) for x in (["--commit", head], [])]
+    check("WT29 the command takes full ids alone: part of a commit's or a record's id is BAD_REQUEST before anything is read; "
+          "a full commit id is taken, and with none named it reads HEAD",
+          said == ["BAD_REQUEST"] * 4 and took == [None] * 2, (said, took))
 
 
 def forged_anchor_cases():
@@ -2524,12 +2536,13 @@ def forged_anchor_cases():
     grown = {"records": M.root([bytes.fromhex(x) for x in sorted([*ids, more])]), "size": len(ids) + 1}
     bad = {"holds two histories": (bundle((raw([more]), grown, first), (raw([]), {}, first)), "FORKED"),
            "a blob cut short": (bundle((raw([more])[:-1], grown, first)), "no blob of sorted ids"),
+           "a blob left out": (dict(good, blobs={}), "no blob of sorted ids"),
            "a blob out of order": (bundle((raw(sorted(ids, reverse=True)), {}, None), keep=False), "no blob of sorted ids"),
            "an id twice over": (bundle((raw(sorted([ids[0], more])), grown, first)), "an earlier version had"),
            "a root its ids do not make": (bundle((raw([more]), {"size": len(ids) + 1}, first)), "do not make the records root"),
            "a size its ids do not make": (bundle((raw([more]), {"records": grown["records"]}, first)), "do not make the records root")}
     got = {k: (ask(doc), why) for k, (doc, why) in bad.items()}
-    check("VA6 an anchor lineage whose witness showed two histories, or whose blobs are cut, out of order, repeat an id or do "
+    check("VA6 an anchor lineage whose witness showed two histories, or whose blobs are missing, cut, out of order, repeat an id or do "
           "not make the root and size it signed, holds nothing: the problem is named and the package is not relied on, "
           "though every line of the bundle is signed by the witness",
           whole["rely"] and whole["anchors"]["holds"]
