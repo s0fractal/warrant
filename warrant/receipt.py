@@ -172,7 +172,7 @@ def file(store, merge, pull, commit, repository, key, at=None):
         at = max(int(time.time()), head(Store(dot).snapshot(), doc["trust"], ACTOR)["at"] or 0)
     record = R.record("attest", ACTOR, at, body, refs=[body["target"]])
     try:
-        return dict(out, filed=Store(dot).extend([record], key, doc["trust"])[0], already=False)
+        return dict(out, filed=Store(dot).extend([record], key, doc["trust"], profile=doc["profile"])[0], already=False)
     except StoreRefused as e:
         raise Broken(f"the store did not take the receipt: {e}") from None
 

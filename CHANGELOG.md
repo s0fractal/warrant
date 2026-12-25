@@ -14,11 +14,14 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **A record that would stop every reader is not written.** A chain of lineages requiring lineages longer than 128, a lineage longer than 4096
   versions, or a record beyond the size a store may have makes every reader refuse the whole store (docs/V3.md §8). `warrant put` filed such a
   record without a word, and after it `status`, `check` and `assess` read nothing. The writer now asks what a reader would say of the store with
-  the new lines in it, before it writes them, for every command that files.
+  the new lines in it, before it writes them, for every command that files; it asks the reader's own code, under the store's own trust and
+  profile. (A walk of its own, in the first form of this change, disagreed with the reader three times: findings of antigravity on #885.)
 
 - **`--trust ""` is refused, not read as left out.** `warrant assess --trust "$MINE"` with `MINE` unset assessed a store under the store's own
   trust and said ELIGIBLE. The same held of `--profile`, of `--key` (the act was signed with `WARRANT_KEY`), of `--declared`, `--ots` and `--out`,
-  and `fmt --store ""` made an empty `records.jsonl` in the current directory. An option given as an empty string was given.
+  and `fmt --store ""` made an empty `records.jsonl` in the current directory. An option given as an empty string was given. Every command of
+  `warrant`, `warrant-agent`, the MCP server and the tools now refuses one (exit 2) before it reads, asks or files anything; `--expect-head ""`
+  alone says something, that the actor has no signed record yet. A file a tool cannot read or write is `REFUSED IO`, not a traceback.
 
 - **`acceptance-v1` has a specification of its own**, `docs/intoto/acceptance-v1.md`: every field, every check of a verifier and their order, with
   149 refused and 26 verified vectors beside the two envelopes. `warrant intoto verify` now refuses with a code what it raised on (a value with no canonical

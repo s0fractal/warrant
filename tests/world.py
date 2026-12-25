@@ -122,7 +122,7 @@ class Repo:
     def append(self, r, key):
         """One Reading for the world: a store of hundreds of records is not parsed whole again for each."""
         self.known = getattr(self, "known", None) or self.store.snapshot()
-        return self.store.append(r, key, self.trust, known=self.known)
+        return self.store.append(r, key, self.trust, known=self.known, profile=self.profile)
 
     def attest(self, actor, target, **body):
         return self.put(actor, "attest", dict({"verdict": "accept"}, **body, target=target), refs=[target])

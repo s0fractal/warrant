@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -2730,6 +2731,35 @@ def empty_option_cases():
         given = [cli(r.root, *f, "")[0] for f in forms]
     finally:
         os.environ.pop("WARRANT_KEY") if old is None else os.environ.update(WARRANT_KEY=old)
+    tools = [("warrant.anchor", "export", "--out"), ("warrant.public_anchor", "check", "--ots"), ("warrant.roadmap", "view", "--out"), ("warrant.claims", "verify", "--done"),
+             ("warrant.verify", "p.json", "--config", "v.json", "--trust"), ("warrant_agent.public_anchor", "stamp", "--actor", "carol", "--key", "seed", "--ots"),
+             ("warrant_agent.rely", ".", "x", "--identity"), ("warrant_agent.serve", "--key"), ("warrant_agent.contract", "--feed", "--reader"), ("warrant_agent.commons", "--store"),
+             ("warrant_agent.cli", "--config"), ("warrant_agent.mcp_server", "init", "--actor", "a", "--seed", "s", "--config", "c", "--workspace"), ("warrant_agent.mcp_server", "--config")]
+    env = dict(os.environ, PYTHONPATH=str(ROOT), WARRANT_REPO_ROOT=str(r.root))
+    def ended(*argv):
+        try:
+            p = subprocess.run([sys.executable, "-P", "-m", *argv], cwd=r.root, env=env, capture_output=True, text=True, check=False, timeout=20)
+            return p.returncode, p.stderr[-200:]
+        except subprocess.TimeoutExpired:        # a server that took the empty name and began to serve
+            return None, "still running"
+    ran = {(*m[:-1], *last): (m[-1], ended(*m[:-1], *last)) for m in tools for last in [(m[-1], ""), (m[-1] + "=",)]}
+    bad = {" ".join(k): got for k, (name, got) in ran.items() if got[0] != 2 or f"REFUSED {name} is given as an empty string" not in got[1]}
+    check("K17 so is an option of every other command: refused before anything is asked, read or filed", not bad and (r.dot / "records.jsonl").read_bytes() == before, bad)
+    lost = subprocess.run([sys.executable, "-P", "-m", "warrant.anchor", "export", "--out", "."], cwd=r.root, env=env, capture_output=True, text=True, check=False)
+    check("K18 a file a tool cannot write is a refusal, not a traceback", lost.returncode == 2 and "REFUSED IO" in lost.stderr, lost.stderr[-300:])
+    def inner(f, *argv):                         # past the command's own check: whoever calls the function is told too
+        a = CLI._parser().parse_args(argv)
+        with contextlib.chdir(r.root), mock.patch.dict(os.environ, WARRANT_KEY=r.seed("bob").read_text()):
+            try:
+                f(a)
+                return "taken"
+            except CLI.Refused as e:
+                return "empty string" in str(e)
+            except OSError as e:                 # read as the name of a file after all
+                return repr(e)
+    told = [inner(lambda a: CLI.receiver(a, CLI.store_dir(a)), "assess", "--trust", ""), inner(lambda a: CLI.receiver(a, CLI.store_dir(a)), "assess", "--profile", ""),
+            inner(CLI.signer, "attest", g, "--actor", "bob", "--key", "")]
+    check("K19 the functions that read the options refuse one too, and take neither the store's own rules nor the environment's key", told == [True] * 3, told)
     check("K15 an option of `warrant` that names a file, given as an empty string, is refused (exit 2) and nothing is filed: the "
           "answer was the store's own trust's, or the act signed with the environment's key", left_out == [0] * len(forms) and given == [2] * len(forms)
           and (r.dot / "records.jsonl").read_bytes() == before, (left_out, list(zip([f[0] + f[-1] for f in forms], given))))
@@ -5303,7 +5333,7 @@ def writer_reads_back_cases():
         links = [R.rid(awaited)]
         for n in range(4):
             links.append(goal(r, n, links[-1]))
-        late = tried(r, lambda: r.store.append(awaited, KEYS["bob"], r.trust))
+        late = tried(r, lambda: r.store.append(awaited, KEYS["bob"], r.trust, profile=r.profile))
         check("WB6 so is the record a chain at its limit already waits for, which requires nothing itself", no in late and "5 deep" in late, late)
         r, cur = Repo(), None
         for n in range(5):
@@ -5321,6 +5351,70 @@ def writer_reads_back_cases():
         r.known, first = None, goal(r, "root")
         said = tried(r, lambda: goal(r, "a version that requires", first, of=mine))
         check("WB3 the records of an actor this receiver does not trust keep nobody from writing", said == "filed", said)
+        ask = lambda *req: {"quorum": 0, "roles": [], "match": {}, "requires": sorted(req)}               # noqa: E731
+        make = lambda who, n, of=None, req=(): R.record("entity", who, r.t + 50, {"state": "open", "key": "G1", "text": n}, "goal@1", of, guard=ask(*req))  # noqa: E731
+        r = Repo()
+        cur = "ab" * 32                      # a lineage whose first version no store here holds: the reader counts the link to it too
+        for n in range(4):
+            cur = goal(r, n, of=cur)
+        far = tried(r, lambda: goal(r, "over", of=cur))
+        check("WB8 the link to an earlier version the store lacks counts, as the reader counts it", no in far and "5 links deep" in far, far)
+        r = Repo()                           # a record that joins what already names it to what it names
+        low = [goal(r, "a1")]
+        low.append(goal(r, "a2", of=low[0]))
+        bridge = make("bob", "the bridge", low[-1])
+        up = goal(r, "b1", of=R.rid(bridge))
+        for n in ("b2", "b3"):
+            up = goal(r, n, of=up)
+        long = tried(r, lambda: r.store.append(bridge, KEYS["bob"], r.trust, profile=r.profile))
+        r, links = Repo(), []
+        for n in range(4):
+            links.append(goal(r, n, *links[-1:]))
+        base = goal(r, "the root")
+        r.known = None
+        bridge = R.record("entity", "alice", r.t + 9, {"state": "open", "key": "G1", "text": "the bridge"}, "goal@1", base, guard=ask(),
+                          prev=E.head(r.store.snapshot(), r.trust, "alice")["id"])
+        above = R.record("entity", "alice", 5, {"state": "open", "key": "G1", "text": "above it"}, "goal@1", R.rid(bridge), guard=ask(links[-1]))
+        r.store.add_lines([R.line(above, KEYS["alice"])[1]])
+        r.known = None
+        before = r.report()["canonical"]
+        deep = tried(r, lambda: r.store.append(bridge, KEYS["alice"], r.trust, profile=r.profile))
+        check("WB9 a record filed after those that name it is weighed with them: it joins two lineages into one too long, or puts a version that "
+              "requires under a lineage others require", no in long and "5 links deep" in long and before and no in deep and "5 deep" in deep, (long, deep))
+        r = Repo()
+        mine, out = goal(r, "mine"), []
+        for n in range(4):                   # lines with no signature, vouched for by nobody: a reader drops them
+            out.append(R.line(make("alice", f"u{n}", None, [R.rid(json.loads(out[-1])["record"])] if out else [mine]), None)[1])
+        r.store.add_lines(out)
+        r.known = None
+        said = tried(r, lambda: goal(r, "on top of them", R.rid(json.loads(out[-1])["record"])))
+        check("WB10 unsigned lines that no migration vouches for keep nobody from writing", said == "filed" and r.report()["canonical"], said)
+        rng, off, told = random.Random(885), [], {"read": 0, "refused": 0}
+        r = Repo()
+        for world in range(60):              # the writer's question and the reader's answer, over stores nobody would write by hand
+            plan = []
+            for n in range(16):              # by one actor, so that each may succeed another; some unsigned, some by a key nobody binds
+                ids = [R.rid(x) for x in plan]
+                plan.append(R.record("entity", "bob", n, {"state": "open", "key": "G1", "text": f"{world}/{n}"}, "goal@1", rng.choice([None, None, None, *ids[-1:]] if world % 2 else ["ab" * 32, *ids[-1:] * 6, *ids[-4:]]),
+                                     guard=ask(*rng.sample(ids, min(len(ids), rng.choice([0, 1, 2, 3]))))))
+            made = [R.line(x, rng.choice([KEYS["bob"]] * 16 + [None, KEYS["eve"]]))[1] for x in plan]
+            rng.shuffle(made)
+            for n in range(1, len(made) + 1):
+                snap = S.Snapshot([*r.store.lines(), *made[:n]], {}, sort=True)
+                said = []
+                for f in (E.View, E.readable):
+                    try:
+                        f(snap, r.trust, r.profile)
+                        said.append("read")
+                    except R.Invalid as e:
+                        said.append(str(e))
+                told["read" if said[0] == "read" else "refused"] += 1
+                if said[0] != said[1]:
+                    off.append((world, n, said))
+        check("WB11 over 960 stores made at random, the writer's question has the reader's answer, word for word", not off and min(told.values()) > 40, (off[:3], told))
+        silent = [f"{f.parent.name}/{f.name}: {x[:70]}" for d in ("warrant", "warrant_agent") for f in sorted((ROOT / d).glob("*.py"))
+                  for x in re.findall(r"\.(?:append|extend)\([^\n]*\bkey, (?:trust|\w+\[.trust.\])(?:[^()\n]|\([^()\n]*\)|\n +)*\)", f.read_text()) if "profile=" not in x]
+        check("WB12 every command that files a record gives the store the profile it reads it by", silent == [], silent)
         parse, S._parse = S._parse, lambda raw: (None, ("", raw), "a reader that differs from its writer", None) if b"differs" in raw else parse(raw)
         try:
             r.known = None

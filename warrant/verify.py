@@ -54,7 +54,7 @@ from . import ots as O
 from . import pins as P
 from . import records as R
 from . import shapes as S
-from .store import Refused, Snapshot
+from .store import Refused, Snapshot, empty_option
 
 PACKAGE = "package/3"
 PUBLIC_ANCHOR, ANCHOR, ANCHOR_BUNDLE = "public-anchor@1", "anchor@1", "anchor/1"
@@ -887,6 +887,8 @@ def _run(argv, prog):
                     help="an anchor/1 or package/3 file holding anchor@1 lineages of this store (repeatable)")
     ap.add_argument("--operators", help="your operators/1 file: whose account each actor is and its model family; each root is "
                                      "then answered with the operators and families behind it")
+    if empty_option(argv):
+        return 2
     a = ap.parse_args(argv)
     if a.extends is not None and (a.witness is None or not S.hex64(a.extends)):
         raise Usage("--extends names a snapshot id (64 lowercase hex digits), with --witness")

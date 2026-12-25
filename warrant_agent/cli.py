@@ -12,6 +12,8 @@ on a result, 2 on a typed refusal."""
 import argparse
 import json
 import sys
+
+from warrant.store import empty_option
 from pathlib import Path
 
 from . import api, init
@@ -28,6 +30,8 @@ def _request(arg):
 
 def main(argv=None):
     args = sys.argv[1:] if argv is None else list(argv)
+    if empty_option(args):
+        return 2
     if args[:1] == ["anchor"]:                # a store by its address, anchored in the checkout's own (warrant.anchor)
         from . import anchor
         from warrant.repo import main as run_main

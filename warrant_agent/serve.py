@@ -34,6 +34,7 @@ from warrant import records as R
 from warrant import drift as D
 from warrant import sources as SRC
 from warrant.repo import Failed, Repo, load_key
+from warrant.store import empty_option
 from warrant_agent import glossary as GL
 from warrant_agent import changes as CH
 from warrant_agent import contract as CT
@@ -1315,6 +1316,8 @@ def main(argv=None):
     p.add_argument("--reader", help="whose adopted lenses draw the pages (default: --actor)")
     p.add_argument("--mine", help="the store a reaction is filed in, whatever store its record is in "
                                    "(default: the one registered as `space`, if any; else the record's own store)")
+    if empty_option(argv):
+        return 2
     a = p.parse_args(argv)
     space = Space({Path(r).resolve().name: str(Path(r).resolve()) for r in a.root}) if a.root else Space.from_home()
     if not space.roots:

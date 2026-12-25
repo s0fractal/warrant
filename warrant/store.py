@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -40,6 +41,21 @@ def confined(path, base):
     if p != b and not p.startswith(b + os.sep):
         raise Refused(f"{path}: outside {b}")
     return p
+
+
+def empty_option(argv, keep=()):
+    """Whether an option of a command line is given as "" (`--trust "$MINE"` with MINE unset), and says so: such an option was
+    given, and read as left out it puts another key, store or file in the place of the one the caller meant. `keep`: options to which
+    "" says something."""
+    argv = sys.argv[1:] if argv is None else argv
+    for n, x in enumerate(argv):
+        name, eq, value = x.partition("=")
+        if x == "--":
+            break
+        if x.startswith("--") and name not in keep and (eq and not value or not eq and list(argv[n + 1:n + 2]) == [""]):
+            print(f"REFUSED {name} is given as an empty string: an unset variable?", file=sys.stderr)
+            return True
+    return False
 
 
 def dot_of(root):
@@ -253,21 +269,23 @@ class Store:
         raw = self.file.read_bytes() if self.file.exists() else b""
         return [x + b"\n" for x in raw.split(b"\n") if x]
 
-    def append(self, r, key, trust, expect_head=None, admit=None, known=None, no_earlier=False):
+    def append(self, r, key, trust, expect_head=None, admit=None, known=None, no_earlier=False, profile=None):
         """File `r` signed by `key` as the next record of its actor's chain (§7): prev is the actor's
         head under the writers' lock; with expect_head, refused unless the head is that id ("": the actor
         has no signed record yet). The file is rewritten in canonical order."""
-        return self.extend([r], key, trust, expect_head, admit, known=known, no_earlier=no_earlier)[0]
+        return self.extend([r], key, trust, expect_head, admit, known=known, no_earlier=no_earlier, profile=profile)[0]
 
-    def extend(self, records, key, trust, expect_head=None, admit=None, beside=None, known=None, no_earlier=False):
+    def extend(self, records, key, trust, expect_head=None, admit=None, beside=None, known=None, no_earlier=False,
+               profile=None):
         """append() for several records of one actor, chained in order, under one lock and one write. `admit(snapshot,
         records)`, called under the lock on the store as it is then, returns why the records may not be filed
         (Inadmissible), so no other writer changes the store between that decision and the write. `beside`, a
         snapshot read with this store (a repository whose source this store is, warrant/sources.py), joins it for the
         actor's head only: a chain that began there goes on here, one chain across the two. `known`: a snapshot the
         caller took before (Reading); the store is read again under the lock all the same. `no_earlier`: a record dated before
-        the head is dated as the head is, not refused."""
-        from .engine import _within, head
+        the head is dated as the head is, not refused. `profile`: the store's own, for the limit only an assessment can
+        weigh (engine.readable)."""
+        from .engine import head, readable
         out, data, chained = [], [], []
         with self.locked():
             snap = self.snapshot(known)
@@ -299,7 +317,7 @@ class Store:
             if refused:
                 raise Refused(f"no reader would read the record back: {refused[0]}")
             try:
-                _within(after, trust, out)
+                readable(after, trust, profile)
             except R.Invalid as e:
                 raise Refused(f"no reader would read the store with this record in it: {e}") from None
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held

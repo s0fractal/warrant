@@ -38,9 +38,9 @@ DIGESTS = {
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "c54ba7a6710c949b3765e74b4aac900e2e51483a851383b621178370dc90ac6d",
     "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
-    "warrant/store.py": "718d6cb5331312e9159203039ef5e7bf1e2413837629f304d8b0e5e6aec7299c",
-    "warrant/engine.py": "0b865131cd7ff1813ed449ee32b14cee16778faf88e39e203e09e02b3b4c36c1",
-    "warrant/verify.py": "f370907d01589a17b7e297fc732c674d7dde8478fc58fa609006329213a774c8",
+    "warrant/store.py": "e2770e03f92685ada3ed190042d714c8affc16c21996af536c98fda94939c738",
+    "warrant/engine.py": "c3b390e25ad6bfd9490f822b997aa10167c38bf0964add8f6db8dfa20edfb268",
+    "warrant/verify.py": "543a5443ca502b25233914a7ce8a334a10adc82db93df1c713f456ed78d8b926",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -2001,6 +2001,7 @@ import copy
 import hashlib
 import json
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -2035,6 +2036,21 @@ def confined(path, base):
     if p != b and not p.startswith(b + os.sep):
         raise Refused(f"{path}: outside {b}")
     return p
+
+
+def empty_option(argv, keep=()):
+    """Whether an option of a command line is given as "" (`--trust "$MINE"` with MINE unset), and says so: such an option was
+    given, and read as left out it puts another key, store or file in the place of the one the caller meant. `keep`: options to which
+    "" says something."""
+    argv = sys.argv[1:] if argv is None else argv
+    for n, x in enumerate(argv):
+        name, eq, value = x.partition("=")
+        if x == "--":
+            break
+        if x.startswith("--") and name not in keep and (eq and not value or not eq and list(argv[n + 1:n + 2]) == [""]):
+            print(f"REFUSED {name} is given as an empty string: an unset variable?", file=sys.stderr)
+            return True
+    return False
 
 
 def dot_of(root):
@@ -2248,21 +2264,23 @@ class Store:
         raw = self.file.read_bytes() if self.file.exists() else b""
         return [x + b"\n" for x in raw.split(b"\n") if x]
 
-    def append(self, r, key, trust, expect_head=None, admit=None, known=None, no_earlier=False):
+    def append(self, r, key, trust, expect_head=None, admit=None, known=None, no_earlier=False, profile=None):
         """File `r` signed by `key` as the next record of its actor's chain (§7): prev is the actor's
         head under the writers' lock; with expect_head, refused unless the head is that id ("": the actor
         has no signed record yet). The file is rewritten in canonical order."""
-        return self.extend([r], key, trust, expect_head, admit, known=known, no_earlier=no_earlier)[0]
+        return self.extend([r], key, trust, expect_head, admit, known=known, no_earlier=no_earlier, profile=profile)[0]
 
-    def extend(self, records, key, trust, expect_head=None, admit=None, beside=None, known=None, no_earlier=False):
+    def extend(self, records, key, trust, expect_head=None, admit=None, beside=None, known=None, no_earlier=False,
+               profile=None):
         """append() for several records of one actor, chained in order, under one lock and one write. `admit(snapshot,
         records)`, called under the lock on the store as it is then, returns why the records may not be filed
         (Inadmissible), so no other writer changes the store between that decision and the write. `beside`, a
         snapshot read with this store (a repository whose source this store is, warrant/sources.py), joins it for the
         actor's head only: a chain that began there goes on here, one chain across the two. `known`: a snapshot the
         caller took before (Reading); the store is read again under the lock all the same. `no_earlier`: a record dated before
-        the head is dated as the head is, not refused."""
-        from .engine import _within, head
+        the head is dated as the head is, not refused. `profile`: the store's own, for the limit only an assessment can
+        weigh (engine.readable)."""
+        from .engine import head, readable
         out, data, chained = [], [], []
         with self.locked():
             snap = self.snapshot(known)
@@ -2294,7 +2312,7 @@ class Store:
             if refused:
                 raise Refused(f"no reader would read the record back: {refused[0]}")
             try:
-                _within(after, trust, out)
+                readable(after, trust, profile)
             except R.Invalid as e:
                 raise Refused(f"no reader would read the store with this record in it: {e}") from None
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
@@ -2366,12 +2384,12 @@ def profile_problem(p):
     return None if ok else "profile is {warrant: profile/3, roles: {role: [sorted actors]}, quorum?: {role: k >= 1}}"
 
 
-def _authentic(snap, trust, as_of, only=None, ids=None):
+def _authentic(snap, trust, as_of, only=None):
     """({id: record}, {id: basis}, {id: why}, later): SIGNED by a trusted key of the actor, or
     UNSIGNED pending a migration voucher; records after as_of are left out (counted). `only`: read
-    one actor's records alone (a writer's head verifies no other signature). `ids`: these alone."""
+    one actor's records alone (a writer's head verifies no other signature)."""
     recs, basis, bad, later = {}, {}, {}, 0
-    for i, envs in snap.lines.items() if ids is None else [(i, snap.lines[i]) for i in ids if i in snap.lines]:
+    for i, envs in snap.lines.items():
         r = envs[0]["record"]
         if only is not None and r["actor"] != only:
             continue
@@ -2422,36 +2440,34 @@ def _within_requires(deps):
                         f"more than {LIMITS['requires']}")
 
 
-def _within(snap, trust, new):
-    """R.Invalid when the records `new` (ids of `snap`) make a lineage, or a chain of lineages requiring lineages, longer
-    than LIMITS: every reader would refuse the whole store for them (§8). A writer asks this before it writes, with no
-    profile at hand: a version counts in the lineage it names whether or not its actor may succeed there. Records without
-    a basis count for nothing, as in an assessment, so nobody's unsigned or untrusted line keeps another from writing."""
-    held = {}
+def _lineage_depth(recs):
+    """Refuse the store (§8) when a lineage of `recs` is longer than LIMITS["depth"] links, before anything is assessed, so no
+    verdict depends on where a bounded walk would have stopped (the order of record ids). Without recursion; a
+    `lineage` naming no record of the view ends the walk, and ids make the links acyclic."""
+    depth = {}
+    for i in sorted(recs):
+        path, cur = [], i
+        while cur in recs and cur not in depth and recs[cur]["lineage"] is not None:
+            path.append(cur)
+            cur = recs[cur]["lineage"]
+        d = depth.get(cur, 0)
+        for x in reversed(path):
+            d += 1
+            depth[x] = d
+        if d > LIMITS["depth"]:
+            raise R.Invalid(f"store beyond limits: a lineage {d} links deep, more than {LIMITS['depth']}")
 
-    def rec(i):
-        if i not in held:
-            held[i] = _authentic(snap, trust, None, ids=(i,))[0].get(i)
-        return held[i]
 
-    def climb(i):
-        links = 0
-        while rec(i)["lineage"] is not None and rec(rec(i)["lineage"]) is not None:
-            i, links = rec(i)["lineage"], links + 1
-        return i, links
-    for i in new:
-        if rec(i) is not None and climb(i)[1] > LIMITS["depth"]:
-            raise R.Invalid(f"store beyond limits: a lineage {climb(i)[1]} links deep, more than {LIMITS['depth']}")
-    if any((snap.lines[i][0]["record"]["guard"] or {}).get("requires") for i in new) or any(
-            x in new for envs in snap.lines.values() for x in (envs[0]["record"]["guard"] or {}).get("requires", ())):
-        deps = {}
-        for i, envs in snap.lines.items():
-            asks = (envs[0]["record"]["guard"] or {}).get("requires")
-            if asks and rec(i) is not None:
-                deps.setdefault(climb(i)[0], set()).update(x for x in asks if rec(x) is not None)
-        for x in {x for xs in deps.values() for x in xs}:
-            deps.setdefault(x, set())
-        _within_requires({L: sorted(xs) for L, xs in deps.items()})
+def readable(snap, trust, profile=None):
+    """R.Invalid when a reader under `trust` and `profile` would refuse the whole of `snap` for a limit of §8. A writer asks this
+    of the store as its record would leave it, and gets the reader's own answer, by the reader's own code: a check apart, which only
+    looked upward from the new record, was wrong three times (antigravity on warrant#885). Few stores have as many records with
+    `requires` as the shortest chain past the limit needs; only those are assessed whole here. Without a profile the chains of
+    `requires` are not weighed: which records count in them is the profile's to say."""
+    recs = _authentic(snap, trust, None)[0]
+    _lineage_depth(recs)
+    if profile is not None and sum(bool((r["guard"] or {}).get("requires")) for r in recs.values()) >= LIMITS["requires"]:
+        View(snap, trust, profile)
 
 
 class View:
@@ -2463,7 +2479,7 @@ class View:
         self.as_of = as_of if as_of is not None else max((e[0]["record"]["at"] for e in snap.lines.values()), default=0)
         self.recs, self.basis, self.bad, self.later = _authentic(snap, trust, self.as_of)
         self.problems = []
-        self._lineage_depth()
+        _lineage_depth(self.recs)
         self._vouch()
         self._chains()
         self._index_attests()
@@ -2654,23 +2670,6 @@ class View:
                 self.problem("LINEAGE_BACKDATED", x, "dated before the version it succeeds")
 
     # -- guards (§6)
-
-    def _lineage_depth(self):
-        """Refuse the store (§8) when a lineage is longer than LIMITS["depth"] links, before anything is assessed, so no
-        verdict depends on where a bounded walk would have stopped (the order of record ids). Without recursion; a
-        `lineage` naming no record of the view ends the walk, and ids make the links acyclic."""
-        depth = {}
-        for i in sorted(self.recs):
-            path, cur = [], i
-            while cur in self.recs and cur not in depth and self.recs[cur]["lineage"] is not None:
-                path.append(cur)
-                cur = self.recs[cur]["lineage"]
-            d = depth.get(cur, 0)
-            for x in reversed(path):
-                d += 1
-                depth[x] = d
-            if d > LIMITS["depth"]:
-                raise R.Invalid(f"store beyond limits: a lineage {d} links deep, more than {LIMITS['depth']}")
 
     def _requires_depth(self):
         """Refuse the store (§8) when a chain of lineages requiring lineages is longer than LIMITS["requires"]: a
@@ -2982,7 +2981,7 @@ from . import ots as O
 from . import pins as P
 from . import records as R
 from . import shapes as S
-from .store import Refused, Snapshot
+from .store import Refused, Snapshot, empty_option
 
 PACKAGE = "package/3"
 PUBLIC_ANCHOR, ANCHOR, ANCHOR_BUNDLE = "public-anchor@1", "anchor@1", "anchor/1"
@@ -3815,6 +3814,8 @@ def _run(argv, prog):
                     help="an anchor/1 or package/3 file holding anchor@1 lineages of this store (repeatable)")
     ap.add_argument("--operators", help="your operators/1 file: whose account each actor is and its model family; each root is "
                                      "then answered with the operators and families behind it")
+    if empty_option(argv):
+        return 2
     a = ap.parse_args(argv)
     if a.extends is not None and (a.witness is None or not S.hex64(a.extends)):
         raise Usage("--extends names a snapshot id (64 lowercase hex digits), with --witness")

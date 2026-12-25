@@ -164,7 +164,7 @@ def file(store, event, key, at=None):
     except R.Invalid:
         raise Refused("the statement does not fit a record's body") from None
     try:
-        return dict(out, filed=Store(dot).extend([record], key, doc["trust"])[0], already=False)
+        return dict(out, filed=Store(dot).extend([record], key, doc["trust"], profile=doc["profile"])[0], already=False)
     except StoreRefused as e:
         raise Broken(f"the store did not take the record: {e}") from None
 

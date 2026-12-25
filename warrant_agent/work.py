@@ -321,7 +321,7 @@ def _file(api, ws, own, snap, view, trust, profile, actor, records):
         except (Refused, R.Invalid) as e:
             return [f"the store cannot be assessed: {e}"]
     try:
-        ids = ws.open().extend(records, key, trust, expect_head=records[0]["prev"] or "", admit=admit, known=snap)
+        ids = ws.open().extend(records, key, trust, expect_head=records[0]["prev"] or "", admit=admit, known=snap, profile=profile)
     except Inadmissible as e:
         raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
     except Refused as e:

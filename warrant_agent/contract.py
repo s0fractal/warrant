@@ -15,6 +15,7 @@ import re
 import sys
 
 from warrant import shapes as S
+from warrant.store import empty_option
 from warrant_agent import lens as LZ
 
 FLOOR = ("state", "reliance", "standing", "unattested", "lens")
@@ -142,6 +143,8 @@ def main(argv=None):
     ap.add_argument("--lens", default=None, help="a lens version id, or builtin (default: the reader's choice)")
     ap.add_argument("--reader", default=None)
     ap.add_argument("--root", action="append", help="a repository to read (repeatable); default: every one Home registers")
+    if empty_option(argv):
+        return 2
     a = ap.parse_args(argv)
     space = SV.Space({Path(r).resolve().name: str(Path(r).resolve()) for r in a.root}) if a.root else SV.Space.from_home()
     if (a.store or not a.feed) and a.store not in space.roots:

@@ -24,6 +24,7 @@ from pathlib import Path
 from warrant import home as H
 from warrant import shapes as S
 from warrant.keys import Key
+from warrant.store import empty_option
 
 from . import AGENT_API
 from . import gate as GT
@@ -240,6 +241,8 @@ def main(argv=None):
                     help=f"comma-separated, of {','.join(OPERATIONS)} (default: %(default)s)")
     ap.add_argument("--force", action="store_true", help="replace an existing configuration init wrote")
     ap.add_argument("--state", help=argparse.SUPPRESS)        # Warrant 2's flag: no state directory any more
+    if empty_option(argv):
+        return 2
     a = ap.parse_args(argv)
     try:
         summary = init(a.repo, a.actor, a.seed, a.config, a.workspace,

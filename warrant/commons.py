@@ -101,7 +101,7 @@ def say(store, target, statement, key, at=None):
     actor = "key:" + key.public
     record = R.record("challenge", actor, int(time.time()) if at is None else at,
                       {"target": target, "statement": statement}, refs=[target])
-    return Store(dot).extend([record], key, DOC["trust"])[0]
+    return Store(dot).extend([record], key, DOC["trust"], profile=DOC["profile"])[0]
 
 
 def voices(store):

@@ -34,7 +34,7 @@ from . import home as H
 from . import jcs as C
 from . import records as R
 from . import rules as RU
-from .store import Refused, Store, confined, read_inside
+from .store import Refused, Store, confined, empty_option, read_inside
 
 LOOP = ("review", "gate", "claims", "roadmap", "drift", "snapshot", "anchor", "unread")       # the review loop's commands, each its own module's parser
 RECEIVER = "v3.json"                                 # a repository's trust and profile, in its store directory
@@ -116,13 +116,14 @@ def join(a):
     store = store_dir(a)
     key, trust = signer(a, "attest")
     s = Store(store)
-    view = E.View(s.snapshot(), trust, receiver(a, store)[1])
+    profile = receiver(a, store)[1]
+    view = E.View(s.snapshot(), trust, profile)
     recs = CH.join_records(view, a.actor)
     if not recs:
         return []
     h = CH.tips(view, a.actor)[-1][1]
     at = a.at if a.at is not None else max(int(time.time()), recs[0]["at"])
-    return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h)
+    return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h, profile=profile)
 
 
 def seen_body(a, body):
@@ -167,7 +168,11 @@ def put(a, kind, body, schema=None, lineage=None, refs=(), guard=None):
     key, trust = signer(a, kind)
     at = a.at if a.at is not None else int(time.time())
     r = R.record(kind, a.actor, at, body, schema=schema, lineage=lineage, refs=refs, guard=guard)
-    return Store(store_dir(a)).append(r, key, trust, expect_head=a.expect_head)
+    try:
+        profile = receiver(a, store_dir(a))[1]
+    except Refused:                                  # --trust alone, and no rules beside the store
+        profile = None
+    return Store(store_dir(a)).append(r, key, trust, expect_head=a.expect_head, profile=profile)
 
 
 LOOP_HELP = {
@@ -685,6 +690,8 @@ def loop(argv):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
+    if empty_option(argv, keep=("--expect-head",)):          # "": the actor has no signed record yet
+        return 2
     if argv[:1] and argv[0] in LOOP:
         return loop(argv)
     if argv[:1] == ["verify"]:

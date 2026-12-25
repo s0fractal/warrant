@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 
+from warrant.store import empty_option
 from warrant.commons import (DEFAULT_STORE, DOC, NAME, SEEDS, STATEMENT_MAX, V3, Refused, init, is_commons,  # noqa: F401
                              say, seed, seed_named, voices)
 
@@ -18,6 +19,8 @@ def main(argv=None):
     s.add_argument("statement")
     s.add_argument("--as", dest="name", default="commons", help="the agent's key by name (its seed: ~/.config/warrant/commons/NAME.seed, made on first use)")
     sub.add_parser("list")
+    if empty_option(argv):
+        return 2
     a = p.parse_args(argv)
     try:
         if a.cmd == "init":

@@ -22,7 +22,7 @@ from . import jcs as C
 from . import keys as K
 from . import records as R
 from .pins import git
-from .store import Refused, Snapshot, Store, dot_of, read_inside
+from .store import Refused, Snapshot, Store, dot_of, empty_option, read_inside
 
 PACKAGE = Path(__file__).resolve().parent        # the checker's code: every module of this package
 NAME = PACKAGE.name                              # its path in a repository that carries its source
@@ -78,7 +78,7 @@ class Repo:
         `actor`, each dated now, or at the actor's head or the latest date they bring (chains.join_records) when
         that is later; the ids. `into`: the .warrant directory of another store (a
         checkout of a source's ref, warrant/sources.py) to file there instead, the actor's chain read across both."""
-        trust, _, _ = self.config()
+        trust, profile, _ = self.config()
         if key.public not in trust["keys"].get(actor, []):
             raise Failed("SIGNER", f"the key {key.id[:12]} is not one .warrant/v3.json binds to {actor!r}")
         if not records:
@@ -89,7 +89,7 @@ class Repo:
         h = E.head(both, trust, actor)
         at = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records))
         return dest.extend([dict(r, actor=actor, at=at, prev=None) for r in records], key, trust, expect_head=h["id"] or "",
-                           beside=None if into is None else here, known=here)
+                           beside=None if into is None else here, known=here, profile=profile)
 
 
 def inside(path, root=None):
@@ -206,6 +206,8 @@ def tree_id(root):
 
 def main(run, argv=None):
     """Run a tool's `run(argv)`: a Failed or a store refusal prints `REFUSED <code> <detail>` and exits 2."""
+    if empty_option(argv):
+        return 2
     try:
         return run(argv)
     except Failed as e:
@@ -213,6 +215,9 @@ def main(run, argv=None):
         return 2
     except (Refused, R.Invalid) as e:
         print(f"REFUSED STORE {e}", file=sys.stderr)
+        return 2
+    except OSError as e:                         # a file named on the command line that cannot be read or written
+        print(f"REFUSED IO {e}", file=sys.stderr)
         return 2
 
 
