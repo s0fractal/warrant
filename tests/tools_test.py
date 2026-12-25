@@ -2755,14 +2755,18 @@ def empty_option_cases():
              ended("warrant.review", "open", "--pr", "1", "--actor", "a", "--key", "k", "--title", "--trust="), ended("warrant.review", "open", "--pr", "1", "--actor", "a", "--key", "k", "--title=--trust=")]
     (r.root / "seed").write_text(r.seed("dave").read_text())
     first = cli(r.root, "attest", g, "--actor", "dave", "--key", "seed", "--expect-head", "")
-    left = CLI._parser().parse_args(["show", ""])
+    try:
+        left = vars(CLI._parser().parse_args(["show", ""]))
+    except (SystemExit, ValueError) as e:
+        left = {"refused": repr(e)}
     check("K21 the empty string that says something is taken: the gate's variable when no hold is set (the merge workflow passes it so), the head of an actor with no record yet, a "
-          "value that looks like an option, and what is no option", not [x for x in meant if "empty string" in x[1]] and first[0] == 0 and "" in vars(left).values(), (meant, first, left))
+          "value that looks like an option, and what is no option", not [x for x in meant if "empty string" in x[1]] and first[0] == 0 and "" in left.values(), (meant, first, left))
     before = (r.dot / "records.jsonl").read_bytes()
     lost = subprocess.run([sys.executable, "-P", "-m", "warrant.anchor", "export", "--out", "."], cwd=r.root, env=env, capture_output=True, text=True, check=False)
     check("K18 a file a tool cannot write is a refusal, not a traceback", lost.returncode == 2 and "REFUSED IO" in lost.stderr, lost.stderr[-300:])
-    def inner(f, *argv):                         # past the command's own check: whoever calls the function is told too
-        a = CLI._parser().parse_args(argv)
+    def inner(f, *argv):                         # past the parser: whoever calls the function is told too
+        a = CLI._parser().parse_args([*argv[:-1], "x"])
+        setattr(a, argv[-2][2:], argv[-1])
         with contextlib.chdir(r.root), mock.patch.dict(os.environ, WARRANT_KEY=r.seed("bob").read_text()):
             try:
                 f(a)

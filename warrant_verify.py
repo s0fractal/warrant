@@ -38,9 +38,9 @@ DIGESTS = {
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "5f4904b4e7c44baf1fad8fa3f9a2e95c85bd308097926c48e6d5ed68c94815bc",
-    "warrant/store.py": "a8f445352ead26f4245de8e51f013fe8fe59ce8889d9b5c5ef4f3929134eaecf",
+    "warrant/store.py": "da47274a0656cbf77b0412190a65d7fca5ae72d5e5ccfbae2a6747beeeeb790a",
     "warrant/engine.py": "6b5035f0f0ca00d2f2b1e0b9bdf8601a09970eb8b78f52dc331f55224b52d753",
-    "warrant/verify.py": "aa764cd689d9bbf749132e1644cc30b9b11320eb55ad0c5059b223a2d65e8f85",
+    "warrant/verify.py": "22d9bf433d9c9993d5d8df72bff6d990a398322a38ff5119006a0ee3c39cb715",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -2028,13 +2028,13 @@ def _signed_under(body, i, env):
 
 SOURCES["store"] = r'''"""The store (docs/V3.md §8): `records.jsonl`, one canonical line per record, and `blobs/<sha256>`.
 Read in any order with duplicates (union merge); written in canonical order (distinct lines by id)."""
+import argparse
 import contextlib
 import fcntl
 import copy
 import hashlib
 import json
 import os
-import sys
 import tempfile
 from pathlib import Path
 
@@ -2071,19 +2071,16 @@ def confined(path, base):
     return p
 
 
-def empty_option(argv, keep=()):
-    """Whether an option of a command line is given as "" (`--trust "$MINE"` with MINE unset), and says so: such an option was
-    given, and read as left out it puts another key, store or file in the place of the one the caller meant. `keep`: options to which
-    "" says something."""
-    argv = sys.argv[1:] if argv is None else argv
-    for n, x in enumerate(argv):
-        name, eq, value = x.partition("=")
-        if x == "--":
-            break
-        if x.startswith("--") and name not in keep and (eq and not value or not eq and list(argv[n + 1:n + 2]) == [""]):
-            print(f"REFUSED {name} is given as an empty string: an unset variable?", file=sys.stderr)
-            return True
-    return False
+class Args(argparse.ArgumentParser):
+    """The parser of every command here, subcommands included. An option given as "" (`--trust "$MINE"` with MINE unset) is refused:
+    it was given, and read as left out it puts another key, store or file in the place of the one the caller meant. "" is taken
+    where it says something: by an option whose default it is, and by one marked `.empty = True`. Asked while parsing, since only the parser
+    knows an option's name from a value that looks like one (`--title "--trust="`)."""
+
+    def _get_value(self, action, arg_string):
+        if arg_string == "" and action.option_strings and action.default != "" and not getattr(action, "empty", False):
+            self.exit(2, f"REFUSED {max(action.option_strings, key=len)} is given as an empty string: an unset variable?\n")
+        return super()._get_value(action, arg_string)
 
 
 def dot_of(root):
@@ -2308,7 +2305,7 @@ class Store:
         records)`, called under the lock on the store as it is then, returns why the records may not be filed
         (Inadmissible), so no other writer changes the store between that decision and the write. `beside`, a
         snapshot read with this store (a repository whose source this store is, warrant/sources.py), joins it for the
-        actor's head only: a chain that began there goes on here, one chain across the two. `known`: a snapshot the
+        actor's head, a chain that began there going on here, and for what a reader of the two would say. `known`: a snapshot the
         caller took before (Reading); the store is read again under the lock all the same. `no_earlier`: a record dated before
         the head is dated as the head is, not refused. `profile`: the store's own, for the limit only an assessment can
         weigh (engine.readable)."""
@@ -2339,7 +2336,7 @@ class Store:
             if why:
                 raise Inadmissible(why)
             # what every reader would say of the store with these lines in it: a line it rejects, or a limit that refuses the whole
-            after = Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], snap.blobs, sort=True, known=snap)
+            after = Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
             refused = [after.rejected[h] for h in (hashlib.sha256(x).hexdigest() for x in data) if h in after.rejected]
             if refused:
                 raise Refused(f"no reader would read the record back: {refused[0]}")
@@ -2997,7 +2994,6 @@ built from what this run found.
 The agent interface's `handoff` reads a package through `unpack`, `snapshot` and `describe` here, so there is one
 reader of the format. warrant_verify.py at the repository's root is this module and the ones it imports as one
 standard-library file (tools/build_verify.py)."""
-import argparse
 import base64
 import re
 import hashlib
@@ -3013,7 +3009,7 @@ from . import ots as O
 from . import pins as P
 from . import records as R
 from . import shapes as S
-from .store import Refused, Snapshot, empty_option
+from .store import Args, Refused, Snapshot
 
 PACKAGE = "package/3"
 PUBLIC_ANCHOR, ANCHOR, ANCHOR_BUNDLE = "public-anchor@1", "anchor@1", "anchor/1"
@@ -3827,7 +3823,7 @@ def _receiver(a):
 
 
 def _run(argv, prog):
-    ap = argparse.ArgumentParser(prog=prog, allow_abbrev=False, description="May this receiver rely on what it was "
+    ap = Args(prog=prog, allow_abbrev=False, description="May this receiver rely on what it was "
                                  "handed? Exit 0: yes, every root asked for. 1: no. 2: a wrong command line. 3: an "
                                  "error of the verifier.")
     ap.add_argument("package", help="a package/3 file (handoff export)")
@@ -3845,8 +3841,6 @@ def _run(argv, prog):
                     help="an anchor/1 or package/3 file holding anchor@1 lineages of this store (repeatable)")
     ap.add_argument("--operators", help="your operators/1 file: whose account each actor is and its model family; each root is "
                                      "then answered with the operators and families behind it")
-    if empty_option(argv):
-        return 2
     a = ap.parse_args(argv)
     if a.extends is not None and (a.witness is None or not S.hex64(a.extends)):
         raise Usage("--extends names a snapshot id (64 lowercase hex digits), with --witness")
