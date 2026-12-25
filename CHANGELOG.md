@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **Acceptances are read by cosign `verify-attestation`, in-toto-golang and go-witness**, each refusing another key, a changed payload and
+  another subject (`tests/intoto_interop.py`, docs/INTOTO.md "What verifies with what"), and what those tools do not take is written beside it.
+
 - **`acceptance-v1` has a specification of its own**, `docs/intoto/acceptance-v1.md`: every field, every check of a verifier and their order, with
   149 refused and 26 verified vectors beside the two envelopes. `warrant intoto verify` now refuses with a code what it raised on (a value with no canonical
   bytes in a record stopped a whole file of envelopes) and what it took and no strict JSON reader does (UTF-16, a byte order mark, `NaN`).
