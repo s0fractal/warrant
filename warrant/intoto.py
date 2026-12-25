@@ -124,6 +124,7 @@ def check_acceptance(stored, actor_public, target):
         rid = R.rid(r)
     except (R.Invalid, C.NotCanonical) as e:       # a number or a string with no canonical bytes, and so no id
         raise Refused("RECORD", f"the acceptance is not a record: {e}") from None
+    need(_nesting(r) <= C.MAX_DEPTH, "RECORD", f"the acceptance has more than {C.MAX_DEPTH} arrays and objects inside one another")
     need(r["kind"] == "attest" and r["body"].get("verdict") == ACCEPT, "RECORD", "the record is no acceptance (an attest of verdict accept)")
     need(isinstance(sig, dict) and set(sig) == {"key", "ed25519"}, "ACTOR_SIG",
          "the acceptance carries no signature of its actor (a migrated record has none)")
@@ -134,7 +135,21 @@ def check_acceptance(stored, actor_public, target):
         tid = R.rid(target)
     except (R.Invalid, C.NotCanonical, TypeError) as e:
         raise Refused("TARGET", f"the target is not a record: {e}") from None
+    need(_nesting(target) <= C.MAX_DEPTH, "TARGET", f"the target has more than {C.MAX_DEPTH} arrays and objects inside one another")
     need(tid == r["body"]["target"], "TARGET", "the target record's id is not the acceptance's target")
+
+
+def _nesting(v):
+    """How many arrays and objects lie inside one another in `v`, `v` itself the first: section 1 allows 256. canon()
+    counts the levels its children are at, so it lets a 257th container through when that one is empty (antigravity's
+    finding on 302661a82b21); this counts the containers themselves."""
+    best, stack = 0, [(v, 1)]
+    while stack:
+        x, d = stack.pop()
+        if isinstance(x, (dict, list)):
+            best = max(best, d)
+            stack.extend((y, d + 1) for y in (x.values() if isinstance(x, dict) else x))
+    return best
 
 
 def _signed(lines, i, trust):
@@ -235,7 +250,7 @@ def verify(env, signers=(), trust=None):
     """Verify one DSSE envelope of an `acceptance-v1` statement. `signers`: Ed25519 public keys (hex) whose signature
     of the envelope is accepted; `trust` (a receiver's `trust`): with no signers, any key it binds; and the actor's key
     must be one it binds to that actor. Returns what was verified; raises Refused with the step that failed."""
-    need(trust is None or E.trust_problem(trust) is None, "RECEIVER", f"the receiver's {E.trust_problem(trust)}")
+    need(trust is None or (E.trust_problem(trust) is None and _same(trust, trust)), "RECEIVER", f"the receiver's {E.trust_problem(trust)}")
     need(isinstance(env, dict) and env.get("payloadType") == PAYLOAD_TYPE, "ENVELOPE", f"payloadType is not {PAYLOAD_TYPE}")
     payload = _b64(env.get("payload"), "ENVELOPE", "payload")
     sigs = env.get("signatures")
@@ -321,7 +336,8 @@ def _read_store(a):
     from .store import read_inside
     dot = _inside(a.store) if a.store is not None else Repo().dot
     doc = _receiver(read_inside(dot / "v3.json", dot), "v3.json")    # a link out of the store is refused, not followed
-    need(isinstance(doc.get("repository"), str), "RECEIVER", "v3.json names no repository")
+    need(isinstance(doc.get("repository"), str) and _same(doc["repository"], doc["repository"]), "RECEIVER",
+         "v3.json names no repository with canonical bytes")
     return Store(dot).snapshot(), doc["trust"], doc["repository"], dot.parent
 
 
@@ -329,14 +345,15 @@ def _receiver(raw, what):
     """A receiver's document (v3.json) whose trust is well formed, or Refused RECEIVER: a trust that is null, or binds
     a string where a list of keys stands, would let a verifier skip or fake the actor's key binding (antigravity's
     finding on 79b0f876a50d)."""
-    try:
-        doc = json.loads(raw, object_pairs_hook=_unique, parse_constant=_constant)
+    try:                                # UTF-8 with no byte order mark, as a payload (bytes would let UTF-16 through)
+        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_constant)
     except (ValueError, RecursionError):
-        raise Refused("RECEIVER", f"{what}: not JSON") from None
+        raise Refused("RECEIVER", f"{what}: not JSON in UTF-8") from None
     need(C._depth(raw) <= DEPTH, "RECEIVER", f"{what}: nested more than {DEPTH} deep")
     need(isinstance(doc, dict), "RECEIVER", f"{what}: not a receiver's document")
     why = E.trust_problem(doc.get("trust"))
     need(why is None, "RECEIVER", f"{what}: {why}")
+    need(_same(doc["trust"], doc["trust"]), "RECEIVER", f"{what}: the trust has no canonical bytes (a lone surrogate)")
     return doc
 
 
@@ -350,7 +367,7 @@ def _envelopes(raw):
         one = [_one(text)]
     except Refused as e:
         one = None if text.strip().count("\n") else [e]
-    return one if one is not None else [_safe(x) for x in text.splitlines() if x.strip()]
+    return one if one is not None else [_safe(x) for x in text.split("\n") if x.strip()]   # JSON Lines: "\n" alone ends a line
 
 
 def _one(text):

@@ -5859,6 +5859,65 @@ def intoto_cases():
     check("IT12 verify refuses, one by one and with exit 1, an envelope that names a member twice (a first-wins reader "
           "sees another payload) or holds NaN, a value that is no object, and JSON nested past any reader's depth",
           all(c == 1 and o.startswith("REFUSED ENVELOPE") for c, o in res.values()), res)
+    # antigravity's findings on head version 302661a82b21 (commit 4885598e)
+    good_trust = json.loads((r.dot / "v3.json").read_text())
+    enc = {"utf16.json": json.dumps(good_trust).encode("utf-16"), "bom.json": b"\xef\xbb\xbf" + json.dumps(good_trust).encode()}
+    for n, data in enc.items():
+        (r.root / n).write_bytes(data)
+    enc_codes = [cli(r.root, "intoto", "verify", "env.jsonl", "--receiver", n)[0] for n in enc]
+    check("IT15 a receiver file in UTF-16, or in UTF-8 with a byte order mark, is refused (exit 2) as a payload is: read "
+          "as bytes it was taken, and its depth counted over bytes that are not UTF-8", enc_codes == [2, 2], enc_codes)
+    sur = dict(good_trust, trust={"warrant": "trust/3", "keys": dict(good_trust["trust"]["keys"], **{"\ud800": []})})
+    (r.root / "sur.json").write_text(json.dumps(sur, ensure_ascii=True))
+    sur_code = cli(r.root, "intoto", "verify", "env.jsonl", "--receiver", "sur.json")[0]
+    try:
+        I.verify(envs[0], [], sur["trust"])
+        sur_verify = "VERIFIED"
+    except I.Refused as e:
+        sur_verify = e.code
+    bad_repo = dict(good_trust, repository="\ud800")
+    (r.dot / "v3.json").write_text(json.dumps(bad_repo, ensure_ascii=True))
+    err_buf, old_cwd = io.StringIO(), os.getcwd()
+    try:
+        os.chdir(r.root)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err_buf):
+            repo_code = I.main(["export", "--all", "--key", str(seed), "--store", ".warrant"])
+    finally:
+        os.chdir(old_cwd)
+    repo_err = err_buf.getvalue()
+    r.write_config()
+    check("IT16 a trust that binds a name with a lone surrogate is refused as RECEIVER, read from a file (exit 2) or "
+          "given to verify(); a v3.json whose repository has one is refused as RECEIVER by export, not as IO",
+          sur_code == 2 and sur_verify == "RECEIVER" and repo_code == 2
+          and repo_err.startswith("REFUSED RECEIVER"), (sur_code, sur_verify, repo_code, repo_err))
+    env_ok = (r.root / "env.jsonl").read_text().strip()
+    payload_ok = json.loads(env_ok)
+    payload_ok["note"] = "a\u2028b"
+    lines2 = json.dumps(payload_ok, ensure_ascii=False) + "\n" + env_ok + "\n"
+    (r.root / "ls.jsonl").write_text(lines2, encoding="utf-8")
+    ls_code, ls_out = cli(r.root, "intoto", "verify", "ls.jsonl", "--signer", KEYS["bob"].public)
+    check("IT17 a JSON Lines file whose envelope holds a raw U+2028 in a member no reader needs is read line by line on "
+          "\"\\n\" alone: both envelopes verify (splitlines cut it in two)",
+          ls_code == 0 and ls_out.count("VERIFIED") == 2, (ls_code, ls_out[:300]))
+    deep_v = []
+    for _ in range(255):
+        deep_v = [deep_v]
+    t257 = R.record("entity", "alice", 1, {"state": "head", "opened": {"x": deep_v[0][0]}}, "pr-head@1")   # 257 containers
+    a257 = R.record("attest", "bob", 2, {"target": R.rid(t257), "verdict": "accept"}, refs=[R.rid(t257)])
+    def signed_line(rec):
+        return {"record": rec, "sig": {"key": KEYS["bob"].id, "ed25519": KEYS["bob"].sign(R.SIG_DOMAIN + bytes.fromhex(R.rid(rec)))}}
+    t0 = R.record("entity", "alice", 1, {"state": "head"}, "pr-head@1")
+    a_deep = R.record("attest", "bob", 3, {"target": R.rid(t0), "verdict": "accept", "x": deep_v[0]}, refs=[R.rid(t0)])   # 257
+    codes257 = []
+    for stored, target in ((signed_line(a257), t257), (signed_line(a_deep), t0)):
+        try:
+            I.check_acceptance(stored, KEYS["bob"].public, target)
+            codes257.append("OK")
+        except I.Refused as e:
+            codes257.append(e.code)
+    check("IT18 a target, and an acceptance, of 257 arrays and objects inside one another whose innermost is empty is "
+          "refused (TARGET, RECORD): section 1 allows 256, and canon() let the empty 257th through",
+          codes257 == ["TARGET", "RECORD"], codes257)
 
 
 def envelope_cases():
