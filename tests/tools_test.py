@@ -5282,7 +5282,8 @@ def end_key_cases():
     r.trust = config()["trust"]
     held = r.store.lines()
     with mock.patch.object(CLI, "home", str):                                    # a seed under the test's own directory
-        code, _ = cli(r.root, "attest", goal, "--actor", "bob", "--key", str(r.seed("bob")))
+        with mock.patch.object(CLI, "put", lambda a, *_x, **_y: CLI.signer(a) and "past the signer"):      # the command's own check, not the store's behind it
+            code, said_by = cli(r.root, "attest", goal, "--actor", "bob", "--key", str(r.seed("bob")))
         fresh = r.home / "fresh.seed"
         fresh.write_text(new.seed_hex())
         code_new, _ = cli(r.root, "attest", goal, "--actor", "bob", "--key", str(fresh))
@@ -5290,9 +5291,9 @@ def end_key_cases():
     try:
         RP.Repo(r.root).file("bob", KEYS["bob"], [R.record("attest", "bob", r.t + 60, {"target": goal, "verdict": "accept"}, refs=[goal])])
         why = "filed"
-    except RP.Failed as e:
-        why = e.code
-    check("EN4 no writer files a record under an ended key: no reader would count it, and one under the key beside it is filed", (code, code_new) == (2, 0) and why == "SIGNER" and r.store.lines() == held, (code, why))
+    except (RP.Failed, Refused) as e:                          # Refused: the store's own check, had this one let the key through
+        why = getattr(e, "code", None) or str(e)
+    check("EN4 no writer files a record under an ended key: no reader would count it, and one under the key beside it is filed", (code, code_new) == (2, 0) and why == "SIGNER" and r.store.lines() == held, (code, said_by, why))
     env = I.native(json.loads(line[ids[0]])) if "dsse" in json.loads(line[ids[0]])["sig"] else None
     trust = r.trust
     say = lambda e, signers=(), t=trust: _refusal(I.verify_record, e, signers, t)                                  # noqa: E731
