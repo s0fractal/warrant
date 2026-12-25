@@ -1040,6 +1040,26 @@ def misreading_cases():
     check("J42 every misreading of a rule disagrees with a vector, and the engine as it is with none", not blind, blind)
 
 
+def overlay_receiver_cases():
+    """J45: the trust a reader composes from several stores is one in both languages, a key's end among it (docs/V3.md §10)."""
+    from warrant_agent import overlay as OV
+    k = {n: c * 64 for n, c in zip("abcd", "1234")}
+    ids = [f"{n:064x}" for n in range(4)]
+    trust = lambda keys, ended=None: dict({"warrant": "trust/3", "keys": keys}, **({} if ended is None else {"ended": ended}))         # noqa: E731
+    bob = {"bob": [k["b"]]}
+    cases = [(trust({"alice": [k["a"]]}, mine), {"roles": roles}, sources)
+             for mine in (None, {}, {k["a"]: ids[:1]}, {k["b"]: ids[1:3]})
+             for roles in ({}, {"replayer": ["bob"]})
+             for sources in ({"x": trust(bob, {k["b"]: ids[:2]})}, {"x": trust(bob, {k["b"]: ids[:2]}), "y": trust(bob, {k["b"]: ids[1:]}), "z": trust(bob)},
+                             {"x": trust(bob, {k["a"]: [], k["c"]: ids})}, {"x": trust(dict(bob, carol=[k["a"]]), {k["a"]: []})}, {"x": trust(bob, {k["b"]: []}), "y": trust({"bob": [k["d"]]})})]
+    code = f"import {{ overlayReceiver }} from {json.dumps(READER.as_uri())}; let s = ''; for await (const c of process.stdin) s += c; " \
+           "console.log(JSON.stringify(JSON.parse(s).map(([t, p, q]) => overlayReceiver(t, p, q).trust)));"
+    p = subprocess.run([NODE, "--input-type=module", "-e", code], input=json.dumps(cases), capture_output=True, text=True)
+    js, py = json.loads(p.stdout or "[]"), [OV.receiver(*c)[0] for c in cases]
+    check("J45 a reader's composed trust is the same in both languages, and each key it takes comes with its source's end",
+          js == py and sum("ended" in t for t in py) > 20 and any(t.get("ended", {}).get(k["b"]) == ids[1:2] for t in py), [x for x in zip(js, py) if x[0] != x[1]][:2] or p.stderr[-300:])
+
+
 def frame_parity_cases():
     """J19: warrant.graph.frame (the frame the verifier's `absence` proves over, stage 3) is site/reader.mjs frame(),
     one predicate: on this repository's store, for a lineage of each schema and the widest ones, the reader's --frame
@@ -1077,7 +1097,7 @@ def main():
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
     if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
-        return run_sections([vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, readers_agree_cases, cards_agree_cases])
+        return run_sections([overlay_receiver_cases, vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, readers_agree_cases, cards_agree_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -1105,6 +1125,7 @@ def main():
     browser_rules_file_cases()
     browser_signed_sources_cases()
     frame_parity_cases()
+    overlay_receiver_cases()
     if a.limits:
         limit_cases(tally)
     worlds = capture_core_worlds()
