@@ -2496,6 +2496,10 @@ def browser_rules_file_cases():
         rekey(d)
         d["trust"]["keys"]["carol"] = sorted([KEYS["carol"].public, "cd" * 32])
 
+    def ends(d):                                     # bob's key is ended, dave's bound beside it
+        d["trust"]["keys"]["bob"] = sorted([KEYS["bob"].public, KEYS["dave"].public])
+        d["trust"]["ended"] = {KEYS["bob"].public: []}
+
     def odd(d):
         d["profile"] = []
     g = (None, "bob", "bob", same)
@@ -2508,6 +2512,8 @@ def browser_rules_file_cases():
         store("two geneses", [g, (None, "bob", "bob", lambda d: d.update(repository="o/n"))], 0), store("genesis signed by a stranger", [(None, "bob", "eve", same)], 0),
         store("a genesis signed as DSSE", [(None, "bob", "bob", same, "dsse"), (0, "bob", "bob", rekey, "dsse")], 1),
         store("signed as DSSE by a stranger", [(None, "bob", "eve", same, "dsse")], 0),
+        store("by a key the rules ended", [g, (0, "bob", "bob", ends), (1, "bob", "bob", more)], 1),
+        store("by the key beside it", [g, (0, "bob", "bob", ends), (1, "bob", "dave", more)], 2),
         store("a profile of no roles", [(None, "bob", "bob", odd), (0, "bob", "bob", same)], 1)])
     py = {k: RU.of(r.dot, r.store.snapshot()) for k, r in stores.items()}
     js, servers = {}, []
@@ -2533,7 +2539,8 @@ def browser_rules_file_cases():
     check("J29 the browser's reader says of the rules file what warrant/rules.py says, to the word, in every state: none recorded, current, "
           "older, changed, forked, two geneses, versions signed by a key taken out or by no pr/acceptor",
           js == py and set(states.values()) == {"UNRECORDED", "CURRENT", "OLDER", "OTHER", "FORK", "TWO"}
-          and states["by the key taken out"] == states["by the new key"] == "CURRENT" and py["by the new key"]["number"] == 3,
+          and states["by the key taken out"] == states["by the new key"] == "CURRENT" and py["by the new key"]["number"] == 3
+          and states["by a key the rules ended"] == states["by the key beside it"] == "CURRENT" and py["by a key the rules ended"]["number"] == 2,
           {k: (py[k], js.get(k)) for k in py if js.get(k) != py[k]} or states)
     check("J29 a rules record only a source holds is not the store's own; a store read beside the main one carries why its file is refused",
           foreign == "UNRECORDED" and others == [py["file changed"]["why"], None], (foreign, others))

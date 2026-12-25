@@ -404,7 +404,8 @@ async function selfSigned(env, id, backend, body = undefined) {
   const rec = env?.record ?? {}, sig = env?.sig, trust = (body ?? rec.body)?.trust;
   const keys = isPlain(trust) && isPlain(trust.keys) && Object.hasOwn(trust.keys, rec.actor) ? trust.keys[rec.actor] : null;
   if (!isPlain(sig) || !Array.isArray(keys)) return false;
-  for (const k of keys.filter((x) => typeof x === "string" && hex64(x))) {
+  const ended = isPlain(trust.ended) ? trust.ended : {};      // a key the body ends signs nothing that follows it (graph.py _self_signed)
+  for (const k of keys.filter((x) => typeof x === "string" && hex64(x) && !Object.hasOwn(ended, x))) {
     if (await verifySig(backend, k, sigDigits(sig), signedBytes(rec, id, sig)) && sig.key === await backend.sha256(hexToBytes(k))) return true;
   }
   return false;

@@ -138,7 +138,7 @@ def _signed(lines, i, trust):
         if not isinstance(sig, dict) or "ed25519" not in sig:       # acceptance-v1 names that form alone; a record signed as DSSE is its own envelope
             continue
         for pub in trust.get("keys", {}).get(stored["record"]["actor"], []):
-            if K.key_id(pub) == sig.get("key") and R.verifies(stored["record"], i, sig, pub):
+            if E.counts(trust, pub, i) and K.key_id(pub) == sig.get("key") and R.verifies(stored["record"], i, sig, pub):
                 return stored, pub
     return None
 

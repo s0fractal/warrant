@@ -5298,6 +5298,8 @@ def end_key_cases():
     boxes = {i: I.export(snap, [i], KEYS["carol"], dict(trust, ended={}), "s0fractal/warrant")[0] for i in ids[:2]}
     by = dict(trust, ended=dict(trust["ended"], **{KEYS["carol"].public: []}))
     got = [_refusal(I.verify, boxes[i], s, t) for i, s, t in ((ids[0], (), trust), (ids[1], (), trust), (ids[0], (), by), (ids[0], (KEYS["carol"].public,), None))]
+    check("EN11 an acceptance the ended key signed and the trust does not name is not exported", _refusal(lambda: {"verdict": len(I.export(snap, [ids[0]], KEYS["carol"], trust, "s0fractal/warrant"))}) == 1
+          and _refusal(lambda: {"verdict": len(I.export(snap, [ids[1]], KEYS["carol"], trust, "s0fractal/warrant"))}) not in (0, 1), None)
     check("EN6 and the reader of acceptances: by the key of the acceptance, and by the key of whoever wrapped it", got == ["VERIFIED", "ENDED", "ENDED", "VERIFIED"], got)
     r.store.write_lines([x for x in was if R.rid(json.loads(x)["record"]) != ids[0]] + [line[ids[0]]])
     (shelf / "records.jsonl").unlink()

@@ -899,6 +899,12 @@ def _genesis(root, b, head, rep, now, why):
     return []
 
 
+def _signed_by_its_own(r, i, snap, trust):
+    """Whether a signature of record `i` (`r`) in `snap` counts under `trust`, the trust the record itself brings."""
+    keys = E.signers(trust, r, i) if E.trust_problem(trust) is None else ()
+    return any(e["sig"] is not None and snap.reading.verifies(r, i, e["sig"], k) for e in snap.lines.get(i, []) for k in keys)
+
+
 def rules_reasons(root, b, head, rep, revert=()):
     """[(code, detail)]: what keeps the head's rules from being the base's or their recorded successor. Once the base
     holds a rules@1 version in force, the head's version in force (its records read under the BASE's trust and
@@ -938,6 +944,9 @@ def rules_reasons(root, b, head, rep, revert=()):
     if now != before and succeeds != before and not undone:
         out.append(("RULES_CHAIN", f"the {RULES} version in force at the head, {now[:12]}, does not succeed the base's, "
                     f"{before[:12]}"))
+    if now != before and not _signed_by_its_own(rep["_recs"][now], now, store_at(root, head)[0], body["trust"]):
+        out.append(("RULES_SIGNER", f"the {RULES} version {now[:12]} is signed by a key it takes away or ends: once merged it would count for nothing "
+                    "under its own trust, and no pull request after it could be judged. Another key signs it: bind the new key first"))
     tier = b.gate.get(CONSTITUTIONAL)
     role = "pr/owner" if tier is None else tier.get(VETO_ROLE)
     # with no veto role, the challenge that counts: a reviewer's, or one a replayer reproduced on this version (a rules

@@ -2356,6 +2356,21 @@ def rules_cases():
         rec = R.record("entity", "mallory", p.r.t, dict(doc_of(p.r), state="in force"), RULES, p.g)
         p.r.store.append(rec, m, p.r.trust)
     mal = PR(before_base=genesis, before_x=mallory).assess()
+    def bobs(keys, ended=None):
+        """A version by bob, signed with the key the base binds to him, whose trust binds `keys` to him and ends `ended`."""
+        def put(p):
+            base = json.loads(json.dumps(p.r.trust))
+            p.r.trust["keys"]["bob"] = sorted(keys)
+            if ended is not None:
+                p.r.trust["ended"] = ended
+            p.r.write_config()
+            p.r.t += 1
+            p.r.store.append(R.record("entity", "bob", p.r.t, dict(doc_of(p.r), state="in force"), RULES, p.g), KEYS["bob"], base)
+        return rcodes(PR(before_base=genesis, before_x=put, accept=False).assess())
+    mine, next_key = KEYS["bob"].public, K.Key.from_seed_hex("ac" * 32).public
+    got = [bobs([mine, next_key]), bobs([next_key]), bobs([mine, next_key], {mine: []}), bobs([mine, next_key], {next_key: []})]
+    check("RC43 a version of the rules signed by a key it takes away or ends would count for nothing once merged, and stop every pull request after it: "
+          "refused (RULES_SIGNER); one that binds the next key beside it, or ends another, is not", got == [set(), {"RULES_SIGNER"}, {"RULES_SIGNER"}, set()], got)
     check("RC8 a version signed by a key the new file adds, its actor a pr/acceptor of the new file only: under the base's "
           "trust that line is no one's, and the file is no version's: refused (the counterexample of N+1 admitting itself)",
           "RULES_PROJECTION" in rcodes(mal), codes(mal))

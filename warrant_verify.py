@@ -37,7 +37,7 @@ DIGESTS = {
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
-    "warrant/graph.py": "5f4904b4e7c44baf1fad8fa3f9a2e95c85bd308097926c48e6d5ed68c94815bc",
+    "warrant/graph.py": "f9a91ea2f808a01688b9ca6858dc985dca9fc205d949f77a64a799532dc2be06",
     "warrant/store.py": "9789d212b3b7464c1d7cb5b8003980959b3e651ceb372c8082f67a02e1f11df5",
     "warrant/engine.py": "02878da01bd95ab1b7dbb11478ed37d626789deae7b534d6ad9cdb92b914a308",
     "warrant/verify.py": "97f2950db446ccd66692d559846c0d03a252ba45e6a974e76983215b1d1f4dfd",
@@ -1793,14 +1793,16 @@ def identity(rep, snap):
 
 def _self_signed(i, env, verifies=None, body=None):
     """Whether envelope `env` of record `i` is signed by a key that `body`, the record's own unless given, binds to its actor
-    (a rules body's trust.keys). The signature is of the record as it is, whoever's body names the key."""
+    (a rules body's trust.keys) and does not end: what `body` says still counts of an ended key cannot name a record that names `body`,
+    whose id it would have to hold. The signature is of the record as it is, whoever's body names the key."""
     rec, sig = env.get("record") or {}, env.get("sig")
     trust = ((rec.get("body") if body is None else body) or {}).get("trust")
     keys = trust.get("keys") if isinstance(trust, dict) else None
     keys = keys.get(rec.get("actor")) if isinstance(keys, dict) else None
     if not isinstance(sig, dict) or not isinstance(keys, list):
         return False
-    return any(isinstance(k, str) and _verifies(rec, i, sig, k, verifies) for k in keys)
+    ended = trust.get("ended") or ()
+    return any(isinstance(k, str) and k not in ended and _verifies(rec, i, sig, k, verifies) for k in keys)
 
 
 def _verifies(r, i, sig, public, verifies):

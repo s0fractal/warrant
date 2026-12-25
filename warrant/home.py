@@ -14,6 +14,7 @@ import os
 import re
 from pathlib import Path
 
+from . import engine as E
 from . import keys as K
 from . import shapes as S
 from . import subscriptions as SUB
@@ -309,7 +310,7 @@ def listing(doc, store_root=None):
             trust, profile, repository = receiver(p)
             f = dot_of(p) / "records.jsonl"
             row.update(repository=repository, records=sum(1 for _ in f.open("rb")) if f.is_file() else 0,
-                       bound=None if not r.get("signer") else doc["identities"][r["signer"]]["public"] in trust["keys"].get(r["signer"], []))
+                       bound=None if not r.get("signer") else E.may_sign(trust, r["signer"], doc["identities"][r["signer"]]["public"]))
             snap = Store(store_of(doc, name)).snapshot()
             row["identity"] = identity_of(store_of(doc, name), trust, profile, snap=snap)
             ruled = RU.of(dot_of(p), snap)
