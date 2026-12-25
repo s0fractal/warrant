@@ -206,7 +206,7 @@ def _signer(sigs, keys, message):
 def _statement(payload):
     """The in-toto Statement v1 of `acceptance-v1` that `payload` holds, refused unless it is one."""
     try:
-        stmt = json.loads(payload.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_constant)
+        stmt = _json(payload.decode("utf-8"))
     except _Twice as e:
         raise Refused("STATEMENT", f"the payload names {e} twice: two parsers may read two statements") from None
     except (ValueError, RecursionError):
@@ -266,6 +266,17 @@ class _Twice(ValueError):
 
 def _constant(word):
     raise ValueError(f"{word} is no JSON")          # NaN and Infinity: Python's reader takes them, no other need
+
+
+def _integer(digits):
+    """An integer as JSON writes it. Python refuses to read one of more than 4300 digits, and the member it stands in may
+    be one a verifier ignores: past canon's 16 digits and a sign it is read as a float, which has no canonical bytes either."""
+    return int(digits) if len(digits) <= 17 else float(digits)
+
+
+def _json(text):
+    """The JSON value of `text` as RFC 8259 has it, an object that names a member twice refused."""
+    return json.loads(text, object_pairs_hook=_unique, parse_constant=_constant, parse_int=_integer)
 
 
 def _unique(pairs):
@@ -337,7 +348,7 @@ def _receiver(raw, what):
     a string where a list of keys stands, would let a verifier skip or fake the actor's key binding (antigravity's
     finding on 79b0f876a50d)."""
     try:
-        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_constant)      # text: of bytes json guesses an encoding
+        doc = _json(raw.decode("utf-8"))      # text: of bytes json guesses an encoding
     except (ValueError, RecursionError):
         raise Refused("RECEIVER", f"{what}: not JSON in UTF-8") from None
     need(C._depth(raw) <= DEPTH, "RECEIVER", f"{what}: nested more than {DEPTH} deep")
@@ -362,7 +373,7 @@ def _envelopes(raw):
 
 def _one(text):
     try:
-        env = json.loads(text, object_pairs_hook=_unique, parse_constant=_constant)
+        env = _json(text)
     except _Twice as e:
         raise Refused("ENVELOPE", f"the envelope names {e} twice: two readers may verify two payloads") from None
     except (ValueError, RecursionError):
