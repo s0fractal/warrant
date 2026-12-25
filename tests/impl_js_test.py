@@ -330,9 +330,20 @@ def line_cases():
     for name, sig in {"a sig without its signature": {"key": bob.id}, "a short signature": {"key": bob.id, "ed25519": "ab"},
                       "a sig with a third member": {"key": bob.id, "ed25519": "00" * 64, "x": 1}, "a sig that is a list": [],
                       "a sig that is a string": "x", "a key id in capitals": {"key": bob.id.upper(), "ed25519": "00" * 64},
-                      "another key's id": {"key": w.keys["alice"].id, "ed25519": json.loads(good)["sig"]["ed25519"]}}.items():
+                      "another key's id": {"key": w.keys["alice"].id, "ed25519": json.loads(good)["sig"]["ed25519"]},
+                      "both forms at once": {"key": bob.id, "ed25519": "00" * 64, "dsse": "00" * 64}, "a short dsse": {"key": bob.id, "dsse": "ab"},
+                      "a dsse in capitals": {"key": bob.id, "dsse": "AB" * 64}, "a dsse with no key": {"dsse": "00" * 64},
+                      "the digits of one form under the other's name": {"key": bob.id, "dsse": json.loads(good)["sig"]["ed25519"]},
+                      "and the other way": {"key": bob.id, "ed25519": json.loads(R.line(rec(), bob, "dsse")[1])["sig"]["dsse"]}}.items():
         lines[name] = C.canon({"record": rec(), "sig": sig}) + b"\n"
     out = [(f"line: {name}", dict(rc, lines=base + [raw], blobs={}, as_of=None)) for name, raw in lines.items()]
+    commit = {"state": "head", "commit": "c" * 40}
+    for name, r in {"the good line": rec(), "a commit": rec(kind="entity", schema="pr-head@1", body=commit), "a tree": rec(kind="entity", schema="pr-head@1", body=dict(commit, tree="d" * 40)),
+                    "a tree that is none": rec(kind="entity", schema="pr-head@1", body=dict(commit, tree="d" * 40 + "\n")), "a tree and no commit": rec(kind="entity", schema="pr-head@1", body={"tree": "d" * 40}),
+                    "an attest that names a commit": rec(body=dict(commit, target=c)), "names outside ASCII": rec(body={"target": c, "é\u2028": "\U0001F600\u007f", "\uffff": 1}),
+                    "a schema record": rec(kind="schema", schema=None, body=dict(B.SCHEMAS[0], commit="c" * 40)), "a challenge": rec(kind="challenge", body={"target": c, "statement": "s"}),
+                    "nested to the limit": rec(body={"target": c, "x": json.loads("[" * 253 + "]" * 253)})}.items():
+        out.append((f"line: signed as DSSE, {name}", dict(rc, lines=base + [R.line(r, bob, "dsse")[1]], blobs={}, as_of=None)))
     out.append(("line: the good line, alone", dict(rc, lines=base + [good], blobs={}, as_of=None)))
     return out
 
@@ -584,6 +595,34 @@ def quickstart_cases():
     return out
 
 
+# ---------------------------------------------------------------- JF: the other form of a signature
+
+def other_form(case):
+    """The case with every line a test key signed signed again as a DSSE envelope (records.SIG_FORMS), and how many those are."""
+    out, n = [], 0
+    for raw in case["lines"]:
+        try:
+            env = C.loads(raw.rstrip(b"\n"))
+            r, sig = env["record"], env["sig"]
+            key = next((k for k in TEST_KEYS.values() if R.signature_shape(sig) and R.verifies(r, R.rid(r), sig, k.public)), None)
+        except Exception:           # noqa: BLE001 - no record: the line stays as it is
+            key = None
+        out.append(raw if key is None else R.line(r, key, "dsse")[1])
+        n += key is not None
+    return dict(case, lines=out), n
+
+
+def form_cases(tally, named):
+    """The form of a signature decides nothing: a world whose every signature is of the other form gets the answer it had, from both engines."""
+    made = [(n, c, *other_form(c)) for n, c in named]
+    whys = run_cases(tally, "JF", [(n, d) for n, _, d, k in made if k], quiet=True, label="worlds signed as DSSE envelopes")
+    check("JF1 both engines agree on every world signed as DSSE envelopes", whys and not any(whys), next(filter(None, whys), len(whys)))
+    bare = lambda c: C.canon({k: v for k, v in py_answer(c).items() if k not in ("snapshot", "assessment")})     # noqa: E731
+    moved = [n for n, c, d, k in made if k and bare(c) != bare(d)]
+    check("JF2 ... and the answer is the one the same world has under the present form, but for the snapshot's digest", not moved and sum(k for *_, k in made) > 1000,
+          moved[:5] or sum(k for *_, k in made))
+
+
 # ---------------------------------------------------------------- J4: mutations
 
 def records_of(case):
@@ -698,11 +737,12 @@ def mutations(case, rng, n):
                 i, env, raw = rng.choice(recs)
                 env = copy.deepcopy(env)
                 pos = L.index(raw) if raw in L else None
+                form = "dsse" if env["sig"] and "dsse" in env["sig"] else "ed25519"
                 if op == "cutsig" and env["sig"]:
-                    env["sig"]["ed25519"] = env["sig"]["ed25519"][:rng.choice([0, 64, 126])]
+                    env["sig"][form] = env["sig"][form][:rng.choice([0, 64, 126])]
                     new = C.canon(env) + b"\n"
                 elif op == "zerosig" and env["sig"]:
-                    env["sig"]["ed25519"] = "00" * 64
+                    env["sig"][form] = "00" * 64
                     new = C.canon(env) + b"\n"
                 elif op == "nullsig":
                     env["sig"] = None
@@ -1083,7 +1123,8 @@ def main():
         print(f"     the reference: {py.get('crash', '')[:160]}\n     the port: {canon_short(js)}\n     because {because}")
     quick = quickstart_cases()
     run_cases(tally, "J3", quick)
-    mutation_cases(tally, worlds + quick, rng, a.mutations)
+    form_cases(tally, worlds + quick)
+    mutation_cases(tally, worlds + quick + [(n + ", as DSSE", other_form(c)[0]) for n, c in worlds[::6]], rng, a.mutations)
     if not a.quick:
         run_cases(tally, "J4", [(f"repository store / {w} #{k}", c) for k, (w, c) in enumerate(mutations(repo, rng, 24))],
                   quiet=True, label="repository store: 24 mutations")
@@ -2404,13 +2445,13 @@ def browser_rules_file_cases():
         r.put("alice", "schema", GT.RULES_SCHEMA)
         base, ids = json.loads((r.dot / "v3.json").read_text()), []
         docs = []
-        for after, who, key, change in bodies:
+        for after, who, key, change, *form in bodies:
             doc = json.loads(json.dumps(base))
             change(doc)
             docs.append(doc)
             rec = R.record("entity", who, r.t, dict(doc, state="in force"), GT.RULES, None if after is None else ids[after], [], None)
             r.t += 1
-            i, line = R.line(rec, KEYS[key])
+            i, line = R.line(rec, KEYS[key], *form)
             r.store.add_lines([line])
             ids.append(i)
         if served is not None:
@@ -2440,6 +2481,8 @@ def browser_rules_file_cases():
         store("by the new key", [g, (0, "bob", "bob", rekey), (1, "bob", "dave", more)], 2),
         store("by no pr/acceptor", [g, (0, "alice", "alice", rekey)], 0), store("fork", [g, (0, "bob", "bob", rekey), (0, "bob", "bob", more)], 0),
         store("two geneses", [g, (None, "bob", "bob", lambda d: d.update(repository="o/n"))], 0), store("genesis signed by a stranger", [(None, "bob", "eve", same)], 0),
+        store("a genesis signed as DSSE", [(None, "bob", "bob", same, "dsse"), (0, "bob", "bob", rekey, "dsse")], 1),
+        store("signed as DSSE by a stranger", [(None, "bob", "eve", same, "dsse")], 0),
         store("a profile of no roles", [(None, "bob", "bob", odd), (0, "bob", "bob", same)], 1)])
     py = {k: RU.of(r.dot, r.store.snapshot()) for k, r in stores.items()}
     js, servers = {}, []
@@ -2510,7 +2553,13 @@ def browser_identity_cases():
     line = R.line(snap.lines[g][0]["record"], KEYS["alice"])[1]
     forged.store.file.write_bytes(b"".join(sorted(line if i == g else b"".join(JCS.canon(e) + b"\n" for e in envs)
                                                   for i, envs in snap.lines.items())))
-    stores = {"one": one, "none": none, "two": two, "forged": forged}
+    dsse, copied = Repo(), Repo()                                  # the same genesis signed in the other form, by its author and by a copier
+    for r, key in ((dsse, KEYS["bob"]), (copied, KEYS["alice"])):
+        r.store.file.write_bytes(b"".join(sorted(R.line(snap.lines[g][0]["record"], key, "dsse")[1] if i == g else b"".join(JCS.canon(e) + b"\n" for e in envs)
+                                                 for i, envs in snap.lines.items())))
+    copied.trust["keys"]["bob"] = [KEYS["alice"].public]
+    copied.write_config()
+    stores = {"one": one, "none": none, "two": two, "forged": forged, "dsse": dsse, "copied": copied}
     py = {k: G.identity(RP.Repo(r.root).report(), r.store.snapshot()) for k, r in stores.items()}
     js, servers = {}, []
     try:
@@ -2527,7 +2576,7 @@ def browser_identity_cases():
     check("J24 the browser's reader gives each store the identity warrant/graph.py gives it: the self-signed rules@1 root, "
           "or none with the same reason (no genesis, two, a genesis re-signed under the copier's own binding); a store "
           "read beside the main one carries its identity",
-          js == py and py["one"]["identity"] == g and py["forged"]["identity"] is None and sorted(others or [], key=str) == sorted([None, g], key=str),
+          js == py and py["one"]["identity"] == g == py["dsse"]["identity"] and py["forged"]["identity"] is None and py["copied"]["identity"] is None and sorted(others or [], key=str) == sorted([None, g], key=str),
           {"py": py, "js": js, "others": others})
     # J25: the overlay keys a store by its identity: the store with a genesis read at two addresses counts once
     from warrant_agent import overlay as OV

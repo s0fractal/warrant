@@ -601,7 +601,7 @@ def reading_cases():
         """(answer, lines parsed, signatures checked, assessments made) of one call."""
         lines, sigs, views = Counter(), Counter(), []
         with mock.patch.object(ST, "_parse", lambda raw: (lines.update([raw]), parse(raw))[1]), \
-                mock.patch.object(R, "verifies", lambda i, s, k: (sigs.update([(i, s["ed25519"], k)]), verifies(i, s, k))[1]), \
+                mock.patch.object(R, "verifies", lambda r, i, s, k: (sigs.update([(i, s["ed25519"], k)]), verifies(r, i, s, k))[1]), \
                 mock.patch.object(E, "View", lambda *a, **k: (views.append(1), view(*a, **k))[1]):
             out = api.call(cfg, op, dict(req, workspace="w"))
         return out, lines, sigs, len(views)

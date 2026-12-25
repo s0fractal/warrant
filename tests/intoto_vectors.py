@@ -24,6 +24,7 @@ from warrant import records as R  # noqa: E402
 from warrant import shapes as S  # noqa: E402
 
 OUT = ROOT / "docs" / "intoto" / "vectors" / "acceptance-v1.json"
+NATIVE = OUT.with_name("record-v1.json")
 TABLE = ROOT / "docs" / "intoto" / "unicode-14.0.0-assigned.txt"
 REPO = "s0fractal/warrant"
 ACTOR = K.Key.from_seed_hex("a1" * 32)        # the acceptance's actor, "codex" in these vectors
@@ -412,22 +413,47 @@ def build():
     }
 
 
+def natives():
+    """The vectors of `record-v1` (docs/INTOTO.md): stored lines signed as DSSE, and the envelope each one is."""
+    target = head()
+    rows = {"a pull request's head, which names a commit and a tree": target,
+            "its acceptance: the subject is what it accepts": R.record("attest", "codex", 5, {"target": R.rid(target), "verdict": "accept"}, refs=[R.rid(target)]),
+            "a commit and no tree": R.record("entity", "codex", 5, {"commit": "c" * 40}, "x@1"),
+            "a tree and no commit": R.record("entity", "codex", 5, {"tree": "d" * 40}, "x@1"),
+            "a commit in capitals": R.record("entity", "codex", 5, {"commit": "C" * 40}, "x@1"),
+            "an attest that names a commit itself": R.record("attest", "codex", 5, {"target": R.rid(target), "commit": "c" * 40}, refs=[R.rid(target)]),
+            "a schema record": R.record("schema", "codex", 5, {"name": "x@1", "commit": "c" * 40}),
+            "a challenge": R.record("challenge", f"key:{ACTOR.public}", 5, {"target": R.rid(target), "statement": "s"}, refs=[R.rid(target)]),
+            "text outside ASCII": R.record("entity", "codex", 5, {"é\u2028\U0001F600": "\u007f\u0000", "\uffff": -1}, "x@1")}
+    out = []
+    for why, r in rows.items():
+        line = json.loads(R.line(r, ACTOR, "dsse")[1])
+        out.append({"case": why, "line": line, "id": R.rid(r), "envelope": I.native(line)})
+    env, changed = out[1]["envelope"], json.loads(base64.b64decode(out[1]["envelope"]["payload"]))
+    changed["predicate"]["at"] += 1
+    tampered = dict(env, payload=base64.b64encode(C.canon(changed)).decode())
+    return {"predicateType": R.PREDICATE, "actorKey": ACTOR.public, "lines": out,
+            "interop": {"predicate_type": R.PREDICATE, "signer": {"keyid": ACTOR.id, "public": ACTOR.public}, "other_public": OTHER.public, "target_id": R.rid(target),
+                        "target_blob": base64.b64encode(C.canon(target)).decode(), "envelope": env, "tampered": {"envelope": tampered}}}
+
+
 def table():
     """The code points an actor's name may hold, for a reader whose library has another version of Unicode."""
     return "".join(f"{x}\n" for x in S.UNICODE14_ASSIGNED.split(","))
 
 
-def text():
-    return json.dumps(build(), indent=1, sort_keys=True, ensure_ascii=False) + "\n"
+def text(of=None):
+    return json.dumps((of or build)(), indent=1, sort_keys=True, ensure_ascii=False) + "\n"
 
 
 def main(argv):
     if argv == ["--check"]:
-        off = [p for p, t in ((OUT, text()), (TABLE, table())) if not (p.is_file() and p.read_text() == t)]
-        print("\n".join(f"{p.relative_to(ROOT)}: {'DIFFERS from the build' if p in off else 'same'}" for p in (OUT, TABLE)))
+        off = [p for p, t in ((OUT, text()), (NATIVE, text(natives)), (TABLE, table())) if not (p.is_file() and p.read_text() == t)]
+        print("\n".join(f"{p.relative_to(ROOT)}: {'DIFFERS from the build' if p in off else 'same'}" for p in (OUT, NATIVE, TABLE)))
         return 1 if off else 0
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(text())
+    NATIVE.write_text(text(natives))
     TABLE.write_text(table())
     print(f"wrote {OUT.relative_to(ROOT)}")
     return 0

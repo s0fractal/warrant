@@ -5,7 +5,7 @@
 
 ## Wire & Cryptographic Contract (zero-ambiguity summary)
 1. **Record ID (`id`):** `sha256_hex(jcs(record))` where `record` has exact keys `{"warrant": "3", "kind", "actor", "at", "prev", "schema", "lineage", "refs", "guard", "body"}`.
-2. **Stored line & Signature (`sig`):** `jcs({"record": R, "sig": S}) + b"\n"` where `S` is `{"key": sha256_hex(pubkey_bytes), "ed25519": <hex128>}` signing `b"warrant-sig-v3:" + bytes.fromhex(id)` (or `null` for migrated records). Key binds to actor in reader's `.warrant/v3.json`.
+2. **Stored line & Signature (`sig`):** `jcs({"record": R, "sig": S}) + b"\n"` where `S` is `{"key": sha256_hex(pubkey_bytes), "ed25519": <hex128>}` signing `b"warrant-sig-v3:" + bytes.fromhex(id)` (or `null` for migrated records), or `{"key", "dsse": <hex128>}` signing the DSSE encoding of the record as an in-toto statement (`docs/INTOTO.md`, record-v1). Key binds to actor in reader's `.warrant/v3.json`.
 3. **Pure Assessment:** `assess(records, blobs, trust, profile)` deterministically evaluates schemas, guards, standing challenges, and effective lineage versions (`ELIGIBLE | PENDING | CHALLENGED | FORK`), independent of commit history or prose.
 4. **Cross-implementation conformance vectors (Python + pure JS + stdlib verifier):**
    - `third_party/primitives/vectors/` (`canon.json`, `blob-hash.json`, `sig-message.json`, `verify-sig.json`)

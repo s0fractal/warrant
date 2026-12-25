@@ -229,7 +229,8 @@ builds a published tag again and compares every member with PyPI's wheel and sdi
 - **Wire format and signature.** Each record's `id` is `sha256_hex(jcs(record))` ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785))
   over exactly the keys `{"warrant": "3", "kind", "actor", "at", "prev", "schema", "lineage", "refs", "guard", "body"}`;
   stored lines are `jcs({"record": R, "sig": S}) + b"\n"`, where `S` (`{"key": sha256_hex(pubkey_bytes), "ed25519": <hex128>}`)
-  signs `b"warrant-sig-v3:" + bytes.fromhex(id)` (or is `null` for migrated records).
+  signs `b"warrant-sig-v3:" + bytes.fromhex(id)` (or is `null` for migrated records). A reader takes a second form too, `{"key", "dsse"}`:
+  the same key over the record as an in-toto statement in a DSSE envelope ([docs/V3.md](docs/V3.md) §2).
 - **Fail-closed reliance.** `warrant envelope <id> --min-provenance replayed --min-families 2` exits 1 on ungrounded,
   expired, retold-only or one-family reliance (the acceptors' families, counted as the labels above).
 - **A second implementation and vectors.** `warrant_verify.py` verifies a handed-over package with the standard library

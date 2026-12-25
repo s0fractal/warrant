@@ -1,0 +1,367 @@
+{
+ "actorKey": "bc7cbcb5636375fa1d82434d466724d92377f53b980695dd49d26d0ce12205a5",
+ "interop": {
+  "envelope": {
+   "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJwcmVkaWNhdGUiOnsiYWN0b3IiOiJjb2RleCIsImF0Ijo1LCJib2R5Ijp7InRhcmdldCI6IjVmNzlkYjAwNDUzM2ZmNjA1MzQ5YzYyYjNmMGE1MTQ0NzA4MGQ3ZThkN2ExOWRlYTg4MjgwOWU4MDAyNmExYmMiLCJ2ZXJkaWN0IjoiYWNjZXB0In0sImd1YXJkIjpudWxsLCJraW5kIjoiYXR0ZXN0IiwibGluZWFnZSI6bnVsbCwicHJldiI6bnVsbCwicmVmcyI6WyI1Zjc5ZGIwMDQ1MzNmZjYwNTM0OWM2MmIzZjBhNTE0NDcwODBkN2U4ZDdhMTlkZWE4ODI4MDllODAwMjZhMWJjIl0sInNjaGVtYSI6bnVsbCwid2FycmFudCI6IjMifSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vZ2l0aHViLmNvbS9zMGZyYWN0YWwvd2FycmFudC9ibG9iL21hc3Rlci9kb2NzL0lOVE9UTy5tZCNyZWNvcmQtdjEiLCJzdWJqZWN0IjpbeyJkaWdlc3QiOnsic2hhMjU2IjoiNWY3OWRiMDA0NTMzZmY2MDUzNDljNjJiM2YwYTUxNDQ3MDgwZDdlOGQ3YTE5ZGVhODgyODA5ZTgwMDI2YTFiYyJ9LCJuYW1lIjoid2FycmFudDo1Zjc5ZGIwMDQ1MzNmZjYwNTM0OWM2MmIzZjBhNTE0NDcwODBkN2U4ZDdhMTlkZWE4ODI4MDllODAwMjZhMWJjIn1dfQ==",
+   "payloadType": "application/vnd.in-toto+json",
+   "signatures": [
+    {
+     "keyid": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8",
+     "sig": "+M4kkVLM+bcKgxGPOjDp6LQizwzdBtjBam9x0av27qwKB80bCjpzg2SF1ucg1qqIz+O52MsJbPcM4EEpom2+AQ=="
+    }
+   ]
+  },
+  "other_public": "d9bf2148748a85c89da5aad8ee0b0fc2d105fd39d41a4c796536354f0ae2900c",
+  "predicate_type": "https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md#record-v1",
+  "signer": {
+   "keyid": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8",
+   "public": "bc7cbcb5636375fa1d82434d466724d92377f53b980695dd49d26d0ce12205a5"
+  },
+  "tampered": {
+   "envelope": {
+    "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJwcmVkaWNhdGUiOnsiYWN0b3IiOiJjb2RleCIsImF0Ijo2LCJib2R5Ijp7InRhcmdldCI6IjVmNzlkYjAwNDUzM2ZmNjA1MzQ5YzYyYjNmMGE1MTQ0NzA4MGQ3ZThkN2ExOWRlYTg4MjgwOWU4MDAyNmExYmMiLCJ2ZXJkaWN0IjoiYWNjZXB0In0sImd1YXJkIjpudWxsLCJraW5kIjoiYXR0ZXN0IiwibGluZWFnZSI6bnVsbCwicHJldiI6bnVsbCwicmVmcyI6WyI1Zjc5ZGIwMDQ1MzNmZjYwNTM0OWM2MmIzZjBhNTE0NDcwODBkN2U4ZDdhMTlkZWE4ODI4MDllODAwMjZhMWJjIl0sInNjaGVtYSI6bnVsbCwid2FycmFudCI6IjMifSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vZ2l0aHViLmNvbS9zMGZyYWN0YWwvd2FycmFudC9ibG9iL21hc3Rlci9kb2NzL0lOVE9UTy5tZCNyZWNvcmQtdjEiLCJzdWJqZWN0IjpbeyJkaWdlc3QiOnsic2hhMjU2IjoiNWY3OWRiMDA0NTMzZmY2MDUzNDljNjJiM2YwYTUxNDQ3MDgwZDdlOGQ3YTE5ZGVhODgyODA5ZTgwMDI2YTFiYyJ9LCJuYW1lIjoid2FycmFudDo1Zjc5ZGIwMDQ1MzNmZjYwNTM0OWM2MmIzZjBhNTE0NDcwODBkN2U4ZDdhMTlkZWE4ODI4MDllODAwMjZhMWJjIn1dfQ==",
+    "payloadType": "application/vnd.in-toto+json",
+    "signatures": [
+     {
+      "keyid": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8",
+      "sig": "+M4kkVLM+bcKgxGPOjDp6LQizwzdBtjBam9x0av27qwKB80bCjpzg2SF1ucg1qqIz+O52MsJbPcM4EEpom2+AQ=="
+     }
+    ]
+   }
+  },
+  "target_blob": "eyJhY3RvciI6ImNsYXVkZSIsImF0IjoxNzk0NjE1NTAxLCJib2R5Ijp7ImFuc3dlcnMiOltdLCJjb21taXQiOiI0YzMxNmQ3YTkxNWIxNDQ3YmI4ZDI3NDY2ZGNiYjM1NGYxYWU5ZTA4Iiwic3RhdGUiOiJoZWFkIiwidHJlZSI6IjY3ZTQzZTQ1ZDhkNTlhOTZkMDU4MmRlMjZlYmE2ZTg1NmQ3OTI2ZGUifSwiZ3VhcmQiOnsibWF0Y2giOnsidmVyZGljdCI6ImFjY2VwdCJ9LCJxdW9ydW0iOjEsInJlcXVpcmVzIjpbXSwicm9sZXMiOlsicHIvYWNjZXB0b3IiXX0sImtpbmQiOiJlbnRpdHkiLCJsaW5lYWdlIjpudWxsLCJwcmV2IjpudWxsLCJyZWZzIjpbXSwic2NoZW1hIjoicHItaGVhZEAxIiwid2FycmFudCI6IjMifQ==",
+  "target_id": "5f79db004533ff605349c62b3f0a51447080d7e8d7a19dea882809e80026a1bc"
+ },
+ "lines": [
+  {
+   "case": "a pull request's head, which names a commit and a tree",
+   "envelope": {
+    "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJwcmVkaWNhdGUiOnsiYWN0b3IiOiJjbGF1ZGUiLCJhdCI6MTc5NDYxNTUwMSwiYm9keSI6eyJhbnN3ZXJzIjpbXSwiY29tbWl0IjoiNGMzMTZkN2E5MTViMTQ0N2JiOGQyNzQ2NmRjYmIzNTRmMWFlOWUwOCIsInN0YXRlIjoiaGVhZCIsInRyZWUiOiI2N2U0M2U0NWQ4ZDU5YTk2ZDA1ODJkZTI2ZWJhNmU4NTZkNzkyNmRlIn0sImd1YXJkIjp7Im1hdGNoIjp7InZlcmRpY3QiOiJhY2NlcHQifSwicXVvcnVtIjoxLCJyZXF1aXJlcyI6W10sInJvbGVzIjpbInByL2FjY2VwdG9yIl19LCJraW5kIjoiZW50aXR5IiwibGluZWFnZSI6bnVsbCwicHJldiI6bnVsbCwicmVmcyI6W10sInNjaGVtYSI6InByLWhlYWRAMSIsIndhcnJhbnQiOiIzIn0sInByZWRpY2F0ZVR5cGUiOiJodHRwczovL2dpdGh1Yi5jb20vczBmcmFjdGFsL3dhcnJhbnQvYmxvYi9tYXN0ZXIvZG9jcy9JTlRPVE8ubWQjcmVjb3JkLXYxIiwic3ViamVjdCI6W3siZGlnZXN0Ijp7ImdpdENvbW1pdCI6IjRjMzE2ZDdhOTE1YjE0NDdiYjhkMjc0NjZkY2JiMzU0ZjFhZTllMDgiLCJnaXRUcmVlIjoiNjdlNDNlNDVkOGQ1OWE5NmQwNTgyZGUyNmViYTZlODU2ZDc5MjZkZSJ9LCJuYW1lIjoiZ2l0OjRjMzE2ZDdhOTE1YjE0NDdiYjhkMjc0NjZkY2JiMzU0ZjFhZTllMDgifSx7ImRpZ2VzdCI6eyJzaGEyNTYiOiI1Zjc5ZGIwMDQ1MzNmZjYwNTM0OWM2MmIzZjBhNTE0NDcwODBkN2U4ZDdhMTlkZWE4ODI4MDllODAwMjZhMWJjIn0sIm5hbWUiOiJ3YXJyYW50OjVmNzlkYjAwNDUzM2ZmNjA1MzQ5YzYyYjNmMGE1MTQ0NzA4MGQ3ZThkN2ExOWRlYTg4MjgwOWU4MDAyNmExYmMifV19",
+    "payloadType": "application/vnd.in-toto+json",
+    "signatures": [
+     {
+      "keyid": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8",
+      "sig": "41sRCZOZSZNIWewRp5qAi6Xik+eRnYztucY9FVP+5vGJgBAZeTy9Hxar8XG9Rujg5siawdmATisqKuzid75YDA=="
+     }
+    ]
+   },
+   "id": "5f79db004533ff605349c62b3f0a51447080d7e8d7a19dea882809e80026a1bc",
+   "line": {
+    "record": {
+     "actor": "claude",
+     "at": 1794615501,
+     "body": {
+      "answers": [],
+      "commit": "4c316d7a915b1447bb8d27466dcbb354f1ae9e08",
+      "state": "head",
+      "tree": "67e43e45d8d59a96d0582de26eba6e856d7926de"
+     },
+     "guard": {
+      "match": {
+       "verdict": "accept"
+      },
+      "quorum": 1,
+      "requires": [],
+      "roles": [
+       "pr/acceptor"
+      ]
+     },
+     "kind": "entity",
+     "lineage": null,
+     "prev": null,
+     "refs": [],
+     "schema": "pr-head@1",
+     "warrant": "3"
+    },
+    "sig": {
+     "dsse": "e35b1109939949934859ec11a79a808ba5e293e7919d8cedb9c63d1553fee6f189801019793cbd1f16abf171bd46e8e0e6c89ac1d9804e2b2a2aece277be580c",
+     "key": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8"
+    }
+   }
+  },
+  {
+   "case": "its acceptance: the subject is what it accepts",
+   "envelope": {
+    "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJwcmVkaWNhdGUiOnsiYWN0b3IiOiJjb2RleCIsImF0Ijo1LCJib2R5Ijp7InRhcmdldCI6IjVmNzlkYjAwNDUzM2ZmNjA1MzQ5YzYyYjNmMGE1MTQ0NzA4MGQ3ZThkN2ExOWRlYTg4MjgwOWU4MDAyNmExYmMiLCJ2ZXJkaWN0IjoiYWNjZXB0In0sImd1YXJkIjpudWxsLCJraW5kIjoiYXR0ZXN0IiwibGluZWFnZSI6bnVsbCwicHJldiI6bnVsbCwicmVmcyI6WyI1Zjc5ZGIwMDQ1MzNmZjYwNTM0OWM2MmIzZjBhNTE0NDcwODBkN2U4ZDdhMTlkZWE4ODI4MDllODAwMjZhMWJjIl0sInNjaGVtYSI6bnVsbCwid2FycmFudCI6IjMifSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vZ2l0aHViLmNvbS9zMGZyYWN0YWwvd2FycmFudC9ibG9iL21hc3Rlci9kb2NzL0lOVE9UTy5tZCNyZWNvcmQtdjEiLCJzdWJqZWN0IjpbeyJkaWdlc3QiOnsic2hhMjU2IjoiNWY3OWRiMDA0NTMzZmY2MDUzNDljNjJiM2YwYTUxNDQ3MDgwZDdlOGQ3YTE5ZGVhODgyODA5ZTgwMDI2YTFiYyJ9LCJuYW1lIjoid2FycmFudDo1Zjc5ZGIwMDQ1MzNmZjYwNTM0OWM2MmIzZjBhNTE0NDcwODBkN2U4ZDdhMTlkZWE4ODI4MDllODAwMjZhMWJjIn1dfQ==",
+    "payloadType": "application/vnd.in-toto+json",
+    "signatures": [
+     {
+      "keyid": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8",
+      "sig": "+M4kkVLM+bcKgxGPOjDp6LQizwzdBtjBam9x0av27qwKB80bCjpzg2SF1ucg1qqIz+O52MsJbPcM4EEpom2+AQ=="
+     }
+    ]
+   },
+   "id": "02eb3c296d1f7fa653de47ba97cd54a157e85f46fd19cd679b9acb43f9e083b3",
+   "line": {
+    "record": {
+     "actor": "codex",
+     "at": 5,
+     "body": {
+      "target": "5f79db004533ff605349c62b3f0a51447080d7e8d7a19dea882809e80026a1bc",
+      "verdict": "accept"
+     },
+     "guard": null,
+     "kind": "attest",
+     "lineage": null,
+     "prev": null,
+     "refs": [
+      "5f79db004533ff605349c62b3f0a51447080d7e8d7a19dea882809e80026a1bc"
+     ],
+     "schema": null,
+     "warrant": "3"
+    },
+    "sig": {
+     "dsse": "f8ce249152ccf9b70a83118f3a30e9e8b422cf0cdd06d8c16a6f71d1abf6eeac0a07cd1b0a3a73836485d6e720d6aa88cfe3b9d8cb096cf70ce04129a26dbe01",
+     "key": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8"
+    }
+   }
+  },
+  {
+   "case": "a commit and no tree",
+   "envelope": {
+    "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJwcmVkaWNhdGUiOnsiYWN0b3IiOiJjb2RleCIsImF0Ijo1LCJib2R5Ijp7ImNvbW1pdCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MifSwiZ3VhcmQiOm51bGwsImtpbmQiOiJlbnRpdHkiLCJsaW5lYWdlIjpudWxsLCJwcmV2IjpudWxsLCJyZWZzIjpbXSwic2NoZW1hIjoieEAxIiwid2FycmFudCI6IjMifSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vZ2l0aHViLmNvbS9zMGZyYWN0YWwvd2FycmFudC9ibG9iL21hc3Rlci9kb2NzL0lOVE9UTy5tZCNyZWNvcmQtdjEiLCJzdWJqZWN0IjpbeyJkaWdlc3QiOnsiZ2l0Q29tbWl0IjoiY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjYyJ9LCJuYW1lIjoiZ2l0OmNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MifSx7ImRpZ2VzdCI6eyJzaGEyNTYiOiIwMjlkMzg5NTQwODBhOWU5OTM1ZDRkNmZlOTM0NTkwZTAzZTQ0MWQ5NTE0NmQ0ZDIzNTIyNjM0MTFkYWUyN2U0In0sIm5hbWUiOiJ3YXJyYW50OjAyOWQzODk1NDA4MGE5ZTk5MzVkNGQ2ZmU5MzQ1OTBlMDNlNDQxZDk1MTQ2ZDRkMjM1MjI2MzQxMWRhZTI3ZTQifV19",
+    "payloadType": "application/vnd.in-toto+json",
+    "signatures": [
+     {
+      "keyid": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8",
+      "sig": "QFupt3Fn+cBEWi06apa50Ji4Z2dABLMrG/55yqO42tG9CmW+er3Hg0AtyhL3Ql+/eyxX2BKrIqv2e1QEPoNkAA=="
+     }
+    ]
+   },
+   "id": "029d38954080a9e9935d4d6fe934590e03e441d95146d4d2352263411dae27e4",
+   "line": {
+    "record": {
+     "actor": "codex",
+     "at": 5,
+     "body": {
+      "commit": "cccccccccccccccccccccccccccccccccccccccc"
+     },
+     "guard": null,
+     "kind": "entity",
+     "lineage": null,
+     "prev": null,
+     "refs": [],
+     "schema": "x@1",
+     "warrant": "3"
+    },
+    "sig": {
+     "dsse": "405ba9b77167f9c0445a2d3a6a96b9d098b867674004b32b1bfe79caa3b8dad1bd0a65be7abdc783402dca12f7425fbf7b2c57d812ab22abf67b54043e836400",
+     "key": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8"
+    }
+   }
+  },
+  {
+   "case": "a tree and no commit",
+   "envelope": {
+    "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJwcmVkaWNhdGUiOnsiYWN0b3IiOiJjb2RleCIsImF0Ijo1LCJib2R5Ijp7InRyZWUiOiJkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkIn0sImd1YXJkIjpudWxsLCJraW5kIjoiZW50aXR5IiwibGluZWFnZSI6bnVsbCwicHJldiI6bnVsbCwicmVmcyI6W10sInNjaGVtYSI6InhAMSIsIndhcnJhbnQiOiIzIn0sInByZWRpY2F0ZVR5cGUiOiJodHRwczovL2dpdGh1Yi5jb20vczBmcmFjdGFsL3dhcnJhbnQvYmxvYi9tYXN0ZXIvZG9jcy9JTlRPVE8ubWQjcmVjb3JkLXYxIiwic3ViamVjdCI6W3siZGlnZXN0Ijp7InNoYTI1NiI6ImY2MDY5MTYyMTE0OTFkNzQzOWI2ZDQ4ZTUwNmVjNDA5MmRjMGM5MWQ2ODI1Mzc3NmM0YjdhNTNhNTkwN2I3YmIifSwibmFtZSI6IndhcnJhbnQ6ZjYwNjkxNjIxMTQ5MWQ3NDM5YjZkNDhlNTA2ZWM0MDkyZGMwYzkxZDY4MjUzNzc2YzRiN2E1M2E1OTA3YjdiYiJ9XX0=",
+    "payloadType": "application/vnd.in-toto+json",
+    "signatures": [
+     {
+      "keyid": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8",
+      "sig": "1BhQns/jnB9TUc2yaxwms5jOrn0Ty3hJbJ95mvVioEJbUNPAxClH1s7j4AxqUaqtw/cZOq6BgkeVzMmPGBVhDg=="
+     }
+    ]
+   },
+   "id": "f606916211491d7439b6d48e506ec4092dc0c91d68253776c4b7a53a5907b7bb",
+   "line": {
+    "record": {
+     "actor": "codex",
+     "at": 5,
+     "body": {
+      "tree": "dddddddddddddddddddddddddddddddddddddddd"
+     },
+     "guard": null,
+     "kind": "entity",
+     "lineage": null,
+     "prev": null,
+     "refs": [],
+     "schema": "x@1",
+     "warrant": "3"
+    },
+    "sig": {
+     "dsse": "d418509ecfe39c1f5351cdb26b1c26b398ceae7d13cb78496c9f799af562a0425b50d3c0c42947d6cee3e00c6a51aaadc3f7193aae81824795ccc98f1815610e",
+     "key": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8"
+    }
+   }
+  },
+  {
+   "case": "a commit in capitals",
+   "envelope": {
+    "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJwcmVkaWNhdGUiOnsiYWN0b3IiOiJjb2RleCIsImF0Ijo1LCJib2R5Ijp7ImNvbW1pdCI6IkNDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0MifSwiZ3VhcmQiOm51bGwsImtpbmQiOiJlbnRpdHkiLCJsaW5lYWdlIjpudWxsLCJwcmV2IjpudWxsLCJyZWZzIjpbXSwic2NoZW1hIjoieEAxIiwid2FycmFudCI6IjMifSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vZ2l0aHViLmNvbS9zMGZyYWN0YWwvd2FycmFudC9ibG9iL21hc3Rlci9kb2NzL0lOVE9UTy5tZCNyZWNvcmQtdjEiLCJzdWJqZWN0IjpbeyJkaWdlc3QiOnsic2hhMjU2IjoiYjE4ZmYwMTQ4Njc3ZmQ3NzVjYTE3YmM3Zjc0NDIxOGI1ODZhZjllNDNiYmFhNjkyYWY3Yzk2OGJkZDZjN2U1YiJ9LCJuYW1lIjoid2FycmFudDpiMThmZjAxNDg2NzdmZDc3NWNhMTdiYzdmNzQ0MjE4YjU4NmFmOWU0M2JiYWE2OTJhZjdjOTY4YmRkNmM3ZTViIn1dfQ==",
+    "payloadType": "application/vnd.in-toto+json",
+    "signatures": [
+     {
+      "keyid": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8",
+      "sig": "y4w92HL+nqd8wwTUkeSpBtEQZ0nGHtLKJs7OU1DTxzFM/ZzJgknOo8NExW/GT8beGPFYqs7g8PkbRDRmKAQ9Cg=="
+     }
+    ]
+   },
+   "id": "b18ff0148677fd775ca17bc7f744218b586af9e43bbaa692af7c968bdd6c7e5b",
+   "line": {
+    "record": {
+     "actor": "codex",
+     "at": 5,
+     "body": {
+      "commit": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"
+     },
+     "guard": null,
+     "kind": "entity",
+     "lineage": null,
+     "prev": null,
+     "refs": [],
+     "schema": "x@1",
+     "warrant": "3"
+    },
+    "sig": {
+     "dsse": "cb8c3dd872fe9ea77cc304d491e4a906d1106749c61ed2ca26cece5350d3c7314cfd9cc98249cea3c344c56fc64fc6de18f158aacee0f0f91b44346628043d0a",
+     "key": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8"
+    }
+   }
+  },
+  {
+   "case": "an attest that names a commit itself",
+   "envelope": {
+    "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJwcmVkaWNhdGUiOnsiYWN0b3IiOiJjb2RleCIsImF0Ijo1LCJib2R5Ijp7ImNvbW1pdCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJ0YXJnZXQiOiI1Zjc5ZGIwMDQ1MzNmZjYwNTM0OWM2MmIzZjBhNTE0NDcwODBkN2U4ZDdhMTlkZWE4ODI4MDllODAwMjZhMWJjIn0sImd1YXJkIjpudWxsLCJraW5kIjoiYXR0ZXN0IiwibGluZWFnZSI6bnVsbCwicHJldiI6bnVsbCwicmVmcyI6WyI1Zjc5ZGIwMDQ1MzNmZjYwNTM0OWM2MmIzZjBhNTE0NDcwODBkN2U4ZDdhMTlkZWE4ODI4MDllODAwMjZhMWJjIl0sInNjaGVtYSI6bnVsbCwid2FycmFudCI6IjMifSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vZ2l0aHViLmNvbS9zMGZyYWN0YWwvd2FycmFudC9ibG9iL21hc3Rlci9kb2NzL0lOVE9UTy5tZCNyZWNvcmQtdjEiLCJzdWJqZWN0IjpbeyJkaWdlc3QiOnsic2hhMjU2IjoiNWY3OWRiMDA0NTMzZmY2MDUzNDljNjJiM2YwYTUxNDQ3MDgwZDdlOGQ3YTE5ZGVhODgyODA5ZTgwMDI2YTFiYyJ9LCJuYW1lIjoid2FycmFudDo1Zjc5ZGIwMDQ1MzNmZjYwNTM0OWM2MmIzZjBhNTE0NDcwODBkN2U4ZDdhMTlkZWE4ODI4MDllODAwMjZhMWJjIn1dfQ==",
+    "payloadType": "application/vnd.in-toto+json",
+    "signatures": [
+     {
+      "keyid": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8",
+      "sig": "b4LuTNhnX44A6ubAtjK+GCwyslKcbra6d8v2EgjG+CNpwIwowg5XKlZVZSohaDq2YapdorSqoypsso+b90jHDA=="
+     }
+    ]
+   },
+   "id": "f8558421bfb7b525398169706649ccf7d216a0d0064d4d761cb9942870ec1493",
+   "line": {
+    "record": {
+     "actor": "codex",
+     "at": 5,
+     "body": {
+      "commit": "cccccccccccccccccccccccccccccccccccccccc",
+      "target": "5f79db004533ff605349c62b3f0a51447080d7e8d7a19dea882809e80026a1bc"
+     },
+     "guard": null,
+     "kind": "attest",
+     "lineage": null,
+     "prev": null,
+     "refs": [
+      "5f79db004533ff605349c62b3f0a51447080d7e8d7a19dea882809e80026a1bc"
+     ],
+     "schema": null,
+     "warrant": "3"
+    },
+    "sig": {
+     "dsse": "6f82ee4cd8675f8e00eae6c0b632be182c32b2529c6eb6ba77cbf61208c6f82369c08c28c20e572a5655652a21683ab661aa5da2b4aaa32a6cb28f9bf748c70c",
+     "key": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8"
+    }
+   }
+  },
+  {
+   "case": "a schema record",
+   "envelope": {
+    "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJwcmVkaWNhdGUiOnsiYWN0b3IiOiJjb2RleCIsImF0Ijo1LCJib2R5Ijp7ImNvbW1pdCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJuYW1lIjoieEAxIn0sImd1YXJkIjpudWxsLCJraW5kIjoic2NoZW1hIiwibGluZWFnZSI6bnVsbCwicHJldiI6bnVsbCwicmVmcyI6W10sInNjaGVtYSI6bnVsbCwid2FycmFudCI6IjMifSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vZ2l0aHViLmNvbS9zMGZyYWN0YWwvd2FycmFudC9ibG9iL21hc3Rlci9kb2NzL0lOVE9UTy5tZCNyZWNvcmQtdjEiLCJzdWJqZWN0IjpbeyJkaWdlc3QiOnsic2hhMjU2IjoiNTBlMzU5NDkyMWJhYWRlZmU1NGI5MmUyZTJmMGVlMTEzMjE5ZmQwMTNjODVlNzU4MjY4MWQzYjUzMmRmYTU2OSJ9LCJuYW1lIjoid2FycmFudDo1MGUzNTk0OTIxYmFhZGVmZTU0YjkyZTJlMmYwZWUxMTMyMTlmZDAxM2M4NWU3NTgyNjgxZDNiNTMyZGZhNTY5In1dfQ==",
+    "payloadType": "application/vnd.in-toto+json",
+    "signatures": [
+     {
+      "keyid": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8",
+      "sig": "1uCWC4D93on3oTYqksOMgdtqChyHPMWKFCGyaKBkr/Zth3FT6L4URcMb59BYp1EYcIYlCIEElhy0hXIjEH6bCA=="
+     }
+    ]
+   },
+   "id": "50e3594921baadefe54b92e2e2f0ee113219fd013c85e7582681d3b532dfa569",
+   "line": {
+    "record": {
+     "actor": "codex",
+     "at": 5,
+     "body": {
+      "commit": "cccccccccccccccccccccccccccccccccccccccc",
+      "name": "x@1"
+     },
+     "guard": null,
+     "kind": "schema",
+     "lineage": null,
+     "prev": null,
+     "refs": [],
+     "schema": null,
+     "warrant": "3"
+    },
+    "sig": {
+     "dsse": "d6e0960b80fdde89f7a1362a92c38c81db6a0a1c873cc58a1421b268a064aff66d877153e8be1445c31be7d058a75118708625088104961cb4857223107e9b08",
+     "key": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8"
+    }
+   }
+  },
+  {
+   "case": "a challenge",
+   "envelope": {
+    "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJwcmVkaWNhdGUiOnsiYWN0b3IiOiJrZXk6YmM3Y2JjYjU2MzYzNzVmYTFkODI0MzRkNDY2NzI0ZDkyMzc3ZjUzYjk4MDY5NWRkNDlkMjZkMGNlMTIyMDVhNSIsImF0Ijo1LCJib2R5Ijp7InN0YXRlbWVudCI6InMiLCJ0YXJnZXQiOiI1Zjc5ZGIwMDQ1MzNmZjYwNTM0OWM2MmIzZjBhNTE0NDcwODBkN2U4ZDdhMTlkZWE4ODI4MDllODAwMjZhMWJjIn0sImd1YXJkIjpudWxsLCJraW5kIjoiY2hhbGxlbmdlIiwibGluZWFnZSI6bnVsbCwicHJldiI6bnVsbCwicmVmcyI6WyI1Zjc5ZGIwMDQ1MzNmZjYwNTM0OWM2MmIzZjBhNTE0NDcwODBkN2U4ZDdhMTlkZWE4ODI4MDllODAwMjZhMWJjIl0sInNjaGVtYSI6bnVsbCwid2FycmFudCI6IjMifSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vZ2l0aHViLmNvbS9zMGZyYWN0YWwvd2FycmFudC9ibG9iL21hc3Rlci9kb2NzL0lOVE9UTy5tZCNyZWNvcmQtdjEiLCJzdWJqZWN0IjpbeyJkaWdlc3QiOnsic2hhMjU2IjoiNWY3OWRiMDA0NTMzZmY2MDUzNDljNjJiM2YwYTUxNDQ3MDgwZDdlOGQ3YTE5ZGVhODgyODA5ZTgwMDI2YTFiYyJ9LCJuYW1lIjoid2FycmFudDo1Zjc5ZGIwMDQ1MzNmZjYwNTM0OWM2MmIzZjBhNTE0NDcwODBkN2U4ZDdhMTlkZWE4ODI4MDllODAwMjZhMWJjIn1dfQ==",
+    "payloadType": "application/vnd.in-toto+json",
+    "signatures": [
+     {
+      "keyid": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8",
+      "sig": "YL922kEJRxYPqw8eKW1Rgzi9U1Uiww7ZaZcrl7MFBCiwocQQFGwCzX9go2yXR3mE9s+O7xqJfVTkFMRX6FQtAw=="
+     }
+    ]
+   },
+   "id": "6a86cbae15a8276b5f77627fa892bc98a48112285741330c3c395f8468c3ec79",
+   "line": {
+    "record": {
+     "actor": "key:bc7cbcb5636375fa1d82434d466724d92377f53b980695dd49d26d0ce12205a5",
+     "at": 5,
+     "body": {
+      "statement": "s",
+      "target": "5f79db004533ff605349c62b3f0a51447080d7e8d7a19dea882809e80026a1bc"
+     },
+     "guard": null,
+     "kind": "challenge",
+     "lineage": null,
+     "prev": null,
+     "refs": [
+      "5f79db004533ff605349c62b3f0a51447080d7e8d7a19dea882809e80026a1bc"
+     ],
+     "schema": null,
+     "warrant": "3"
+    },
+    "sig": {
+     "dsse": "60bf76da410947160fab0f1e296d518338bd535522c30ed969972b97b3050428b0a1c410146c02cd7f60a36c97477984f6cf8eef1a897d54e414c457e8542d03",
+     "key": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8"
+    }
+   }
+  },
+  {
+   "case": "text outside ASCII",
+   "envelope": {
+    "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJwcmVkaWNhdGUiOnsiYWN0b3IiOiJjb2RleCIsImF0Ijo1LCJib2R5Ijp7IsOp4oCo8J+YgCI6In9cdTAwMDAiLCLvv78iOi0xfSwiZ3VhcmQiOm51bGwsImtpbmQiOiJlbnRpdHkiLCJsaW5lYWdlIjpudWxsLCJwcmV2IjpudWxsLCJyZWZzIjpbXSwic2NoZW1hIjoieEAxIiwid2FycmFudCI6IjMifSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vZ2l0aHViLmNvbS9zMGZyYWN0YWwvd2FycmFudC9ibG9iL21hc3Rlci9kb2NzL0lOVE9UTy5tZCNyZWNvcmQtdjEiLCJzdWJqZWN0IjpbeyJkaWdlc3QiOnsic2hhMjU2IjoiYTQyZmEyM2UzYWM4NTJjMDMwYjY4Njk3NDRlNmE1YmJjNjExMDMxYTY3OWEyZjM5YzYyM2M0ZmNjMzZiOThkYyJ9LCJuYW1lIjoid2FycmFudDphNDJmYTIzZTNhYzg1MmMwMzBiNjg2OTc0NGU2YTViYmM2MTEwMzFhNjc5YTJmMzljNjIzYzRmY2MzNmI5OGRjIn1dfQ==",
+    "payloadType": "application/vnd.in-toto+json",
+    "signatures": [
+     {
+      "keyid": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8",
+      "sig": "3Jqe5ShhU7Vlg0dMSTHUvCclp7YlfSaHauO3MpY0jIVwrt2pmqT+M2s6R01GIDAGhPoK6U8S0UXkNErTb3ILBA=="
+     }
+    ]
+   },
+   "id": "a42fa23e3ac852c030b6869744e6a5bbc611031a679a2f39c623c4fcc36b98dc",
+   "line": {
+    "record": {
+     "actor": "codex",
+     "at": 5,
+     "body": {
+      "é 😀": "\u0000",
+      "￿": -1
+     },
+     "guard": null,
+     "kind": "entity",
+     "lineage": null,
+     "prev": null,
+     "refs": [],
+     "schema": "x@1",
+     "warrant": "3"
+    },
+    "sig": {
+     "dsse": "dc9a9ee5286153b56583474c4931d4bc2725a7b6257d26876ae3b73296348c8570aedda99aa4fe336b3a474d4620300684fa0ae94f12d145e4344ad36f720b04",
+     "key": "730a5edc28c2f8daf2d9dce3a01d5f205e35e55582eed2ba26219fabdd4cc9a8"
+    }
+   }
+  }
+ ],
+ "predicateType": "https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md#record-v1"
+}

@@ -48,7 +48,7 @@
 // watched ones and moved (toward: the cone, for attention, never for the outcome).
 //
 // Where the bytes of a cited id are (resolved(), `--resolve`): here, in a store read beside, missing, or not fetched.
-import { assessPrepared, canon, canonStr, cmp, codeIdentity, hex64, isActor, loadsLenient, prepare, pyEq, Refused, utf16, verifySig } from "./warrant.mjs";
+import { assessPrepared, canon, canonStr, cmp, codeIdentity, hex64, isActor, loadsLenient, prepare, pyEq, Refused, sigDigits, signedBytes, utf16, verifySig } from "./warrant.mjs";
 
 
 export const MIGRATION = "migration@1";
@@ -342,14 +342,13 @@ export async function storeIdentity(rep, lines, backend, own = null) {
     return { identity: null, why: roots.length ? `${roots.length} ${RULES} lineages: the store names its rules by none`
                                               : `no ${RULES} genesis: the store is named only by where it is read` };
   }
-  const root = roots[0], signed = idSigned(root);
+  const root = roots[0];
   for (const env of lines.get(root) ?? []) {
-    if (await selfSigned(env, signed, backend)) return { identity: root, by: RULES };
+    if (await selfSigned(env, root, backend)) return { identity: root, by: RULES };
   }
   return { identity: null, why: `the ${RULES} genesis ${root.slice(0, 12)} is signed by no key its body binds to its author: a copy re-signed elsewhere names no store` };
 }
 
-const idSigned = (i) => new Uint8Array([...new TextEncoder().encode(SIG_DOMAIN), ...hexToBytes(i)]);
 // The ids of the store's own records among `lines`, or null when nothing else was read beside them, or when no rules@1
 // record is there, the only kind this is asked about.
 async function ownIds(lines, store, backend) {
@@ -372,7 +371,7 @@ export async function storedRules(lines, store, backend, own = null) {
   const ids = [...lines].filter(([i, envs]) => isRules(envs[0]?.record) && (own === null || own.has(i))).map(([i]) => i).sort(utf16);
   const rec = (i) => lines.get(i)[0].record;
   const signedUnder = async (i, body) => {
-    for (const env of lines.get(i)) if (await selfSigned(env, idSigned(i), backend, body)) return true; // NOSONAR S9382
+    for (const env of lines.get(i)) if (await selfSigned(env, i, backend, body)) return true; // NOSONAR S9382
     return false;
   };
   const keep = async (xs, body) => { const ok = await Promise.all(xs.map((i) => signedUnder(i, body))); return xs.filter((_, k) => ok[k]); };
@@ -399,19 +398,18 @@ export async function storedRules(lines, store, backend, own = null) {
   return out("OTHER", path, `the rules served (.warrant/v3.json) are not the ones the publisher's signed records name (version ${n}, ${tip.slice(0, 12)}): the file was changed by someone who did not sign`);
 }
 
-// Whether envelope `env` is signed (over `signed`) by a key that `body`, its record's own unless given, binds to its
-// actor (trust.keys).
-async function selfSigned(env, signed, backend, body = undefined) {
+// Whether envelope `env` of record `id` is signed by a key that `body`, its record's own unless given, binds to its actor
+// (trust.keys). The signature is of the record as it is, whoever's body names the key.
+async function selfSigned(env, id, backend, body = undefined) {
   const rec = env?.record ?? {}, sig = env?.sig, trust = (body ?? rec.body)?.trust;
   const keys = isPlain(trust) && isPlain(trust.keys) && Object.hasOwn(trust.keys, rec.actor) ? trust.keys[rec.actor] : null;
   if (!isPlain(sig) || !Array.isArray(keys)) return false;
   for (const k of keys.filter((x) => typeof x === "string" && hex64(x))) {
-    if (await verifySig(backend, k, sig.ed25519, signed) && sig.key === await backend.sha256(hexToBytes(k))) return true;
+    if (await verifySig(backend, k, sigDigits(sig), signedBytes(rec, id, sig)) && sig.key === await backend.sha256(hexToBytes(k))) return true;
   }
   return false;
 }
 
-const SIG_DOMAIN = "warrant-sig-v3:";                    // records.SIG_DOMAIN: what a record's signature signs, before its id
 const isPlain = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const hexToBytes = (h) => Uint8Array.from(h.match(/../g), (b) => Number.parseInt(b, 16));
 

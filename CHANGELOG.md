@@ -11,6 +11,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   canonical bytes and an id. The domain now ends at 256 containers, the outermost counted, as acceptance-v1 section 1 states it; a
   string, a number, `true`, `false` or `null` may still stand 256 levels down. No record of this repository's store is affected (0
   lines rejected under the new rule). Found by antigravity on #862 (finding fd97d83f).
+- **[protocol] A second form of signature: the record as an in-toto statement** (docs/V3.md §2, docs/INTOTO.md `record-v1`). A line's `sig` may be `{"key", "dsse"}`: the
+  actor's Ed25519 signature over the DSSE encoding of the statement the record makes, so the line is an in-toto attestation as it stands and `warrant intoto records`
+  writes its envelope with no key. All readers here take both forms (the package, `warrant_verify.py`, `impl-js`, the browser's reader), record ids are the same, and no old line
+  changes. Nothing writes the new form yet, since every release before this one rejects such a line: upgrade readers first.
+  This repository's whole store, signed again in either form or in both by turns, gets the same assessment (`SF5`), and so do 136 worlds of the tests in two languages (`JF1`, `JF2`).
+
 - **Acceptances are read by cosign `verify-attestation`, in-toto-golang and go-witness**, each refusing another key, a changed payload and
   another subject (`tests/intoto_interop.py`, docs/INTOTO.md "What verifies with what"), and what those tools do not take is written beside it.
 

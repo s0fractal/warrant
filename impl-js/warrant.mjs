@@ -495,6 +495,28 @@ function weakKey(pubHex) {
   return (x & ((1n << 255n) - 1n)) >= P;
 }
 
+// What a line's signature is over (records.py, docs/V3.md section 2): the record's id, or the record as an in-toto statement in a
+// DSSE envelope. `sig` is {key, ed25519} or {key, dsse}, never both.
+const signatureShape = (sig) => isObj(sig) && hex64(sig.key) && ["ed25519", "dsse"].some((f) => sameKeys(sig, ["key", f]) && hex128(sig[f]));
+export const sigDigits = (sig) => (Object.hasOwn(sig, "dsse") ? sig.dsse : sig.ed25519);
+const sigName = (id, sig, pub) => `${id} ${Object.hasOwn(sig, "dsse") ? "dsse" : "ed25519"} ${sigDigits(sig)} ${sig.key} ${pub}`;
+
+export function recordStatement(r, id) {
+  const of = r.kind === "attest" || r.kind === "challenge" ? r.body.target : id;
+  const subject = [{ name: `warrant:${of}`, digest: { sha256: of } }];
+  const hex40 = (x) => typeof x === "string" && /^[0-9a-f]{40}$/.test(x);
+  const commit = own(r.body, "commit"), tree = own(r.body, "tree");
+  if (r.kind === "entity" && hex40(commit)) subject.unshift({ name: `git:${commit}`, digest: hex40(tree) ? { gitCommit: commit, gitTree: tree } : { gitCommit: commit } });
+  return concat([utf8('{"_type":"https://in-toto.io/Statement/v1","predicate":'), canon(r),
+    utf8(',"predicateType":"https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md#record-v1","subject":'), canon(subject), utf8("}")]);
+}
+
+export function signedBytes(r, id, sig) {
+  if (!Object.hasOwn(sig, "dsse")) return concat([utf8(SIG_DOMAIN), hexBytes(id)]);
+  const payload = recordStatement(r, id);
+  return concat([utf8(`DSSEv1 28 application/vnd.in-toto+json ${payload.length} `), payload]);
+}
+
 // keys.verify: a valid Ed25519 signature of `msg` by a strong key (shapes first, the weak keys refused).
 export async function verifySig(backend, pubHex, sigHex, msg) {
   if (!(hex64(pubHex) && hex128(sigHex)) || weakKey(pubHex)) return false;
@@ -559,7 +581,7 @@ async function snapshotOf(lines, blobs, backend) {
       need(isObj(env) && sameKeys(env, ["record", "sig"]), "a line is {record, sig}");
       checkRecord(env.record);
       const sig = env.sig;
-      need(sig === null || (isObj(sig) && sameKeys(sig, ["key", "ed25519"]) && hex64(sig.key) && hex128(sig.ed25519)), "sig is null or {key, ed25519}");
+      need(sig === null || signatureShape(sig), "sig is null, {key, ed25519} or {key, dsse}");
     } catch (e) {
       if (!lineError(e)) throw e;
       rejected.set(await H(raw), `line: ${e.message}`);
@@ -625,11 +647,10 @@ export async function prepare(input, backend) {
       if (r.at > asOf) continue;
       const keys = [...(own(trust.keys, r.actor) || [])];
       if (namedKey(r) !== null) keys.push(namedKey(r));
-      const msg = concat([utf8(SIG_DOMAIN), hexBytes(id)]);
       for (const e of envs) {
         if (e.sig === null) continue;
         for (const pub of keys) {
-          if (await verifySig(backend, pub, e.sig.ed25519, msg) && e.sig.key === await keyId(pub)) verified.add(`${id} ${e.sig.ed25519} ${e.sig.key} ${pub}`);
+          if (await verifySig(backend, pub, sigDigits(e.sig), signedBytes(r, id, e.sig)) && e.sig.key === await keyId(pub)) verified.add(sigName(id, e.sig, pub));
         }
       }
     }
@@ -733,7 +754,7 @@ class View {
       const keys = [...(own(this.trust.keys, r.actor) || [])];
       if (namedKey(r) !== null) keys.push(namedKey(r));
       const sigs = envs.filter((e) => e.sig !== null).map((e) => e.sig);
-      if (sigs.some((s) => keys.some((k) => this.prep.verified.has(`${i} ${s.ed25519} ${s.key} ${k}`)))) { this.recs.set(i, r); this.basis.set(i, "SIGNED"); }
+      if (sigs.some((s) => keys.some((k) => this.prep.verified.has(sigName(i, s, k))))) { this.recs.set(i, r); this.basis.set(i, "SIGNED"); }
       else if (envs.some((e) => e.sig === null)) { this.recs.set(i, r); this.basis.set(i, "UNSIGNED"); }
       else this.bad.set(i, "BAD_SIGNATURE: no signature verifies under a key the trust binds to the actor, or a challenge's own");
     }
