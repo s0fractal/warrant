@@ -1826,7 +1826,7 @@ def review_join_cases():
         RV.run(["--root", str(r.root), "head", "--pr", "3", "--awaits", "test", "--awaits-family", *me])
     both = [x["body"].get("residual") for x in (json.loads(y)["record"] for y in r.store.lines()) if x["schema"] == "pr-head@1" and "commit" in x["body"]]
     check("R01i `head --awaits-family` says in the residual, beside the checks named, that no silence merges this one",
-          sorted(both, key=str) == [None, ["awaits a verdict: test"], ["awaits a verdict: test", GT.AWAITS_FAMILY]], both)
+          sorted(both, key=lambda x: len(x or ())) == [None, ["awaits a verdict: test"], ["awaits a verdict: test", GT.AWAITS_FAMILY]], both)
     RV.run(["--root", str(r.root), "open", "--pr", "4", "--title", "t", *me])
     check("R01c `open` after a merge that forked its signer's chain takes the loose tip in with a `joined` attest first, "
           "re-signing nothing: the fork is closed and the version lands on one chain",
