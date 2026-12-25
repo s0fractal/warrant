@@ -2461,6 +2461,54 @@ def forged_witness_cases():
           (held[0], usage))
 
 
+def two_witnesses_cases():
+    """Two witnesses of one store, each by its own lineage: what one says is never taken for the other's."""
+    r, d, _, s1, _, _ = witness_repo()
+    rp = RP.Repo(r.root)
+    seen = git(r.root, "rev-parse", "HEAD")
+    s2 = SN.witness(rp, "bob", KEYS["bob"])
+    r.put("carol", "attest", {"verdict": "accept", "target": s2}, SN.NAME, refs=[s2])      # carol's, under that name, no snapshot
+    r.entity("carol", "obligation@1", {"state": "open", "statement": "carol's own", "serves": []})
+    r.commit("bob witnesses it too")
+    rep = rp.report()
+    own = {a: SN.leaves(rep, a) for a in ("carol", "bob", "alice")}
+    check("WT35 an actor's snapshots are the leaves of its own snapshot@1 lineages, and an actor who witnessed nothing has none",
+          own == {"carol": [s1], "bob": [s2], "alice": []}, own)
+    frame = [R.rid(x["record"]) for x in SN.prove(rp, s1, [d])["lines"]]
+    s3 = SN.witness(rp, "carol", KEYS["carol"], seen)
+    s4 = SN.witness(rp, "bob", KEYS["bob"])
+    recs = rp.report()["_recs"]
+    at = [(recs[i]["lineage"], recs[i]["body"]["commit"]) for i in (s3, s4)]
+    check("WT32 each witness goes on from its own snapshot, at the commit it is given or else HEAD; what is proved under one "
+          "witness's snapshot brings that witness's snapshots alone, not another's nor a record of its own that is none",
+          frame == [s1] and at == [(s1, seen), (s2, git(r.root, "rev-parse", "HEAD"))] and seen != at[1][1], (frame, at))
+
+    def shown(*more):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = SN.run(["--root", str(r.root), "show", *more])
+        return status, out.getvalue()
+    (one, text), (two, told) = shown(), shown("--json")
+    try:
+        doc = json.loads(told)
+    except ValueError:
+        doc = {}
+    check("WT33 `warrant snapshot show` names the store's roots and each witness's lineage and no other record's, for a reader in "
+          "lines, with --json in JSON", (one, two) == (0, 0) and set(doc.get("witnesses", {})) == {s1, s2}
+          and doc["witnesses"][s1]["leaf"] == s3 and doc["roots"] == SN.roots_now(rp)
+          and [x.split()[0] for x in text.splitlines()] == ["roots", "witness", "witness"], (text, told[:200]))
+    key = put("alice.seed", KEYS["alice"].seed_hex().encode())
+    fresh = Repo(base=TMP, git_init=True)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            SN.run(["--root", str(fresh.root), "schema", "--actor", "alice", "--key", key])
+        filed = json.loads(out.getvalue())
+    except Exception as e:                       # noqa: BLE001  a crash files no schema: the case fails by it
+        filed = {"crash": repr(e)}
+    check("WT34 `warrant snapshot schema` files the schema a witness's snapshots are read under", list(filed) == ["schema"]
+          and fresh.report()["schemas"].get(SN.NAME) == filed["schema"], filed)
+
+
 def witness_refuses_cases():
     """What a witness's own tool refuses to sign, prove or check: a store that is not the one a snapshot names."""
     r, d, _, s1, _, _ = witness_repo()
@@ -2623,6 +2671,7 @@ def main():
         public_anchor_block_cases()
         verify_anchor_cases()
         forged_witness_cases()
+        two_witnesses_cases()
         witness_refuses_cases()
         forged_anchor_cases()
         anchor_rely_cases()
