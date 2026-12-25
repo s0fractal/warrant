@@ -2399,7 +2399,7 @@ MUTANTS = [
      '            reason = ""',
      TOOLS, ["P07"]),
     ("T412", "warrant/roadmap.py",
-     '    p_note = f" [{p_res}]" if v["guard"] == "PENDING" if leaf_state == "released" and p_res else ""',
+     '    p_note = f" [{p_res}]" if leaf_state == "released" and p_res else ""',
      '    p_note = ""',
      TOOLS, ["P07"]),
     ("T413", "warrant/roadmap.py",
