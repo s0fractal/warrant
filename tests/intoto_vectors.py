@@ -299,7 +299,7 @@ def build():
         ("another id for the target", resigned(edited(target=H1)), by, None, "PREDICATE"),
         ("another schema than the target's", resigned(edited(schema="claim@1")), by, None, "PREDICATE"),
         ("no subject", resigned({k: x for k, x in stmt.items() if k != "subject"}), by, None, "SUBJECT"),
-        ("a member more in a digest", resigned(dict(stmt, subject=[dict(stmt["subject"][0], digest=dict(stmt["subject"][0]["digest"], sha1="0" * 40)), stmt["subject"][1]])), by, None, "SUBJECT"),
+        ("a member more in a digest", resigned(dict(stmt, subject=[dict(x, digest=dict(x["digest"], sha1="0" * 40)) for x in stmt["subject"]])), by, None, "SUBJECT"),
         ("another version of trust", env, by, dict(trust, warrant="trust/2"), "RECEIVER"),
         ("a trust with a member more", env, by, dict(trust, note=1), "RECEIVER"),
         ("a trust whose keys are a list", env, by, {"warrant": "trust/3", "keys": []}, "RECEIVER"),

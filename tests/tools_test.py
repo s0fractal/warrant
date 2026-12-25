@@ -5695,7 +5695,7 @@ def intoto_cases():
     from warrant import intoto as I
     try:
         vec = IV.build()
-    except ValueError as e:                             # the case's FAIL, not the run's crash
+    except Exception as e:                              # the case's FAIL, not the run's crash
         check("IT1 the vectors can be built", False, repr(e)[:200])
         return
     check("IT1 docs/intoto/vectors/acceptance-v1.json is what tests/intoto_vectors.py builds, byte for byte (RFC 8785 "
@@ -5718,10 +5718,10 @@ def intoto_cases():
         try:
             I.verify(c["envelope"], c["signers"], c["trust"])
             wrong.append((c["case"], "VERIFIED"))
-        except ValueError as e:                    # one that is no Refused has no code: it would stop a whole file of envelopes
-            e.code = getattr(e, "code", type(e).__name__)
-            if e.code != c["code"]:
-                wrong.append((c["case"], e.code, str(e)))
+        except Exception as e:                     # one that is no Refused has no code: it would stop a whole file of envelopes
+            code = getattr(e, "code", type(e).__name__)
+            if code != c["code"]:
+                wrong.append((c["case"], code, str(e)))
     check("IT3 every refused vector is refused with its code (another signer, a payload changed after signing, another "
           "predicate type, a member named twice in the payload, a member that is not its record's, a record whose signature is another key's, changed or none, "
           "a decline, another target, another subject, an actor key the receiver does not bind; bytes that are no JSON in UTF-8, a value with no canonical bytes)",
