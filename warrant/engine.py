@@ -53,12 +53,12 @@ def profile_problem(p):
     return None if ok else "profile is {warrant: profile/3, roles: {role: [sorted actors]}, quorum?: {role: k >= 1}}"
 
 
-def _authentic(snap, trust, as_of, only=None):
+def _authentic(snap, trust, as_of, only=None, ids=None):
     """({id: record}, {id: basis}, {id: why}, later): SIGNED by a trusted key of the actor, or
     UNSIGNED pending a migration voucher; records after as_of are left out (counted). `only`: read
-    one actor's records alone (a writer's head verifies no other signature)."""
+    one actor's records alone (a writer's head verifies no other signature). `ids`: these alone."""
     recs, basis, bad, later = {}, {}, {}, 0
-    for i, envs in snap.lines.items():
+    for i, envs in snap.lines.items() if ids is None else [(i, snap.lines[i]) for i in ids if i in snap.lines]:
         r = envs[0]["record"]
         if only is not None and r["actor"] != only:
             continue
@@ -85,6 +85,59 @@ def head(snap, trust, actor):
     chained = {i for i, r in mine.items() if r["prev"] is None or (r["prev"] in mine and mine[r["prev"]]["at"] <= r["at"])}
     tips = sorted((mine[i]["at"], i) for i in chained if i not in named)
     return {"id": tips[-1][1], "at": tips[-1][0]} if tips else {"id": None, "at": None}
+
+
+def _within_requires(deps):
+    """R.Invalid when a chain of `deps` ({lineage: the lineages it requires}) is longer than LIMITS["requires"]."""
+    depth = {}
+    for start in sorted(deps):
+        if start in depth:
+            continue
+        stack, on = [(start, iter(deps[start]))], {start}
+        while stack:
+            node, it = stack[-1]
+            nxt = next(it, None)
+            if nxt is None:
+                stack.pop()
+                on.discard(node)
+                depth[node] = 1 + max((depth[c] for c in deps[node] if c in depth), default=0)
+            elif nxt not in depth and nxt not in on:
+                on.add(nxt)
+                stack.append((nxt, iter(deps[nxt])))
+    if max(depth.values(), default=0) > LIMITS["requires"]:
+        raise R.Invalid(f"store beyond limits: lineages require lineages {max(depth.values())} deep, "
+                        f"more than {LIMITS['requires']}")
+
+
+def _within(snap, trust, new):
+    """R.Invalid when the records `new` (ids of `snap`) make a lineage, or a chain of lineages requiring lineages, longer
+    than LIMITS: every reader would refuse the whole store for them (§8). A writer asks this before it writes, with no
+    profile at hand: a version counts in the lineage it names whether or not its actor may succeed there. Records without
+    a basis count for nothing, as in an assessment, so nobody's unsigned or untrusted line keeps another from writing."""
+    held = {}
+
+    def rec(i):
+        if i not in held:
+            held[i] = _authentic(snap, trust, None, ids=(i,))[0].get(i)
+        return held[i]
+
+    def climb(i):
+        links = 0
+        while rec(i)["lineage"] is not None and rec(rec(i)["lineage"]) is not None:
+            i, links = rec(i)["lineage"], links + 1
+        return i, links
+    for i in new:
+        if rec(i) is not None and climb(i)[1] > LIMITS["depth"]:
+            raise R.Invalid(f"store beyond limits: a lineage {climb(i)[1]} links deep, more than {LIMITS['depth']}")
+    if any((snap.lines[i][0]["record"]["guard"] or {}).get("requires") for i in new):
+        deps = {}
+        for i, envs in snap.lines.items():
+            asks = (envs[0]["record"]["guard"] or {}).get("requires")
+            if asks and rec(i) is not None:
+                deps.setdefault(climb(i)[0], set()).update(x for x in asks if rec(x) is not None)
+        for x in {x for xs in deps.values() for x in xs}:
+            deps.setdefault(x, set())
+        _within_requires({L: sorted(xs) for L, xs in deps.items()})
 
 
 class View:
@@ -312,24 +365,7 @@ class View:
         versions are evaluated. Computed without recursion."""
         deps = {L: sorted({x for v in lin["versions"] for x in (self.recs[v]["guard"] or {}).get("requires", [])
                            if x in self.lineages}) for L, lin in self.lineages.items()}
-        depth = {}
-        for start in sorted(deps):
-            if start in depth:
-                continue
-            stack, on = [(start, iter(deps[start]))], {start}
-            while stack:
-                node, it = stack[-1]
-                nxt = next(it, None)
-                if nxt is None:
-                    stack.pop()
-                    on.discard(node)
-                    depth[node] = 1 + max((depth[c] for c in deps[node] if c in depth), default=0)
-                elif nxt not in depth and nxt not in on:
-                    on.add(nxt)
-                    stack.append((nxt, iter(deps[nxt])))
-        if max(depth.values(), default=0) > LIMITS["requires"]:
-            raise R.Invalid(f"store beyond limits: lineages require lineages {max(depth.values())} deep, "
-                            f"more than {LIMITS['requires']}")
+        _within_requires(deps)
 
     def schema_of(self, i):
         return self.schemas[self.recs[i]["schema"]]

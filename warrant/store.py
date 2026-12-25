@@ -266,7 +266,7 @@ class Store:
         actor's head only: a chain that began there goes on here, one chain across the two. `known`: a snapshot the
         caller took before (Reading); the store is read again under the lock all the same. `no_earlier`: a record dated before
         the head is dated as the head is, not refused."""
-        from .engine import head
+        from .engine import _within, head
         out, data, chained = [], [], []
         with self.locked():
             snap = self.snapshot(known)
@@ -292,6 +292,15 @@ class Store:
             why = admit(snap, chained) if admit else []
             if why:
                 raise Inadmissible(why)
+            # what every reader would say of the store with these lines in it: a line it rejects, or a limit that refuses the whole
+            after = Snapshot(sorted(set(snap.raw) | set(beside.raw if beside else ()) | set(data), key=_line_id), snap.blobs, known=snap)
+            refused = [after.rejected[h] for h in (hashlib.sha256(x).hexdigest() for x in data) if h in after.rejected]
+            if refused:
+                raise Refused(f"no reader would read the record back: {refused[0]}")
+            try:
+                _within(after, trust, out)
+            except R.Invalid as e:
+                raise Refused(f"no reader would read the store with this record in it: {e}") from None
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out
 

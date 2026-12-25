@@ -11,6 +11,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   refused the line (`nested too deep`), and one such record made the store `NOT canonical`. Both count alike now. Found beside a finding of
   antigravity on #862.
 
+- **A record that would stop every reader is not written.** A chain of lineages requiring lineages longer than 128, a lineage longer than 4096
+  versions, or a record beyond the size a store may have makes every reader refuse the whole store (docs/V3.md §8). `warrant put` filed such a
+  record without a word, and after it `status`, `check` and `assess` read nothing. The writer now asks what a reader would say of the store with
+  the new lines in it, before it writes them, for every command that files.
+
 - **`--trust ""` is refused, not read as left out.** `warrant assess --trust "$MINE"` with `MINE` unset assessed a store under the store's own
   trust and said ELIGIBLE. The same held of `--profile`, of `--key` (the act was signed with `WARRANT_KEY`), of `--declared`, `--ots` and `--out`,
   and `fmt --store ""` made an empty `records.jsonl` in the current directory. An option given as an empty string was given.

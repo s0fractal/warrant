@@ -5268,6 +5268,67 @@ def status_brakes_cases():
           and [(b["pr"], b["revertable"]) for b in second] == [(7, False)] and "x.txt" in second[0].get("why", ""), (first, second))
 
 
+def writer_reads_back_cases():
+    """What a writer files, every reader reads: a record that would make them all refuse the store (§8) is refused before it is
+    written. The limits are lowered for the cases."""
+    from warrant import store as S
+    keep, no = dict(S.LIMITS), "no reader would read the store"
+
+    def tried(r, f):
+        held = (r.dot / "records.jsonl").read_bytes()
+        try:
+            f()
+            return "filed"
+        except S.Refused as e:
+            return str(e) if (r.dot / "records.jsonl").read_bytes() == held else "refused, and written"
+        except Exception as e:               # a crash is no refusal
+            return repr(e)
+
+    def goal(r, n, *requires, of=None, actor="alice"):
+        return r.entity(actor, "goal@1", {"state": "open", "key": "G1", "text": str(n)}, lineage=of,
+                        guard={"quorum": 0, "roles": [], "match": {}, "requires": sorted(requires)})
+    S.LIMITS.update(depth=4, requires=4)
+    try:
+        r = Repo()
+        alone, links = goal(r, "alone"), []
+        for n in range(4):
+            links.append(goal(r, n, *links[-1:]))
+        top = tried(r, lambda: goal(r, "over", links[-1]))
+        under = tried(r, lambda: goal(r, "one more beneath them all", alone, of=links[0]))
+        beside = tried(r, lambda: goal(r, "as deep as the deepest", links[-2]))
+        check("WB1 a chain of requires past its limit is refused where it is written, at its top or beneath it, and one at the limit is filed",
+              no in top and "5 deep" in top and no in under and "5 deep" in under and beside == "filed" and r.report()["canonical"], (top, under, beside))
+        r, cur = Repo(), None
+        for n in range(5):
+            cur = goal(r, n, of=cur)
+        over = tried(r, lambda: goal(r, "over", of=cur))
+        check("WB2 so is the version that makes a lineage longer than its limit", no in over and "5 links deep" in over
+              and r.report()["canonical"], over)
+        r = Repo()
+        mine = goal(r, "mine")
+        stray, out = dict(r.trust, keys=dict(r.trust["keys"], mallory=[KEYS["bob"].public])), [mine]
+        for n in range(3):                   # by someone this receiver binds no key to
+            rec = R.record("entity", "mallory", r.t + 1, {"state": "open", "key": "G1", "text": str(n)}, "goal@1",
+                           guard={"quorum": 0, "roles": [], "match": {}, "requires": [out[-1]]})
+            out.append(r.store.append(rec, KEYS["bob"], stray))
+        r.known, first = None, goal(r, "root")
+        said = tried(r, lambda: goal(r, "a version that requires", first, of=mine))
+        check("WB3 the records of an actor this receiver does not trust keep nobody from writing", said == "filed", said)
+        parse, S._parse = S._parse, lambda raw: (None, ("", raw), "a reader that differs from its writer", None) if b"differs" in raw else parse(raw)
+        try:
+            r.known = None
+            odd = tried(r, lambda: goal(r, "differs"))
+        finally:
+            S._parse = parse
+        check("WB5 a line the reader does not take for a record is not written, whatever made the two differ", "no reader would read the record back" in odd, odd)
+        r.known = None
+        S.LIMITS.update(keep, records=len(r.store.snapshot().lines))
+        full = tried(r, lambda: goal(r, "one record too many"))
+        check("WB4 so is a record beyond the number a store may hold", "beyond limits" in full, full)
+    finally:
+        S.LIMITS.update(keep)
+
+
 def roadmap_clause_cases():
     """Conditions of warrant.roadmap that no other case noticed when each was taken out alone (2026-12-25)."""
     r = Repo()
@@ -5855,6 +5916,7 @@ if __name__ == "__main__":
         schemas_due_cases,
         status_brakes_cases,
         roadmap_clause_cases,
+        writer_reads_back_cases,
         roadmap_view_cases,
         sources_cases,
         source_blobs_cases,
