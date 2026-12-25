@@ -13,7 +13,7 @@ MUST, MUST NOT and MAY are RFC 2119's.
 
 - **hexN**: a string of exactly N characters, each `0`-`9` or `a`-`f` (lower case; a trailing newline makes it another string).
 - **canon(v)**: the RFC 8785 (JCS) bytes of a JSON value. It exists only for values made of objects, arrays, strings, `true`, `false`,
-  `null` and **integers** from -(2^53-1) to 2^53-1, nested at most 256 deep, with no lone surrogate in a string or a member name. Members are ordered by the UTF-16 code units of their names, and a
+  `null` and **integers** from -(2^53-1) to 2^53-1, with at most 256 arrays and objects inside one another (the value itself is the first), with no lone surrogate in a string or a member name. Members are ordered by the UTF-16 code units of their names, and a
   character outside ASCII is written as itself, in UTF-8, not as a `\u` escape. A number
   written with a fraction or an exponent (`1.0`, `1e3`) is no integer here. A value outside this domain **has no canonical bytes**.
 - **Same**: two values are the same when both have canonical bytes and these are equal. `1` and `true` are not the same.
@@ -95,7 +95,8 @@ refuses with its code. A verifier MUST answer with a code for every input: no in
 2. `SIGNATURE`: there is at least one signer, and one of `signatures` verifies under one of the signers. The signatures are tried in order until one
    does; one tried whose `sig` is absent or no BASE64 is refused as `ENVELOPE`. `keyid` is a hint: it MUST NOT decide anything. Members of
    the envelope or of a signature that this document does not name are ignored.
-3. `STATEMENT`: the payload is JSON in UTF-8 with no byte order mark (`NaN` and `Infinity` are no JSON); no object in it, at any depth, names a member
+3. `STATEMENT`: the payload is JSON in UTF-8 with no byte order mark (`NaN` and `Infinity` are no JSON), with at most 512 arrays and objects inside
+   one another, wherever they stand (a reader's own stack MUST NOT decide it; the same holds of an envelope and a trust read from bytes, with their own codes); no object in it, at any depth, names a member
    twice; it is an object; `_type` is as in section 3; `predicateType` is this type. Other members of the statement beside `subject` and
    `predicate` are ignored. The payload need not be in canonical form.
 4. `PREDICATE`: `predicate` is an object of exactly the twelve members.

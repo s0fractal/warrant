@@ -45,6 +45,111 @@ def resigned(stmt, key=EXPORTER):
     return I.envelope(stmt, key)
 
 
+def nest(n):
+    """n arrays inside one another."""
+    x = 1
+    for _ in range(n):
+        x = [x]
+    return x
+
+
+H1, H2 = "1" * 64, "2" * 64
+ZERO = "01" + "00" * 31                       # the neutral point, a weak key: S = 0 and R = this point satisfy the equation for any message
+FREE = ZERO + "00" * 32                       # that signature
+ORDER = 2 ** 252 + 27742317777372353535851937790883648493
+
+
+def b64(data):
+    return base64.b64encode(data).decode()
+
+
+def signed(record, key=ACTOR):
+    """A stored line of any record, well formed or not."""
+    i = C.digest(C.canon(record))
+    return {"record": record, "sig": {"key": key.id, "ed25519": key.sign(R.SIG_DOMAIN + bytes.fromhex(i))}}
+
+
+def acceptance(target, **change):
+    """The acceptance of any target, as a stored line; `change`: members of the record that are not as they should be."""
+    i = C.digest(C.canon(target))
+    return signed(dict(R.record("attest", "codex", 1794616654, {"target": H1, "verdict": "accept"}, refs=[H1]),
+                       **dict({"body": {"target": i, "verdict": "accept"}, "refs": [i]}, **change)))
+
+
+def whole(target, line=None, **predicate):
+    """The statement that follows section 3 to the letter for a target and an acceptance that need not be well formed: what is
+    wrong with one of them is then the only thing wrong. Written apart from warrant/intoto.py, which refuses to build it."""
+    line = line or acceptance(target)
+    r, t = line["record"], target if isinstance(target, dict) else {}
+    i, body = C.digest(C.canon(target)), t.get("body") if isinstance(t.get("body"), dict) else {}
+    first = t.get("kind") == "entity" and t.get("lineage") is None
+    subject = [{"name": "warrant:record:" + i, "digest": {"sha256": i}}]
+    if t.get("kind") == "entity" and str(body.get("commit"))[:4] == COMMIT[:4] and len(body["commit"]) == 40 and "g" not in body["commit"]:
+        subject = [{"name": f"git:{REPO}@{body['commit']}", "digest": {"gitCommit": body["commit"], "gitTree": body["tree"]}}] + subject
+    return {"_type": I.STATEMENT, "predicateType": I.PREDICATE, "subject": subject, "predicate": dict({
+        "record": line, "targetRecord": target, "actorKey": ACTOR.public, "repository": REPO, "warrant": "3", "verdict": "accept",
+        "acceptance": C.digest(C.canon(r)), "actor": r["actor"], "at": r["at"], "target": i, "schema": t.get("schema"),
+        "lineage": i if first else t.get("lineage")}, **predicate)}
+
+
+def well_formed():
+    """[(case, target record)] of section 4: at the edge of what is well formed, and [(case, target record)] just past it."""
+    base = head()
+    g = {"quorum": 1, "roles": ["a", "b"], "match": {}, "requires": [H1, H2]}
+    said = R.record("attest", "codex", 1, {"target": H1}, refs=[H1])
+
+    def b(**kw):
+        return dict(base, **kw)
+    fits = 16384 - len(C.canon({"x": ""}))
+    good = [
+        ("the time is 0", b(at=0)),
+        ("an actor of 200 code points, outside the basic plane", b(actor="\U0001f600" * 200)),
+        ("an actor with a space inside", b(actor="a b")),
+        ("a body of 16384 bytes", b(body={"x": "a" * fits})),
+        ("a body whose arrays end 256 deep, the record itself the first", b(body={"x": nest(254)})),
+        ("a schema of 100 code points", b(schema="é" * 100)),
+        ("a guard that asks nothing", b(guard={"quorum": 0, "roles": [], "match": {}, "requires": []})),
+        ("a guard of two roles and two records, two refs", b(guard=g, refs=[H1, H2], prev=H1)),
+        ("a commit of 64 digits is no hex40: one subject", b(body={"commit": COMMIT + "0" * 24, "tree": TREE})),
+        ("a commit of 40 characters that are not all hex digits: one subject", b(body={"commit": COMMIT[:-1] + "g", "tree": TREE})),
+        ("a commit that is a list: one subject", b(body={"commit": [COMMIT], "tree": TREE})),
+        ("a schema record", b(kind="schema", schema=None)),
+        ("an attest with no schema", said),
+        ("a challenge with a schema and two refs", dict(said, kind="challenge", schema="finding@1", refs=[H1, H2])),
+    ]
+    bad = [
+        ("a list", [1]), ("null", None), ("a member short", {k: v for k, v in base.items() if k != "prev"}), ("a member more", b(note=None)),
+        ("another version", b(warrant="2")), ("its version a number", b(warrant=3)), ("a kind there is none of", b(kind="note")),
+        ("a kind that is a list", b(kind=["entity"])),
+        ("no actor's name", b(actor="")), ("an actor of 201 code points", b(actor="a" * 201)), ("an actor that is a list", b(actor=["a"])),
+        ("an actor not in NFC", b(actor="e\u0301")), ("a control character in the actor", b(actor="a\u0007b")),
+        ("a space before the actor", b(actor=" a")), ("a no-break space after the actor", b(actor="a\u00a0")),
+        ("a line separator after the actor", b(actor="a\u2028")),
+        ("an actor of a code point no Unicode version assigns", b(actor="a\u0378")),
+        ("an actor of a code point assigned after Unicode 14.0.0", b(actor="a\U0001fa75")),
+        ("a time before 0", b(at=-1)), ("true for a time", b(at=True)), ("a string for a time", b(at="1")), ("no time", b(at=None)),
+        ("a prev of 63 digits", b(prev="1" * 63)), ("a prev in upper case", b(prev="A" * 64)), ("a prev with a newline after it", b(prev=H1 + "\n")),
+        ("a lineage that is no id", b(lineage="root")), ("an empty string for a lineage", b(lineage="")),
+        ("refs out of order", b(refs=[H2, H1])), ("a ref twice", b(refs=[H1, H1])), ("a ref that is no id", b(refs=["x"])), ("null for refs", b(refs=None)),
+        ("an object for refs", b(refs={})),
+        ("a body that is a list", b(body=[])), ("a body of 16385 bytes", b(body={"x": "a" * (fits + 1)})),
+        ("a body of 16385 bytes in 8197 code points", b(body={"x": "é" * (fits // 2) + "a" * (fits % 2 + 1)})),
+        ("a guard that is empty", b(guard={})), ("a guard that is a list", b(guard=[])), ("a guard with a member more", b(guard=dict(g, x=1))),
+        ("a guard's quorum below 0", b(guard=dict(g, quorum=-1))), ("true for a guard's quorum", b(guard=dict(g, quorum=True))),
+        ("a guard's roles out of order", b(guard=dict(g, roles=["b", "a"]))), ("a guard's role twice", b(guard=dict(g, roles=["a", "a"]))),
+        ("a guard's role that is no name", b(guard=dict(g, roles=[""]))), ("a string for a guard's roles", b(guard=dict(g, roles="a"))),
+        ("a guard's match that is a list", b(guard=dict(g, match=[]))),
+        ("a guard's requires out of order", b(guard=dict(g, requires=[H2, H1]))), ("a guard that requires no id", b(guard=dict(g, requires=["x"]))),
+        ("no schema's name", b(schema="")), ("a schema of 101 code points", b(schema="a" * 101)), ("a number for a schema", b(schema=1)),
+        ("an entity with no schema", b(schema=None)), ("a schema record that names a schema", b(kind="schema")),
+        ("an attest with no target", dict(said, body={})), ("an attest whose target is no id", dict(said, body={"target": "x"}, refs=[])),
+        ("an attest whose target is not among its refs", dict(said, refs=[H2])), ("an attest with a lineage", dict(said, lineage=H1)),
+        ("an attest with a guard", dict(said, guard=g)), ("a challenge whose target is not among its refs", dict(said, kind="challenge", refs=[])),
+        ("a challenge with a lineage", dict(said, kind="challenge", lineage=H1)), ("a challenge with a guard", dict(said, kind="challenge", guard=g)),
+    ]
+    return good, bad
+
+
 def build():
     target = head()
     line = stored(target)
@@ -124,6 +229,7 @@ def build():
     verified = [
         ("spaces between the members: the payload need not be canonical", raw(json.dumps(stmt, indent=2).encode())),
         ("a statement member this type does not know", raw(b'{"x":[1.5],' + canon[1:])),
+        ("a member this type does not know, 512 deep, the statement itself the first", raw(b'{"x":' + b"[" * 511 + b"]" * 511 + b"," + canon[1:])),
         ("a keyid that names no key", dict(env, signatures=[dict(env["signatures"][0], keyid="x")])),
         ("a signature that does not verify before the one that does", dict(env, signatures=[{"keyid": "x", "sig": "AAAA"}] + env["signatures"])),
         ("names and a body outside ASCII: escapes as RFC 8785 writes them, members in the order of UTF-16 code units; a target with no commit has one subject",
@@ -131,6 +237,76 @@ def build():
         ("the target is a later version: its lineage is the version it names; its tree is no hex40, so the commit's digest has none",
          resigned(I.statement(stored(later), ACTOR.public, later, REPO))),
         ("the target is no entity: no lineage, no schema, and no commit subject though its body names one", resigned(I.statement(stored(said), ACTOR.public, said, REPO))),
+    ]
+    tid, by = R.rid(target), [EXPORTER.public]
+    good, bad = well_formed()
+    verified += [("no signer given: every key of the trust is one", env)]
+    verified += [("a target at the edge of section 4: " + why, resigned(whole(t))) for why, t in good]
+    refused += [("a target that is not well formed: " + why, resigned(whole(t)), by, None, "TARGET") for why, t in bad]
+    refused += [("an acceptance that is not well formed: " + why, resigned(whole(target, acceptance(target, **kw))), by, None, "RECORD") for why, kw in [
+        ("a member more", {"note": None}), ("another version", {"warrant": "2"}), ("a space after the actor", {"actor": "codex "}), ("a time before 0", {"at": -1}),
+        ("a target not among its refs", {"refs": []}), ("a lineage", {"lineage": tid}), ("a guard", {"guard": GUARD}), ("a prev that is no id", {"prev": "x"}),
+        ("a body past 16384 bytes", {"body": {"target": tid, "verdict": "accept", "x": "a" * 16384}})]]
+    no_attest = acceptance(target, kind="entity", schema="claim@1")
+    sig = line["sig"]
+    weak_env = {"payloadType": I.PAYLOAD_TYPE, "payload": env["payload"], "signatures": [{"keyid": K.key_id(ZERO), "sig": b64(bytes.fromhex(FREE))}]}
+    s = base64.b64decode(env["signatures"][0]["sig"])
+    past = s[:32] + (int.from_bytes(s[32:], "little") + ORDER).to_bytes(32, "little")
+    other_type = "application/json"
+    typed_env = {"payloadType": other_type, "payload": env["payload"],
+                 "signatures": [{"keyid": EXPORTER.id, "sig": b64(bytes.fromhex(EXPORTER.sign(I.pae(other_type, base64.b64decode(env["payload"])))))}]}
+
+    def shaped(value):                     # a statement whose record member is any value
+        return resigned(edited(record=value))
+    refused += [
+        ("an envelope that is a list", [env], by, None, "ENVELOPE"),
+        ("another payload type, signed as it stands", typed_env, by, None, "ENVELOPE"),
+        ("no payload", {k: x for k, x in env.items() if k != "payload"}, by, None, "ENVELOPE"),
+        ("a newline in the payload's BASE64", dict(env, payload=env["payload"][:76] + "\n" + env["payload"][76:]), by, None, "ENVELOPE"),
+        ("the payload in the URL alphabet", dict(env, payload="-_-_"), by, None, "ENVELOPE"),
+        ("the payload's padding left off", dict(env, payload="AA"), by, None, "ENVELOPE"),
+        ("the signatures an object", dict(env, signatures={"0": env["signatures"][0]}), by, None, "ENVELOPE"),
+        ("a signature with no sig, before the right one", dict(env, signatures=[{"keyid": "x"}] + env["signatures"]), by, None, "ENVELOPE"),
+        ("a sig that is no BASE64, before the right one", dict(env, signatures=[{"sig": "!"}] + env["signatures"]), by, None, "ENVELOPE"),
+        ("no signer and no trust", env, [], None, "SIGNATURE"),
+        ("no signer, and a trust that binds no key", env, [], {"warrant": "trust/3", "keys": {}}, "SIGNATURE"),
+        ("a weak key given as the signer, and the signature every message has under it", weak_env, [ZERO], None, "SIGNATURE"),
+        ("a signature whose S is not below the group's order", dict(env, signatures=[{"keyid": EXPORTER.id, "sig": b64(past)}]), by, None, "SIGNATURE"),
+        ("a signature of 63 bytes", dict(env, signatures=[{"keyid": EXPORTER.id, "sig": b64(s[:63])}]), by, None, "SIGNATURE"),
+        ("a payload that is a list", raw(b"[" + canon + b"]"), by, None, "STATEMENT"),
+        ("a member no reader needs, 513 deep", raw(b'{"x":' + b"[" * 512 + b"]" * 512 + b"," + canon[1:]), by, None, "STATEMENT"),
+        ("a member no reader needs, 20001 deep", raw(b'{"x":' + b"[" * 20000 + b"]" * 20000 + b"," + canon[1:]), by, None, "STATEMENT"),
+        ("a body whose arrays end 257 deep", raw(canon.replace(b'"state":"head"', b'"state":' + b"[" * 255 + b"]" * 255)), by, None, "TARGET"),
+        ("a payload that is no JSON", raw(b"x"), by, None, "STATEMENT"),
+        ("another statement type", resigned(dict(stmt, _type="https://in-toto.io/Statement/v0.1")), by, None, "STATEMENT"),
+        ("a member named twice deep in a record", spelled(b'"verdict":"accept"},"guard":null', b'"verdict":"decline","verdict":"accept"},"guard":null'), by, None, "STATEMENT"),
+        ("a predicate that is null", resigned(dict(stmt, predicate=None)), by, None, "PREDICATE"),
+        ("a predicate with a member short", resigned(dict(stmt, predicate={k: x for k, x in stmt["predicate"].items() if k != "lineage"})), by, None, "PREDICATE"),
+        ("a record that is a list", shaped([line]), by, None, "RECORD"),
+        ("a record with no sig member", shaped({"record": line["record"]}), by, None, "RECORD"),
+        ("a member beside record and sig", shaped(dict(line, note=1)), by, None, "RECORD"),
+        ("a record of another kind that says accept", resigned(whole(target, no_attest)), by, None, "RECORD"),
+        ("a member more in the record's signature", shaped(dict(line, sig=dict(sig, at=1))), by, None, "ACTOR_SIG"),
+        ("the key id of another key in the record's signature", shaped(dict(line, sig=dict(sig, key=OTHER.id))), by, None, "ACTOR_SIG"),
+        ("the record's signature in upper case", shaped(dict(line, sig=dict(sig, ed25519=sig["ed25519"].upper()))), by, None, "ACTOR_SIG"),
+        ("a weak key as actorKey, and the signature every record has under it",
+         resigned(edited(actorKey=ZERO, record=dict(line, sig={"key": K.key_id(ZERO), "ed25519": FREE}))), by, None, "ACTOR_SIG"),
+        ("an actorKey that is null", resigned(edited(actorKey=None)), by, None, "ACTOR_SIG"),
+        ("a repository that is a number, and no commit subject to show it", resigned(whole(good[3][1], repository=1)), by, None, "PREDICATE"),
+        ("the statement's warrant a number", resigned(edited(warrant=3)), by, None, "PREDICATE"),
+        ("the predicate says decline of a record that says accept", resigned(edited(verdict="decline")), by, None, "PREDICATE"),
+        ("another id for the acceptance", resigned(edited(acceptance=H1)), by, None, "PREDICATE"),
+        ("another id for the target", resigned(edited(target=H1)), by, None, "PREDICATE"),
+        ("another schema than the target's", resigned(edited(schema="claim@1")), by, None, "PREDICATE"),
+        ("no subject", resigned({k: x for k, x in stmt.items() if k != "subject"}), by, None, "SUBJECT"),
+        ("a member more in a digest", resigned(dict(stmt, subject=[dict(x, digest=dict(x["digest"], sha1="0" * 40)) for x in stmt["subject"]])), by, None, "SUBJECT"),
+        ("another version of trust", env, by, dict(trust, warrant="trust/2"), "RECEIVER"),
+        ("a trust with a member more", env, by, dict(trust, note=1), "RECEIVER"),
+        ("a trust whose keys are a list", env, by, {"warrant": "trust/3", "keys": []}, "RECEIVER"),
+        ("a trust that is a list", env, by, [], "RECEIVER"),
+        ("a trust that binds an actor's keys out of order", env, by, {"warrant": "trust/3", "keys": {"codex": sorted([ACTOR.public, OTHER.public], reverse=True)}}, "RECEIVER"),
+        ("a trust that names an actor with a space after the name", env, by, {"warrant": "trust/3", "keys": {"codex": [ACTOR.public], "x ": []}}, "RECEIVER"),
+        ("a trust that does not name the actor", env, by, {"warrant": "trust/3", "keys": {"exporter": [EXPORTER.public]}}, "UNBOUND"),
     ]
     wrong_root = I.statement(stored(later), ACTOR.public, later, REPO)
     wrong_root["predicate"]["lineage"] = R.rid(later)
@@ -148,7 +324,7 @@ def build():
         "envelope": env,
         "first_person": first,
         "receiver_trust": trust,
-        "verified": [{"case": why, "envelope": e, "signers": [EXPORTER.public], "trust": None if "ASCII" in why else trust} for why, e in verified],
+        "verified": [{"case": why, "envelope": e, "signers": [] if "no signer" in why else [EXPORTER.public], "trust": None if "ASCII" in why else trust} for why, e in verified],
         "refused": [{"case": why, "envelope": e, "signers": s, "trust": t, "code": code} for why, e, s, t, code in refused],
         "interop": {
             "signer": {"keyid": EXPORTER.id, "public": EXPORTER.public},
