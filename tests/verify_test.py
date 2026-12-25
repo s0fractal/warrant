@@ -2366,7 +2366,8 @@ def forged_witness_cases():
     eve = K.Key.from_seed_hex("ab" * 32)
 
     def made(key=None, schema=SN.NAME, kind="entity", spoil=False, **body):
-        rec = R.record(kind, "carol", real["at"], {**real["body"], **M.roots(less), **body}, schema, prev=real["prev"])
+        rec = R.record(kind, "carol", real["at"], {**real["body"], **M.roots(less), **body}, schema, prev=real["prev"],
+                       refs=[body["target"]] if "target" in body else ())
         i, line = R.line(rec, key or KEYS["carol"])
         env = json.loads(line)
         if spoil:
@@ -2378,9 +2379,10 @@ def forged_witness_cases():
     ask = lambda doc: answered(package_of(r, [d], drop={c}), T, Pf, witness=doc)
     signed = ask(made())
     forged = {"another key": ask(made(key=eve)), "a spoiled signature": ask(made(spoil=True)),
-              "another schema": ask(made(schema="draft@1"))}
+              "another schema": ask(made(schema="draft@1")),
+              **{k: ask(made(kind=k, target=d)) for k in ("attest", "challenge")}}
     check("WT21 a snapshot naming the witness but signed with a key the receiver does not bind to it, with its signature "
-          "spoiled, or of another schema is no word of the witness: over a store the sender emptied of a challenge it "
+          "spoiled, of another schema, or that is an attest or a challenge is no word of the witness: over a store the sender emptied of a challenge it "
           "proves nothing and the package is not relied on, where the witness's own snapshot of that store would hold",
           signed["absence"]["holds"] and signed["rely"]
           and all(not x["absence"]["holds"] and not x["rely"] and "is no snapshot@1 signed" in x["absence"]["why"]
@@ -2390,13 +2392,12 @@ def forged_witness_cases():
     check("WT22 a snapshot its witness signed with no index or records root is an answer that proves nothing and says so",
           all(not x["absence"]["holds"] and not x["rely"] and x["absence"]["why"] == "the snapshot names no records and index roots"
               for x in unnamed), [x["absence"]["why"] for x in unnamed])
-    twin_id, twin = R.line(R.record("entity", "carol", real["at"], dict(real["body"], commit="0" * 40), SN.NAME, prev=real["prev"]),
-                           KEYS["carol"])
-    two = answered(package_of(r, [d]), T, Pf, witness=dict(w, lines=[*w["lines"], json.loads(twin)]))
-    one = answered(package_of(r, [d]), T, Pf, witness=w)
+    first, second = made(), made(commit="0" * 40)
+    one, two = ask(first), ask(dict(first, lines=[*first["lines"], *second["lines"]]))
     check("WT23 a witness that signed two snapshots after the same one is not believed on either: both are named, "
           "`absence` does not hold and the package is not relied on",
-          one["absence"]["holds"] and two["absence"]["equivocation"] == [sorted([s1, twin_id])]
+          one["absence"]["holds"] and one["rely"]
+          and two["absence"]["equivocation"] == [sorted([first["use"], second["use"]])]
           and not two["absence"]["holds"] and not two["rely"], (one["absence"], two["absence"]))
     says = lambda ans, part, start: any(x.startswith(start) for x in ans[part])
     after = [R.line(R.record("entity", "carol", real["at"], dict(real["body"], commit=n * 40), SN.NAME, prev=s1),
@@ -2428,7 +2429,7 @@ def forged_witness_cases():
     held = run([put("p.json", package_of(r, [d])), "--config", str(r.dot / "v3.json"), "--extends", s1, "--witness",
                 put("w.json", w)], keep=False)
     check("WT25 --extends without --witness, or with part of an id, is a usage error: it is never taken and left unread",
-          held[0] in (0, 1) and held[1]["absence"]["holds"] and all(code not in (0, 1) and not ans.get("rely") for code, ans in usage),
+          held[0] in (0, 1) and held[1]["absence"]["holds"] and all(code == 2 and ans == {} for code, ans in usage),
           (held[0], usage))
 
 
@@ -2438,7 +2439,10 @@ def witness_refuses_cases():
     rp = RP.Repo(r.root)
     b = rp.report()["_recs"][s1]["body"]
     head = git(r.root, "rev-parse", "HEAD")
-    trace = Path(tempfile.mkdtemp(dir=TMP)) / "written"
+    # `git show --output=PLACE:.warrant/records.jsonl` writes that path when its folder is there: so it is.
+    place = Path(tempfile.mkdtemp(dir=TMP)) / "written"
+    trace = Path(f"{place}:{SN.RECORDS}")
+    trace.parent.mkdir(parents=True)
 
     def code(fn):
         try:
@@ -2451,7 +2455,7 @@ def witness_refuses_cases():
     snap_of = lambda **x: r.put("carol", "entity", dict(b, **x), SN.NAME, lineage=s1)
     asked = {}
     r2_lines = (r.dot / "records.jsonl").read_bytes()
-    for name, change in (("a word for a commit", {"commit": "HEAD"}), ("an option for a commit", {"commit": f"--output={trace}"}),
+    for name, change in (("a word for a commit", {"commit": "HEAD"}), ("an option for a commit", {"commit": f"--output={place}"}),
                          ("part of a commit", {"commit": head[:12]}), ("a commit with a newline", {"commit": head + "\n"})):
         i = snap_of(**change)
         asked[name] = [code(lambda: SN.check_snapshot(rp, i)), code(lambda: SN.prove(rp, i, [d])),
