@@ -88,7 +88,10 @@ object `{"warrant": "trust/3", "keys": {ACTOR: [KEY, ...]}}` that binds to each 
 under `keys` is one. The checks run in this order, and the first that fails
 refuses with its code. A verifier MUST answer with a code for every input: no input may stop it.
 
-1. `ENVELOPE`: the envelope is an object; `payloadType` is the string of section 2; `payload` is BASE64; `signatures` is an array that is not empty.
+0. `RECEIVER`, only with a trust: it is an object of exactly `warrant`, which is `"trust/3"`, and `keys`, an object each of whose names is as `actor` in
+   section 4 and each of whose values is an array of hex64, strictly ascending. A trust that is anything else is no trust: it MUST NOT be read as an
+   absent one.
+1. `ENVELOPE`: the envelope is an object, and, read from bytes, JSON in which no object names a member twice (two readers would verify two payloads); `payloadType` is the string of section 2; `payload` is BASE64; `signatures` is an array that is not empty.
 2. `SIGNATURE`: there is at least one signer, and one of `signatures` verifies under one of the signers. The signatures are tried in order until one
    does; one tried whose `sig` is absent or no BASE64 is refused as `ENVELOPE`. `keyid` is a hint: it MUST NOT decide anything. Members of
    the envelope or of a signature that this document does not name are ignored.

@@ -5717,7 +5717,7 @@ def intoto_cases():
     check("IT3 every refused vector is refused with its code (another signer, a payload changed after signing, another "
           "predicate type, a member named twice in the payload, a member that is not its record's, a record whose signature is another key's, changed or none, "
           "a decline, another target, another subject, an actor key the receiver does not bind; bytes that are no JSON in UTF-8, a value with no canonical bytes)",
-          not wrong and len(vec["refused"]) == 27, wrong)
+          not wrong and len(vec["refused"]) == 30, wrong)
     said = [I.verify(c["envelope"], c["signers"], c["trust"])["verdict"] for c in vec["verified"]]
     check("IT8 what the document leaves open verifies: spaces, a member it does not name, a wrong keyid, a signature of another before the right one; and so do a record outside ASCII, a later version and a target that is no entity",
           said == ["VERIFIED"] * 7, said)

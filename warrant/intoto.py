@@ -230,11 +230,11 @@ def verify(env, signers=(), trust=None):
     """Verify one DSSE envelope of an `acceptance-v1` statement. `signers`: Ed25519 public keys (hex) whose signature
     of the envelope is accepted; `trust` (a receiver's `trust`): with no signers, any key it binds; and the actor's key
     must be one it binds to that actor. Returns what was verified; raises Refused with the step that failed."""
+    need(trust is None or E.trust_problem(trust) is None, "RECEIVER", f"the receiver's {E.trust_problem(trust)}")
     need(isinstance(env, dict) and env.get("payloadType") == PAYLOAD_TYPE, "ENVELOPE", f"payloadType is not {PAYLOAD_TYPE}")
     payload = _b64(env.get("payload"), "ENVELOPE", "payload")
     sigs = env.get("signatures")
     need(isinstance(sigs, list) and sigs, "ENVELOPE", "the envelope has no signatures")
-    need(trust is None or E.trust_problem(trust) is None, "RECEIVER", f"the receiver's {E.trust_problem(trust)}")
     keys = dict.fromkeys(signers)
     if not keys and trust is not None:
         keys = {p: a for a, ps in sorted(trust.get("keys", {}).items()) for p in ps}
@@ -405,10 +405,10 @@ def _blob_cmd(a, snap):
 def _export_cmd(a, snap, trust, repository, root):
     from .repo import Failed, load_key
     ids, skipped = acceptances(snap, trust) if a.all else (a.ids, 0)
-    need(ids, "RECORD", "name acceptances, or --all")
-    if skipped:
+    if skipped:                         # said before a refusal too: then nothing could be written, and this is why
         print(f"SKIPPED {skipped} acceptance(s) with no line signed by a key the receiver binds, or no target in the store",
               file=sys.stderr)
+    need(ids, "RECORD", "the store has no acceptance to export" if a.all else "name acceptances, or --all")
     try:
         key = load_key(a.key, root)
     except Failed as e:
