@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant status` names what was taken out.** A signed record that this branch's commits held and that no store read here holds any more is
+  listed with its writer, its target and the commit that took it out. An acceptance cut from a store used to reopen an obligation without a
+  word. It reads Git alone, needs no network, and says when a shallow clone hides the past; what was never committed, or was rewritten out of
+  the history, it cannot see.
+
 ## 3.0.0a17 — what silence may not merge
 
 Read first. Upgrade if your repository's gate merges by silence (`solo` in `.warrant/merge.json`): under 3.0.0a16 and earlier a change that

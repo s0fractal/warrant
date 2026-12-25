@@ -46,6 +46,16 @@ JCS = "warrant/jcs.py"
 PINS = "warrant/pins.py"        # the comparison of an acceptance's files with a tree: warrant.drift's, and warrant.verify's
 # (id, file, find, replace, test file, cases)
 MUTANTS = [
+    # SIG-5: what the history held and the store holds no more (warrant.removed, `warrant status`)
+    ("RM1M", "warrant/removed.py", 'if len(r) > 1]', 'if len(r) == 2]', TOOLS, ['RM3']),
+    ("RM2M", "warrant/removed.py", 'elif cells[1] != "0":', 'elif False:', TOOLS, ['RM2']),
+    ("RM4M", "warrant/removed.py", '_lines(root, "HEAD") - set(lines)}', 'set()}', TOOLS, ['RM2']),
+    ("RM5M", "warrant/removed.py", '            for raw in _archived(root, commits) & set(gone):', '            for raw in set():', TOOLS, ['RM5']),
+    ("RM6M", "warrant/removed.py", '    for p in sorted((root / ARCHIVE)', '    for p in sorted((root / "none")', TOOLS, ['RM5']),
+    ("RM7M", "warrant/removed.py", '    for c in commits:\n', '    for c in ():\n', TOOLS, ['RM6']),
+    ("RM8M", "warrant/removed.py", ' or i in snap.lines:', ':', TOOLS, ['RM5']),
+    ("RM9M", "warrant/removed.py", '"--is-shallow-repository") == "true"', '"--is-shallow-repository") == "never"', TOOLS, ['RM4']),
+    ("RM10M", "warrant/removed.py", 'gone.setdefault(raw, commit)', 'gone[raw] = commit and None', TOOLS, ['RM2']),
     # §15: a declared runner (warrant.claims alone)
     ("RU1M", "warrant/claims.py", 'ALONE if declared and any',
      'CLOSURE if declared and any', TOOLS, ['RU1']),

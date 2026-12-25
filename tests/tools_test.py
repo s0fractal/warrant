@@ -5240,6 +5240,96 @@ def status_brakes_cases():
           and [(b["pr"], b["revertable"]) for b in second] == [(7, False)] and "x.txt" in second[0].get("why", ""), (first, second))
 
 
+def removed_records_cases():
+    """`warrant status` names a signed record that this checkout's history held and no store read here holds (SIG-5). Observed
+    2026-12-25: an acceptance cut from the middle of its writer's chain reopened an obligation, and status said nothing."""
+    r = Repo(git_init=True)
+    f = r.dot / "records.jsonl"
+    goal = r.entity("alice", "goal@1", {"state": "open", "text": "t", "key": "G1"})
+    r.commit("a goal")
+    one, two = r.attest("bob", goal), r.attest("bob", goal, note="again")
+    r.commit("two acceptances")
+
+    def st(root=r.root):
+        with contextlib.chdir(root):
+            a = CLI._parser().parse_args(["status"])
+            got = CLI.status(a)
+            return got["removed"], [x for x in CLI.render(got).splitlines() if x.startswith("removed") or "taken out" in x]
+
+    def cut(*ids):
+        """The store without these records; what it was before."""
+        was = f.read_bytes()
+        f.write_bytes(b"".join(x + b"\n" for x in was.split(b"\n") if x and R.rid(json.loads(x)["record"]) not in ids))
+        return was
+
+    def head():
+        return git(r.root, "rev-parse", "HEAD").strip()
+    whole, said = st()
+    check("RM1 a store that lost nothing says that nothing its commits held is missing",
+          whole == {"records": [], "shallow": False} and len(said) == 1 and "no signed record" in said[0], (whole, said))
+    was = cut(one)
+    here = st()
+    r.commit("one gone")
+    at = head()
+    mid = st()
+    check("RM2 an acceptance cut from the middle of its writer's chain is named with its writer and its target, before the change is "
+          "committed and after, by the commit that took it out",
+          [(x["id"], x["commit"]) for x in here[0]["records"]] == [(one, None)] and "not committed" in here[1][1]
+          and [(x["id"], x["actor"], x["verdict"], x["target"], x["commit"]) for x in mid[0]["records"]] == [(one, "bob", "accept", goal, at)]
+          and f"{one[:12]}  accept of {goal[:12]} by bob, taken out by {at[:12]}" in mid[1][1], (here, mid))
+    (r.root / "x.txt").write_text("later\n")
+    r.commit("later work")
+    git(r.root, "checkout", "-q", "-b", "side")
+    cut(two)
+    r.commit("the head of the chain gone")
+    git(r.root, "checkout", "-q", "master")
+    git(r.root, "merge", "-q", "--no-ff", "side", "-m", "Merge pull request #8")
+    both = st()[0]["records"]
+    check("RM3 so is one at the head of its chain, which leaves no broken link, by the merge that brought the loss in, and the earlier loss is "
+          "still named under its own commit",
+          [(x["id"], x["commit"]) for x in both] == [(one, at), (two, head())], both)
+    plain = Path(tempfile.mkdtemp()) / "shallow"
+    git(r.root, "clone", "-q", "--depth", "1", f"file://{r.root}", str(plain))
+    part = st(plain)
+    bare = Path(tempfile.mkdtemp()) / "plain"
+    shutil.copytree(r.dot, bare / ".warrant")
+    check("RM4 a shallow clone says that it does not see what went before its first commit; a store outside Git says nothing of it",
+          part[0] == {"records": [], "shallow": True} and "shallow" in part[1][0] and st(bare) == (None, []), (part, st(bare)))
+    lines = [x + b"\n" for x in was.split(b"\n") if x]
+    lost = {R.rid(json.loads(x)["record"]): x for x in lines}
+    f.write_bytes(b"".join(x for x in lines if R.rid(json.loads(x)["record"]) != two))
+    shelf = r.dot / "archive" / "2027-01"
+    shelf.mkdir(parents=True)
+    (shelf / "records.jsonl").write_bytes(lost[two])
+    r.commit("one is back, the other on the shelf")
+    back = st()[0]["records"]
+    doc = json.loads(lost[one])
+    doc["record"]["body"]["note"] = "never signed"
+    forged = JCS.canon(doc) + b"\n"
+    kept = f.read_bytes()
+    f.write_bytes(kept + forged)
+    r.commit("a line in bob's name")
+    f.write_bytes(kept)
+    r.commit("and out again")
+    check("RM5 a record that is back, or lies in the archive beside the store, is not missing; nor is a line that no trusted key signed",
+          back == [] and st()[0]["records"] == [], (back, st()))
+    git(r.root, "checkout", "-q", "--orphan", "stores/shelf")
+    (shelf / "records.jsonl").replace(r.home / "shelved")
+    git(r.root, "rm", "-rq", "--cached", ".")
+    git(r.root, "clean", "-fdq")
+    shelf.mkdir(parents=True)
+    (shelf / "records.jsonl").write_bytes(lost[two])
+    r.commit("a source with a shelf")
+    git(r.root, "checkout", "-q", "master")
+    git(r.root, "rm", "-rq", ".warrant/archive")
+    r.commit("the shelf is the source's")
+    gone = [x["id"] for x in st()[0]["records"]]
+    (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+        {"name": "shelf", "ref": "refs/heads/stores/shelf", "actors": ["bob"]}]}))
+    check("RM6 one that moved to the archive of a declared source is not missing, and is when no source is declared",
+          gone == [two] and st()[0]["records"] == [], (gone, st()))
+
+
 def schemas_due_cases():
     """A schema short of its schema/author quorum is due for each holder who may back it (gate.schemas_due, `roadmap
     due`, the review waker's queue): rules@1 (e8aacad8, #400) waited for Codex with no duty naming him."""
@@ -5754,6 +5844,7 @@ if __name__ == "__main__":
         roadmap_cases,
         schemas_due_cases,
         status_brakes_cases,
+        removed_records_cases,
         sources_cases,
         source_blobs_cases,
         misnamed_source_cases,
