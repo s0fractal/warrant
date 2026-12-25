@@ -34,6 +34,7 @@ from . import home as H
 from . import jcs as C
 from . import records as R
 from . import rules as RU
+from . import tlog as T
 from .store import Refused, Store, confined, read_inside
 
 LOOP = ("review", "gate", "claims", "roadmap", "drift", "snapshot", "anchor", "unread")       # the review loop's commands, each its own module's parser
@@ -423,6 +424,8 @@ def _parser():
     c.add_argument("--operators", help="your operators/1 file: whose account each actor is and its model family")
     cmds["status"].add_argument("--actor", help="also what waits for this actor")
     cmds["status"].add_argument("--json", action="store_true")
+    cmds["status"].add_argument("--shown", metavar="PROOFS", help="a file of a transparency log's answers (docs/TLOG.md), with --logs: also what a log was shown and this store lacks")
+    cmds["status"].add_argument("--logs", help="a logs/1 file: the logs you hold a public key of")
     return p
 
 
@@ -479,6 +482,8 @@ def _assess(a):
 def status(a):
     """A reader's summary of one store under its receiver: the snapshot, the schemas, lineages by schema and
     state, reliance, what is wrong, and (with --actor) what waits for that actor (warrant.graph.frontier)."""
+    if (a.shown is None) != (a.logs is None):
+        raise Refused("--shown and --logs go together: the proofs, and whose logs you believe")
     store = store_dir(a)
     trust, profile, name = receiver(a, store)
     own = Store(store).snapshot()
@@ -503,8 +508,15 @@ def status(a):
     gone = None
     if found:
         read = {x["name"]: x["commit"] for x in srcs if x["commit"] and not x.get("why")}
-        gone = RV.removed(root, found.result(), snap, own.raw, trust, [(read[s["name"]], set(s["actors"])) for s in
-                                                                       SRC.all_declared(own, SRC.config_doc(root), trust, profile) if s["name"] in read])
+        kept = [(read[s["name"]], set(s["actors"])) for s in SRC.all_declared(own, SRC.config_doc(root), trust, profile) if s["name"] in read]
+        gone = RV.removed(root, found.result(), snap, own.raw, trust, kept)
+    shown = None
+    if a.shown is not None:
+        logs = json.loads(Path(here(a.logs)).read_text())
+        if T.logs_problem(logs):
+            raise Refused(f"--logs {a.logs}: {T.logs_problem(logs)}")
+        in_git = found is not None and found.result() is not None
+        shown = RV.lost(root if in_git else None, T.read(Path(here(a.shown)).read_bytes(), logs["logs"]), snap, trust, kept if in_git else ())
     lineages, reliance = {}, {}
     for lin in rep["lineages"].values():
         by, state = lineages.setdefault(lin["schema"], {}), lin["state"] or "none"     # none: no effective version yet
@@ -519,7 +531,7 @@ def status(a):
             "schemas_pending": sorted(rep["schemas_pending"]), "problems": rep["problems"],
             "lineages": {k: dict(sorted(v.items())) for k, v in sorted(lineages.items())},
             "reliance": dict(sorted(reliance.items())),
-            "frontier": G.frontier(rep, profile, a.actor, view.recs) if a.actor else None, "brakes": brakes, "removed": gone,
+            "frontier": G.frontier(rep, profile, a.actor, view.recs) if a.actor else None, "brakes": brakes, "removed": gone, "shown": shown,
             "sources": srcs}
 
 
@@ -578,6 +590,7 @@ def render(st):
         rows.append(("source", f"{x['name']} at {x['ref'] or 'no ref'}: {what}"))
     from . import removed as RV
     rows += RV.rows(st.get("removed"))
+    rows += RV.lost_rows(st["shown"]) if st.get("shown") else []
     if st.get("brakes") is not None:
         rows.append(("brakes", f"{len(st['brakes'])} open (the owner may veto; the gate reverts a vetoed merge)" if st["brakes"] else "none open"))
         rows += [("", f"#{b['pr']} merged as {b['merge'][:12]}, until {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(b['until']))}"

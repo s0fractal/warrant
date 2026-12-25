@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A record shown to a transparency log** (docs/TLOG.md). `python -m warrant_agent.tlog show` gives Rekor 2 the digest of a record's in-toto statement, signed by a key made for the entry,
+  and keeps the log's answer; `warrant verify --shown PROOFS --logs LOGS` and `warrant status --shown PROOFS --logs LOGS` read those answers offline. `status` then names a record that was cut and whose
+  removal the Git history no longer shows; `verify` names a challenge or a later version that the sender left out. A proof never makes a record count, and with none every answer is as before.
+  A log that is not on this machine is asked only with `--irrevocable`. Nothing of this repository was shown to a public log.
+
 - **[protocol] A second form of signature: the record as an in-toto statement** (docs/V3.md §2, docs/INTOTO.md `record-v1`). A line's `sig` may be `{"key", "dsse"}`: the
   actor's Ed25519 signature over the DSSE encoding of the statement the record makes, so the line is an in-toto attestation as it stands and `warrant intoto records`
   writes its envelope with no key. All readers here take both forms (the package, `warrant_verify.py`, `impl-js`, the browser's reader), record ids are the same, and no old line

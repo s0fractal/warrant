@@ -25,7 +25,7 @@ from collections import namedtuple
 from pathlib import Path
 from unittest import mock
 
-from world import KEYS, ROLES, ROOT, Repo, check, git, run_sections
+from world import KEYS, LOG, LOG_KEY, ROLES, ROOT, Repo, b64, check, entry_of, git, logged, note, run_sections
 
 from warrant import anchor as AN
 from warrant import engine as E
@@ -38,6 +38,7 @@ from warrant import repo as RP
 from warrant import records as R
 from warrant import shapes as S
 from warrant import snapshot as SN
+from warrant import tlog as TL
 from warrant import verify as V
 from warrant_agent import api
 from warrant_agent.config import Config
@@ -2942,6 +2943,129 @@ def forged_anchor_cases():
           (ask(good, shared)["anchors"]["bundles"], alone["anchors"]))
 
 
+def shown_cases():
+    """A log's answer about a record (warrant/tlog.py): recorded from Rekor 2, then every way one can be wrong."""
+    vec = json.loads((ROOT / "tests" / "vectors" / "tlog.json").read_text())
+    logs = vec["logs"]["logs"]
+    raw = "".join(vec["proofs"]).encode()
+    rows, public = TL.read(raw, logs), vec["public"]
+    check("TL1 what Rekor 2 answered about each of the lines of record-v1.json is read as shown, each by its own index",
+          len(rows) == 9 and all(g["problem"] is None and g["log"] == "rekor.test" for g in rows) and len({g["index"] for g in rows}) == 9, rows[:2])
+    check("TL2 a checkpoint of the public log, cosigned by witnesses, is read under the key Sigstore's trusted root gives",
+          TL._checkpoint(public["checkpoint"], public["logs"]["logs"]) == ("log2025-1.rekor.sigstore.dev", public["size"], public["root"]), None)
+    recs = [R.record("attest", "bob", n, {"target": "ab" * 32, "verdict": "accept"}, refs=["ab" * 32]) for n in range(11)]
+    bodies, mine = [entry_of(TL.digest(r)) for r in recs], {LOG: LOG_KEY.public}
+    off = [(n, i) for n in range(1, 12) for i in range(n) if TL.check(logged(bodies[:n], i), TL.digest(recs[i]), mine)["index"] != i]
+    check("TL3 each entry of a log of 1 to 11 is in the tree its checkpoint signs", off == [], off)
+    want, good, other = TL.digest(recs[4]), logged(bodies, 4), K.Key.from_seed_hex("c8" * 32)
+
+    def why(entry, digest=want, logs=mine):
+        try:
+            return TL.check(entry, digest, logs)["index"]
+        except TL.Bad as e:
+            return e.code
+        except Exception as e:                           # NOSONAR: a reader that raises has refused nothing
+            return type(e).__name__
+
+    def bent(change):
+        doc = json.loads(json.dumps(good))
+        change(doc)
+        return why(doc)
+    text = good["inclusionProof"]["checkpoint"]["envelope"]
+    at = lambda e: (lambda d: d["inclusionProof"]["checkpoint"].update(envelope=e))            # noqa: E731
+    hashes = good["inclusionProof"]["hashes"]
+    path = lambda hs: (lambda d: d["inclusionProof"].update(hashes=hs))                         # noqa: E731
+    spare = lambda t: t[:-2] + chr(ord(t[-2]) + 1) + "="        # noqa: E731  the same bytes, a bit past them set
+    body = lambda x: (lambda d: d.update(canonicalizedBody=b64(x)))                             # noqa: E731
+    check("TL4 a changed proof is refused: another index, a path with a hash changed, short of one or with one more, a size or a root the log did not sign, "
+          "an entry that is not in the tree",
+          [bent(lambda d, i=i: d.update(logIndex=i)) for i in ("3", "5", "11", "04", "-4", 4, True)] == ["INCLUSION"] * 7
+          and [bent(path(h)) for h in ([hashes[1], hashes[0], *hashes[2:]], hashes[:-1], hashes + hashes[:1], [spare(hashes[0]), *hashes[1:]], "x")]
+          == ["INCLUSION"] * 5 and [bent(at(text.replace("\n11\n", "\n12\n"))), bent(at(text.replace(text.split("\n")[2], b64(b"r" * 32))))] == ["CHECKPOINT"] * 2
+          and why(dict(good, canonicalizedBody=b64(entry_of(want, extra=1)))) == "INCLUSION" and why(good) == 4, None)
+    check("TL5 a proof of another entry is refused: of another record, though it holds, and with that entry's index and path put to this one's body",
+          why(logged(bodies, 5)) == "DIGEST" and why(dict(logged(bodies, 5), canonicalizedBody=good["canonicalizedBody"])) == "INCLUSION", None)
+    forged = logged(bodies, 4, key=other)
+    hint = base64.b64decode(text.split(" ")[-1])[:4]
+    dressed = forged["inclusionProof"]["checkpoint"]["envelope"]
+    dressed = dressed.replace(dressed.split(" ")[-1], b64(hint + base64.b64decode(dressed.split(" ")[-1])[4:]) + "\n")
+    check("TL6 a checkpoint under another log's key is refused: a log the receiver does not name, one of its name with another key, one that names the key it did not sign with",
+          [why(forged), why(good, logs={}), why(good, logs={"log.other": LOG_KEY.public}), why(logged(bodies, 4, name="log.other"))] == ["LOG"] * 4
+          and why(dict(good, inclusionProof=dict(good["inclusionProof"], checkpoint={"envelope": dressed}))) == "CHECKPOINT", None)
+    lines = text.split("\n")
+    witness = note("x\n", other, "witness.test").split("\n")[-2]
+    check("TL7 a checkpoint may say more in its text, signed with it, and carry signatures of others; one that says less, or a signature line that does not read, is no checkpoint",
+          why(logged(bodies, 4, more="more\n")) == 4 and bent(at(text + witness + "\n")) == 4
+          and [bent(at(x)) for x in (None, "", text[:-1], "\n".join(lines[:2] + lines[3:]), text.replace("\u2014 ", "- "), text.replace("\u2014 log.test ", "\u2014 log.test  "),
+                                     note(f"{LOG}\n011\n{lines[2]}\n"), note(f"{LOG}\n11\n{b64(b'short')}\n"), text + "\n", text + "\u2014 log.test\n")] == ["CHECKPOINT"] * 10, None)
+    twice = entry_of(want).replace(b'"kind":', b'"kind":"dsse","kind":')
+    odd = [twice, b"[]", b"x", b"\xff", b'{"kind":1,"kind":2}', b"[" * 100000, entry_of(want, kind="dsse"), entry_of(want, apiVersion="0.0.1"), entry_of(want, spec={}), entry_of(want, spec=7),
+           entry_of(want).replace(b"SHA2_256", b"SHA2_512"), entry_of(want).replace(b64(want).encode(), b"!")]
+    check("TL8 an entry of a kind this reader does not know is refused, whatever it is",
+          [bent(body(x)) for x in odd] == ["ENTRY"] * len(odd) and [why(x) for x in (None, [], 7, {}, {"canonicalizedBody": 7}, {"canonicalizedBody": "e30"})] == ["ENTRY"] * 6, None)
+    signed_line = json.loads(R.line(recs[4], KEYS["bob"])[1])
+    lines = [{"entry": good, "line": signed_line}, {"entry": good, "line": dict(signed_line, sig=None)}, {"entry": good}, {"entry": good, "line": signed_line, "x": 1}, [], 7,
+             {"entry": good, "line": {"record": 7, "sig": signed_line["sig"]}}, {"entry": good, "line": 1.5}, {"entry": 7, "line": signed_line}]
+    raw = b"\n".join(json.dumps(x).encode() for x in lines) + b'\n\n{"line":7,' + json.dumps(lines[0]).encode()[1:] + b"\nnot JSON\n"
+    try:
+        got = TL.read(raw, mine)
+    except Exception as e:                               # NOSONAR
+        got = [{"problem": repr(e), "index": None, "record": None}] * 9
+    check("TL9 a file of proofs is read line by line: what is no {entry, line} with a signed Warrant line says so, and the lines beside it are read",
+          [(g["problem"] or "").split(":")[0] for g in got] == ["", *["LINE"] * 7, "ENTRY", "LINE", "LINE"] and got[0]["index"] == 4 and got[8]["record"] == R.rid(recs[4]),
+          [g["problem"] for g in got])
+    keys = {"keys": {"bob": [KEYS["bob"].public]}}
+    eve = TL.read(json.dumps({"entry": good, "line": json.loads(R.line(recs[4], KEYS["eve"])[1])}).encode(), mine)[0]
+    check("TL10 anyone may show a log a record in another's name: whose key signed the line is asked apart",
+          TL.signed(got[0], keys) and eve["problem"] is None and not TL.signed(eve, keys) and not TL.signed(got[1], keys), None)
+    docs = [{"warrant": "logs/1", "logs": x} for x in (mine, {}, [], {"a b": LOG_KEY.public}, {"a+b": LOG_KEY.public}, {"a\n": LOG_KEY.public}, {"a": "x"}, {"a": 7}, {"a": "00" * 32})] \
+        + [[], {"warrant": "logs/2", "logs": {}}, {"warrant": "logs/1"}, {"warrant": "logs/1", "logs": {}, "x": 1}]
+    check("TL11 a logs/1 document is {warrant, logs}, each name one a note may carry and each key a strong Ed25519 key",
+          [TL.logs_problem(d) is None for d in docs] == [True, True] + [False] * 11, [TL.logs_problem(d) for d in docs])
+
+
+def shown_package_cases():
+    """`warrant verify --shown --logs`: a package beside a log's answers."""
+    r, _, _, d, a = base()
+    pkg, me = export(r, d)["package"], Receiver(r.trust, r.profile)
+    env = lambda i: next(json.loads(x) for x in r.store.lines() if R.rid(json.loads(x)["record"]) == i)     # noqa: E731
+    late = r.entity("alice", "obligation@1", {"state": "open", "statement": "again", "serves": []}, lineage=d)
+    against, line = R.line(R.record("challenge", f"key:{KEYS['carol'].public}", r.t + 90, {"target": d, "statement": "it does not hold"}, refs=[d]), KEYS["carol"])
+    r.store.add_lines([line])
+    apart = r.entity("alice", "obligation@1", {"state": "open", "statement": "apart", "serves": []})
+    forged = json.loads(R.line(R.record("attest", "bob", r.t + 95, {"target": d, "verdict": "decline"}, refs=[d]), KEYS["eve"])[1])
+    envs = [env(i) for i in (d, a, late, against, apart)] + [forged]
+    bodies = [entry_of(TL.digest(e["record"])) for e in envs]
+    rows = [{"entry": logged(bodies, n), "line": e} for n, e in enumerate(envs)]
+    logs = put("logs.json", {"warrant": "logs/1", "logs": {LOG: LOG_KEY.public}})
+
+    def told(*some, more=()):
+        return ask(pkg, me, "--shown", put("shown.jsonl", b"".join(json.dumps(x).encode() + b"\n" for x in some)), "--logs", logs, *more)
+    plain = ask(pkg, me)
+    code, ans = told(rows[0], rows[1])
+    check("TL12 a package whose records a log was shown is relied on as it was, and the answer names the log and the index of each",
+          plain[0] == code == 0 and ans["shown"]["holds"] and {(x["record"], x["index"], x["size"]) for x in ans["shown"]["records"]} == {(d, 0, 6), (a, 1, 6)}
+          and "shown" not in plain[1] and any("shown: 2 records" in x for x in ans["established"]), ans.get("shown"))
+    got = [told(x) for x in (rows[2], rows[3])]
+    check("TL13 a later version, or a challenge, that a log was shown and the package leaves out is named, and the package is not relied on",
+          [c for c, _ in got] == [1, 1] and [[x["record"] for x in g["shown"]["left_out"]] for _, g in got] == [[late], [against]]
+          and all(any("leaves out" in x for x in g["not_established"]) for _, g in got), [g["shown"] for _, g in got])
+    (c1, one), (c2, two), (_, three) = told(rows[4]), told(rows[5]), told(rows[2], more=("--as-of", str(env(d)["record"]["at"])))
+    check("TL14 a record apart from the package is counted and changes nothing; one in another's name, or later than the time asked about, is not even that",
+          c1 == c2 == 0 and one["shown"]["elsewhere"] == 1 and two["shown"]["elsewhere"] == 0 and two["shown"]["left_out"] == [] and three["shown"]["left_out"] == [],
+          (one["shown"], two["shown"], three["shown"]))
+    code, ans = told(rows[0], dict(rows[1], entry=rows[0]["entry"]))
+    check("TL15 a proof that does not hold makes the answer no, and is named by its line", code == 1 and [(x["line"], x["problem"][:6]) for x in ans["shown"]["refused"]] == [(2, "DIGEST")]
+          and any("line 2" in x for x in ans["not_established"]), ans["shown"])
+    thin = dict(pkg, lines=[x for x in pkg["lines"] if R.rid(json.loads(x)["record"]) != a])
+    code, ans = ask(thin, me, "--shown", put("shown.jsonl", json.dumps(rows[1]).encode()), "--logs", logs)
+    check("TL16 a proof never makes an acceptance count: one the package lacks is said to be left out, and its version waits as before",
+          code == 1 and ask(thin, me)[1]["roots"] == ans["roots"] and [x["record"] for x in ans["shown"]["left_out"]] == [a], ans.get("shown"))
+    file = put("shown.jsonl", b"")
+    bad = [["--shown", file], ["--logs", logs], ["--shown", file, "--logs", file], ["--shown", "nowhere", "--logs", logs], ["--shown", file, "--logs", put("l.json", {"warrant": "logs/1"})]]
+    check("TL17 the proofs and the logs go together, and a file that cannot be read is a wrong command line", [ask(pkg, me, *x)[0] for x in bad] == [2] * 5, None)
+
+
 def refused_code(fn):
     try:
         fn()
@@ -2992,6 +3116,8 @@ def main():
             pins_beside_the_quorum_cases,
             pins_earlier_version_cases,
             pins_predicate_cases,
+            shown_cases,
+            shown_package_cases,
         ])
     finally:
         shutil.rmtree(TMP, ignore_errors=True)
