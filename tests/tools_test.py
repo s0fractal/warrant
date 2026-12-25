@@ -5465,7 +5465,7 @@ def shown_store_cases():
               [c for c, *_ in no] == [2] * 11 and "--irrevocable" in no[0][2] and "https alone" in no[1][2] and "https alone" in no[10][2] and all("is not the address" in no[k][2] for k in (3, 4)) and "could not be checked" in no[5][2] and len(log.asked) == asked
               and not (r.root / "x.jsonl").exists() and SHOW.endpoint("https://log.example/", True) == "https://log.example/api/v2/log/entries", no)
         bends = [lambda a, n: dict(a, logIndex="0"), lambda a, n: (409, b"already here"), lambda a, n: b"[" * 9, lambda a, n: (302, b""), lambda a, n: logged(log.bodies, 0),
-                 lambda a, n: b" " * (SHOW.ANSWER_MAX + 2), lambda a, n: logged(log.bodies, len(log.bodies) - 1, key=KEYS["eve"]),
+                 lambda a, n: json.dumps(a).encode() + b" " * SHOW.ANSWER_MAX, lambda a, n: logged(log.bodies, len(log.bodies) - 1, key=KEYS["eve"]),
                  lambda a, n: dict(a, x="\ud800")]
         got = []
         for log.bend in bends:
@@ -5485,8 +5485,13 @@ def shown_store_cases():
                     return CLI.main(["status", *x])
                 except Exception as e:                   # NOSONAR
                     return repr(e)
-            alone = [code(*x) for x in (["--shown", "shown.jsonl"], ["--logs", "logs.json"], ["--shown", "shown.jsonl", "--logs", ".warrant/v3.json"])]
-        check("LG10 `status` takes the proofs and the logs together, and a file that is no logs/1 is refused", alone == [2] * 3, alone)
+            twice = (r.root / "logs.json").read_text().replace('"logs": {', f'"logs": {{"{LOG}": "{KEYS["eve"].public}", ')
+            (r.root / "twice.json").write_text(twice)
+            alone = [code(*x) for x in (["--shown", "shown.jsonl"], ["--logs", "logs.json"], *(["--shown", "shown.jsonl", "--logs", x] for x in (".warrant/v3.json", "twice.json")))]
+            asked = len(log.asked)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                alone.append(SHOW.main(["--root", str(r.root), "show", goal, "--log", log.url, "--name", LOG, "--logs", "twice.json", "--out", "z.jsonl"]))
+        check("LG10 `status` takes the proofs and the logs together, and a file that is no logs/1, or names a log twice, is refused by whoever reads it", alone == [2] * 5 and len(log.asked) == asked, alone)
     finally:
         log.srv.shutdown()
 

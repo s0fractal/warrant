@@ -27,7 +27,6 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from warrant import engine as E
 from warrant import tlog as T
-from warrant.jcs import parse
 from warrant.repo import Failed, Repo
 from warrant.store import Refused, confined
 
@@ -71,6 +70,7 @@ def show(r, address, logs, timeout=30, opener=None):
     try:
         with opener(req, timeout=timeout) as resp:
             raw = resp.read(ANSWER_MAX + 1)
+        T.need(len(raw) <= ANSWER_MAX, "ENTRY", f"the answer is longer than {ANSWER_MAX} bytes")
         entry = T.the_object(raw, "ENTRY", "the answer")
         return entry, T.check(entry, T.digest(r), logs)
     except urllib.error.HTTPError as e:
@@ -101,14 +101,15 @@ def wanted(repo, ids, accepts):
 def run(a):
     if bool(a.ids) == a.accepts:
         raise Failed("RECORD", "name the records, or --accepts for every acceptance of the store")
-    logs = parse(Path(confined(a.logs, os.getcwd())).read_bytes())
-    if T.logs_problem(logs):
-        raise Failed("LOG", f"{a.logs}: {T.logs_problem(logs)}")
+    try:
+        logs = T.logs_of(Path(confined(a.logs, os.getcwd())).read_bytes())
+    except T.Bad as e:
+        raise Failed("LOG", f"{a.logs}: {e}") from None
     address, out = endpoint(a.log, a.irrevocable), Path(confined(a.out, os.getcwd()))
-    had = {(g["record"], g["log"]) for g in T.read(out.read_bytes(), logs["logs"]) if g["problem"] is None} if out.exists() else set()
+    had = {(g["record"], g["log"]) for g in T.read(out.read_bytes(), logs) if g["problem"] is None} if out.exists() else set()
     todo = wanted(Repo(a.root), a.ids, a.accepts)
     name = urllib.parse.urlsplit(a.log).hostname if a.name is None else a.name
-    if name not in logs["logs"]:
+    if name not in logs:
         raise Failed("LOG", f"{a.logs} names no log {name!r}: its answers could not be checked, and an entry cannot be taken back")
     todo = {i: x for i, x in todo.items() if (i, name) not in had}
     done, failed = [], []
@@ -116,7 +117,7 @@ def run(a):
     def one(item):
         i, (r, raw) = item
         try:
-            entry, got = show(r, address, {name: logs["logs"][name]}, a.timeout)
+            entry, got = show(r, address, {name: logs[name]}, a.timeout)
             return i, T.row(entry, raw), got, None
         except Failed as e:
             return i, None, None, str(e)

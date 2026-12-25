@@ -512,11 +512,12 @@ def status(a):
         gone = RV.removed(root, found.result(), snap, own.raw, trust, kept)
     shown = None
     if a.shown is not None:
-        logs = json.loads(Path(here(a.logs)).read_text())
-        if T.logs_problem(logs):
-            raise Refused(f"--logs {a.logs}: {T.logs_problem(logs)}")
+        try:
+            logs = T.logs_of(Path(here(a.logs)).read_bytes())
+        except T.Bad as e:
+            raise Refused(f"--logs {a.logs}: {e}") from None
         in_git = found is not None and found.result() is not None
-        shown = RV.lost(root if in_git else None, T.read(Path(here(a.shown)).read_bytes(), logs["logs"]), snap, trust, kept if in_git else ())
+        shown = RV.lost(root if in_git else None, T.read(Path(here(a.shown)).read_bytes(), logs), snap, trust, kept if in_git else ())
     lineages, reliance = {}, {}
     for lin in rep["lineages"].values():
         by, state = lineages.setdefault(lin["schema"], {}), lin["state"] or "none"     # none: no effective version yet

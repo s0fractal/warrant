@@ -40,8 +40,8 @@ DIGESTS = {
     "warrant/graph.py": "5f4904b4e7c44baf1fad8fa3f9a2e95c85bd308097926c48e6d5ed68c94815bc",
     "warrant/store.py": "3e4decd6a06eece8263faf0d026c089132a8841891ae48a8490fe8b83ee63b70",
     "warrant/engine.py": "9f3ac48e3020139950d0d87f1c35c21deab42735c9914fa71e03d0f0ce087992",
-    "warrant/tlog.py": "672472e4e090021c66e6040accd5ca656f0e331ec8807bcfa34a17cb54ecb9fd",
-    "warrant/verify.py": "58c77e9c5dbbc8ed896dd6bfacb84410a8169dd6fbc446c3035095f5cb67e812",
+    "warrant/tlog.py": "2dc794977884398ebce52225237d2d60013e05b359be1ffbc1d37da73acc3256",
+    "warrant/verify.py": "6433a01323aaad6c1974206480ca649f716354d2ca3c7d6036bc834bdbea4ada",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'tlog', 'verify')
 SOURCES = {}
@@ -2938,6 +2938,7 @@ import base64
 import binascii
 import hashlib
 import json
+import math
 import re
 
 from . import jcs as C
@@ -2950,7 +2951,7 @@ from .store import Snapshot
 LOGS = "logs/1"
 KIND = ("hashedrekord", "0.0.2")
 _NAME = re.compile(r"[^\s+\ud800-\udfff]{1,200}\Z")          # a signed note's key name: UTF-8, no space, no plus (C2SP signed-note)
-_SIZE = re.compile(r"(0|[1-9][0-9]{0,18})\Z", re.ASCII)
+_SIZE = re.compile(r"(0|[1-9][0-9]{0,15})\Z", re.ASCII)
 _SIGNED = "\u2014 "                                          # what a signature's line of a note begins with
 
 
@@ -2979,6 +2980,18 @@ def logs_problem(doc):
     return None
 
 
+def logs_of(raw):
+    """{name: key} of the bytes of a receiver's logs/1 file; Bad where they are none."""
+    doc = the_object(raw, "LOGS", "the file")
+    need(logs_problem(doc) is None, "LOGS", logs_problem(doc))
+    return doc["logs"]
+
+
+def number(text):
+    """The number `text` writes in decimal, or None: also for one past what an answer here can say (jcs.MAX_INT)."""
+    return int(text) if isinstance(text, str) and _SIZE.match(text) and int(text) <= C.MAX_INT else None
+
+
 def digest(r):
     """What is shown to a log for record `r`: the SHA-256 of what a DSSE signature of it signs."""
     return hashlib.sha256(message(r)).digest()
@@ -2998,13 +3011,20 @@ def _b64(text, code, what):
 
 
 def the_object(raw, code, what):
-    """The object in `raw`: no member of it named twice, two readers would take two values, and no half of a surrogate pair, which has no bytes."""
+    """The object in `raw`: no member of it named twice, two readers would take two values; no half of a surrogate pair, which has no
+    bytes; and no number that JSON does not have."""
     def one(pairs):
         d = dict(pairs)
         need(len(d) == len(pairs), code, f"{what} names a member twice")
         return d
+
+    def none(text):
+        raise ValueError(text)
+
+    def real(text):
+        return none(text) if math.isinf(float(text)) else float(text)
     try:
-        v = json.loads(raw.decode("utf-8"), object_pairs_hook=one)
+        v = json.loads(raw.decode("utf-8"), object_pairs_hook=one, parse_constant=none, parse_float=real)
         if b"\\u" in raw:
             json.dumps(v, ensure_ascii=False).encode()
     except Bad:
@@ -3028,7 +3048,7 @@ def _checkpoint(note, logs):
     need(isinstance(note, str) and "\n\n" in note and note.endswith("\n"), "CHECKPOINT", "not a signed note")
     text, _, sigs = note.rpartition("\n\n")
     lines = text.split("\n")
-    need(len(lines) >= 3 and _SIZE.match(lines[1]), "CHECKPOINT", "no name, size and root")
+    need(len(lines) >= 3 and number(lines[1]) is not None, "CHECKPOINT", "no name, size and root")
     name, root = lines[0], _b64(lines[2], "CHECKPOINT", "the root")
     need(len(root) == 32, "CHECKPOINT", "the root is not 32 bytes")
     need(name in logs, "LOG", f"{name[:80]!r} is no log the receiver names")
@@ -3043,7 +3063,7 @@ def _checkpoint(note, logs):
             mine.append(raw[4:])
     need(mine, "LOG", f"no signature by the key the receiver has for {name}")
     need(any(K.verify(logs[name], s.hex(), text.encode() + b"\n") for s in mine), "CHECKPOINT", f"the signature is not {name}'s of this checkpoint")
-    return name, int(lines[1]), root.hex()
+    return name, number(lines[1]), root.hex()
 
 
 def check(entry, wanted, logs):
@@ -3056,12 +3076,12 @@ def check(entry, wanted, logs):
     need(_b64(_at(data, "digest"), "ENTRY", "the digest") == wanted, "DIGEST", "the entry is of something else")
     name, size, root = _checkpoint(_at(entry, "inclusionProof", "checkpoint", "envelope"), logs)
     index, path = _at(entry, "logIndex"), _at(entry, "inclusionProof", "hashes")
-    index = "0" if index is None else index                  # protobuf's JSON may leave a zero out
-    need(isinstance(index, str) and _SIZE.match(index), "INCLUSION", "the index does not read")
+    index = number("0" if index is None else index)          # protobuf's JSON may leave a zero out
+    need(index is not None, "INCLUSION", "the index does not read")
     need(path is None or isinstance(path, list), "INCLUSION", "the path does not read")
     audit = [_b64(h, "INCLUSION", "a hash of the path").hex() for h in path or []]
-    need(M.included(root, size, int(index), body, audit), "INCLUSION", f"not entry {index} of the {size} the checkpoint signs")
-    return {"log": name, "index": int(index), "size": size, "root": root}
+    need(M.included(root, size, index, body, audit), "INCLUSION", f"not entry {index} of the {size} the checkpoint signs")
+    return {"log": name, "index": index, "size": size, "root": root}
 
 
 def row(entry, raw):
@@ -3348,9 +3368,9 @@ def _shown(shown, snap, view, trust):
     rows = T.read(shown[0], shown[1]["logs"])
     good = [g for g in rows if g["problem"] is None]
     held = {i for i, b in view.basis.items() if b == "SIGNED"}
-    mine = [g for g in good if g["record"] not in view.recs and T.signed(g, trust)]
-    # an id is its content's hash, so what a record speaks of is known from any copy, whatever became of its signature
-    known = {i: envs[0]["record"] for i, envs in snap.lines.items() if envs[0]["record"]["actor"] in trust["keys"]}
+    mine = [g for g in good if g["record"] not in view.recs and T.signed(g, trust) and (shown[2] is None or g["env"]["record"]["at"] <= shown[2])]
+    # an id is its content's hash, so what a record speaks of is known from any copy, whatever became of its signature; a challenge may name its own key
+    known = {i: envs[0]["record"] for i, envs in snap.lines.items() if envs[0]["record"]["actor"] in trust["keys"] or R.named_key(envs[0]["record"])}
     known.update((g["record"], g["env"]["record"]) for g in mine)
     out, more = {}, set()
     for g in mine:
@@ -3358,7 +3378,7 @@ def _shown(shown, snap, view, trust):
         of = at = _speaks_of(r)
         while at in known and at not in view.recs:
             at = _speaks_of(known[at])
-        if at in view.recs and (shown[2] is None or r["at"] <= shown[2]):
+        if at in view.recs:
             out[g["record"]] = {"record": g["record"], "kind": r["kind"], "actor": r["actor"], "of": of, "log": g["log"], "index": g["index"],
                                 "why": view.bad.get(g["record"], "its line does not read") if g["record"] in snap.lines else None}
         else:

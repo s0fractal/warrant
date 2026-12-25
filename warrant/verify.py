@@ -243,9 +243,9 @@ def _shown(shown, snap, view, trust):
     rows = T.read(shown[0], shown[1]["logs"])
     good = [g for g in rows if g["problem"] is None]
     held = {i for i, b in view.basis.items() if b == "SIGNED"}
-    mine = [g for g in good if g["record"] not in view.recs and T.signed(g, trust)]
-    # an id is its content's hash, so what a record speaks of is known from any copy, whatever became of its signature
-    known = {i: envs[0]["record"] for i, envs in snap.lines.items() if envs[0]["record"]["actor"] in trust["keys"]}
+    mine = [g for g in good if g["record"] not in view.recs and T.signed(g, trust) and (shown[2] is None or g["env"]["record"]["at"] <= shown[2])]
+    # an id is its content's hash, so what a record speaks of is known from any copy, whatever became of its signature; a challenge may name its own key
+    known = {i: envs[0]["record"] for i, envs in snap.lines.items() if envs[0]["record"]["actor"] in trust["keys"] or R.named_key(envs[0]["record"])}
     known.update((g["record"], g["env"]["record"]) for g in mine)
     out, more = {}, set()
     for g in mine:
@@ -253,7 +253,7 @@ def _shown(shown, snap, view, trust):
         of = at = _speaks_of(r)
         while at in known and at not in view.recs:
             at = _speaks_of(known[at])
-        if at in view.recs and (shown[2] is None or r["at"] <= shown[2]):
+        if at in view.recs:
             out[g["record"]] = {"record": g["record"], "kind": r["kind"], "actor": r["actor"], "of": of, "log": g["log"], "index": g["index"],
                                 "why": view.bad.get(g["record"], "its line does not read") if g["record"] in snap.lines else None}
         else:

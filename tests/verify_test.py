@@ -3021,6 +3021,14 @@ def shown_cases():
     except Exception as e:                               # NOSONAR
         cut = repr(e)
     check("TL20 half of a surrogate pair, which JSON can write and no bytes hold, is a line that does not hold", cut == ["LINE"] * 2, cut)
+    big = lambda size, index="4": why({"logIndex": index, "canonicalizedBody": good["canonicalizedBody"], "inclusionProof": {          # noqa: E731
+        "hashes": good["inclusionProof"]["hashes"], "checkpoint": {"envelope": note(f"{LOG}\n{size}\n{b64(bytes.fromhex(M.root(bodies)))}\n")}}})
+    sizes = [big(x) for x in (2 ** 53, 2 ** 53 - 1, 10 ** 18)] + [big(11, str(x)) for x in (2 ** 53, 2 ** 53 - 1)]
+    check("TL21 a size or an index past what an answer can say does not read, however well it is signed", sizes == ["CHECKPOINT", "INCLUSION", "CHECKPOINT", "INCLUSION", "INCLUSION"]
+          and [TL.number(str(x)) for x in (0, 2 ** 53 - 1, 2 ** 53, 10 ** 30)] == [0, 2 ** 53 - 1, None, None], sizes)
+    text = json.dumps(dict(lines[0], entry=dict(good, x=1.5)))
+    nums = [(g["problem"] or "")[:4] for g in TL.read("\n".join(text.replace("1.5", x) for x in ("1.5", "NaN", "Infinity", "-Infinity", "1e999", "-1e999")).encode(), mine)]
+    check("TL22 a number that JSON does not have, or that no reader can hold, is a line that does not hold", nums == ["", *["LINE"] * 5], nums)
     keys = {"keys": {"bob": [KEYS["bob"].public]}}
     eve = TL.read(json.dumps({"entry": good, "line": json.loads(R.line(recs[4], KEYS["eve"])[1])}).encode(), mine)[0]
     check("TL10 anyone may show a log a record in another's name: whose key signed the line is asked apart",
@@ -3059,7 +3067,7 @@ def shown_package_cases():
           and all(any("leaves out" in x for x in g["not_established"]) for _, g in got), [g["shown"] for _, g in got])
     (c1, one), (c2, two), (_, three) = told(rows[4]), told(rows[5]), told(rows[2], more=("--as-of", str(env(d)["record"]["at"])))
     check("TL14 a record apart from the package is counted and changes nothing; one in another's name, or later than the time asked about, is not even that",
-          c1 == c2 == 0 and one["shown"]["elsewhere"] == 1 and two["shown"]["elsewhere"] == 0 and two["shown"]["left_out"] == [] and three["shown"]["left_out"] == [],
+          c1 == c2 == 0 and one["shown"]["elsewhere"] == 1 and two["shown"]["elsewhere"] == 0 and two["shown"]["left_out"] == [] and three["shown"]["left_out"] == [] and three["shown"]["elsewhere"] == 0,
           (one["shown"], two["shown"], three["shown"]))
     code, ans = told(rows[0], dict(rows[1], entry=rows[0]["entry"]))
     check("TL15 a proof that does not hold makes the answer no, and is named by its line", code == 1 and [(x["line"], x["problem"][:6]) for x in ans["shown"]["refused"]] == [(2, "DIGEST")]
@@ -3094,6 +3102,16 @@ def shown_package_cases():
     c, g = ask(dict(pkg, lines=lines), me, "--shown", put("shown.jsonl", b"\n".join(json.dumps(x).encode() for x in proofs)), "--logs", logs)
     check("TL19 what speaks of the package by way of a version that is not admitted is followed as far as the proofs and the lines at hand go; where a link is in neither it is counted apart",
           alone["elsewhere"] == 1 and both["elsewhere"] == 2 and not both["left_out"] and c == 1 and {x["record"] for x in g["shown"]["left_out"]} == {after[0], on[0]}, (alone, both, g["shown"]))
+    # antigravity on #892: a stranger's challenge names its own key, which no trust lists, and a verdict on it was not followed past it
+    own, line = R.line(R.record("challenge", f"key:{KEYS['carol'].public}", r.t + 99, {"target": d, "statement": "s", "severity": "P1"}, "finding@1", refs=[d]), KEYS["carol"])
+    again = R.line(R.record("attest", "bob", r.t + 100, {"target": own, "verdict": "reproduces"}, refs=[own]), KEYS["bob"])
+    proof, stranger = {"entry": logged([entry_of(TL.digest(json.loads(again[1])["record"]))], 0), "line": json.loads(again[1])}, json.loads(line)
+    got = {}
+    for name, brought in {"no schema": line.decode().strip(), "no signature": spoilt(stranger, None), "a changed signature": turned(stranger)}.items():
+        lines = sorted([*(t for t in pkg["lines"] if t != schemas.get("finding@1") or name != "no schema"), brought], key=lambda t: R.rid(json.loads(t)["record"]))
+        c, g = ask(dict(pkg, lines=lines), me, "--shown", put("shown.jsonl", json.dumps(proof).encode()), "--logs", logs)
+        got[name] = c, [x["record"] for x in g["shown"]["left_out"]]
+    check("TL23 so is a verdict on a challenge that names its own key, when the package brings that challenge in a form that weighs nothing", set(map(str, got.values())) == {str((1, [again[0]]))}, got)
     file = put("shown.jsonl", b"")
     bad = [["--shown", file], ["--logs", logs], ["--shown", file, "--logs", file], ["--shown", "nowhere", "--logs", logs], ["--shown", file, "--logs", put("l.json", {"warrant": "logs/1"})]]
     check("TL17 the proofs and the logs go together, and a file that cannot be read is a wrong command line", [ask(pkg, me, *x)[0] for x in bad] == [2] * 5, None)
