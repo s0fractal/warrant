@@ -32,15 +32,16 @@ JOBS = 4                    # git processes at once: 615 commits of a 4 MB file 
 def _lines(root, commit, path=RECORDS):
     """{raw line} of the regular file `path` at `commit`; empty when that commit holds none (a directory, a link and a
     submodule are none)."""
-    return set().union(*_files(root, commit, path, lambda p: p == path))
+    return set().union(*_files(root, commit, path, lambda p: p == path.encode()))
 
 
 def _files(root, commit, under, want):
-    """The line sets of the regular files at or under `under` in the tree of `commit` whose path `want`s."""
-    for row in git(root, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit, "--", under).split("\0"):
-        meta, _, path = row.partition("\t")
-        if want(path) and meta.split()[0] in ("100644", "100755"):
-            yield _split(git(root, "cat-file", "blob", meta.split()[2], raw=True))
+    """The line sets of the regular files at or under `under` in the tree of `commit` whose path `want`s. A path is bytes: Git
+    holds names that are no UTF-8, and a branch of another's may hold one."""
+    for row in git(root, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit, "--", under, raw=True).split(b"\0"):
+        meta, _, path = row.partition(b"\t")
+        if want(path) and meta.split()[0] in (b"100644", b"100755"):
+            yield _split(git(root, "cat-file", "blob", meta.split()[2].decode(), raw=True))
 
 
 def _split(data):
@@ -51,13 +52,13 @@ def _shrunk(root, pairs):
     """[(commit, parent)] of `pairs`, each commit once, whose step takes at least one line out of the records file."""
     given = "".join(f"{c} {p}\n" for c, p in pairs).encode()
     out = subprocess.run(["git", "--no-replace-objects", "-C", str(root), "diff-tree", "--stdin", "-r", "--numstat", "--text",
-                          "--no-renames", "--no-ext-diff", "--no-textconv", "--", RECORDS], input=given, capture_output=True, check=True).stdout.decode()
+                          "--no-renames", "--no-ext-diff", "--no-textconv", "--", RECORDS], input=given, capture_output=True, check=True).stdout
     parent, at, hit = dict(pairs), None, []
-    for row in out.splitlines():
-        cells = row.split("\t")
+    for row in out.split(b"\n")[:-1]:                              # bytes: a name in it need not be UTF-8, nor stay on what str calls a line
+        cells = row.split(b"\t")
         if len(cells) == 1:
-            at = row.split()[0]
-        elif cells[1] != "0":
+            at = row.decode()
+        elif cells[1] != b"0":
             hit.append((at, parent[at]))
     return hit
 
@@ -65,7 +66,7 @@ def _shrunk(root, pairs):
 def _archived(root, commit, actors=None):
     """The raw lines of every archive in the tree of `commit`, regular files alone: moved there as they were signed. `actors`:
     whose lines a source may hold; another's in it is a copy that speaks for nobody (warrant/sources.py)."""
-    held = set().union(*_files(root, commit, ARCHIVE, lambda p: p.endswith("/records.jsonl")))
+    held = set().union(*_files(root, commit, ARCHIVE, lambda p: p.endswith(b"/records.jsonl")))
     return held if actors is None else {raw for raw in held if actor_of(raw) in actors}
 
 
@@ -75,7 +76,7 @@ def losses(root):
     silence). {"unread": why} where Git could not say, None where `root` is not the top of a checkout with a commit. Git's
     work alone, so that a caller can let it run beside its own."""
     try:
-        if git(root, "rev-parse", "--show-prefix"):
+        if git(root, "rev-parse", "--show-prefix", raw=True).strip(b"\n"):
             return None
         git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
     except (OSError, subprocess.CalledProcessError):
@@ -97,7 +98,7 @@ def losses(root):
 
 
 def _why(e):
-    said = getattr(e, "stderr", None) or str(e).encode()
+    said = getattr(e, "stderr", None) or str(e).encode(errors="replace")
     return "git: " + (said.decode(errors="replace").strip().splitlines() or ["failed"])[-1][:200]
 
 

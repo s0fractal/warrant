@@ -5498,6 +5498,65 @@ def removed_records_review_cases():
     check("RM16 a commit that holds a directory where the records were holds none of them, and stops nobody from naming what went there", named(r) == [(acc, turned)], named(r))
     check("RM13 where Git cannot say, status says so and why, and does not leave the line out", why == {"unread": "git: fatal: missing blob object"}
           and RD.rows(why) == [("removed", "not read: git: fatal: missing blob object")], why)
+def odd_names_cases():
+    """A path in Git is bytes: a name that is no UTF-8, in a tree another may write, stops no reader (6f6a498f, 794109c9)."""
+    from warrant import sources as SRC
+
+    def adds(r, base, *paths):
+        """A commit on `base` whose tree holds, beside what `base` holds, the file `x` under each of `paths` (bytes)."""
+        env = dict(os.environ, GIT_INDEX_FILE=str(r.home / "odd.index"), **{f"GIT_{w}_{k}": v for w in ("AUTHOR", "COMMITTER")
+                                                                           for k, v in (("NAME", "t"), ("EMAIL", "t@t"))})
+        run = lambda *a, data=None: subprocess.run(["git", "-C", str(r.root), *a], input=data, capture_output=True, check=True, env=env).stdout.strip()
+        blob = run("hash-object", "-w", "--stdin", data=b"x\n")
+        run("read-tree", base)
+        under = {bytes(p) for p in paths}
+        gone = b"".join(b"0 " + b"0" * 40 + b"\t.warrant/records.jsonl\0" for p in under if p.startswith(b".warrant/records.jsonl/"))
+        run("update-index", "-z", "--index-info", data=gone + b"".join(b"100644 " + blob + b"\t" + p + b"\0" for p in paths))
+        return run("commit-tree", run("write-tree").decode(), "-p", base, "-m", "odd names").decode()
+
+    def ends(f, *a):
+        try:
+            return f(*a)
+        except (Exception, SystemExit) as e:                # any other end is the case's FAIL, not the run's crash
+            return repr(e)[:200]
+
+    def world():
+        r = Repo(git_init=True)
+        goal = r.entity("alice", "goal@1", {"state": "open", "text": "t", "key": "G1"})
+        acc = r.attest("bob", goal)
+        r.commit("all")
+        return r, acc, (r.dot / "records.jsonl").read_bytes()
+
+    def cut(r, acc, kept):
+        (r.dot / "records.jsonl").write_bytes(b"".join(x for x in kept.splitlines(keepends=True) if R.rid(json.loads(x)["record"]) != acc))
+
+    def said(r):
+        with contextlib.chdir(r.root):
+            got = CLI.status(CLI._parser().parse_args(["status"]))["removed"]
+        return [(x["id"], x["commit"]) for x in got["records"]] if "records" in got else got
+    r, acc, kept = world()
+    cut(r, acc, kept)
+    last = r.commit("the acceptance gone")
+    git(r.root, "branch", "stores/alice", adds(r, last, b".warrant/archive/\xff/records.jsonl", b".warrant/blobs/\xff"))
+    git(r.root, "reset", "-q", "--soft", adds(r, last, b".warrant/archive/\xfe/unrelated"))
+    (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+        {"name": "alice", "ref": "refs/heads/stores/alice", "actors": ["alice"]}]}))
+    got = ends(said, r)
+    check("RM17 a name that is no UTF-8 in this store's archive or in a source's stops nobody from naming what went", got == [(acc, last)], got)
+    got = ends(SRC._blobs, r.root, git(r.root, "rev-parse", "stores/alice"))
+    check("SR16 a file in a source's blobs whose name is no UTF-8 is no blob of it, and stops no reader", got == {}, got)
+    r, acc, kept = world()
+    git(r.root, "config", "core.quotepath", "false")
+    first = git(r.root, "rev-parse", "HEAD")
+    turned = adds(r, first, *(b".warrant/records.jsonl/" + n for n in (b"\xff", "a\u2028b".encode(), b"a\nb", b"a\tb", b"z")))
+    git(r.root, "reset", "-q", "--soft", turned)
+    cut(r, acc, kept)
+    r.commit("a file again, without the acceptance")
+    got = ends(said, r)
+    check("RM18 odd names in a directory that stood where the records were, spelled raw by the user's own Git settings, stop nobody",
+          got == [(acc, turned)], got)
+
+
 def roadmap_clause_cases():
     """Conditions of warrant.roadmap that no other case noticed when each was taken out alone (2026-12-25)."""
     r = Repo()
@@ -6086,6 +6145,7 @@ if __name__ == "__main__":
         status_brakes_cases,
         removed_records_cases,
         removed_records_review_cases,
+        odd_names_cases,
         roadmap_clause_cases,
         roadmap_view_cases,
         sources_cases,

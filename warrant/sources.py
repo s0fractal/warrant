@@ -112,7 +112,7 @@ def _blobs(root, commit):
     """{name: bytes} of the blobs in `commit`'s store. Refused when one is not named by its hash: whoever pushes the ref
     writes the file, and other bytes in place of a migration map would say which unsigned records count."""
     try:
-        rows = _git(root, "ls-tree", "-z", f"{commit}:{BLOBS.rstrip('/')}").decode().split("\0")
+        rows = _git(root, "ls-tree", "-z", f"{commit}:{BLOBS.rstrip('/')}").decode(errors="replace").split("\0")
     except subprocess.CalledProcessError:
         return {}
     held = {}
