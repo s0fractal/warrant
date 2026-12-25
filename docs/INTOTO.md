@@ -9,6 +9,7 @@ lineages, challenges, and a reader's own judgement of a store. `warrant/intoto.p
 warrant intoto export ID... --key SEED [--out FILE]     # or --all: every signed acceptance of the store
 warrant intoto verify FILE --receiver .warrant/v3.json  # or --signer HEX: exit 0 verified, 1 refused
 warrant intoto blob ID > target.json                    # the target record's canonical bytes (the subject's blob)
+warrant intoto records ID... [--out FILE]               # or --all: the lines that are attestations already (record-v1), with no key
 ```
 
 The files named on the command line (an envelope file, `--receiver`, `--store`, `--out`) lie inside the current
@@ -73,6 +74,39 @@ signature travels inside it:
 A migrated record has no signature (`sig: null`); it is not exported (`ACTOR_SIG`): nothing would vouch for it but the
 exporter.
 
+## The record itself: `record-v1`
+
+<a id="record-v1"></a>
+
+`predicateType`: **`https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md#record-v1`** (this section).
+
+`acceptance-v1` wraps a record that was signed in another way, so somebody has to sign the wrapping. A line whose signature is of
+the form `dsse` (docs/V3.md §2) needs no wrapping: its actor signed the in-toto statement of the record. That statement is
+
+```json
+{"_type": "https://in-toto.io/Statement/v1", "predicate": R, "predicateType": "…#record-v1", "subject": [S…]}
+```
+
+in RFC 8785 bytes, where R is the record, whole, and nothing else. The subjects follow from R:
+
+- `{"name": "warrant:<id>", "digest": {"sha256": "<id>"}}`, where `<id>` is `body.target` of an `attest` or a `challenge`, and the record's own id otherwise:
+  an acceptance is about what it accepts.
+- before it, for an `entity` whose `body.commit` is 40 lowercase hex digits, `{"name": "git:<commit>", "digest": {"gitCommit": "<commit>"}}`, with `gitTree` too when
+  `body.tree` is such a string.
+
+The envelope is `payloadType` `application/vnd.in-toto+json`, that payload, and one signature, the actor's own: `keyid` is the line's `key`, `sig` its
+`dsse`. Whoever holds the line builds the same envelope, byte for byte, so the store keeps the line and not the envelope: the
+same 2752 signed records take 6.7 MB as envelopes, in BASE64 a person cannot read or search, and 4.5 MB as lines (this store, 2026-12-25).
+
+Lines and the envelopes they are: [`docs/intoto/vectors/record-v1.json`](intoto/vectors/record-v1.json).
+
+A verifier (`warrant intoto verify` knows such an envelope by its `predicateType`) checks that R is a record, that the payload is the statement R makes, byte
+for byte, and that a signature is by a key it was given or, with `--receiver`, by one the receiver binds to R's actor (for an actor
+`key:<public key>`, that key).
+
+No release writes the form yet. Readers come first: an older release rejects such a line, so a store turns to it when those who read it have the new one.
+Nothing is migrated: DSSE signs other bytes than the old form does, nobody can sign them for another actor, and an old line stays as good as it was.
+
 ## What verifies with what
 
 Each line was run on this repository's vectors (`python3 tests/intoto_interop.py`). `warrant intoto verify`,
@@ -104,6 +138,9 @@ one. The test does so in a registry that lives in memory on the machine that run
 - securesystemslib, in Python and in Go, passes over a signature whose `keyid` is not the id its key was given under, and the Go one makes an id of its own for a key
   given under none. Give it the key under Warrant's id (the SHA-256 of the 32 bytes of the public key). cosign and go-witness try the key whatever
   its id.
+
+**A stored line as it stands** (`record-v1`): the same cases over [`docs/intoto/vectors/record-v1.json`](intoto/vectors/record-v1.json), where the signer is the
+actor and nobody exported anything, have the same results in every tool above (`python3 tests/intoto_interop.py docs/intoto/vectors/record-v1.json`, 2026-12-25).
 
 `--insecure-ignore-tlog=true` because nothing here is uploaded to a transparency log: cosign then warns and verifies
 against the key alone. An Ed25519 public key in PEM is the 12 bytes `302a300506032b6570032100` and the 32-byte key,
