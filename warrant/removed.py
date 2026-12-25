@@ -30,10 +30,17 @@ JOBS = 4                    # git processes at once: 615 commits of a 4 MB file 
 
 
 def _lines(root, commit, path=RECORDS):
-    """{raw line} of the file `path` at `commit`; empty when that commit holds no such file."""
-    if not git(root, "ls-tree", "--end-of-options", commit, "--", path):
-        return set()
-    return _split(git(root, "cat-file", "blob", f"{commit}:{path}", raw=True))
+    """{raw line} of the regular file `path` at `commit`; empty when that commit holds none (a directory, a link and a
+    submodule are none)."""
+    return set().union(*_files(root, commit, path, lambda p: p == path))
+
+
+def _files(root, commit, under, want):
+    """The line sets of the regular files at or under `under` in the tree of `commit` whose path `want`s."""
+    for row in git(root, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit, "--", under).split("\0"):
+        meta, _, path = row.partition("\t")
+        if want(path) and meta.split()[0] in ("100644", "100755"):
+            yield _split(git(root, "cat-file", "blob", meta.split()[2], raw=True))
 
 
 def _split(data):
@@ -58,11 +65,7 @@ def _shrunk(root, pairs):
 def _archived(root, commit, actors=None):
     """The raw lines of every archive in the tree of `commit`, regular files alone: moved there as they were signed. `actors`:
     whose lines a source may hold; another's in it is a copy that speaks for nobody (warrant/sources.py)."""
-    held = set()
-    for row in git(root, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit, "--", ARCHIVE).split("\0"):
-        meta, _, path = row.partition("\t")
-        if path.endswith("/records.jsonl") and meta.split()[0] in ("100644", "100755"):
-            held |= _split(git(root, "cat-file", "blob", meta.split()[2], raw=True))
+    held = set().union(*_files(root, commit, ARCHIVE, lambda p: p.endswith("/records.jsonl")))
     return held if actors is None else {raw for raw in held if actor_of(raw) in actors}
 
 
@@ -120,12 +123,14 @@ def removed(root, found, snap, lines, trust, sources=()):
     out, archived = {}, set()
     if gone:
         held = {i for i, b in E._authentic(snap, trust, None)[1].items() if b == "SIGNED"}
+        ids = {snap.reading.line(raw)[1][0] for raw, _ in gone} - held          # whose signature in an archive is worth reading
+        shelved, elsewhere = ({_signed(snap, trust, raw) for raw in raws if snap.reading.line(raw)[1][0] in ids} for raws in (shelved, elsewhere))
         for raw, commit in gone:                                    # newest first: the first to name a record is its last loss
             env, key, _ = snap.reading.line(raw)
             i = key[0]
-            if env is None or i in held or i in out or raw in elsewhere or not _signed(snap, trust, i, env):
+            if i in held or i in out or i in elsewhere or not _signed(snap, trust, raw):
                 continue
-            if raw in shelved:
+            if i in shelved:                                        # by its id: another key of its actor may have signed the copy there
                 archived.add(i)
                 continue
             r = env["record"]
@@ -135,11 +140,15 @@ def removed(root, found, snap, lines, trust, sources=()):
     return {"records": sorted(out.values(), key=lambda x: (x["at"], x["id"])), "archived": len(archived - set(out)), "shallow": found["shallow"]}
 
 
-def _signed(snap, trust, i, env):
-    """Whether this very line is signed: an unsigned copy that came and went says nothing of when the record did."""
-    r = env["record"]
+def _signed(snap, trust, raw):
+    """The id of the record this very line holds signed, or None: an unsigned copy that came and went says nothing of when the
+    record did, and one in an archive keeps nothing."""
+    env, key, _ = snap.reading.line(raw)
+    if env is None or env["sig"] is None:
+        return None
+    i, r = key[0], env["record"]
     keys = trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
-    return env["sig"] is not None and any(snap.reading.verifies(i, env["sig"], k) for k in keys)
+    return i if any(snap.reading.verifies(i, env["sig"], k) for k in keys) else None
 
 
 def rows(got):
