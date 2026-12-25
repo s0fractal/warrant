@@ -1706,9 +1706,9 @@ def union_plan(root, base, head):
 
 def refresh_verdicts(root, b, gh, found):
     """[(pr, outcome)]: each open pull request of verdicts only, from a branch of this repository under its prefix,
-    that GitHub cannot merge (its records conflict with the base's: two branches append to one file), or whose head is
-    refused for the rules and lacks the base (filed before the base recorded them, or their next version: it would be
-    refused for good, and the waker holds its repository's verdicts while one is open; minds#175), is carried by a
+    that GitHub cannot merge (its records conflict with the base's: two branches append to one file; or it lacks the
+    base's last commits where the repository's rules ask for them, `behind`), or whose head is refused for the rules
+    and lacks the base (filed before the base recorded them, or their next version: it would be refused for good, and the waker holds its repository's verdicts while one is open; minds#175), is carried by a
     new one: the base merged into its head through GitHub's API, the stores' union as its records, on a new branch
     under the same prefix named by the base and the old number, opened as a pull request with CI started on it; the
     old one is closed with a comment naming the new one, its branch kept. A pull request of the claims
@@ -1726,7 +1726,7 @@ def refresh_verdicts(root, b, gh, found):
         n, head, branch = a.pr["number"], a.pr["head"], a.pr.get("branch")
         try:
             p = gh.api(f"pulls/{_number(n)}")
-            if p.get("mergeable_state") != "dirty" and not behind(a):
+            if p.get("mergeable_state") not in ("dirty", "behind") and not behind(a):
                 continue
             # The carry is of the head assessed; a source that moved since holds verdicts it would not carry (Codex
             # on #383 at f1da8d88: a verdict pushed after the survey was lost with the source's branch). The next
@@ -2186,6 +2186,19 @@ def merge_one(b, a, gh):
     return out
 
 
+def merge_next(b, found, gh):
+    """[what merge_one answered] for the eligible assessments, the gate's own reverts first, up to the first that merged: at
+    most one merge a run. One that GitHub refuses keeps no other waiting (interdict-mesh 2026-12-25: a pull request of
+    verdicts behind its base was refused in every run, and #207, accepted, was never tried). Once the base moved, nothing
+    assessed here holds any more, and the run ends: a merge GitHub made and answered with an error reads so too."""
+    out = []
+    for a in sorted((x for x in found if x.eligible), key=lambda x: not x.facts.get("revert")):
+        out.append(merge_one(b, a, gh))
+        if out[-1]["merged"] or out[-1]["why"].startswith("BASE_MOVED"):
+            break
+    return out
+
+
 def code_tree(root, commit):
     """The tree of `commit` without `.warrant/` (what CI's suites and mutants test), or None when Git cannot say."""
     try:
@@ -2294,7 +2307,7 @@ def describe(m):
 
 
 def cmd_gate(root, base, merge=False, hold=False, summary=None, prs=(), remote="origin", as_json_=False, gh=None, receipt=None):
-    """Assess every open pull request into the base branch; with merge, merge the first eligible one."""
+    """Assess every open pull request into the base branch; with merge, merge the first eligible one GitHub takes."""
     b = Base(root, _sha(base))
     gh = gh or GitHub(b.repository)
     try:
@@ -2309,20 +2322,20 @@ def cmd_gate(root, base, merge=False, hold=False, summary=None, prs=(), remote="
             print(f"REFUSED {e.code} {e}")
             return 0
         raise
-    merged, noticed = None, []
+    merged, tried, noticed = None, [], []
     if merge:
         away = announce_away(b, gh, until)
         noticed = (notify(b, found, gh) + enforce_brakes(root, b, gh, found) + refresh_verdicts(root, b, gh, found)
                    + approve_held(b, gh, found)
                    + ([(0, away)] if away else []))
-        first = next((x for x in found if x.eligible and x.facts.get("revert")), None) or next((x for x in found if x.eligible), None)
-        merged = merge_one(b, first, gh) if first is not None else None
-    _append(summary, summary_markdown(found, describe(merged) if merged else None, base)
+        tried = merge_next(b, found, gh)
+        merged = tried[-1] if tried else None
+    _append(summary, summary_markdown(found, "; ".join(map(describe, tried)) if merged else None, base)
             + "".join(f"- notice #{n}: {o}\n" for n, o in noticed))
     for x in found:
         print(line(x))
-    if merged:
-        print("MERGE " + describe(merged))
+    for m in tried:
+        print("MERGE " + describe(m))
     _write_receipt(receipt, merged)
     if as_json_:
         print(json.dumps({"base": base, "assessments": [as_json(x) for x in found], "merge": merged}, indent=1))

@@ -46,6 +46,12 @@ JCS = "warrant/jcs.py"
 PINS = "warrant/pins.py"        # the comparison of an acceptance's files with a tree: warrant.drift's, and warrant.verify's
 # (id, file, find, replace, test file, cases)
 MUTANTS = [
+    ("NX1M", "warrant/gate.py", 'if out[-1]["merged"] or out[-1]["why"]', 'if True or out[-1]["why"]', GATE, ["NX1"]),
+    ("NX2M", "warrant/gate.py", 'if out[-1]["merged"] or out[-1]["why"].startswith("BASE_MOVED"):', 'if out[-1]["merged"]:', GATE, ["NX1"]),
+    ("NX3M", "warrant/gate.py", 'if out[-1]["merged"] or out[-1]["why"].startswith("BASE_MOVED"):', 'if (out[-1]["why"] or "").startswith("BASE_MOVED"):', GATE, ["NX1"]),
+    ("NX4M", "warrant/gate.py", 'key=lambda x: not x.facts.get("revert"))', 'key=lambda x: 0)', GATE, ["NX1"]),
+    ("NX5M", "warrant/gate.py", 'sorted((x for x in found if x.eligible), key', 'sorted((x for x in found), key', GATE, ["NX1"]),
+    ("NX6M", "warrant/gate.py", 'not in ("dirty", "behind") and', 'not in ("dirty",) and', GATE, ["NX2"]),
     # §15: a declared runner (warrant.claims alone)
     ("RU1M", "warrant/claims.py", 'ALONE if declared and any',
      'CLOSURE if declared and any', TOOLS, ['RU1']),

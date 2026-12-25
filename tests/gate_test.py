@@ -402,6 +402,18 @@ def merge_cases():
     gone = GH(tip="e" * 40)
     m = GT.merge_one(b, a, gone)
     check("E22 ... and the base again: a base moved since the assessment is not merged", not m["merged"] and not gone.merged, m)
+    from types import SimpleNamespace as NS
+    said = {1: {"merged": False, "why": "GitHub refused the merge: HTTP 405"}, 2: {"merged": True, "why": None}, 3: {"merged": True, "why": None},
+            4: {"merged": False, "why": "BASE_MOVED: master is at x"}}
+
+    def order(*ns, revert=(), waits=()):
+        """The pull requests a run tries, in order."""
+        xs = [NS(pr={"number": n}, eligible=n not in waits, facts={"revert": "m"} if n in revert else {}) for n in ns]
+        with mock.patch.object(GT, "merge_one", lambda b_, x, g_: dict(said[x.pr["number"]], pr=x.pr["number"])):
+            return [x["pr"] for x in GT.merge_next(b, xs, None)]
+    got = [order(1, 2, 3), order(4, 2), order(1, 2, 3, revert=(3,)), order(1, 2, 3, waits=(2,)), order(1), order(2, waits=(2,))]
+    check("NX1 a pull request GitHub refuses keeps no other eligible one waiting: the run tries the next, a revert before all, and ends at its one "
+          "merge or once the base moved", got == [[1, 2], [4], [3], [1, 3], [1], []], got)
     ok = GH()
     m = GT.merge_one(b, a, ok)
     check("E27 an eligible pull request is merged at the head assessed, and the required workflows dispatched",
@@ -1491,6 +1503,11 @@ def refresh_cases():
     dirty, clean = GH("dirty"), GH("clean")
     out = GT.refresh_verdicts(r.root, b, dirty, [a])
     GT.refresh_verdicts(r.root, b, clean, [a])
+    late = GH("behind")
+    GT.refresh_verdicts(r.root, b, late, [a])
+    made = [[c[0] for c in x.calls if c[1] == "POST"] for x in (dirty, late, clean)]
+    check("NX2 verdicts whose branch lacks the base's last commits, where the repository's rules ask for them, are carried as ones in conflict are "
+          "(interdict-mesh#206 stood refused run after run)", made[0] == made[1] != [] == made[2], made)
     sent = next((c[2] for c in dirty.calls if c[0] == "git/blobs"), {})
     union = base64.b64decode(sent.get("content", "")) if sent else b""
     want = b"".join(sorted(set(GT.lines_of(base_lines) + GT.lines_of(head_lines)), key=_line_id))
