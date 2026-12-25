@@ -5642,8 +5642,8 @@ def intoto_cases():
           "a decline, another target, another subject, an actor key the receiver does not bind; bytes that are no JSON in UTF-8, a value with no canonical bytes)",
           not wrong and len(vec["refused"]) == 26, wrong)
     said = [I.verify(c["envelope"], c["signers"], c["trust"])["verdict"] for c in vec["verified"]]
-    check("IT8 what the document leaves open verifies: spaces, a member it does not name, a wrong keyid, a signature of another before the right one",
-          said == ["VERIFIED"] * 4, said)
+    check("IT8 what the document leaves open verifies: spaces, a member it does not name, a wrong keyid, a signature of another before the right one; and so does a record outside ASCII",
+          said == ["VERIFIED"] * 5, said)
     r = Repo()
     t = r.entity("alice", "pr-head@1", {"state": "head", "commit": "c" * 40, "tree": "d" * 40})
     a = r.attest("bob", t)

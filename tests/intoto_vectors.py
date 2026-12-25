@@ -113,11 +113,15 @@ def build():
         ("a third subject", resigned(dict(stmt, subject=stmt["subject"] + [{"name": "x", "digest": {"sha256": "0" * 64}}])), [EXPORTER.public], None, "SUBJECT"),
         ("the subjects in another order", resigned(dict(stmt, subject=stmt["subject"][::-1])), [EXPORTER.public], None, "SUBJECT"),
     ]
+    far = R.record("entity", "Зоря", 1794615503, {"\uffff": 1, "\U0001f600": "\u2028/é\u0007", "a": -1}, "note@1")      # no commit: one subject
+    foreign = I.statement(stored(far, actor="Ґава é"), ACTOR.public, far, REPO)
     verified = [
         ("spaces between the members: the payload need not be canonical", raw(json.dumps(stmt, indent=2).encode())),
         ("a statement member this type does not know", raw(b'{"x":[1.5],' + canon[1:])),
         ("a keyid that names no key", dict(env, signatures=[dict(env["signatures"][0], keyid="x")])),
         ("a signature that does not verify before the one that does", dict(env, signatures=[{"keyid": "x", "sig": "AAAA"}] + env["signatures"])),
+        ("names and a body outside ASCII: escapes as RFC 8785 writes them, members in the order of UTF-16 code units; a target with no commit has one subject",
+         resigned(foreign)),
     ]
     return {
         "warrant": "intoto-vectors/1",
@@ -132,7 +136,7 @@ def build():
         "envelope": env,
         "first_person": first,
         "receiver_trust": trust,
-        "verified": [{"case": why, "envelope": e, "signers": [EXPORTER.public], "trust": trust} for why, e in verified],
+        "verified": [{"case": why, "envelope": e, "signers": [EXPORTER.public], "trust": None if "ASCII" in why else trust} for why, e in verified],
         "refused": [{"case": why, "envelope": e, "signers": s, "trust": t, "code": code} for why, e, s, t, code in refused],
         "interop": {
             "signer": {"keyid": EXPORTER.id, "public": EXPORTER.public},
