@@ -214,9 +214,9 @@ def capture_core_worlds():
     cases, label = [], ["?"]
     orig_assess, orig_init = E.assess, ST.Snapshot.__init__
 
-    def init(self, lines, blobs, known=None):
+    def init(self, lines, blobs, sort=False, known=None):
         self._src = (list(lines), dict(blobs))
-        orig_init(self, lines, blobs, known=known)
+        orig_init(self, lines, blobs, sort=sort, known=known)
 
     def assess(snap, trust, profile, as_of=None):
         lines, blobs = snap._src

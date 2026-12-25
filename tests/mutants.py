@@ -1049,7 +1049,7 @@ MUTANTS = [
     ("WB2M", "warrant/engine.py", "deps.setdefault(climb(i)[0], set())", "deps.setdefault(i, set())", TOOLS, ["WB1"]),
     ("WB3M", "warrant/engine.py", "            if asks and rec(i) is not None:", "            if asks:", TOOLS, ["WB3"]),
     ("WB4M", "warrant/engine.py", 'if rec(i) is not None and climb(i)[1] > LIMITS["depth"]:', "if False:", TOOLS, ["WB2"]),
-    ("WB5M", "warrant/store.py", "sorted(set(snap.raw) | set(beside.raw if beside else ()) | set(data), key=_line_id)", "data", TOOLS, ["WB1"]),
+    ("WB5M", "warrant/store.py", "[*snap.raw, *(beside.raw if beside else ()), *data]", "data", TOOLS, ["WB1"]),
     ("WB7M", "warrant/store.py", "            if refused:\n                raise Refused(f\"no reader would read the record", "            if False:\n                raise Refused(f\"no reader would read the record", TOOLS, ["WB5"]),
     ("FG76", 'warrant/jcs.py', '            elif b == 0x5C:\n                esc = True\n',
      '', 'tests/core_test.py', ['K44']),

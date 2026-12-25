@@ -293,7 +293,7 @@ class Store:
             if why:
                 raise Inadmissible(why)
             # what every reader would say of the store with these lines in it: a line it rejects, or a limit that refuses the whole
-            after = Snapshot(sorted(set(snap.raw) | set(beside.raw if beside else ()) | set(data), key=_line_id), snap.blobs, known=snap)
+            after = Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], snap.blobs, sort=True, known=snap)
             refused = [after.rejected[h] for h in (hashlib.sha256(x).hexdigest() for x in data) if h in after.rejected]
             if refused:
                 raise Refused(f"no reader would read the record back: {refused[0]}")

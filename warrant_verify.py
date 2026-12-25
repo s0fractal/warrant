@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "c54ba7a6710c949b3765e74b4aac900e2e51483a851383b621178370dc90ac6d",
     "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
-    "warrant/store.py": "7645b5c4b44ad97ebf7b2057888dbae7987fe014acc0322eaa058fbe10a7d445",
+    "warrant/store.py": "0e268b53f3c1630acf4e067fc1a92e7f47173d8d79161c0397f34986ca2eaed1",
     "warrant/engine.py": "46fad076bc28f4ab2223975b2eaec4de1c935d927b6b9ffd8a39b92b7e39ed47",
     "warrant/verify.py": "f370907d01589a17b7e297fc732c674d7dde8478fc58fa609006329213a774c8",
 }
@@ -2288,7 +2288,7 @@ class Store:
             if why:
                 raise Inadmissible(why)
             # what every reader would say of the store with these lines in it: a line it rejects, or a limit that refuses the whole
-            after = Snapshot(sorted(set(snap.raw) | set(beside.raw if beside else ()) | set(data), key=_line_id), snap.blobs, known=snap)
+            after = Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], snap.blobs, sort=True, known=snap)
             refused = [after.rejected[h] for h in (hashlib.sha256(x).hexdigest() for x in data) if h in after.rejected]
             if refused:
                 raise Refused(f"no reader would read the record back: {refused[0]}")
