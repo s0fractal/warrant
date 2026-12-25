@@ -5560,8 +5560,8 @@ def odd_names_cases():
 def random_history_cases():
     """`losses` against a brute force that asks Git for nothing but trees and blobs, on histories no one chose: the records file
     a link, a directory, a submodule, gone, spelled with odd bytes, merges of any earlier commits. Two of its answers were wrong
-    before: a link that keeps the file's bytes (antigravity's 9fd6ffaf), and a merge whose second parent is an earlier ancestor of its first,
-    behind which `git rev-list --first-parent --parents -- PATH` leaves commits out."""
+    before: a link that keeps the file's bytes (antigravity's 9fd6ffaf), and a merge that takes in an older ancestor again, for which
+    `git rev-list --first-parent --parents -- PATH` leaves out all that is older than that ancestor."""
     import random
     from warrant import removed as RD
     path = RD.RECORDS
@@ -5612,11 +5612,13 @@ def random_history_cases():
     got = [answers(root, run, commit("100644", b"three\n", [c])) for c in (link, more)]
     check("RM19 a commit that turns the records file into a link takes every line out of it, though the link's own bytes keep them all",
           all(w == g and len(w) == 2 for w, g in got), got)
-    a = commit("100644", b"one\ntwo\n", [commit("100644", b"one\n", [])])
-    b = commit("100644", b"one\n", [a])
-    c = commit("100644", b"one\nthree\n", [b])
-    got = answers(root, run, commit("100644", b"one\nfour\n", [c, a]))
-    check("RM20 a merge whose second parent is a grandparent of its first hides nothing that went before it", got[0] == got[1] and (b, b"two\n") in got[1], got)
+    first = commit("100644", b"one\ntwo\n", [])
+    took = commit("100644", b"one\n", [first])
+    old = commit("100644", b"one\nfive\n", [took])
+    late = commit("100644", b"one\nfive\nsix\n", [commit("100644", b"one\nfive\nsix\nten\n", [old])])
+    got = answers(root, run, commit("100644", b"one\nfive\nsix\nnine\n", [late, old]))
+    check("RM20 a merge that takes in an older ancestor again hides nothing that went before that ancestor", got[0] == got[1]
+          and (took, b"two\n") in got[1], got)
     rnd, wrong, lost = random.Random(883), [], 0
     for n in range(8):
         root, run, commit = repo()

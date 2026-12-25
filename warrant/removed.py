@@ -93,7 +93,7 @@ def losses(root):
         return None
     try:
         # every commit with the parents it has, not Git's own choice of those that touched the file: asked for a path beside --parents,
-        # it leaves out commits that did, between a merge and an older ancestor merged into it again
+        # it leaves out all that is older than an ancestor which a later merge takes in again
         shallow = git(root, "rev-parse", "--is-shallow-repository") == "true"
         rows = [row.split() for row in git(root, "rev-list", "--first-parent", "--parents", "HEAD").splitlines()]
         parts = []
