@@ -6,12 +6,14 @@
 import contextlib
 import io
 import json
+import random
 import os
 import shutil
 import sys
 import tempfile
 from pathlib import Path
 
+import strangers as ST
 from world import KEYS, ROLES, Repo, check, git, run_sections
 
 from warrant import claims as CL
@@ -127,8 +129,8 @@ def grounding_horizon_cases():
 
     # EV3: horizon aggregation tracks active vs expired attests and earliest_until
     r2, _, d2 = _setup_repo_with_families()
-    past_until = r2.t - 10
-    future_until = r2.t + 500
+    past_until = 1_000_000_000
+    future_until = 4_000_000_000
     a1 = r2.attest("bob", d2, until=past_until)
     _, rep_m = _report_for(r2)
     ch2 = r2.put("carol", "challenge", {"target": d2, "statement": "note"}, refs=[d2])
@@ -142,6 +144,56 @@ def grounding_horizon_cases():
           and env_h["horizon"]["active_count"] == 1
           and a1 != a2 and ch2 in rep_h["challenges"],
           env_h["horizon"])
+
+
+    # EV16 (antigravity's findings on #871, 2026-12-24): the guard's match, not the word accept, says which attests count; and the clock
+    # is the reader's: a date in a store is whatever its key wrote
+    r3, late = Repo(roles={**ROLES, "roadmap/acceptor": ["bob"]}), 4_000_000_000
+    asks = lambda **match: {"roles": ["roadmap/acceptor"], "quorum": 1, "match": match, "requires": []}  # noqa: E731
+    other, more, refused = (r3.put("alice", "entity", {"state": state, "key": "G", "text": "t"}, "goal@1", guard=guard)
+                   for state, guard in (("open", asks(ok=True)), ("met", asks(verdict="accept", ok=True)), ("open", asks(verdict="reject"))))
+    r3.attest("bob", refused, verdict="reject")                                                 # counted, and no consent
+    r3.put("bob", "attest", {"target": other, "ok": True, "until": 5}, refs=[other])            # counted, and over
+    r3.attest("bob", other)                                                                     # the word, uncounted
+    r3.put("bob", "attest", {"target": more, "verdict": "accept", "ok": True, "until": late}, refs=[more])
+    r3.attest("bob", more, until=5)
+
+    def cards():
+        view3, rep3 = _report_for(r3)
+        return [EV.envelope_of(rep3, x, view3.recs, r3.profile, r3.root, view3.basis) for x in (other, more, refused)]
+    before = cards()
+    r3.put("eve", "challenge", {"target": other, "statement": "far ahead"}, refs=[other], at=9 * 10 ** 9)
+    r3.store.add_lines([R.line(R.record("attest", "bob", 9 * 10 ** 9, {"target": more, "verdict": "accept"}, refs=[more]), ST.MALLORY)[1]])
+    ahead = cards()
+    check("EV16 a horizon is that of the attests the guard matches, whatever word they use, and passes by the reader's clock: a record "
+          "dated ahead, by a trusted actor or by a key no trust binds, ends nobody's acceptance; a refusal the guard matches vouches for nothing",
+          [(x["horizon"]["earliest_until"], x["horizon"]["expired_count"], x["horizon"]["active_count"]) for x in before[:2]] == [(5, 1, 0), (late, 0, 1)]
+          and [EV.check_provenance(x, min_tier="retold")["allowed"] for x in before] == [False, True, False]
+          and before[2]["reliance"]["provenance_tier"] == "unaccepted"
+          and [x["horizon"] for x in ahead] == [x["horizon"] for x in before], (before, ahead))
+
+
+def refused_record_cases():
+    """What the command says of a record this receiver refused: it said `blob`, and nothing of why."""
+    r = Repo(git_init=True)
+    i, line = R.line(R.record("entity", "alice", r.t, {"state": "met", "key": "G", "text": "t", "established": ["e"]}, "goal@1"), KEYS["alice"])
+    r.store.add_lines([line])
+    r.store.file.write_bytes(r.store.file.read_bytes() + b"no record at all\n")
+    h, said, torn = r.blob(b"bytes"), {}, next(iter(r.store.snapshot().rejected))
+    for x in (i, h, torn):
+        for cmd in ("show", "envelope"):
+            for how in ((), ("--json",)):
+                out = io.StringIO()
+                with contextlib.chdir(r.root), contextlib.redirect_stdout(out):
+                    CLI.main([cmd, x, *how])
+                said[x, cmd, how] = out.getvalue()
+    why = _report_for(r)[1]["rejected"].get(i)
+    data = {k: json.loads(v or "{}") for k, v in said.items() if k[2]}
+    check("EV17 `show` and `envelope` say of a record this receiver refused, and of a line that holds none, that it is not read here, and why; a blob is a blob",
+          why and [data[i, c, ("--json",)].get(m) for c in ("show", "envelope") for m in ("kind", "rejected")] == ["rejected", why] * 2
+          and data[i, "show", ("--json",)]["envelope"].get("rejected") == why and all(f"not read here: {why}" in said[i, c, ()] for c in ("show", "envelope"))
+          and all(data[torn, c, ("--json",)].get("kind") == "rejected" and "not read here: " in said[torn, c, ()] for c in ("show", "envelope"))
+          and all(data[h, c, ("--json",)]["kind"] == "blob" and "rejected" not in data[h, c, ("--json",)] for c in ("show", "envelope")), said)
 
 
 def drift_timers_cli_agent_cases():
@@ -233,14 +285,14 @@ def drift_timers_cli_agent_cases():
     lin = {"effective": eff}
     checker_actor = "checker sha256:" + "c0" * 32
     recs_chk = {
-        eff: {"kind": "entity", "guard": {"quorum": 1, "roles": ["claim/verifier"]}},
+        eff: {"kind": "entity", "actor": "alice", "guard": {"quorum": 1, "roles": ["claim/verifier"], "match": {"verdict": "accept"}}},
         "a" * 64: {"kind": "attest", "actor": checker_actor, "body": {"target": eff, "verdict": "accept"}},
     }
     rep_chk = {"versions": {eff: {"accepted_by": [checker_actor]}}}
     t1 = EV.provenance_tier(rep_chk, lin, recs_chk)
 
     recs_pin = {
-        eff: {"kind": "entity", "guard": {"quorum": 1, "roles": ["pr/acceptor"]}},
+        eff: {"kind": "entity", "actor": "alice", "guard": {"quorum": 1, "roles": ["pr/acceptor"], "match": {"verdict": "accept"}}},
         "a" * 64: {"kind": "attest", "actor": "claude", "body": {"target": eff, "verdict": "accept", "files": {"warrant/x.py": "f" * 64}}},
     }
     rep_pin = {"versions": {eff: {"accepted_by": ["claude"]}}}
@@ -249,7 +301,7 @@ def drift_timers_cli_agent_cases():
     # Custom profile replayer role vs non-replayer role
     prof_custom = {"roles": {"replayer": ["worker-r"], "claim/verifier": ["codex"], "roadmap/acceptor": ["codex"]}}
     recs_role = {
-        eff: {"kind": "entity", "guard": {"quorum": 1, "roles": ["roadmap/acceptor"]}},
+        eff: {"kind": "entity", "actor": "alice", "guard": {"quorum": 1, "roles": ["roadmap/acceptor"], "match": {"verdict": "accept"}}},
         "a" * 64: {"kind": "attest", "actor": "codex", "body": {"target": eff, "verdict": "accept"}},
     }
     rep_role = {"versions": {eff: {"accepted_by": ["codex"]}}}
@@ -258,10 +310,10 @@ def drift_timers_cli_agent_cases():
     # Lapsed until without as_of in report must still count expired against current wall clock
     lapsed_att = "b" * 64
     rep_wall = {
-        "lineages": {}, "versions": {}, "challenges": {},
+        "lineages": {}, "versions": {eff: {"accepted_by": ["bob"]}}, "challenges": {},
         "graph": {"nodes": [], "edges": [["a", "b", eff], [lapsed_att, "attest", eff]]},
     }
-    recs_wall = {lapsed_att: {"kind": "attest", "actor": "bob", "body": {"target": eff, "verdict": "accept", "until": 1_000_000_000}}}
+    recs_wall = {eff: recs_role[eff], lapsed_att: {"kind": "attest", "actor": "bob", "body": {"target": eff, "verdict": "accept", "until": 1_000_000_000}}}
     hrz_wall = EV._horizon_summary(rep_wall, eff, eff, recs_wall)
 
     check("EV8 provenance_tier follows replayer/verifier roles (not files field) and lapsed until expires without as_of",
@@ -486,7 +538,41 @@ def sourced_card_cases():
           all(x == ("STALE", "CHANGED", ["lib/code.py"]) for x in stale.values()) and counts2.get("STALE") == 1 and not counts.get("PENDING"), (stale, counts, counts2))
 
 
-SECTIONS = [provenance_cases, grounding_horizon_cases, drift_timers_cli_agent_cases, provenance_gate_cases, action_policy_cases, states_that_hold_cases, sourced_card_cases]
+def stranger_cases():
+    """What a key alone allows (tests/strangers.py): on stores nobody chose, whatever is filed by a key no trust binds, and by a
+    trusted actor that holds no role, leaves each reading of everyone else's work as it was."""
+    for case, who, said in (("SX1", "unbound", "a key no trust binds, signing in any name"), ("SX2", "eve", "a trusted actor that holds no role")):
+        moved, held, lines = [], 0, 0
+        for seed in range(8):
+            rnd = random.Random(f"{who} {seed}")
+            r, made, ids = ST.honest(rnd)
+            before = ST.readings(r, made)
+            new = ST.filed(rnd, r, made, ids, who)
+            r.store.add_lines(new)
+            after = ST.readings(r, made)
+            moved += [(seed, k, before[k], after.get(k)) for k in before if after.get(k) != before[k]]
+            held += sum(k[0] == "gate" and x == "ELIGIBLE" for k, x in before.items())
+            lines += len(new)
+            r.tmp.cleanup()
+        check(f"{case} {said}, changes no reading of another's work by the engine, the freshness gate, `verify` or the card an action is "
+              "gated by, whatever it files", not moved and held > 10 and lines > 1000, (len(moved), sorted({k[0] for _, k, _, _ in moved}), moved[:1], held, lines))
+    moved, kinds = [], set()
+    for who in ST.STRANGERS:
+        for seed in range(6):
+            r = Repo()
+            plan = ST.planned(random.Random(f"{who} {seed}"), r)
+            before = ST.answers(r, plan)
+            r.store.add_lines(ST.meddled(r, plan, who))
+            after = ST.answers(r, plan)
+            moved += [(who, seed, k, before.get(k), after.get(k)) for k in {**before, **after} if after.get(k) != before.get(k)]
+            kinds |= {k[0] if k[0] not in ("ground", "lean") else (k[0], (x if k[0] == "ground" else x["now"])["state"]) for k, x in before.items()}
+            r.tmp.cleanup()
+    check("SX3 nor does either change where a plan's work stands for one who leans on it, or what the sweep asks to close or finds unplanned, "
+          "by saying that anything was merged", not moved and {"CLOSE", "UNPLANNED", ("lean", "waits"), ("lean", "stands")} <= kinds,
+          (len(moved), sorted({k[0] for _, _, k, _, _ in moved}), moved[:1], kinds))
+
+
+SECTIONS = [provenance_cases, grounding_horizon_cases, refused_record_cases, drift_timers_cli_agent_cases, provenance_gate_cases, action_policy_cases, states_that_hold_cases, sourced_card_cases, stranger_cases]
 
 if __name__ == "__main__":
     sys.exit(run_sections(SECTIONS))

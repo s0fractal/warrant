@@ -100,7 +100,7 @@ def checker_repo():
 def put_as(r, actor, body, refs):
     """An attest by `actor` signed with CHECKER_KEY (the fixture's KEYS name people only)."""
     r.t += 1
-    return r.store.append(R.record("attest", actor, r.t, body, refs=refs), CHECKER_KEY, r.trust)
+    return r.append(R.record("attest", actor, r.t, body, refs=refs), CHECKER_KEY)
 
 
 def refused_code(fn, *a):
@@ -1089,7 +1089,19 @@ def freshness_cases():
           and changed("q") == changed("p") == ["tests/helper.py"], (before, after))
     check("CF5 `warrant status` in a checkout counts those claims STALE as G14 reads them, not ELIGIBLE (observed on master "
           "9e183284: status said ELIGIBLE 612 while 96 claims read STALE)", counted.get(D.STALE) == 2, counted)
-    leaves = {k: RP.Repo(r.root).report()["lineages"][L]["leaf"] for k, L in Ls.items()}
+    rep = RP.Repo(r.root).report()
+    leaves = {k: rep["lineages"][L]["leaf"] for k, L in Ls.items()}
+    r3 = shutil.copytree(r.root, r.root.parent / (r.root.name + "-retiring"))
+    given = R.record("entity", "alice", r.t + 1, dict(rep["_recs"][leaves["q"]]["body"], state="retired", reason="no longer said"), CL.CLAIM,
+                     lineage=leaves["q"], guard=CL.schema_guard(rep, "backed"))
+    given = RP.Repo(r3).store.append(given, KEYS["alice"], r.trust)
+    waits = gated(RP.Repo(r3), Ls["q"])[1]
+    RP.Repo(r3).store.append(R.record("attest", CL.CHECKER, r.t + 2, {"target": given, "verdict": "accept", "commit": "ab" * 20},
+                                      refs=[given]), CHECKER_KEY, r.trust)
+    done = gated(RP.Repo(r3), Ls["q"])[1]
+    check("CF7 a retirement nobody accepted yet frees no claim from the freshness gate: the version that stands is the accepted one, "
+          "and its files changed, so it reads STALE; the retirement accepted, the gate does not ask (antigravity, on 1645ac41)",
+          [waits, done] == [D.STALE, "ELIGIBLE"], (waits, done))
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         filed = CL.replay(RP.Repo(r.root), CHECKER_KEY)
@@ -1805,6 +1817,11 @@ def review_join_cases():
           forked == 1 and [(x["kind"], x["schema"]) for x in new] == [("entity", "pr-head@1")]
           and len(CH.loose(rp.view(), "alice")) == 1 and said.getvalue().startswith("1 branch(es) of alice's chain")
           and "`warrant join`, commit" in said.getvalue(), (forked, new, said.getvalue()))
+    with contextlib.redirect_stderr(io.StringIO()):
+        RV.run(["--root", str(r.root), "head", "--pr", "3", "--awaits", "test", *me])
+    left = [x["body"].get("residual") for x in (json.loads(y)["record"] for y in r.store.lines()) if x["schema"] == "pr-head@1" and "commit" in x["body"]]
+    check("R01h `head --awaits CHECK` says in the head version's residual which required check waits for the verdict; without it none does",
+          sorted(left, key=str) == [None, ["awaits a verdict: test"]], left)
     RV.run(["--root", str(r.root), "open", "--pr", "4", "--title", "t", *me])
     check("R01c `open` after a merge that forked its signer's chain takes the loose tip in with a `joined` attest first, "
           "re-signing nothing: the fork is closed and the version lands on one chain",
@@ -2144,7 +2161,7 @@ def git_merge_cases():
     pull(1, before, work)
     pull(2, after, base, work)
     pull(3, partly, work, unmerged)
-    r.attest("alice", pull(4, seen), verdict="merged")
+    r.attest("bob", pull(4, seen), verdict="merged")
     r.t = t0 + 5 * hour                             # after the commit was made, before it was merged
     r.entity("alice", "obligation@1", {"state": "open", "statement": "served, revised in between", "serves": []}, lineage=before)
     r.t = t0 + 20 * hour                            # after the merge, before master's next commit
@@ -2322,16 +2339,16 @@ def reconcile_cases():
     g2 = r.entity("alice", "goal@1", {"state": "open", "key": "G2", "text": "nothing owed under it"})
     idle = r.entity("alice", "obligation@1", {"state": "open", "statement": "old and unstarted", "answers": g1, "serves": []})
     old = pr(1, [])
-    r.attest("alice", old, verdict="merged")
+    r.attest("bob", old, verdict="merged")
     r.t += 20 * day
     close = r.entity("alice", "obligation@1", {"state": "open", "statement": "a merged pull request serves it", "answers": g1, "serves": []})
     fresh = r.entity("alice", "obligation@1", {"state": "open", "statement": "a pull request is under way", "answers": g1, "serves": []})
     rel = r.entity("alice", "obligation@1", {"state": "open", "statement": "put off", "answers": g1, "serves": []})
     r.entity("dave", "obligation@1", {"state": "released", "statement": "put off", "answers": g1, "serves": [],
                                        "residual": ["not before the pilot"]}, lineage=rel)
-    r.attest("alice", pr(2, [close]), verdict="merged")
+    r.attest("bob", pr(2, [close]), verdict="merged")
     unplanned = pr(3, [])
-    r.attest("alice", unplanned, verdict="merged")
+    r.attest("bob", unplanned, verdict="merged")
     pr(4, [fresh])
     done = r.entity("alice", "obligation@1", {"state": "open", "statement": "accepted once", "answers": g1, "serves": []})
     d2 = r.entity("alice", "obligation@1", {"state": "done", "statement": "accepted once", "answers": g1, "serves": [], "evidence": []},
@@ -2460,7 +2477,7 @@ def reconcile_cases():
         made[state, "v"] = p.put(who, "entity", dict(body, state=state, statement="as if it were over", **extra), schema=schema,
                                  lineage=made[state], refs=[goal[state]], guard=RM.OBLIGATION2_SCHEMA["states"][state])
         p.t += 60
-        p.attest("alice", p.entity("alice", "pr-head@1", {"state": "open", "pr": n, "title": "t", "serves": [made[state]]}), verdict="merged")
+        p.attest("bob", p.entity("alice", "pr-head@1", {"state": "open", "pr": n, "title": "t", "serves": [made[state]]}), verdict="merged")
     look = lambda days: RM.reconcile(RP.Repo(p.root).report(), p.t + days * day)  # noqa: E731
     soon, late = look(1), look(30)
     _, shown = cli(p.root, "roadmap", "--root", str(p.root), "reconcile", "--now", str(p.t + 30 * day))
@@ -2488,10 +2505,27 @@ def reconcile_cases():
     r.entity("alice", "obligation@1", {"state": "open", "statement": "half of it is still owed", "answers": g1, "serves": []}, lineage=close)
     revised = close_items()
     r.t += 60
-    r.attest("alice", pr(5, [close]), verdict="merged")
+    r.attest("bob", pr(5, [close]), verdict="merged")
     again = close_items()
     check("P06e an obligation revised after the merge that served it is not listed CLOSE until another pull request "
           "serving it merges, which alone is named", (revised, again) == ([], [(close, [5])]), (revised, again))
+    # P06p (found 2026-12-24 by comparing the sweep before and after a trusted actor that holds no role files): whose word a merge is
+    r.t += 60
+    owed = r.entity("alice", "obligation@1", {"state": "open", "statement": "nothing is merged yet", "answers": g1, "serves": []})
+    served, loose = pr(6, [owed]), pr(7, [])
+    for p in (served, loose):
+        r.attest("eve", p, verdict="merged")
+        r.attest("alice", p, verdict="merged")
+    listed = lambda: {(x["kind"], x["id"]) for x in RM.reconcile(RP.Repo(r.root).report(), r.t + day)} & {("CLOSE", owed), ("UNPLANNED", loose)}  # noqa: E731
+    said = listed()
+    gate = K.Key.from_seed_hex("5a" * 32)
+    r.trust["keys"]["merge-gate"] = [gate.public]
+    r.write_config()
+    r.append(R.record("attest", "merge-gate", r.t, {"target": served, "verdict": "merged"}, refs=[served]), gate)
+    r.attest("bob", loose, verdict="merged")
+    check("P06p a merge is observed by the gate's receipt or by an actor holding a role the head waits for; neither a trusted actor that "
+          "holds none nor the pull request's own author ends an obligation or lists work by saying so",
+          said == set() and listed() == {("CLOSE", owed), ("UNPLANNED", loose)}, (said, listed()))
     code, _ = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--days", "0")
     check("P06d `reconcile --days 0` is refused: the window counts whole days", code == 2, code)
     git_merge_cases()

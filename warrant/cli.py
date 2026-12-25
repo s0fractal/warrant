@@ -201,6 +201,14 @@ def _sourced(store, snap, trust, profile):
     return (*SRC.with_sources(root, snap, SRC.config_doc(root), trust=trust, profile=profile), root)
 
 
+def _named(snap, prefix):
+    """The one record, blob or line no reader reads (named by its sha256, as `status` names it) whose id starts with `prefix`."""
+    ids = {i for held in (snap.lines, snap.blobs, snap.rejected) for i in held if i.startswith(prefix)}
+    if len(ids) != 1:
+        raise Refused(f"{prefix[:64]!r} names {len(ids)} records or blobs in this store")
+    return ids.pop()
+
+
 def show(a):
     """`show ID`: one record as this receiver reads it, in plain words (--json: the same as data)."""
     store = store_dir(a)
@@ -214,12 +222,9 @@ def show(a):
     rep["_blobs"] = view.snap.blobs
     rep["_recs"], rep["_basis"] = view.recs, view.basis
     D.reading(rep, root_dir)
-    ids = [i for i in list(snap.lines) + list(snap.blobs) if i.startswith(a.id)]
-    if len(set(ids)) != 1:
-        raise Refused(f"{a.id[:64]!r} names {len(set(ids))} records or blobs in this store")
-    i = ids[0]
+    i = _named(snap, a.id)
     r = view.recs.get(i)
-    out = {"id": i, "kind": r["kind"] if r else "blob", "schema": r.get("schema") if r else None,
+    out = {"id": i, "kind": r["kind"] if r else "rejected" if i in rep["rejected"] else "blob", "schema": r.get("schema") if r else None,
            "actor": r.get("actor") if r else None, "body": r.get("body") if r else None}
     if i in rep["versions"]:
         root = G.lineage_of(rep, i)
@@ -232,6 +237,8 @@ def show(a):
     out["challenges"] = [{"id": c, "actor": view.recs[c]["actor"], "counted": x["counted"],
                           "statement": str((view.recs[c].get("body") or {}).get("statement", ""))[:200]}
                          for c, x in sorted(rep["challenges"].items()) if x["target"] == i and c in view.recs]
+    if out["kind"] == "rejected":
+        out["rejected"] = rep["rejected"][i]
     out["envelope"] = dict(EV.envelope_of(rep, i, view.recs, profile, root_dir, view.basis), sources_not_read=SRC.unread(read))
     return out
 
@@ -274,13 +281,11 @@ def envelope_cmd(a):
     from . import drift as D
     rep["_recs"], rep["_basis"], rep["_blobs"] = view.recs, view.basis, view.snap.blobs
     D.reading(rep, root_dir)
-    ids = [i for i in list(snap.lines) + list(snap.blobs) if i.startswith(a.id)]
-    if len(set(ids)) != 1:
-        raise Refused(f"{a.id[:64]!r} names {len(set(ids))} records or blobs in this store")
-    card = dict(EV.envelope_of(rep, ids[0], view.recs, profile, root_dir, view.basis), sources_not_read=SRC.unread(read))
+    i = _named(snap, a.id)
+    card = dict(EV.envelope_of(rep, i, view.recs, profile, root_dir, view.basis), sources_not_read=SRC.unread(read))
     min_prov = getattr(a, "min_provenance", None)
     if rule is not None:
-        EV.hold(card, rep, ids[0], view.recs, operators, trust["keys"], a.action, rule, profile, G.refuted_keys(rep, trust["keys"], view.recs, snap.blobs))
+        EV.hold(card, rep, i, view.recs, operators, trust["keys"], a.action, rule, profile, G.refuted_keys(rep, trust["keys"], view.recs, snap.blobs))
     if min_prov is not None or min_fam > 1:
         card["policy_gate"] = EV.check_provenance(card, min_prov or EV._RETOLD, min_fam)
     return card
@@ -290,6 +295,8 @@ def show_text(x):
     """`show` for a person."""
     who = f" by {x['actor']}" if x["actor"] else ""
     rows = [f"{x['id'][:12]}  {x['kind']}{' ' + x['schema'] if x['schema'] else ''}{who}"]
+    if "rejected" in x:
+        rows.append(f"  not read here: {x['rejected']}")
     b = x["body"] or {}
     for k in ("statement", "text", "title", "verdict", "reason"):
         if isinstance(b.get(k), str):

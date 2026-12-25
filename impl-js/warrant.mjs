@@ -118,7 +118,7 @@ const sorted = (xs) => [...xs].sort(cmp);
 const uniqSorted = (xs) => sorted(new Set(xs));
 
 // Python's == over JSON values: True == 1 and False == 0, dicts by members, lists by items.
-function pyEq(a, b) {
+export function pyEq(a, b) {
   if (a === undefined) a = null;
   if (b === undefined) b = null;
   const num = (v) => (v === true ? 1 : v === false ? 0 : v);
@@ -1100,18 +1100,24 @@ export function notChecked(rep, lines) {
   const counted = (r) => {                               // drift.counted: the version's guard counts this attest
     const t = r.body.target, v = has(rep.versions, t) ? rep.versions[t] : undefined, x = rec(t), g = x?.guard;
     if (!v || !isObj(g) || r.actor === x.actor || !(v.accepted_by || []).includes(r.actor)) return false;
-    return Object.entries(g.match || {}).every(([k, m]) => has(r.body, k) && canonStr(r.body[k]) === canonStr(m));
+    return Object.entries(g.match || {}).every(([k, m]) => has(r.body, k) && pyEq(r.body[k], m));
   };
-  const done = new Set();                                // drift.pinned: the versions a pinned acceptance targets
+  const done = new Map();                                // drift.pinned: {version a pinned acceptance targets: {actors}}
   for (const [i] of [...lines].sort((a, b) => utf16(a[0], b[0]))) {
     const r = rec(i);
     if (r.kind !== "attest" || basis.get(i) !== "SIGNED" || !isObj(r.body) || r.body.verdict !== "accept") continue;
-    if (r.actor === CHECKER || ((isObj(r.body.files) || (isStr(r.body.files) && /^[0-9a-f]{64}$/.test(r.body.files))) && counted(r))) done.add(r.body.target);
+    if (!(r.actor === CHECKER || ((r.body.files ?? null) !== null && counted(r)))) continue;
+    if (!done.has(r.body.target)) done.set(r.body.target, new Set());
+    done.get(r.body.target).add(r.actor);
   }
+  const unpinned = (v) => {                              // drift.unpinned: met by acceptances that name no files alone
+    const g = rec(v).guard, accepted = rep.versions[v].accepted_by || [], pinning = done.get(v);
+    return isObj(g) && [...pinning].every((a) => accepted.includes(a)) && accepted.filter((a) => !pinning.has(a)).length >= g.quorum;
+  };
   const out = [];
   for (const [L, lin] of Object.entries(rep.lineages)) {  // drift.covered, then not_checked
-    if (lin.schema === CLAIM && (lin.leaf ? rec(lin.leaf)?.body?.state : null) === "retired") continue;
-    if (lin.effective && done.has(lin.effective) && lin.reliance === "ELIGIBLE") out.push(L);
+    if (lin.schema === CLAIM && lin.state === "retired") continue;
+    if (lin.effective && done.has(lin.effective) && lin.reliance === "ELIGIBLE" && !unpinned(lin.effective)) out.push(L);
   }
   out.sort(utf16);
   for (const L of out) rep.lineages[L].reliance = PINS_NOT_CHECKED;

@@ -54,7 +54,7 @@
     ]
   },
   "solo": {
-    "window_hours": 0
+    "window_hours": 1
   },
   "after_merge": [
     {

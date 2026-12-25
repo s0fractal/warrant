@@ -36,12 +36,16 @@ verdicts computed from the same facts:
     - it changes none of the base's merge.json owner_paths (OWNER_PATHS: the owner merges those), nor a path the
       interpreter could load one of the listed Python files' modules from instead, nor adds a module, a package, a
       link or a directory to a directory the interpreter searches for them, nor changes a .gitattributes (owner_paths);
+    - merged by silence (`solo`), it takes nothing out of the store and passes no finding over: no record or blob of the
+      base or of a commit of its branch, whoever filed it, is gone from the head (RECORDS_REMOVED), and every finding on
+      an earlier head version is named in a later one's `answers`, or another family accepted one after it (FINDING_UNANSWERED);
     - every required check merge.json names is green at the head: the latest GitHub Actions check run of that
       name whose workflow run is the named workflow file concluded success, and none of that name comes from
       another workflow (CHECK_MISSING, CHECK_PENDING, CHECK_RED, CHECK_AMBIGUOUS).
 
   due-for-review  the same facts and shared refusals, and no verdict at the head yet: no acceptance and no
-    counted challenge of the leaf. A pull request of verdicts only is never due.
+    counted challenge of the leaf. A required check that is red because it waits for the verdict keeps nobody from being
+    asked when the head version names it in `residual` (AWAITS); the merge still waits for it to be green. A pull request of verdicts only is never due.
 
 The gate (`gate`) merges at most one eligible pull request per run, reading the pull request and the base
 branch again just before (TOCTOU), giving GitHub the assessed head (it refuses the merge when the head
@@ -90,13 +94,18 @@ ACCEPTOR = "pr/acceptor"   # the role whose verdicts the gate counts
 # the states a pull request's head version is filed in: by the actor who opened its lineage, or, `carried`, by a holder
 # of pr/acceptor who takes another's pull request on (f40d1945; warrant/review.py)
 HEADS = ("head", "carried")
+# A line of a head version's `residual`: this required check is red until the verdict is there (interdict-mesh ADR-0041: what
+# a change takes back of the pinned witnesses waits for a second family's acceptance). Without it nobody would ever be asked.
+AWAITS = "awaits a verdict: "
 # optional: {login, days, since}: the owner is present when a merge into the base on GitHub is his (author login, the
 # committer GitHub's web-flow) since `since` and within `days`; agents never merge under his login (AGENTS.md rule 1).
 # Present, a tier's change merges with no window before it, and the brake acts after it (brakes, open_revert).
 PRESENCE = "presence"
 PRESENCE_FIELDS = {"login", "days", "since"}
 # optional, in place of `presence`: "after": the brake comes after a tier's merge, whoever is there. A constitutional
-# change one family stands behind still waits its solo window first: its author alone never changes the rules at once.
+# change one family stands behind still waits its solo window first: its author alone never changes the rules at once. A
+# watched one waits what an ordinary change waits, `solo.window_hours`, and has its brake after that: the core is not
+# merged sooner than a README, before a second family was even asked.
 BRAKE_WHEN, AFTER_MERGE = "brake", "after"
 FOLLOW_UP = ("P2", "P3")    # a finding of these severities on a merged head is repaired by a next change, not a revert
 BRAKE = re.compile(r"warrant-gate brake until (\d{1,12}): #(\d{1,9}) head version (\w+)")       # a whole line (fullmatch)
@@ -657,8 +666,13 @@ def check_reasons(required, checks, head):
         if last.get("status") != "completed":
             out.append(("CHECK_PENDING", f"{c['check']} is {last.get('status')} at {head[:12]}"))
         elif last.get("conclusion") != "success":
-            out.append(("CHECK_RED", f"{c['check']} concluded {last.get('conclusion')} at {head[:12]}"))
+            out.append(("CHECK_RED", red_line(c["check"], last.get("conclusion"), head)))
     return out
+
+
+def red_line(check, conclusion, head):
+    """What CHECK_RED says of a check, whole: `in_the_way` compares it, never a part of it."""
+    return f"{check} concluded {conclusion} at {head[:12]}"
 
 
 def latest_check(c, checks, head):
@@ -713,12 +727,20 @@ class Assessment:
         return not self.reasons
 
     @property
+    def in_the_way(self):
+        """The shared refusals that keep a reviewer from being asked: all but the failure of a check the head version says
+        waits for the verdict itself (AWAITS). Such a check refuses the merge as any red one does; one that was cancelled,
+        timed out or skipped has said nothing yet, and nobody is asked over it."""
+        awaited = {red_line(c, "failure", self.pr["head"]) for c in self.facts.get("awaits", ())}
+        return [r for r in self.shared if not (r[0] == "CHECK_RED" and r[1] in awaited)]
+
+    @property
     def due(self):
-        return not self.shared and not self.verdict
+        return not self.in_the_way and not self.verdict
 
     @property
     def not_due(self):
-        return self.shared + ([("REVIEWED", "an acceptance or a finding stands at the head")] if self.verdict else [])
+        return self.in_the_way + ([("REVIEWED", "an acceptance or a finding stands at the head")] if self.verdict else [])
 
     def codes(self):
         return sorted({c for c, _ in self.reasons})
@@ -970,6 +992,10 @@ def _review(a, root, b, pr, head, rep, checks=None, now=None):
         return
     a.facts.update(duty=L, closure=lin["leaf"], head_n=len(lin["path"]) - 1, x=leaf["body"].get("commit"),
                    author=leaf["actor"], changed=changed_paths(root, b.commit, head))
+    said = {str(line)[len(AWAITS):] for line in leaf["body"].get("residual") or () if str(line).startswith(AWAITS)}
+    awaits = sorted(c["check"] for c in b.gate["required"] if c["check"] in said)
+    if awaits:
+        a.facts["awaits"] = awaits
     x = _reviewed(sh, root, leaf, head, n)
     if x is None:
         return
@@ -994,7 +1020,59 @@ def _review(a, root, b, pr, head, rep, checks=None, now=None):
     # solo only when something a second family would give is missing: an accepted change is merged as accepted
     # (Codex F1 on #350: a merge accepted by codex was recorded as solo)
     if a.facts.get("solo_ready") and any(c in ("NO_ACCEPT", "WATCHED_FAMILIES") for c, _ in a.reasons):
-        _solo(a, rep, lin, x)
+        passed_over = _passed_over(root, b, rep, lin, head)
+        if passed_over:
+            a.reasons += passed_over
+            a.facts["solo_ready"], a.facts["solo_from"] = False, None
+        else:
+            _solo(a, rep, lin, x)
+
+
+def _passed_over(root, b, rep, lin, head):
+    """[(code, detail)] of what no silence merges, for the author's word is all there is for it: a record or a blob the
+    base holds, or a commit of this branch held, whoever filed it, that is gone from the head; and a finding that counts
+    on an earlier head version, that no later one names in `answers` and after which no other family has accepted one
+    (docs/V3.md §5 has it stand until then; an acceptance by the author's own family is no second pair of eyes). The
+    author's own records are held to it too: a challenge whose target is gone challenges nothing. A second family's
+    acceptance has read the change, these too, and merges it."""
+    out = []
+    try:
+        bases = git(root, "merge-base", "--all", b.commit, head).decode().split()
+        now, base = _filed(root, head), _filed(root, b.commit)
+        gone, then = {i for m in bases for i in _filed(root, m) & base}, {}
+        for c in git(root, "rev-list", f"{b.commit}..{head}").decode().split():
+            # each commit against the base it had then: what the base has taken out since is the base's own doing
+            ms = git(root, "merge-base", "--all", c, b.commit).decode().split()       # several, where the two crossed
+            then.update((m, _filed(root, m)) for m in ms if m not in then)
+            gone |= _filed(root, c).difference(*(then[m] for m in ms))
+    except (Refused, subprocess.CalledProcessError, IndexError) as e:
+        return [("RECORDS_REMOVED", f"what this branch held cannot be read: {e}")]
+    gone -= now
+    if gone:
+        out.append(("RECORDS_REMOVED", f"{len(gone)} record(s) or blob(s) of the base or of this branch's earlier commits are gone from "
+                    "the head: " + ", ".join(f"{kind} {i[:12]}" for kind, i in sorted(gone)[:8]) + "; a second family's acceptance merges that"))
+    path, recs = lin["path"], rep["_recs"]
+    answered = {f for v in path for f in recs[v]["body"].get("answers") or ()}
+    read = [k for k, v in enumerate(path) if {actor_family(b.gate, a) for a in set(rep["versions"][v]["accepted_by"]) & b.holders(ACCEPTOR)}
+            - {actor_family(b.gate, recs[v]["actor"])}]
+    left = sorted(c for c, x in rep["challenges"].items() if x["counted"] and x["target"] in path[:-1] and c not in answered
+                  and not any(k > path.index(x["target"]) for k in read))
+    if left:
+        out.append(("FINDING_UNANSWERED", f"{len(left)} finding(s) on earlier head versions are named in no later one's `answers`: "
+                    + ", ".join(f[:12] for f in left[:8])))
+    return out
+
+
+def _filed(root, commit):
+    """{("record", id) of .warrant/records.jsonl at `commit`, ("blob", name) of its blobs}: told apart, for a record's id is
+    also the hash of a blob that holds its text, and one put in the record's place is no record."""
+    out = {("blob", p[len(BLOBS):]) for _, _, _, p in entries(root, commit, ".warrant") if p.startswith(BLOBS)}
+    for raw in lines_of(files_at(root, commit, [RECORDS]).get(RECORDS, b"")):
+        try:
+            out.add(("record", C.doc_id(C.loads(raw.rstrip(b"\n"))["record"])))
+        except (ValueError, KeyError, TypeError, RecursionError):
+            out.add(("line", C.digest(raw)))                # no reader reads it, and it was there
+    return out
 
 
 def _solo(a, rep, lin, x):
@@ -1085,13 +1163,16 @@ def _watched(a, b, rep, lin, w, touched, checks, head, now, tier=WATCHED):
     if veto and not any(r[0] == "OWNER_VETO" for r in a.reasons):
         a.reasons.append(("OWNER_VETO", f"a {w['veto_role']} challenged the head version: " + ", ".join(c[:12] for c in veto)))
     done = checks_completed(b.gate["required"], checks, head)
-    alone = tier == CONSTITUTIONAL and b.gate.get(BRAKE_WHEN) == AFTER_MERGE and len(families) < w["families"]
-    if a.facts.get("present") and not alone:
-        # no window before the merge; the brake holds after it for as long as the window would have
+    lone = b.gate.get(BRAKE_WHEN) == AFTER_MERGE and len(families) < w["families"]
+    if a.facts.get("present") and not (lone and tier == CONSTITUTIONAL):
+        # no window of the tier before the merge; the brake holds after it for as long as the window would have. Under
+        # `brake` a change one family stands behind waits the solo rule's window first, as a change to no listed path does
         blocking = [c for c, _ in a.reasons + a.shared if c not in ("NO_ACCEPT", "WATCHED_FAMILIES")]
         hours = w["window_hours"] if len(families) >= w["families"] else w["solo_window_hours"]
         a.facts["brake_hours"] = max(a.facts.get("brake_hours", 0), hours)
-        return bool(families and not blocking and done is not None), None if done is None else int(done)
+        wait = b.gate.get(SOLO, {}).get("window_hours", 0) * 3600 if lone else 0
+        a.facts["waited"] = max(a.facts.get("waited", 0), wait // 3600)
+        return bool(families and not blocking and done is not None and now - done >= wait), None if done is None else int(done + wait)
     if done is None or now - done < w["window_hours"] * 3600:
         left = "the required checks have not completed" if done is None else \
             f"{(w['window_hours'] * 3600 - (now - done)) / 3600:.1f} h of {w['window_hours']} h remain"
@@ -1099,9 +1180,12 @@ def _watched(a, b, rep, lin, w, touched, checks, head, now, tier=WATCHED):
     solo_left = None if done is None else w["solo_window_hours"] * 3600 - (now - done)
     blocking = [c for c, _ in a.reasons + a.shared if c not in ("NO_ACCEPT", "WATCHED_FAMILIES", "WATCHED_WINDOW")]
     solo_from = None if done is None else int(done + w["solo_window_hours"] * 3600)
+    if lone:
+        a.facts["waited"] = max(a.facts.get("waited", 0), w["solo_window_hours"])
     if tier == CONSTITUTIONAL and done is not None and not any(r[0] == "OWNER_PATHS" for r in a.reasons):
         a.facts["notice"] = {"x": lin_commit(rep, lin), "version": lin["leaf"], "paths": touched, "notify": w.get("notify", []),
-                             "window_until": int(done + w["window_hours"] * 3600), "solo_until": solo_from, "families": w["families"]}
+                             "window_until": int(done + w["window_hours"] * 3600), "solo_until": solo_from, "families": w["families"],
+                             "hours": w["window_hours"]}
     return bool(families and not blocking and solo_left is not None and solo_left <= 0), solo_from
 
 
@@ -2063,8 +2147,8 @@ def merge_one(b, a, gh):
     elif a.facts.get("solo") and a.facts.get("present") and hours:
         why = "the brake after the merge" if BRAKE_WHEN in b.gate else "the owner present: the brake after the merge"
         title = f"Merge pull request #{n} (solo: {actor}, {why})"
-        message = (f"merge-on-acceptance: solo: head version {rid} by {actor} at {x}, one model family, merged with no window "
-                   f"before it ({why}); head {head}; base {base}.")
+        message = (f"merge-on-acceptance: solo: head version {rid} by {actor} at {x}, one model family, merged {_waited(a)} "
+                   f"({why}); head {head}; base {base}.")
     elif a.facts.get("solo"):
         title = f"Merge pull request #{n} (solo: {actor}, the window passed)"
         message = (f"merge-on-acceptance: solo: head version {rid} by {actor} at {x}, one model family, its window passed "
@@ -2135,15 +2219,21 @@ def _stops(b, merged=True):
             + (f"; one marked {' or '.join(FOLLOW_UP)} is repaired by a next change)" if merged else ")"))
 
 
+def _waited(a):
+    """What stood before a merge whose brake acts after it, in words: the longest window its paths had to wait, or none."""
+    h = a.facts.get("waited")
+    return f"after a window of {h} h" if h else "with no window before it"
+
+
 def brake_text(b, a, until):
-    """The gate's comment on a change merged with no window before it: merged, and how long the brake acts."""
+    """The gate's comment on a change whose brake acts after its merge: merged, after what wait, and how long the brake acts."""
     who = f"@{b.gate[PRESENCE]['login']}" if PRESENCE in b.gate else ""
     tiers = ", ".join(t for t in TIERS if a.facts.get(t))
     upto = a.facts.get("present_until")
     held = f"the label `{b.gate[HOLD_LABEL]}` on this pull request, or " if HOLD_LABEL in b.gate else ""
     seen = (f" You count as present until {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(upto))}; a reaction of yours to "
             "this comment, or a merge of yours, extends it." if upto else "")
-    first = f"{who} merged with no window before it (you are present)." if who else "Merged with no window before it."
+    first = f"{who} merged {_waited(a)} (you are present)." if who else f"Merged {_waited(a)}."
     return (f"{BRAKE_MARK}\n{first}{seen} The brake holds until "
             f"{time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(until))}: {held}{_stops(b)} on the head version "
             f"`{a.accept[1]}`, and the gate reverts this merge "
@@ -2151,16 +2241,21 @@ def brake_text(b, a, until):
 
 
 def notice_text(a, base):
-    """The gate's one comment on a pull request whose constitutional window has opened: what changes, until when a
-    veto stops it, how to file one. It names the logins `notify` lists: the one notification the owner receives."""
+    """The gate's one comment on a pull request whose constitutional window has opened: what changes, when it may be
+    merged, how to stop it. It names the logins `notify` lists: the one notification the owner receives. Under the brake
+    `after` two families' change waits no window: the comment says it merges once green and is braked after (#867: three
+    notices said 27 Dec, and the gate merged it on the 24th, as the policy says)."""
     k = a.facts["notice"]
     when = lambda t: time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(t)) if t is not None else "unknown"
     who = " ".join(f"@{x}" for x in k["notify"])
     return "\n".join([NOTICE.format(x=k["x"]), f"{who} a constitutional window opened on #{a.pr['number']} (head version "
                       f"`{k['version'][:12]}` at `{str(k['x'])[:12]}`).", "",
                       f"It changes: {', '.join(f'`{p}`' for p in k['paths'][:12])}.",
-                      f"With {k['families']} model families accepting, the gate may merge it from {when(k['window_until'])}; "
-                      f"with one family, from {when(k['solo_until'])}.",
+                      (f"With {k['families']} model families accepting, the gate merges it as soon as its checks are green, and "
+                       f"the brake acts for {k['hours']} h after the merge; with one family, from {when(k['solo_until'])}."
+                       if base.gate.get(BRAKE_WHEN) == AFTER_MERGE else
+                       f"With {k['families']} model families accepting, the gate may merge it from {when(k['window_until'])}; "
+                       f"with one family, from {when(k['solo_until'])}."),
                       "To stop it: " + (f"the label `{base.gate[HOLD_LABEL]}` on this pull request, or " if HOLD_LABEL in base.gate else "")
                       + f"{_stops(base, merged=False)} on the head version `{k['version']}` (`warrant challenge`), until it is "
                       "removed or answered.", "",

@@ -39,6 +39,7 @@ from warrant import across as A
 from warrant import engine as E
 from warrant import graph as G
 from warrant import records as R
+from warrant import roadmap as RM
 from warrant import shapes as S
 from warrant.repo import Failed, Repo, dump, load_key, main as run_main
 
@@ -63,9 +64,8 @@ def _falls(rep, versions, since):
 
 
 def _merged(rep, L):
-    """Whether a signed attest says a head of the pull request lineage `L` was merged."""
-    return any(r["kind"] == "attest" and r["body"].get("verdict") == "merged" and r["body"].get("target") in rep["lineages"][L]["versions"]
-               and _signed(rep, i) for i, r in rep["_recs"].items())
+    """Whether the pull request lineage `L` was observed merged by one who may say so (roadmap.merges_seen)."""
+    return rep["lineages"][L]["schema"] == RM.PR_HEAD and L in RM.merges_seen(rep)
 
 
 def ground(rep, v):
@@ -154,7 +154,7 @@ def answer(readings, q, now, budget, adapter):
     xs = sorted(A.united(readings), key=lambda x: x.name)
     read = [x for x in xs if x.why is None]
     unavailable = [{"store": x.name, "why": str(x.why)[:A.TEXT]} for x in xs if x.why is not None]
-    reports = {x.name: dict(x.rep, _recs=x.view.recs, _basis=x.view.basis) for x in read}
+    reports = {x.name: dict(x.rep, _recs=x.view.recs, _basis=x.view.basis, _profile=x.view.profile) for x in read}
     rows = [dict(x, statement=title(reports[x["store"]], x["work"]), on=title(reports[x["in"]], x["now"]["on"]) if x["in"] else None)
             for x in leans(reports, now, q.get("actor"))["leans"]]
     query = {"query": "leans", "now": now, **({"actor": q["actor"]} if "actor" in q else {})}

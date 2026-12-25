@@ -70,7 +70,7 @@ class Repo:
     def report(self, snap=None):
         v = self.view(snap)
         rep = v.report()
-        rep["_recs"], rep["_basis"], rep["_blobs"] = v.recs, v.basis, v.snap.blobs
+        rep["_recs"], rep["_basis"], rep["_blobs"], rep["_profile"] = v.recs, v.basis, v.snap.blobs, v.profile
         return rep
 
     def file(self, actor, key, records, into=None):

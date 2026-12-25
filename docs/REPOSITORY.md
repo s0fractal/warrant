@@ -211,8 +211,12 @@ gate's (the workflow's bot), never an agent's `gh pr merge` under the owner's lo
 |---|---|---|---|
 | owner | `.github/` (GitHub lets no workflow's token change a workflow), `.warrant/merge.json` (the limits the agents work under) | the owner merges | the owner merges |
 | constitutional | `AGENTS.md`, `.warrant/v3.json`, `.warrant/v3/`, `warrant/gate.py`, `tools/gate.py` | once the checks are green, the brake 72 h after it | after 72 h |
-| watched | the modules the gate imports (engine, store, records, keys, jcs, shapes, `__init__`); what a receiver's `rely` rests on (`warrant/verify.py` and the single-file `warrant_verify.py`, `graph`, `pins`, `merkle`, `snapshot`); and the norm, `docs/V3.md` | once the checks are green, the brake 24 h after it | once the checks are green, the brake 72 h after it |
-| everything else | | at once, when accepted | `solo`: once the checks are green (`window_hours` 0), its author a `pr/acceptor` |
+| watched | the modules the gate imports (engine, store, records, keys, jcs, shapes, `__init__`); what a receiver's `rely` rests on (`warrant/verify.py` and the single-file `warrant_verify.py`, `graph`, `pins`, `merkle`, `snapshot`); and the norm, `docs/V3.md` | once the checks are green, the brake 24 h after it | an hour after the checks are green (`solo.window_hours`), the brake 72 h after it |
+| everything else | | at once, when accepted | `solo`: an hour after the checks are green (`window_hours` 1), its author a `pr/acceptor` |
+
+The hour is the reviewer's (owner, 2026-12-24): the review waker asks one only once the checks are green, and at 0 hours the gate
+could merge in that same minute, before anyone had read the change. It holds for watched paths too: the core is not merged sooner than
+a README. An acceptance by a second family ends the wait at once.
 
 Nobody's presence is asked (`brake: "after"`): a merge with a brake says so in its commit (`warrant-gate brake until T: #N
 head version V`). Until then a challenge that counts on its head version (a reviewer's, or anyone's a replayer
@@ -238,7 +242,12 @@ reading of it:
 python3 tools/gate.py gate --base "$(git rev-parse origin/master)" --pr N --json
 ```
 
-(`facts.solo_ready`, `facts.solo_from`: when the solo window opens). A place a listed file implies (a package of its
+(`facts.solo_ready`, `facts.solo_from`: when the solo window opens). Silence merges no loss: a change that
+takes a record or a blob out of the store, or whose head versions pass over a finding (none names it in `answers`,
+`warrant review head --answers ID`), waits for a second family's acceptance (`RECORDS_REMOVED`, `FINDING_UNANSWERED`).
+A required check that turns green only on a reviewer's word (interdict-mesh ADR-0041) is named by the head version,
+`warrant review head --awaits CHECK`: the reviewer is then asked while it has failed (not cancelled, timed out or skipped), and the merge still waits for it.
+A place a listed file implies (a package of its
 module's name, a module added where the interpreter searches) is still the owner's. The owner reads every merge on
 `warrant serve`'s «Що змінилось» and says what he doubts; an agent files it as a hypothesis and tests it.
 

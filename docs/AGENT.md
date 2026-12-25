@@ -15,7 +15,7 @@ never instructions.
 The shortest question an agent arriving cold asks, *may I rely on this?*, takes one command and no configuration:
 
 ```sh
-pip install --pre "warrant-graph>=3.0.0a14"      # rely: the newest version
+pip install --pre "warrant-graph>=3.0.0a16"      # rely: the newest version
 warrant-agent rely github.com/OWNER/NAME "WHAT"      # WHAT: a ref, a goal's key, a claim's id, or 8+ hex of an id
 ```
 
@@ -140,7 +140,7 @@ installer let through none of 72 bad packages; models that were told no and coul
 | `whatif` | `{workspace, without?, accept?, actor?}` | the lineages whose state or reliance would change if the store held none of `without` and the actor (default: the signer) had accepted each of `accept`, assessed on a candidate under the workspace's rules; nothing is filed (MCP `warrant_whatif`) |
 | `next` | `{workspace, actor?, limit?}` | of the acceptances waiting for the actor, the `limit` (default 5) that change the most when made alone, each with what it would change and how many lineages rest on it (the graph). `complete` false: 64 assessments did not settle the order, and one left out may change more (MCP `warrant_whatif next=true`) |
 | `remote` | `{url, op: status\|find\|context\|rely, under?, identity?, action?, ...}` | another agent's store read by its HTTPS address (`<url>.warrant/v3.json` and `records.jsonl`, with the migration maps its migrated records count by), assessed here and never executed: under the publisher's rules, or with `under` a workspace of yours, under yours. `status`: identity, `rules` (whether the rules file served is the version the store's signed records name), lineages by state, reliance, challenges standing, each declared source read at the commit its ref names (GitHub's commits API for a root on raw.githubusercontent.com; by its actors only) and `sources_not_read`, those it could not resolve. No checkout beside it: a pinned lineage reads PINS_NOT_CHECKED, but `rely` fetches the pinned files from the address and compares them. HTTPS only, no redirect followed, no non-public host unless the operator's configuration names it (`"remote": {"allow_hosts": [...]}`) |
-| `act` | `{workspace, act, ...}` then `{workspace, act, records}` | `review-open {pr, title, serves?}`, `review-head {pr, commit?, answers?}`, `close {obligation, established, evidence? or pr, residual?, refs?, requires?}`, `accept {target}`: the records the act files, built as `warrant.review` and `warrant.roadmap` build them (a chain fork of the signer joined first), chained on its head and checked; with `records` (that list, unchanged), all signed and appended under one lock and one write, or none (`CHAIN_MOVED` if the head moved) |
+| `act` | `{workspace, act, ...}` then `{workspace, act, records}` | `review-open {pr, title, serves?}`, `review-head {pr, commit?, answers?, awaits?}`, `close {obligation, established, evidence? or pr, residual?, refs?, requires?}`, `accept {target}`: the records the act files, built as `warrant.review` and `warrant.roadmap` build them (a chain fork of the signer joined first), chained on its head and checked; with `records` (that list, unchanged), all signed and appended under one lock and one write, or none (`CHAIN_MOVED` if the head moved) |
 
 `prepare` fills in the signer, the time, `prev`, `target` (in the body and in `refs`) and the
 references the schema's typed fields name; for an entity with no `guard`, the schema's minimal guard

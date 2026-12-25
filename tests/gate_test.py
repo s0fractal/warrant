@@ -21,10 +21,12 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 from world import KEYS, ROLES, Repo, check, git, run_sections
 
 from warrant import gate as GT
+from warrant import jcs as C
 from warrant.store import _line_id
 from warrant import imports as IM
 from warrant import keys as K
@@ -1040,6 +1042,206 @@ def brake_cases():
     refused = [codes(PR(merge=m).assess()) for m in bad]
     check("E73 a presence rule without a watched tier, with no days, a login that is not one or an unknown member refuses the "
           "base's configuration", all(x == {"BASE_CONFIG"} for x in refused), refused)
+
+def silence_cases():
+    """What no silence merges: a record or a blob taken from the store, and a finding no later head version answers."""
+    solo = dict(MERGE, solo={"window_hours": 4})
+    kept = {}
+
+    def finding(p, target, commit):
+        return p.r.put("bob", "challenge", {"target": target, "statement": "P1 broken", "severity": "P1", "what": "w", "where": [],
+                                            "commit": commit, "tree": "t"}, "finding@1", refs=[target])
+
+    def two(p):
+        p.r.profile["roles"]["pr/acceptor"] = ["alice", "bob"]
+        p.r.write_config()
+
+    def base(p):
+        two(p)
+        o = p.r.entity("alice", "obligation@1", {"state": "open", "statement": "kept", "serves": []})
+        kept["finding"], kept["blob"] = finding(p, o, "0" * 40), p.r.blob(b"what bob saw")
+
+    def erase(p):
+        p.r.store.file.write_bytes(b"".join(x for x in p.r.store.lines() if b"P1 broken" not in x))
+
+    def late(p, hours=5):
+        h = p.r.commit("tail")
+        return p.assess(checks=green(h, completed=NOW - hours * 3600), now=NOW, head=h)
+
+    def again(p, answers=()):
+        (p.r.root / "code.py").write_text("x = 3\n")
+        x = p.r.commit("new code")
+        p.last = p.r.entity("alice", "pr-head@1", dict({"state": "head", "commit": x, "tree": git(p.r.root, "rev-parse", f"{x}^{{tree}}")},
+                                              **({"answers": sorted(answers)} if answers else {})), lineage=p.head_v, refs=list(answers))
+
+    whole = late(PR(merge=solo, accept=False, before_base=base))
+    record = late(PR(merge=solo, accept=False, before_base=base, before_x=erase))
+    blob = late(PR(merge=solo, accept=False, before_base=base, before_x=lambda p: (p.r.dot / "blobs" / kept["blob"]).unlink()))
+    read = late(PR(merge=solo, before_base=base, before_x=erase))
+    check("SI1 a pull request that takes a record or a blob of the base out of the store is not merged by silence, however "
+          "long its window (one family could erase another's finding); a second family's acceptance merges it, and one that "
+          "takes nothing out is merged as before",
+          whole.facts.get("solo") and codes(record) == codes(blob) == {"NO_ACCEPT", "RECORDS_REMOVED"}
+          and record.facts["solo_ready"] is False and record.facts["solo_from"] is None and read.eligible and not read.facts.get("solo"),
+          (whole.reasons, record.reasons, blob.reasons, read.reasons))
+
+    def heads(answer, gone=False):
+        p = PR(merge=solo, accept=False, before_base=two)
+        f = finding(p, p.head_v, p.x)
+        p.r.commit("bob's finding")
+        if gone:
+            erase(p)
+        again(p, [f] if answer else ())
+        return p
+    said, left, gone = late(heads(True)), heads(False), late(heads(False, gone=True))
+    unsaid = late(left)
+    seen = heads(False)                     # bob accepts the version after his finding; the author goes on from there alone
+    seen.r.attest("bob", seen.last)
+    seen.r.commit("accepted")
+    seen.head_v = seen.last
+    (seen.r.root / "other.py").write_text("y = 1\n")
+    again(seen)
+    seen = late(seen)
+    check("SI2 a finding on an earlier head version stops the silence until a later version names it in `answers` "
+          "(docs/V3.md \u00a75: it stands until a version after it is accepted); erased from the branch, it stops it too; one its reviewer accepted a version after does not",
+          seen.eligible and seen.facts.get("solo") and said.eligible and said.facts.get("solo") and codes(unsaid) == {"NO_ACCEPT", "FINDING_UNANSWERED"}
+          and codes(gone) == {"NO_ACCEPT", "RECORDS_REMOVED"}, (said.reasons, unsaid.reasons, gone.reasons, seen.reasons))
+
+    # what a reviewer did to the first form of this rule (antigravity, #874): each merged by silence
+    def swapped(p):                         # the record's own text put among the blobs, under the id it had
+        line = next(x for x in p.r.store.lines() if b"P1 broken" in x)
+        erase(p)
+        p.r.blob(C.canon(json.loads(line)["record"]))
+
+    def own(p):                             # the author's own challenged head version taken out, the finding left with no target
+        p.r.store.file.write_bytes(b"".join(x for x in p.r.store.lines() if C.doc_id(json.loads(x)["record"]) != p.head_v))
+        x = p.r.commit("new code")
+        p.r.entity("alice", "pr-head@1", {"state": "head", "commit": x, "tree": git(p.r.root, "rev-parse", f"{x}^{{tree}}")}, lineage=p.root_v)
+
+    def evidence(p):                        # the finding answered, the file it rests on deleted
+        (p.r.dot / "blobs" / kept["evidence"]).unlink()
+
+    def after_finding(do, answer=False):
+        p = PR(merge=solo, accept=False, before_base=two)
+        kept["evidence"] = p.r.blob(b"how it breaks")
+        f = finding(p, p.head_v, p.x)
+        p.r.commit("bob's finding")
+        do(p)
+        if answer is not None:
+            again(p, [f] if answer else ())
+        return p
+    swap, mine, blobless = (late(after_finding(*x)) for x in ((swapped,), (own, None), (evidence, True)))
+    odd = PR(merge=solo, accept=False, before_base=two)
+    whole_file = odd.r.store.file.read_bytes()
+    odd.r.store.file.write_bytes(whole_file + b"no record\n")
+    odd.r.commit("a line that is no record")
+    odd.r.store.file.write_bytes(whole_file)
+    odd = late(odd)
+
+    def kin(p):                             # carol is of alice's family, and accepts what passes over bob's finding
+        p.r.profile["roles"]["pr/acceptor"] = ["alice", "bob", "carol"]
+        p.r.write_config()
+
+    def accepted_by(who):
+        p = PR(merge=dict(solo, actor_families={"alice": "a", "carol": "a", "bob": "b"}, watched=dict(WATCHED["watched"], veto_role="pr/acceptor")),
+               accept=False, before_base=kin)
+        finding(p, p.head_v, p.x)
+        p.r.commit("bob's finding")
+        again(p)
+        p.r.attest(who, p.last)
+        return late(p, hours=100)
+    same, other = accepted_by("carol"), accepted_by("bob")
+    check("SI4 no way round it: a record swapped for a blob of its text, the author's own challenged head version taken out, "
+          "a finding's evidence deleted, an acceptance by the author's own family; a line on the branch that is no record is an answer, not an error",
+          all("RECORDS_REMOVED" in codes(x) and not x.eligible for x in (swap, mine, blobless, odd))
+          and "FINDING_UNANSWERED" in codes(same) and not same.eligible and other.eligible,
+          [x.reasons for x in (swap, mine, blobless, odd, same, other)])
+
+    # the base takes a record out by itself (accepted there): no loss of the pull request's, which merges that in or did the same
+    def moved(**how):
+        p = PR(merge=solo, accept=False, before_base=base, **how)
+        git(p.r.root, "checkout", "-q", "master")
+        erase(p)
+        p.base = p.r.commit("the base moved the finding elsewhere")
+        git(p.r.root, "checkout", "-q", "feature")
+        return p
+    p, same = moved(), late(moved(before_x=erase))
+    behind = late(p)
+    git(p.r.root, "merge", "-q", "--no-edit", "master")
+    after = late(p)
+    check("SI3 what the base itself took out is no loss of the pull request's, before it merges the base, after, and when it "
+          "took the same out", not any("RECORDS_REMOVED" in codes(x) for x in (behind, after, same)),
+          (behind.reasons, after.reasons, same.reasons))
+    # the base and the branch crossed: two best common ancestors, each without a line the other still had
+    r = PR(merge=solo, accept=False).r
+    file, lines = r.store.file, r.store.lines()
+
+    def tree(*out):
+        file.write_bytes(b"".join(x for i, x in enumerate(lines) if i not in out))
+        git(r.root, "add", "-A")
+        return git(r.root, "write-tree")
+    both, first, second, none = tree(), tree(0), tree(1), tree(0, 1)
+
+    def made(t, *parents):
+        return git(r.root, "commit-tree", t, "-m", "x", *(a for p in parents for a in ("-p", p)))
+    root = made(both)
+    a, b = made(first, root), made(second, root)
+    base_, kept_ = made(none, a, b), made(both, b, a)
+    empty = {"_recs": {}, "versions": {}, "challenges": {}}
+    ask = lambda head: GT._passed_over(r.root, SimpleNamespace(commit=base_), empty, {"path": []}, head)  # noqa: E731
+    crossed, own_loss = ask(made(none, kept_)), ask(made(tree(0, 1, 2), kept_))
+    check("SI5 where the base and the branch crossed, a line missing from either common ancestor is the base's doing; one that "
+          "both had is a loss (antigravity's residual on #874)",
+          crossed == [] and [c for c, _ in own_loss] == ["RECORDS_REMOVED"], (crossed, own_loss))
+
+
+def awaited_check_cases():
+    """A required check that is red until the verdict is there (interdict-mesh ADR-0041) must not keep the reviewer away."""
+    def red(p, conclusion="failure", status="completed", **pr):
+        h = pr.pop("head", None) or git(p.r.root, "rev-parse", "HEAD")
+        checks = green(h)
+        checks["check_runs"][0].update(status=status, conclusion=conclusion)
+        return p.assess(checks=checks, head=h)
+
+    def said(line, accept=False, **how):
+        p = PR(accept=False, **how)
+        p.r.entity("alice", "pr-head@1", {"state": "head", "commit": p.x, "tree": git(p.r.root, "rev-parse", f"{p.x}^{{tree}}"),
+                                          "residual": [line]}, lineage=p.head_v)
+        if accept:
+            p.r.attest("bob", next(i for i, r in _records(p) if (r["body"] or {}).get("residual")))
+        p.r.commit("head version")
+        return p
+    plain, waits, other = red(PR(accept=False)), said("awaits a verdict: test"), red(said("awaits a verdict: another"))
+    asked, pending = red(waits), red(waits, conclusion=None, status="in_progress")
+    # two required checks, both red, and only one of them waits for the verdict
+    two = said("awaits a verdict: test", merge=dict(MERGE, required=MERGE["required"] + [dict(MERGE["required"][0], check="lint")]))
+    h = git(two.r.root, "rev-parse", "HEAD")
+    checks = green(h)
+    checks["check_runs"][0]["conclusion"] = "failure"
+    checks["check_runs"].append(dict(checks["check_runs"][0], name="lint", id=2))
+    both = two.assess(checks=checks)
+    # another required check whose name begins as the line of the first does; and runs that ended without checking
+    # (antigravity on #875)
+    alike = said("awaits a verdict: test", merge=dict(MERGE, required=MERGE["required"] + [dict(MERGE["required"][0], check="test concluded extra")]))
+    h = git(alike.r.root, "rev-parse", "HEAD")
+    checks = green(h)
+    checks["check_runs"].append(dict(checks["check_runs"][0], name="test concluded extra", id=2, conclusion="failure"))
+    alike = alike.assess(checks=checks)
+    idle = [red(waits, conclusion=c) for c in ("cancelled", "timed_out", "startup_failure", "skipped", "stale", "action_required")]
+    taken = said("awaits a verdict: test", accept=True)
+    still, then = red(taken), taken.assess()
+    check("AW1 a red required check that the head version says waits for the verdict leaves the pull request due for review "
+          "(nobody was ever asked: interdict-mesh#202), and refuses its merge as any red check does, accepted or not; "
+          "one not so named, another check's name, a second red check beside it, one that ended without checking and one still running are not due",
+          asked.due and codes(asked) == {"NO_ACCEPT", "CHECK_RED"} and asked.facts["awaits"] == ["test"] and not asked.not_due
+          and not plain.due and not other.due and not pending.due and not both.due and len(both.not_due) == 1 and not alike.due and not any(x.due for x in idle) and codes(still) == {"CHECK_RED"} and not still.eligible
+          and then.eligible, (asked.reasons, asked.not_due, plain.not_due, other.not_due, pending.not_due, still.reasons, then.reasons))
+
+
+def _records(p):
+    from warrant import jcs as C
+    return [(C.doc_id(e["record"]), e["record"]) for e in (json.loads(x) for x in p.r.store.lines())]
+
 
 def solo_record_cases():
     """Codex challenge 338a305e15a4 on the #350 review (reproduced at 8278d4a3): a merge accepted by a second family was
@@ -2371,6 +2573,42 @@ def witness_cases():
           and not a1.eligible and {"NO_ACCEPT", "WATCHED_FAMILIES"} <= codes(a1) and late.eligible and late.facts.get("solo"),
           (s1.reasons, a2.reasons, a1.reasons, late.reasons))
 
+    # a policy with an hour for a reader: the core waits it too, once, and its brake is no shorter
+    HOUR = dict(NOVETO, solo={"window_hours": 1})
+    solo, two = PR(merge=HOUR, before_x=core, accept=False, before_base=setup), PR(merge=HOUR, before_x=core, before_base=setup)
+    early, ready, both = read(solo, h=0.98), read(solo, h=1), read(two, h=0)
+    asked = PR(merge={k: v for k, v in dict(HOUR, presence=PRES["presence"]).items() if k != "brake"}, before_x=core, accept=False, before_base=setup)
+    asked = asked.assess(checks=green(head(asked), completed=NOW), now=NOW, present=True)
+    unset = PR(merge={k: v for k, v in HOUR.items() if k != "solo"}, before_x=core, accept=False, before_base=setup)
+    check("E129 the brake `after`: a watched change one family stands behind waits the solo rule's window from its green checks, "
+          "and says when it ends; two families' waits none; its brake stays the tier's; with an owner present, or no solo "
+          "rule, there is nothing to wait for",
+          not early.eligible and codes(early) == {"NO_ACCEPT", "WATCHED_FAMILIES"} and early.facts.get("solo_from") == int(NOW - 0.98 * 3600 + 3600)
+          and ready.eligible and ready.facts.get("solo") and ready.facts.get("brake_hours") == 72 and both.eligible
+          and both.facts.get("solo_from") == int(NOW)
+          and asked.eligible and read(unset, h=0).eligible,
+          (early.reasons, early.facts.get("solo_from"), ready.reasons, both.reasons, asked.reasons, read(unset, h=0).reasons))
+
+    def told(p, a):
+        """(the merge commit's message, the gate's comment) of merging `a`."""
+        said = []
+
+        class GH:
+            pull = lambda self, n: dict(a.pr)
+            tip = lambda self, br: p.base
+            merge = lambda self, n, sha, title, msg: said.append(msg) or {"merged": True, "sha": "c" * 40}
+            parents = lambda self, sha: [p.base, a.pr["head"]]
+            dispatch = lambda self, w, br: None
+            comment = lambda self, n, text: said.append(text)
+        GT.merge_one(GT.Base(p.r.root, p.base), a, GH())
+        return said
+    mixed = PR(merge=HOUR, before_x=lambda s: (core(s), rules(s)), accept=False, before_base=setup)
+    words = {"hour": told(solo, ready), "none": told(unset, read(unset, h=0)), "both": told(mixed, read(mixed, h=169))}
+    check("E130 the merge commit and the gate's comment say the window a lone change waited, the longest of its paths', and "
+          "`no window` only where there was none (antigravity on #864)",
+          all(len(x) == 2 for x in words.values()) and all("after a window of 1 h" in x and "no window" not in x for x in words["hour"])
+          and all("no window before it" in x for x in words["none"]) and all("after a window of 168 h" in x for x in words["both"]), words)
+
     # after the merge: evidence pulls it back, a word or a follow-up does not
     class GH:
         def pull(self, n):
@@ -2400,6 +2638,14 @@ def witness_cases():
     check("E124 the gate's comments there name what stops a merge as it is: a challenge that counts; no label, no pr/owner, "
           "nobody present", all("a challenge that counts" in t and "`hold`" not in t and "pr/owner" not in t and "present" not in t
                                 for t in (note, warn)), (note, warn))
+    k = a1.facts["notice"] or {}
+    day = lambda t: time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(t))
+    check("E131 under the brake `after` the constitutional notice says what the gate does: two families' change merges as soon "
+          "as its checks are green and is braked for the tier's window after; one family's from its solo window, no date for "
+          "two (#867: three notices said 2026-12-27, the gate merged it on the 24th, as rule 1 says)",
+          bool(k) and "as soon as its checks are green" in warn and "the brake acts for 72 h after the merge" in warn
+          and "may merge it from" not in warn and day(k["window_until"]) not in warn and f"with one family, from {day(k['solo_until'])}" in warn,
+          warn)
     bad = [dict(NOVETO, brake="before"), dict(NOVETO, presence=PRES["presence"]),
            dict(NOVETO, watched=dict(NOVETO["watched"], fuse_hours=24)), dict(NOVETO, hold_label=7),
            {k: v for k, v in NOVETO.items() if k not in ("watched", "constitutional")}]
@@ -2592,6 +2838,8 @@ if __name__ == "__main__":
         constitution_cases,
         brake_cases,
         solo_record_cases,
+        awaited_check_cases,
+        silence_cases,
         presence_cases,
         notice_owner_cases,
         codex_356_cases,

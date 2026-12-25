@@ -61,6 +61,7 @@ PUBLIC_ANCHOR, ANCHOR, ANCHOR_BUNDLE = "public-anchor@1", "anchor@1", "anchor/1"
 # warrant.claims' own words (it reads the repository, so this verifier does not import it; tests/verify_test VP3 holds
 # them equal): the claims checker's actor, the claim schema and the closure its files are compared under
 CHECKER, CLAIM = "claims-checker", "claim@1"
+NOWHERE = object()                     # what a member a body does not have equals: nothing, null included
 ANSWER = "verify/3"
 MAX_BYTES = 64 << 20
 MEMBERS = {"warrant", "roots", "lines", "blobs"}
@@ -369,18 +370,17 @@ WITNESS, WITNESS_ROLE, SNAPSHOT = "witness/1", "witness", "snapshot@1"
 
 
 def _witness_lines(doc):
-    """{id: record} of a witness/1 document's lines, or a Refusal."""
+    """{id: line} of a witness/1 document's lines, or a ValueError that says what is wrong with it."""
     if not (isinstance(doc, dict) and set(doc) == {"warrant", "lines", "use", "said"} and doc["warrant"] == WITNESS
             and isinstance(doc["lines"], list) and S.hex64(doc["use"]) and isinstance(doc["said"], dict)):
-        raise Refusal("WITNESS_SHAPE", "a witness/1 is {warrant, lines, use, said}")
+        raise ValueError("a witness/1 is {warrant, lines, use, said}")
     out = {}
     for ln in doc["lines"]:
-        if not (isinstance(ln, dict) and set(ln) == {"record", "sig"}):
-            raise Refusal("WITNESS_SHAPE", "a line is {record, sig}")
-        try:
-            R.check(ln["record"])
-        except R.Invalid as e:
-            raise Refusal("WITNESS_SHAPE", f"a line's record: {e}") from None
+        sig = ln.get("sig") if isinstance(ln, dict) else None
+        if not (isinstance(ln, dict) and set(ln) == {"record", "sig"} and isinstance(sig, dict) and set(sig) == {"key", "ed25519"}
+                and S.hex64(sig["key"]) and S.hex128(sig["ed25519"])):
+            raise ValueError("a line is {record, sig}, signed")
+        R.check(ln["record"])
         out[R.rid(ln["record"])] = ln
     return out
 
@@ -392,8 +392,8 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
            "frame": 0, "missing": [], "later": [], "uncounted": [], "unproved": [], "equivocation": [], "why": None}
     try:
         lines = _witness_lines(doc)
-    except Refusal as e:
-        return dict(out, why=f"{e.code}: {e}")
+    except ValueError as e:                       # R.Invalid, C.NotCanonical and the document's own shape
+        return dict(out, why=f"WITNESS_SHAPE: {e}")
     use = lines.get(doc["use"])
     if use is None:
         return dict(out, why="the snapshot it uses is not among its lines")
@@ -440,25 +440,9 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
         while i in back and back[i] in admitted and back[i] not in inside:
             i = back[i]
             inside.add(i)
-    led = {(rel, b) for a, rel, b in rep["graph"]["edges"] if a in inside and rel in G.WALK and b not in admitted}
-    out["missing"] = sorted({b for rel, b in led if rel == "lineage"} | {i for i in roots if i not in admitted})
-    proofs = doc["said"].get("proofs")
-    ids = sorted(inside | set(out["missing"]) | {b for _, b in led if isinstance(proofs, dict) and b in proofs})
-    out["frame"] = len(ids)
-    size = (b.get("size") or {}).get("index")
-    # In the package is what its assessment admitted, not a line with that id: a line whose signature does not verify is
-    # left out by the engine, and counted here as missing (the analysis session on #393: a challenge kept in the
-    # package with its signature spoiled read as present). A line signed under a key this receiver's trust does not bind
-    # is in the package and counted for nothing here: `uncounted`, said, never folded into either answer.
-    # The split is by the actor: one this receiver binds keys to (or a challenge's own named key), whose line it did not
-    # admit, is missing: its signature was not delivered, and a line signed again under another key is no less missing.
-    # A line of an actor it binds no key to is uncounted: present, and a signature this receiver cannot check (a line
-    # names its key by id, not the key).
-    def own_key(x):
-        envs = snap.lines.get(x, [])
-        return bool(envs) and envs[0]["record"]["actor"] not in trust.get("keys", {}) and not R.named_key(envs[0]["record"])
-    # A later version left out changes the verdict in the roots' own lineages and in those they require closed, there and
-    # further: it is missing. In a lineage the frame only names, it changes none here: it is said (`later`).
+    # What decides the roots' verdicts: their own lineages, those a version of them requires closed, and so on. What one of
+    # these rests on and the package lacks is missing, whether or not the witness/1 says anything of it: its proofs are
+    # not signed, so one the sender took out is a gap, never an answer.
     needs, decides = {}, set()
     for a, rel, x in rep["graph"]["edges"]:
         if rel == "requires":
@@ -469,6 +453,35 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
         if L not in decides:
             decides.add(L)
             todo += needs.get(L, ())
+    led = {(rel, b) for a, rel, b in rep["graph"]["edges"] if a in inside and rel in G.WALK and b not in admitted}
+    out["missing"] = sorted({b for rel, b in led if rel == "lineage"} | {i for i in {*roots, *decides} if i not in admitted})
+    proofs = doc["said"].get("proofs")
+    ids = inside | set(out["missing"]) | {b for _, b in led if isinstance(proofs, dict) and b in proofs}
+    # The schemas the frame is read under lie in no frame, and which record a name means decides whether a record of the
+    # frame counts at all: a later version, another schema of the name, or what backs either, left out, is missing.
+    names, schemas = M.schemas_under({i: envs[0]["record"] for i, envs in snap.lines.items()}, ids)
+    ids = sorted(ids | schemas | {M.name_key(n) for n in names})
+    out["missing"] = sorted({*out["missing"], *(i for i in schemas if i not in snap.lines)})
+    out["frame"] = len(ids)
+    size = b["size"].get("index") if isinstance(b.get("size"), dict) else None     # the witness's own body: any JSON value
+    # In the package is what its assessment admitted, not a line with that id: a line whose signature does not verify is
+    # left out by the engine, and counted here as missing (the analysis session on #393: a challenge kept in the
+    # package with its signature spoiled read as present). A line signed under a key this receiver's trust does not bind
+    # is in the package and counted for nothing here: `uncounted`, said, never folded into either answer.
+    # The split is by the actor: one this receiver binds keys to (or a challenge's own named key), whose line it did not
+    # admit, is missing: its signature was not delivered, and a line signed again under another key is no less missing.
+    # A line of an actor it binds no key to is uncounted: present, and a signature this receiver cannot check (a line
+    # names its key by id, not the key). One the witnessed store held unsigned has no such excuse, whatever signature the
+    # package brings it with: a migration vouches for it there, and not admitted here it came without that migration, or
+    # with its line changed, so it is missing; unless this receiver lets nobody migrate, and it would count nowhere.
+    migrates = bool(profile.get("roles", {}).get("migrator"))
+    def own_key(x, mark):
+        envs = snap.lines.get(x, [])
+        if not envs or (migrates and mark):
+            return False
+        return envs[0]["record"]["actor"] not in trust.get("keys", {}) and not R.named_key(envs[0]["record"])
+    # A later version left out changes the verdict in the roots' own lineages and in those they require closed, there and
+    # further: it is missing. In a lineage the frame only names, it changes none here: it is said (`later`).
     for i in ids:
         # read at the witness's root and size, as signed: RFC 9162 binds the size through the root, not through a
         # leaf's path, and the neighbours of an absence are adjacent only in a tree of that size
@@ -477,10 +490,10 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
         if not holds:
             out["unproved"].append(i)
             continue
-        for kind, x in said:
+        for kind, x, *mark in said:
             if x not in admitted:
-                only_named = kind == M.VERSION and root_of.get(i, i) not in decides
-                out["uncounted" if own_key(x) else "later" if only_named else "missing"].append(x)
+                only_named = kind == M.VERSION and i not in schemas and root_of.get(i, i) not in decides
+                out["uncounted" if own_key(x, mark) else "later" if only_named else "missing"].append(x)
     for k in ("missing", "later", "uncounted"):
         out[k] = sorted(set(out[k]))
     out["holds"] = not out["unproved"] and not out["missing"]
@@ -537,7 +550,7 @@ def _accepted(view, v, by):
     rows = []
     for a in view.attests.get(v, []) if g is not None else []:
         x = view.recs[a]
-        if x["actor"] in by and all(x["body"].get(k) == w for k, w in g["match"].items()):
+        if x["actor"] in by and all(x["body"].get(k, NOWHERE) == w for k, w in g["match"].items()):
             rows.append({"attest": a, "actor": x["actor"], "roles": [role for role in g["roles"] if view.holds(x["actor"], role)]})
     return sorted(rows, key=lambda d: (d["actor"], d["attest"]))
 
@@ -564,11 +577,13 @@ def _pins(view, v, accepted, checkout):
     # the claims checker's signed acceptances pin whether or not the version's guard counts them (warrant.drift.pinned):
     # one outside the guard was dropped here before (Codex a41c55aa)
     counted = {a["attest"] for a in accepted}
+    # only a signed `accept` pins: an imported word, or one a guard counts under another verdict, fills its place in the
+    # quorum and names no files to compare, as every other reader has it (antigravity on 5ca0063bcafa)
+    pins = lambda a: view.basis.get(a) == "SIGNED" and view.recs[a]["body"].get("verdict") == "accept"  # noqa: E731
     extra = [{"attest": a, "actor": CHECKER} for a in sorted(view.attests.get(v, []))
-             if a not in counted and view.recs[a]["actor"] == CHECKER and view.basis.get(a) == "SIGNED"
-             and view.recs[a]["body"].get("verdict") == "accept"]
+             if a not in counted and view.recs[a]["actor"] == CHECKER]
     blobs = getattr(view.snap, "blobs", None)
-    for a in accepted + extra:
+    for a in (x for x in accepted + extra if pins(x["attest"])):
         b = view.recs[a["attest"]]["body"]
         files = P.resolve_files(b.get("files"), blobs)
         checker = a["actor"] == CHECKER
@@ -592,13 +607,14 @@ def _pins(view, v, accepted, checkout):
         rows.append({"attest": a["attest"], "actor": a["actor"], "commit": commit, "verdict": word, "files": listed})
     if not rows:
         return {"verdict": "NONE", "acceptances": []}
-    # only an actor the guard counts fills a place in its quorum: not the claims checker, named among `extra`
-    g = view.recs[v]["guard"]
-    holds = lambda fresh: len(P.still({a["actor"] for a in accepted}, pinning, fresh)) >= (g["quorum"] if g else 0)  # noqa: E731
+    # only an actor the guard counts fills a place in its quorum: not the claims checker where the guard does not count it.
+    # Where it does, one more pin of its own takes nothing from a quorum met without it (warrant.drift.unpinned)
+    g, by = view.recs[v]["guard"], {a["actor"] for a in accepted}
+    holds, outside = lambda fresh: len(P.still(by, pinning, fresh)) >= (g["quorum"] if g else 0), pinning - by  # noqa: E731
     if not read:
-        alone = checkout is None and bool(g) and not extra and holds(())
+        alone = checkout is None and bool(g) and not outside and holds(())
         return {"verdict": "NONE" if alone else "NOT_CHECKED", "acceptances": rows}
-    if extra and not fresh:           # drift.gate: a covered lineage is stale unless some pinned acceptance is unchanged
+    if outside and not fresh:         # drift.gate: a covered lineage is stale unless some pinned acceptance is unchanged
         return {"verdict": "STALE", "acceptances": rows}
     return {"verdict": "FRESH" if holds(fresh) else "STALE", "acceptances": rows}
 
@@ -621,10 +637,9 @@ def _root(snap, view, rep, nodes, out, i, checkout):
         L = n["lineage"]["root"]
         lin, g = rep["lineages"][L], n["guard"]
         acc = _accepted(view, i, g["accepted_by"])
-        leaf = view.recs.get(lin["leaf"]) if lin["leaf"] else None
-        # a retired claim is not the freshness gate's (warrant.drift.covered): its pins are not read (Codex a9aa65e7)
-        retired = lin["schema"] == CLAIM and isinstance(leaf, dict) and isinstance(leaf.get("body"), dict) \
-            and leaf["body"].get("state") == "retired"
+        # a retired claim is not the freshness gate's (warrant.drift.covered): its pins are not read (Codex a9aa65e7). One
+        # whose retirement waits is not retired: the version that stands is the pinned one (antigravity, on 1645ac41)
+        retired = lin["schema"] == CLAIM and lin["state"] == "retired"
         pins = {"verdict": "NONE", "acceptances": []} if retired else _pins(view, i, acc, checkout)
         root.update(guard=g, accepted=acc, pins=pins, challenges=_challenges(view, rep, set(lin["versions"])),
                     unavailable=_missing(snap, view, out, {i} | {a["attest"] for a in acc}),

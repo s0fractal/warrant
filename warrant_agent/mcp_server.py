@@ -224,7 +224,7 @@ def build(cfg):
         "A whole act in one call. Without `records`: the records the act would file, built as the CLI builds them, "
         "chained on your head and checked as this receiver would read them (nothing is written). With `records` (that "
         "list, unchanged): all signed as your signer and appended under one lock, all or none. act=review-open {pr, title, "
-        "serves?}; review-head {pr, commit?, answers?} (default commit: the checkout's HEAD); close {obligation, "
+        "serves?}; review-head {pr, commit?, answers?, awaits?} (default commit: the checkout's HEAD); close {obligation, "
         "established, evidence? or pr (its review lineage as evidence), residual?, refs?, requires?}; accept {target}."))
     def warrant_act(workspace: Workspace, act: Literal["review-open", "review-head", "close", "accept"],
                     records: Annotated[list[dict[str, Any]] | None, Field(description="To file: the records a preview returned.")] = None,
@@ -233,6 +233,7 @@ def build(cfg):
                     serves: Annotated[list[str] | None, Field(description="review-open: what it serves.")] = None,
                     commit: Annotated[str | None, Field(description="review-head: a revision of the checkout.")] = None,
                     answers: Annotated[list[str] | None, Field(description="review-head: the challenges this head answers.")] = None,
+                    awaits: Annotated[list[str] | None, Field(description="review-head: required checks that stay red until the verdict.")] = None,
                     obligation: Annotated[str | None, Field(description="close: the obligation (any version of it).")] = None,
                     evidence: Annotated[list[str] | None, Field(description="close: record ids it rests on.")] = None,
                     established: Annotated[list[str] | None, Field(description="close: what is now true.")] = None,
@@ -242,7 +243,7 @@ def build(cfg):
                     target: Annotated[str | None, Field(description="accept: the version.")] = None
                     ) -> dict[str, Any]:
         return run("act", _req(workspace=workspace, act=act, records=records, pr=pr, title=title, serves=serves,
-                               commit=commit, answers=answers, obligation=obligation, evidence=evidence,
+                               commit=commit, answers=answers, awaits=awaits, obligation=obligation, evidence=evidence,
                                established=established, residual=residual, refs=refs, requires=requires, target=target))
 
     @server.tool(name="warrant_remote", annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True), description=(

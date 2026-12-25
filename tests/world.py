@@ -117,7 +117,12 @@ class Repo:
     def put(self, actor, kind, body, schema=None, lineage=None, refs=(), guard=None, at=None):
         self.t += 1
         r = R.record(kind, actor, self.t if at is None else at, body, schema, lineage, refs, guard)
-        return self.store.append(r, KEYS[actor], self.trust)
+        return self.append(r, KEYS[actor])
+
+    def append(self, r, key):
+        """One Reading for the world: a store of hundreds of records is not parsed whole again for each."""
+        self.known = getattr(self, "known", None) or self.store.snapshot()
+        return self.store.append(r, key, self.trust, known=self.known)
 
     def attest(self, actor, target, **body):
         return self.put(actor, "attest", dict({"verdict": "accept"}, **body, target=target), refs=[target])

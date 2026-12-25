@@ -34,6 +34,61 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - `warrant serve` no longer fails when a file of the store goes while it is read: a writer's unfinished file is not looked at, and one
   deleted meanwhile is read as gone. Since #848 either raised `FileNotFoundError` (found by antigravity).
 - `warrant drift` reads a store where an acceptance names a list as its commit; it stopped with an exception when a file under it had changed.
+## 3.0.0a17 — what silence may not merge
+
+Read first. Upgrade if your repository's gate merges by silence (`solo` in `.warrant/merge.json`): under 3.0.0a16 and earlier a change that
+deletes someone's records, or passes over a reviewer's finding without a word, merges once its window has passed. `rely`, `verify` and the
+engine's rules are unchanged.
+
+- **A check that waits for the reviewer no longer keeps the reviewer away.** A pull request was due for review only once its required checks were
+  green, so one whose check turns green on a second family's acceptance was never shown to anyone (interdict-mesh#202). `warrant review head
+  --awaits CHECK` names such a check; the reviewer is asked although it is red, and the merge still waits for it.
+- `warrant show` and `warrant envelope` find a line that holds no record at all, by the id `warrant status` gives it, and say why it is not read.
+- **Silence merges no loss.** The gate merges one family's change once its window has passed in silence. Until now such a change could also
+  delete a record or evidence from the store, or pass over a reviewer's finding by filing a new head version that does not mention it. Both now
+  wait for a second family's acceptance (`RECORDS_REMOVED`, `FINDING_UNANSWERED`); naming the finding in `answers` is enough to go on alone. The
+  author's own records are held to it too, or a challenged version could be taken out from under its finding (antigravity found six ways round the
+  first form of this rule, #874). Replayed over 127 merges of four repositories, it stops one, merged by hand: #785.
+
+## 3.0.0a16 — whose word an answer rests on
+
+Read first. Upgrade if an agent acts on `rely --action` or on `warrant envelope`: in 3.0.0a15 one record by someone who holds no role, or
+one with a date far ahead, can hold an action on anyone's work. Upgrade if you read claims with `verify` or in the browser: a claim whose
+retirement still waits read `ELIGIBLE` with its files changed. The engine's rules are unchanged; on this repository's own store it and
+3.0.0a15 agree in everything.
+
+- **An action is no longer held by a stranger's date.** `rely --action` and the envelope's gate answered `HORIZON_EXPIRED` when any attest on the
+  version had an `until` in the past: one word of a trusted actor that holds no role, a rejection even, held an action on anyone's work.
+  Only the acceptances the version's guard counts bound it now, in the browser's reader too. In 3.0.0a15 and earlier. Found by filing, into
+  stores made at random, whatever a key alone allows, and reading everything before and after (`tests/strangers.py`, SX1 and SX2); about
+  10 000 stores moved nothing in the engine, the freshness gate, `verify` and `warrant.mjs`.
+- **A date in a store ends nobody's acceptance.** Whether an `until` has passed was judged by the latest date in the store, which any key writes:
+  one record dated far ahead expired every bounded acceptance. It is judged by the reader's clock now. A guard may also ask for a word other
+  than `accept`: its bounds count, and no such word vouches for an action (both antigravity, on #871).
+- **`verify` pins only signed acceptances, as every other reader does.** It also compared the files of an imported word, and of one that a guard counts
+  under another verdict, and read `STALE` or `PINS_NOT_CHECKED` where the others read `ELIGIBLE` (antigravity, on #871).
+- **A merge is seen by the gate, not by whoever says so.** Any trusted actor's `merged` made `warrant roadmap reconcile` ask to close another's obligation, and
+  held up another's lean. It counts now from the merge gate, or from an actor holding a role the pull request's guard names.
+- **`warrant show` and `warrant envelope` say why a record was refused.** They called it a `blob` and stopped. They, and the reader's card, now say `rejected`
+  and give the reason. Found by comparing the browser's cards with Python's on random stores (J43).
+- **The constitutional notice says what the gate does under the brake `after`.** On #867 the gate's notice said three times
+  that two families could merge it from 2026-12-27; the gate merged it on 2026-12-24, as the policy and AGENTS.md rule 1 say
+  (two families: as soon as the checks are green, the brake after the merge). The notice now says that, and the length of
+  the brake; one family's date is unchanged. Case E131, mutant G347.
+- **A retirement nobody accepted no longer hides a stale claim.** The author of a claim could file its retirement under a guard, and
+  while that waited, the claim still stood, yet `warrant drift`, `verify` and the browser's reader stopped comparing its files: it read
+  `ELIGIBLE` with its evidence changed. They now ask the version that stands. In 3.0.0a15 and earlier too (antigravity, on its release).
+- `impl-js/warrant.mjs` read `PINS_NOT_CHECKED` where the others read `ELIGIBLE`: a guard met by acceptances that name no files, beside one
+  that does; and it did not take an acceptance whose `files` no reader can read for a pinned one. The case that compares the readers on
+  random stores (J41) now asks it too, and its stores hold later versions: retirements, goals said anew, forks.
+- **The browser's reader and `warrant.mjs` compared a guard's `match` with an acceptance as text, the engine as values.** For `1` and `true` they
+  differed: an acceptance the guard counts, whose files had changed, was not compared, and the lineage read `ELIGIBLE` where the gate says `STALE`.
+- Three smaller differences between the readers (all four found by antigravity on #869 or by J41 once its stores held them): `rely`'s rule at
+  an address read `PINS_NOT_CHECKED`, not `STALE`, where a pin's list of files is here and is no list; `verify` read `STALE` where the claims checker
+  held a role of the guard and had a second acceptance the guard does not count, though the quorum stood without it; and `verify` took an acceptance
+  with no `ok` for one whose `ok` is null.
+- Two readings that ended in an error are answers: a page as seen in a view whose `lens` is no string, and a `witness/1` whose own
+  witness signed a `size` that is no object.
 
 ## 3.0.0a15 — in force, not only accepted
 
@@ -63,8 +118,16 @@ agree in everything.
   running server with a fresh read over random changes of a store.
 - **`warrant verify --witness` sees a later version that was left out.** A package could hold an accepted version and not the one that
   withdrew or replaced it, and be relied on: the witnessed index held attests and challenges only. It now holds each version's successors
-  too (`merkle/2`), and one left out of the root's lineage, or of what the root requires, is missing by name. Found by a random walk over
+  too, and one left out of the root's lineage, or of what the root requires, is missing by name. Found by a random walk over
   packages with records taken out, now a test. No store had filed a snapshot of the older form; one is read as showing no absence.
+- **It sees a schema that was left out, and a migration.** Antigravity challenged this release before its tag, and then its repair, with packages the
+  point above still relied on. In some a schema version was left out: a later one, under which the record is invalid, or the first one of a rival
+  schema. In others a challenge that an older store's migration had carried lost the migration, or got a made-up signature, and read as a stranger's. The index now
+  holds a schema's versions, every schema of a name, and which lines the store held unsigned (`merkle/3`). The test takes out every line and
+  blob of six small stores, and takes off or replaces every signature, alone and by twos. The third challenge left out what a later version
+  requires closed: that version then waits, and the one it replaced read as standing. It is missing now, also when the witness's file no longer mentions it.
+- **A misshapen `witness/1` is an answer, not a crash.** `verify --witness` ended with an error of its own (exit 3) on a witness file of the wrong shape;
+  it now says that no absence is shown, and why.
 - **`rely` does not call a retired record reliable.** Where a schema has several states and closes none, every accepted version read
   `RELY`, a retired contract as well as one in force. Each now reads `NOT DONE`, with the state named. A publisher whose schema names
   the states that hold in `closed` is answered as before.
@@ -115,6 +178,10 @@ agree in everything.
   state or reliance, and writes nothing. `graph op=voices` says which actors accepted the same versions that someone then
   challenged; actors that were only right together are counted as not measured, not as one voice (WAR-17, by antigravity).
 - `warrant drift` reads a store where an acceptance names a list as its commit; it stopped with an exception when a file under it had changed.
+- **The core waits for a reader too.** Under `brake: "after"` a change to a watched path that one model family stands behind merged as soon as its
+  checks were green, while a change to any other path waited `solo.window_hours`. It now waits the same window; the brake still follows
+  the merge, as long as before. A policy whose `solo.window_hours` is 0, or that has no `solo` rule, merges as it did. The merge commit and
+  the gate's comment name the window that was waited.
 
 ## 3.0.0a14 — witnesses in any language, and one reading for one write
 
