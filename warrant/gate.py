@@ -46,6 +46,7 @@ verdicts computed from the same facts:
   due-for-review  the same facts and shared refusals, and no verdict at the head yet: no acceptance and no
     counted challenge of the leaf. A required check that is red because it waits for the verdict keeps nobody from being
     asked when the head version names it in `residual` (AWAITS); the merge still waits for it to be green. A pull request of verdicts only is never due.
+    One whose head version says AWAITS_FAMILY is due as ever and merges by no silence, only on another family's word.
 
 The gate (`gate`) merges at most one eligible pull request per run, reading the pull request and the base
 branch again just before (TOCTOU), giving GitHub the assessed head (it refuses the merge when the head
@@ -97,6 +98,9 @@ HEADS = ("head", "carried")
 # A line of a head version's `residual`: this required check is red until the verdict is there (interdict-mesh ADR-0041: what
 # a change takes back of the pinned witnesses waits for a second family's acceptance). Without it nobody would ever be asked.
 AWAITS = "awaits a verdict: "
+# The line that shuts the way by silence alone: the reviewer is asked as ever, and only the acceptance of another model
+# family merges it. A draft was the one way to say so, and no reviewer is offered a draft (warrant#881, 2026-12-25).
+AWAITS_FAMILY = "awaits another model family's acceptance"
 # optional: {login, days, since}: the owner is present when a merge into the base on GitHub is his (author login, the
 # committer GitHub's web-flow) since `since` and within `days`; agents never merge under his login (AGENTS.md rule 1).
 # Present, a tier's change merges with no window before it, and the brake acts after it (brakes, open_revert).
@@ -996,6 +1000,9 @@ def _review(a, root, b, pr, head, rep, checks=None, now=None):
     awaits = sorted(c["check"] for c in b.gate["required"] if c["check"] in said)
     if awaits:
         a.facts["awaits"] = awaits
+    if _family_awaited(b.gate, rep, lin, b.holders(ACCEPTOR)):
+        a.reasons.append(("AWAITS_FAMILY", "its author asked that no silence merge it: it waits for a pr/acceptor of another "
+                          f"declared model family than {leaf['actor']}'s"))
     x = _reviewed(sh, root, leaf, head, n)
     if x is None:
         return
@@ -1026,6 +1033,16 @@ def _review(a, root, b, pr, head, rep, checks=None, now=None):
             a.facts["solo_ready"], a.facts["solo_from"] = False, None
         else:
             _solo(a, rep, lin, x)
+
+
+def _family_awaited(gate, rep, lin, holders):
+    """Whether a head version on this path says AWAITS_FAMILY and no holder of another declared family has accepted the last
+    one. Said once it stands for the pull request: a later head that forgets the line does not open what an earlier one shut."""
+    said = any(AWAITS_FAMILY in (rep["_recs"][v]["body"].get("residual") or ()) for v in lin["path"])
+    of = gate.get(ACTOR_FAMILIES) or {}
+    mine = of.get(rep["_recs"][lin["leaf"]]["actor"])
+    return said and not any(mine is not None and of.get(a) not in (None, mine)
+                            for a in set(rep["versions"][lin["leaf"]]["accepted_by"]) & holders)
 
 
 def _passed_over(root, b, rep, lin, head):

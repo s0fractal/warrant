@@ -1250,6 +1250,37 @@ def awaited_check_cases():
           and then.eligible, (asked.reasons, asked.not_due, plain.not_due, other.not_due, pending.not_due, still.reasons, then.reasons))
 
 
+def family_awaited_cases():
+    """A head version may ask that no silence merge it (GT.AWAITS_FAMILY). A draft was the only way to hold one, and no reviewer is
+    offered a draft (warrant#881, 2026-12-25)."""
+    fams = {"alice": "a", "carol": "a", "bob": "b"}
+    roles = dict(ROLES, **{"pr/acceptor": ["alice", "bob", "carol", "dave"]})
+
+    def pull(line, by=None, again=False, roles_=roles):
+        def set_roles(p):
+            p.r.roles = roles_
+            p.r.profile = dict(p.r.profile, roles={k: sorted(v) for k, v in sorted(roles_.items())})
+            p.r.write_config()
+        p = PR(accept=False, before_base=set_roles, merge=dict(MERGE, solo={"window_hours": 1, "veto_role": "pr/acceptor"}, actor_families=fams))
+        t = git(p.r.root, "rev-parse", f"{p.x}^{{tree}}")
+        v = p.r.entity("alice", "pr-head@1", dict({"state": "head", "commit": p.x, "tree": t}, **({"residual": [line]} if line else {})), lineage=p.head_v)
+        if again:
+            v = p.r.entity("alice", "pr-head@1", {"state": "head", "commit": p.x, "tree": t}, lineage=v)
+        if by:
+            p.r.attest(by, v)
+        h = p.r.commit("head version")
+        return p.assess(checks=green(h, completed=NOW - 5 * 3600), now=NOW, head=h)
+    plain, held, forgot = pull(None), pull(GT.AWAITS_FAMILY), pull(GT.AWAITS_FAMILY, again=True)
+    same, unknown, other = (pull(GT.AWAITS_FAMILY, by=a) for a in ("carol", "dave", "bob"))
+    check("AF1 a head version that waits for another model family is offered to the reviewer and merged by no silence, a later head that forgets the "
+          "line included; the same change without the line merges once its window passed",
+          plain.eligible and plain.facts.get("solo") and held.due and forgot.due and codes(held) == codes(forgot) == {"NO_ACCEPT", "AWAITS_FAMILY"},
+          [(x.reasons, x.not_due) for x in (plain, held, forgot)])
+    check("AF2 an acceptance by the author's own family, or by an actor no family is declared for, does not merge it; one of another family does",
+          codes(same) == codes(unknown) == {"AWAITS_FAMILY"} and other.eligible and not other.facts.get("solo"),
+          [x.reasons for x in (same, unknown, other)])
+
+
 def _records(p):
     from warrant import jcs as C
     return [(C.doc_id(e["record"]), e["record"]) for e in (json.loads(x) for x in p.r.store.lines())]
@@ -2856,6 +2887,7 @@ if __name__ == "__main__":
         brake_cases,
         solo_record_cases,
         awaited_check_cases,
+        family_awaited_cases,
         silence_cases,
         presence_cases,
         notice_owner_cases,

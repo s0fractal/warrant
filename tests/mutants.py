@@ -46,6 +46,13 @@ JCS = "warrant/jcs.py"
 PINS = "warrant/pins.py"        # the comparison of an acceptance's files with a tree: warrant.drift's, and warrant.verify's
 # (id, file, find, replace, test file, cases)
 MUTANTS = [
+    ("AF7M", "warrant_agent/work.py", "awaits_family=bool(family)", "awaits_family=False", AGENT, ["WK2c"]),
+    ("AF1M", "warrant/gate.py", 'for v in lin["path"])\n    of =', 'for v in lin["path"][-1:])\n    of =', GATE, ["AF1"]),
+    ("AF2M", "warrant/gate.py", 'if _family_awaited(b.gate, rep, lin, b.holders(ACCEPTOR)):', 'if False:', GATE, ["AF1"]),
+    ("AF3M", "warrant/gate.py", 'mine is not None and of.get(a) not in (None, mine)\n                            for', 'mine is not None and of.get(a) != mine\n                            for', GATE, ["AF2"]),
+    ("AF4M", "warrant/gate.py", 'mine is not None and of.get(a) not in (None, mine)\n                            for', 'mine is not None and of.get(a) is not None\n                            for', GATE, ["AF2"]),
+    ("AF5M", "warrant/gate.py", '    return said and not any(', '    return said and not (lambda x: False)(', GATE, ["AF2"]),
+    ("AF6M", "warrant/review.py", ' + [GT.AWAITS_FAMILY] * a.awaits_family', '', TOOLS, ["R01i"]),
     ("NX1M", "warrant/gate.py", 'if out[-1]["merged"] or out[-1]["why"]', 'if True or out[-1]["why"]', GATE, ["NX1"]),
     ("NX2M", "warrant/gate.py", 'if out[-1]["merged"] or out[-1]["why"].startswith("BASE_MOVED"):', 'if out[-1]["merged"]:', GATE, ["NX1"]),
     ("NX3M", "warrant/gate.py", 'if out[-1]["merged"] or out[-1]["why"].startswith("BASE_MOVED"):', 'if (out[-1]["why"] or "").startswith("BASE_MOVED"):', GATE, ["NX1"]),
