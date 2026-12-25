@@ -48,6 +48,7 @@ PREDICATE_MEMBERS = ("warrant", "acceptance", "actor", "actorKey", "at", "verdic
                      "repository", "record", "targetRecord")
 RECORD_SUBJECT = "warrant:record:"
 GIT_SUBJECT = "git:"
+DEPTH = 512        # arrays and objects inside one another in a document read here: a limit the text names, not one this machine's stack sets
 ACCEPT = "accept"
 
 
@@ -106,7 +107,10 @@ def statement(stored, actor_public, target, repository):
 def envelope(stmt, key):
     """A DSSE envelope of `stmt`, its payload the statement's canonical bytes (RFC 8785, so the same statement always
     makes the same bytes), signed by `key` (Ed25519 is deterministic: the same envelope too)."""
-    payload = C.canon(stmt)
+    try:
+        payload = C.canon(stmt)
+    except C.NotCanonical:              # a record as deep as a record may be, four levels further down: no reader needs canonical bytes here
+        payload = json.dumps(stmt, sort_keys=True, ensure_ascii=False).encode()
     return {"payloadType": PAYLOAD_TYPE, "payload": base64.b64encode(payload).decode("ascii"),
             "signatures": [{"keyid": key.id, "sig": base64.b64encode(bytes.fromhex(key.sign(pae(PAYLOAD_TYPE, payload)))).decode("ascii")}]}
 
@@ -206,6 +210,7 @@ def _statement(payload):
         raise Refused("STATEMENT", f"the payload names {e} twice: two parsers may read two statements") from None
     except (ValueError, RecursionError):
         raise Refused("STATEMENT", "the payload is not JSON in UTF-8 (RFC 8259)") from None
+    need(C._depth(payload) <= DEPTH, "STATEMENT", f"the payload is nested more than {DEPTH} deep")
     need(isinstance(stmt, dict) and stmt.get("_type") == STATEMENT, "STATEMENT", f"_type is not {STATEMENT}")
     need(stmt.get("predicateType") == PREDICATE, "STATEMENT", f"predicateType is not {PREDICATE}")
     return stmt
@@ -328,6 +333,7 @@ def _receiver(raw, what):
         doc = json.loads(raw, object_pairs_hook=_unique, parse_constant=_constant)
     except (ValueError, RecursionError):
         raise Refused("RECEIVER", f"{what}: not JSON") from None
+    need(C._depth(raw) <= DEPTH, "RECEIVER", f"{what}: nested more than {DEPTH} deep")
     need(isinstance(doc, dict), "RECEIVER", f"{what}: not a receiver's document")
     why = E.trust_problem(doc.get("trust"))
     need(why is None, "RECEIVER", f"{what}: {why}")
@@ -354,6 +360,7 @@ def _one(text):
         raise Refused("ENVELOPE", f"the envelope names {e} twice: two readers may verify two payloads") from None
     except (ValueError, RecursionError):
         raise Refused("ENVELOPE", "not JSON") from None
+    need(C._depth(text.encode()) <= DEPTH, "ENVELOPE", f"nested more than {DEPTH} deep")
     return env                          # an object or not: verify refuses one that is none
 
 

@@ -5693,12 +5693,20 @@ def intoto_cases():
     import base64
     import intoto_vectors as IV
     from warrant import intoto as I
-    vec = IV.build()
+    try:
+        vec = IV.build()
+    except ValueError as e:                             # the case's FAIL, not the run's crash
+        check("IT1 the vectors can be built", False, repr(e)[:200])
+        return
     check("IT1 docs/intoto/vectors/acceptance-v1.json is what tests/intoto_vectors.py builds, byte for byte (RFC 8785 "
           "statement, deterministic Ed25519)", IV.OUT.read_text() == IV.text(), "run python3 tests/intoto_vectors.py")
     trust = vec["receiver_trust"]
-    got = I.verify(vec["envelope"], [vec["keys"]["exporter"]], trust)
-    first = I.verify(vec["first_person"], [], trust)
+    try:
+        got = I.verify(vec["envelope"], [vec["keys"]["exporter"]], trust)
+        first = I.verify(vec["first_person"], [], trust)
+    except ValueError as e:
+        check("IT2 the vector's two envelopes verify", False, repr(e)[:200])
+        return
     check("IT2 the vector's envelope verifies under the exporter's key with the actor's key bound, not first person; "
           "the actor's own envelope verifies under the receiver's keys alone and is first person; the subjects are the "
           "target record and its commit",
@@ -5717,10 +5725,15 @@ def intoto_cases():
     check("IT3 every refused vector is refused with its code (another signer, a payload changed after signing, another "
           "predicate type, a member named twice in the payload, a member that is not its record's, a record whose signature is another key's, changed or none, "
           "a decline, another target, another subject, an actor key the receiver does not bind; bytes that are no JSON in UTF-8, a value with no canonical bytes)",
-          not wrong and len(vec["refused"]) == 30, wrong)
-    said = [I.verify(c["envelope"], c["signers"], c["trust"])["verdict"] for c in vec["verified"]]
-    check("IT8 what the document leaves open verifies: spaces, a member it does not name, a wrong keyid, a signature of another before the right one; and so do a record outside ASCII, a later version and a target that is no entity",
-          said == ["VERIFIED"] * 7, said)
+          not wrong and len(vec["refused"]) == 146, wrong)
+    said, off = 0, []
+    for c in vec["verified"]:
+        try:
+            said += I.verify(c["envelope"], c["signers"], c["trust"])["verdict"] == "VERIFIED"
+        except ValueError as e:
+            off.append((c["case"], str(e)[:100]))
+    check("IT8 what the document leaves open verifies: spaces, a member it does not name, a wrong keyid, a signature of another before the right one; and so do a record outside ASCII, a later version, a target that is no entity, and what lies at the edge of each limit",
+          said == 23 and not off, (said, off))
     r = Repo()
     t = r.entity("alice", "pr-head@1", {"state": "head", "commit": "c" * 40, "tree": "d" * 40})
     a = r.attest("bob", t)
