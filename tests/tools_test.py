@@ -5314,7 +5314,7 @@ def end_key_cases():
             return ENDED.end(r.root, snap, plain, old)[1]["counts"]
         except Refused as e:
             return str(e)[:8]
-    check("EN10 a list the store's own rules record could not hold is refused, and one no such record has to hold is written", size(many) >= 1000 and size(with_rules) == "TOO_LONG", (size(many), size(with_rules)))
+    check("EN10 a list the store's own rules record could not hold is refused, and one no such record has to hold is written", size(many) == 1000 and size(with_rules) == "TOO_LONG", (size(many), size(with_rules)))
     check("EN8 a record that went is a loss only when its signature counts: one of an ended key that the trust names, and none it does not", lost == [ids[0]], lost)
     from warrant_agent import overlay as OV
     mine = {"warrant": "trust/3", "keys": {"alice": [KEYS["alice"].public]}}
