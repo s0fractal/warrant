@@ -55,7 +55,8 @@ def sslib_case(v):
         check("IO1 securesystemslib's DSSE verifies the envelope under the exporter's Ed25519 key", key.keyid in got, got)
     except Exception as e:  # noqa: BLE001 - any refusal is the finding
         check("IO1 securesystemslib's DSSE verifies the envelope under the exporter's Ed25519 key", False, repr(e))
-    other = SSlibKey("0" * 64, "ed25519", "ed25519", {"public": v["other_public"]})
+    # under the signer's id: another id alone would be refused before the key is tried (IO16)
+    other = SSlibKey(v["signer"]["keyid"], "ed25519", "ed25519", {"public": v["other_public"]})
     try:
         env.verify([other], 1)
         check("IO2 ... and refuses it under another key", False, "verified")
