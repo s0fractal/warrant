@@ -48,7 +48,7 @@ decimal. The payload is an in-toto Statement v1 as JSON in UTF-8. Whoever export
 | `record` | `{"record": R, "sig": S}`, exactly these two: the acceptance R as stored, and its actor's signature S |
 | `targetRecord` | T, the accepted record as stored |
 | `actorKey` | the Ed25519 public key S verifies under, hex64 |
-| `repository` | a string: the name the exporter's store gives itself. Data, not an identity |
+| `repository` | a string with canonical bytes (no lone surrogate): the name the exporter's store gives itself. Data, not an identity |
 | `warrant` | `"3"` |
 | `verdict` | `"accept"` |
 | `acceptance` | id(R) |
@@ -100,10 +100,14 @@ refuses with its code. A verifier MUST answer with a code for every input: no in
    `predicate` are ignored. The payload need not be in canonical form.
 4. `PREDICATE`: `predicate` is an object of exactly the twelve members.
 5. `RECORD`: `record` is an object of exactly `record` and `sig`; R is well formed (section 4), of kind `attest`, and `R.body.verdict` is `"accept"`.
+   (The depth check of R is in step 7, after its signature.)
 6. `ACTOR_SIG`: S is an object of exactly `key` and `ed25519`; `ed25519` is a hex128 that verifies under `actorKey` over the 15 ASCII bytes
    `warrant-sig-v3:` followed by the 32 raw bytes of id(R); `key` is the key id of `actorKey`.
-7. `TARGET`: T is well formed, and id(T) is `R.body.target`.
-8. `PREDICATE`: `repository` is a string, and each of the other members is the same as the value section 3 derives.
+7. `TARGET`: T is well formed, and id(T) is `R.body.target`. Then `RECORD` again: R, three levels down as the statement holds it
+   (`{"predicate": {"record": {"record": R}}}`), has canonical bytes; and `TARGET`: T, two levels down (`{"predicate": {"targetRecord": T}}`),
+   has. A record near the depth limit of section 1 has canonical bytes of its own and none once a statement carries it, so no statement can be
+   exported for it, and none verifies.
+8. `PREDICATE`: `repository` is a string with canonical bytes (a lone surrogate refuses here, whatever the target), and each of the other members is the same as the value section 3 derives.
 9. `SUBJECT`: `subject` is the same as the array section 3 derives.
 10. `UNBOUND`, only with a trust: `actorKey` is one of the keys the trust binds to `actor`.
 

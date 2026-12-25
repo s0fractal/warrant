@@ -5819,6 +5819,68 @@ def intoto_cases():
     check("IT12 verify refuses, one by one and with exit 1, an envelope that names a member twice (a first-wins reader "
           "sees another payload) or holds NaN, a value that is no object, and JSON nested past any reader's depth",
           all(c == 1 and o.startswith("REFUSED ENVELOPE") for c, o in res.values()), res)
+    # antigravity's findings on head version fe0d5931c540 (commit 4e8acb53)
+    def run_err(*argv):
+        err, old = io.StringIO(), os.getcwd()
+        try:
+            os.chdir(r.root)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = I.main(list(argv))
+        finally:
+            os.chdir(old)
+        return code, err.getvalue()
+    pc, pe = run_err("verify", str(r.home / "env.jsonl"), "--signer", KEYS["bob"].public)
+    ec, _ = cli(r.root, "intoto", "verify", "env.jsonl", "--signer", KEYS["bob"].public, "--receiver", "")
+    check("IT13 an envelope file outside the current directory is refused as PATH, not reported as an envelope that is no "
+          "UTF-8; an empty --receiver is a receiver that cannot be read (exit 2), never no receiver (it verified, exit 0)",
+          pc == 2 and pe.startswith("REFUSED PATH") and ec == 2, (pc, pe, ec))
+    st = json.loads(json.dumps(vec["statement"]))
+    st["predicate"]["repository"] = "\ud800"
+    for sj in st["subject"]:
+        if sj["name"].startswith("git:"):
+            sj["name"] = "git:\ud800@" + IV.COMMIT
+    raw_ = json.dumps(st, ensure_ascii=True, sort_keys=True).encode()
+    ek = IV.EXPORTER
+    lone = {"payloadType": I.PAYLOAD_TYPE, "payload": base64.b64encode(raw_).decode(),
+            "signatures": [{"keyid": ek.id, "sig": base64.b64encode(bytes.fromhex(ek.sign(I.pae(I.PAYLOAD_TYPE, raw_)))).decode()}]}
+    try:
+        I.verify(lone, [ek.public])
+        lc = "VERIFIED"
+    except I.Refused as e:
+        lc = e.code
+    check("IT14 a repository with a lone surrogate is refused as PREDICATE at step 8, as the document now says, for a "
+          "target that names a commit too (not SUBJECT)", lc == "PREDICATE", lc)
+    deep = Repo()
+    t3 = deep.entity("alice", "pr-head@1", {"state": "head", "commit": "a" * 40, "tree": "b" * 40})
+    fine = deep.attest("bob", t3)
+    nested = []
+    for _ in range(253):
+        nested = [nested]
+    far = deep.attest("bob", t3, x=nested)
+    dseed = deep.seed("bob")
+    code_all, out_all = cli(deep.root, "intoto", "export", "--all", "--key", str(dseed), "--store", ".warrant")
+    got_all = [json.loads(base64.b64decode(json.loads(x)["payload"]))["predicate"]["acceptance"] for x in out_all.splitlines() if x.strip()]
+    code_far, _ = cli(deep.root, "intoto", "export", far, "--key", str(dseed), "--store", ".warrant")
+    rec_far = deep.store.snapshot().lines[far][0]
+    try:
+        I.check_acceptance(rec_far, KEYS["bob"].public, deep.store.snapshot().lines[t3][0]["record"])
+        far_code = "OK"
+    except I.Refused as e:
+        far_code = e.code
+    t4 = deep.entity("alice", "pr-head@1", {"state": "head", "commit": "c" * 40, "opened": {"x": nested[0]}})
+    on_deep = deep.attest("bob", t4)
+    try:
+        I.check_acceptance(deep.store.snapshot().lines[on_deep][0], KEYS["bob"].public, deep.store.snapshot().lines[t4][0]["record"])
+        deep_t = "OK"
+    except I.Refused as e:
+        deep_t = e.code
+    code_all, out_all = cli(deep.root, "intoto", "export", "--all", "--key", str(dseed), "--store", ".warrant")
+    got_all = [json.loads(base64.b64decode(json.loads(x)["payload"]))["predicate"]["acceptance"] for x in out_all.splitlines() if x.strip()]
+    far_code = (far_code, deep_t)
+    check("IT15 an acceptance stored near the depth limit, which no statement can carry with canonical bytes, is left out "
+          "of export --all with the others written, refused when named (exit 2), and refused as RECORD by the verifier's "
+          "checks; a target nested so, as TARGET (export --all stopped with nothing written)",
+          code_all == 0 and got_all == [fine] and code_far == 2 and far_code == ("RECORD", "TARGET"), (code_all, got_all, code_far, far_code))
 
 
 def envelope_cases():

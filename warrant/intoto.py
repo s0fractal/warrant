@@ -131,6 +131,20 @@ def check_acceptance(stored, actor_public, target):
     except (R.Invalid, C.NotCanonical, TypeError) as e:
         raise Refused("TARGET", f"the target is not a record: {e}") from None
     need(tid == r["body"]["target"], "TARGET", "the target record's id is not the acceptance's target")
+    need(_fits({"predicate": {"record": {"record": r}}}), "RECORD",            # where the statement puts R
+         "the acceptance is nested too deep for a statement that carries it to have canonical bytes")
+    need(_fits({"predicate": {"targetRecord": target}}), "TARGET",
+         "the target is nested too deep for a statement that carries it to have canonical bytes")
+
+
+def _fits(v):
+    """Whether `v` has canonical bytes: a record nested near the depth limit has its own, and none once a statement
+    holds it two or three levels further down (antigravity's finding on fe0d5931c540)."""
+    try:
+        C.canon(v)
+        return True
+    except (ValueError, RecursionError):
+        return False
 
 
 def _signed(lines, i, trust):
@@ -173,7 +187,8 @@ def acceptances(snap, trust):
         r = ls[0]["record"]
         if not (r["kind"] == "attest" and isinstance(r["body"], dict) and r["body"].get("verdict") == ACCEPT):
             continue
-        if _signed(ls, i, trust) and S.hex64(r["body"].get("target")) and r["body"]["target"] in snap.lines:
+        if _signed(ls, i, trust) and S.hex64(r["body"].get("target")) and r["body"]["target"] in snap.lines \
+                and _fits({"predicate": {"record": {"record": r}, "targetRecord": snap.lines[r["body"]["target"]][0]["record"]}}):
             ok.append(i)
         else:
             other += 1
@@ -373,10 +388,12 @@ def _line(r):
 
 
 def _verify_cmd(a):
-    trust = _receiver(_inside(a.receiver).read_bytes(), a.receiver)["trust"] if a.receiver else None
+    # `is not None`: an empty --receiver (an unset variable) is a receiver that cannot be read, never no receiver
+    trust = _receiver(_inside(a.receiver).read_bytes(), a.receiver)["trust"] if a.receiver is not None else None
+    raw = _inside(a.file).read_bytes()              # a PATH refusal stays a PATH refusal (Refused is a ValueError)
     try:
-        envs = _envelopes(_inside(a.file).read_bytes())
-    except ValueError:                  # UnicodeDecodeError is a ValueError
+        envs = _envelopes(raw)
+    except UnicodeDecodeError:
         raise Refused("ENVELOPE", f"{a.file}: not UTF-8") from None
     results = []
     for env in envs:
