@@ -864,6 +864,13 @@ def merkle_cases():
             ok &= M.included(r, n, i, leaves[i], M.path(leaves, i))
             ok &= not M.included(r, n, i, leaves[i][::-1], M.path(leaves, i)) or leaves[i] == leaves[i][::-1]
             ok &= n < 2 or not M.included(r, n, (i + 1) % n, leaves[i], M.path(leaves, i))
+    for n in range(1, 10):                               # at no other index at all, below the tree or past it, nor by part of its path
+        leaves = [bytes([j]) * 32 for j in range(n)]
+        r = M.root(leaves)
+        for j in range(n):
+            way = M.path(leaves, j)
+            ok &= [i for i in range(-3 * n, 4 * n) if M.included(r, n, i, leaves[j], way)] == [j]
+            ok &= not any(M.included(r, n, j, leaves[j], x) for x in (way[:-1], way[1:], [*way, r]) if x != way)
     one = [b"x" * 32]
     ok &= M.included(M.root(one), 1, 0, one[0], []) and not M.included(M.root(one), True, 0, one[0], [])   # a size is an int, not a bool
     check("WT1 every leaf of a tree of 0 to 100 leaves is proved at its index by its audit path, and the same path "
@@ -2430,6 +2437,21 @@ def forged_witness_cases():
           mid >= 2 and mid + 2 < len(keys) and claim(mid - 2, mid - 1) == (False, None) and claim(mid + 1, mid + 2) == (False, None)
           and M.check(M.prove_said(empty, d)) == (True, []) and M.check(M.prove_record(empty, d)) == (True, False),
           (mid, len(keys), claim(mid - 2, mid - 1), claim(mid + 1, mid + 2), denied))
+    of, other = M.prove_said(snap, d), next(k for k in keys if k != d)
+    top_records, rec_other = M.roots(snap)["records"], M.prove_record(snap, next(i for i in sorted(snap.lines) if i != d))
+    swapped = [M.check(dict(of, **{"in": M.prove_said(snap, other)["in"]}), top),
+               M.check(dict(M.prove_record(snap, d), **{"in": rec_other["in"]}), top_records)]
+    nothing = [M.check({"tree": tree, "key": d, "size": 0, "root": root, "in": None, "before": None, "after": None}, root)
+               for tree, root in (("index", top), ("records", top_records))]
+    check("WT30 a proof speaks of its own key and tree alone: another key's leaf in the key's place shows nothing, and a tree "
+          "said to be empty is only the empty tree's root",
+          M.check(of, top)[0] and swapped == [(False, None)] * 2 and all(not x[0] for x in nothing), (swapped, nothing))
+    plain = R.record("entity", "alice", 1, {"target": d, "name": "obligation@1"}, "obligation@1")
+    more = V.snapshot([ln for ln in snap.raw] + [R.line(plain, KEYS["alice"])[1]], {})
+    check("WT31 the reverse index lists by kind, not by a member's name: an entity whose body has a `target` or a `name` is no "
+          "answer to that record and no version of that schema",
+          len(more.lines) == len(snap.lines) + 1 and M.index_entries(more) == M.index_entries(snap),
+          len(more.lines) - len(snap.lines))
     usage = [run([put("p.json", package_of(r, [d])), "--config", str(r.dot / "v3.json"), *more], keep=False)
              for more in (["--extends", s1], ["--extends", s1[:12], "--witness", put("w.json", w)])]
     held = run([put("p.json", package_of(r, [d])), "--config", str(r.dot / "v3.json"), "--extends", s1, "--witness",
@@ -2437,6 +2459,54 @@ def forged_witness_cases():
     check("WT25 --extends without --witness, or with part of an id, is a usage error: it is never taken and left unread",
           held[0] in (0, 1) and held[1]["absence"]["holds"] and all(code == 2 and ans == {} for code, ans in usage),
           (held[0], usage))
+
+
+def two_witnesses_cases():
+    """Two witnesses of one store, each by its own lineage: what one says is never taken for the other's."""
+    r, d, _, s1, _, _ = witness_repo()
+    rp = RP.Repo(r.root)
+    seen = git(r.root, "rev-parse", "HEAD")
+    s2 = SN.witness(rp, "bob", KEYS["bob"])
+    r.put("carol", "attest", {"verdict": "accept", "target": s2}, SN.NAME, refs=[s2])      # carol's, under that name, no snapshot
+    r.entity("carol", "obligation@1", {"state": "open", "statement": "carol's own", "serves": []})
+    r.commit("bob witnesses it too")
+    rep = rp.report()
+    own = {a: SN.leaves(rep, a) for a in ("carol", "bob", "alice")}
+    check("WT35 an actor's snapshots are the leaves of its own snapshot@1 lineages, and an actor who witnessed nothing has none",
+          own == {"carol": [s1], "bob": [s2], "alice": []}, own)
+    frame = [R.rid(x["record"]) for x in SN.prove(rp, s1, [d])["lines"]]
+    s3 = SN.witness(rp, "carol", KEYS["carol"], seen)
+    s4 = SN.witness(rp, "bob", KEYS["bob"])
+    recs = rp.report()["_recs"]
+    at = [(recs[i]["lineage"], recs[i]["body"]["commit"]) for i in (s3, s4)]
+    check("WT32 each witness goes on from its own snapshot, at the commit it is given or else HEAD; what is proved under one "
+          "witness's snapshot brings that witness's snapshots alone, not another's nor a record of its own that is none",
+          frame == [s1] and at == [(s1, seen), (s2, git(r.root, "rev-parse", "HEAD"))] and seen != at[1][1], (frame, at))
+
+    def shown(*more):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = SN.run(["--root", str(r.root), "show", *more])
+        return status, out.getvalue()
+    (one, text), (two, told) = shown(), shown("--json")
+    try:
+        doc = json.loads(told)
+    except ValueError:
+        doc = {}
+    check("WT33 `warrant snapshot show` names the store's roots and each witness's lineage and no other record's, for a reader in "
+          "lines, with --json in JSON", (one, two) == (0, 0) and set(doc.get("witnesses", {})) == {s1, s2}
+          and doc["witnesses"][s1]["leaf"] == s3 and doc["roots"] == SN.roots_now(rp)
+          and [x.split()[0] for x in text.splitlines()] == ["roots", "witness", "witness"], (text, told[:200]))
+    key = put("alice.seed", KEYS["alice"].seed_hex().encode())
+    fresh = Repo(base=TMP, git_init=True)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            SN.run(["--root", str(fresh.root), "schema", "--actor", "alice", "--key", key])
+        filed = json.loads(out.getvalue())
+    except Exception as e:                       # noqa: BLE001  a crash files no schema: the case fails by it
+        filed = {"crash": repr(e)}
+    check("WT34 `warrant snapshot schema` files the schema a witness's snapshots are read under", list(filed) == ["schema"]
+          and fresh.report()["schemas"].get(SN.NAME) == filed["schema"], filed)
 
 
 def witness_refuses_cases():
@@ -2601,6 +2671,7 @@ def main():
         public_anchor_block_cases()
         verify_anchor_cases()
         forged_witness_cases()
+        two_witnesses_cases()
         witness_refuses_cases()
         forged_anchor_cases()
         anchor_rely_cases()
