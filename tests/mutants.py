@@ -46,6 +46,10 @@ JCS = "warrant/jcs.py"
 PINS = "warrant/pins.py"        # the comparison of an acceptance's files with a tree: warrant.drift's, and warrant.verify's
 # (id, file, find, replace, test file, cases)
 MUTANTS = [
+    ("FG235", "warrant/roadmap.py", '        if lin["schema"] not in SCHEMAS:\n            continue\n        if lin["verdict"]', '        if lin["verdict"]', TOOLS, ["P40"]),
+    ("FG236", "warrant/roadmap.py", '        if lin["verdict"] == "FORK":', '        if False:', TOOLS, ["P40"]),
+    ("FG237", "warrant/roadmap.py", '    if g is None:\n        raise Failed("GOAL"', '    if named == []:\n        raise Failed("GOAL"', TOOLS, ["P41"]),
+    ("FG238", "warrant/roadmap.py", '    if L is None or rep["lineages"][L]["schema"]', '    if rep["lineages"][L]["schema"]', TOOLS, ["P41"]),
     # §15: a declared runner (warrant.claims alone)
     ("RU1M", "warrant/claims.py", 'ALONE if declared and any',
      'CLOSURE if declared and any', TOOLS, ['RU1']),

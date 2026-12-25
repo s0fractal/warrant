@@ -5240,6 +5240,39 @@ def status_brakes_cases():
           and [(b["pr"], b["revertable"]) for b in second] == [(7, False)] and "x.txt" in second[0].get("why", ""), (first, second))
 
 
+def roadmap_clause_cases():
+    """Conditions of warrant.roadmap that no other case noticed when each was taken out alone (2026-12-25)."""
+    r = Repo()
+    g = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "goal"})
+    o = r.entity("alice", "obligation@1", {"state": "open", "statement": "owed", "answers": g, "serves": []})
+    pr = r.entity("alice", "pr-head@1", {"state": "open", "pr": 1, "repository": "o/r", "title": "t", "serves": []})
+    body = {"state": "head", "answers": []}
+    for k in "ab":
+        r.entity("alice", "pr-head@1", dict(body, commit=k * 40, tree=k * 40), lineage=pr)
+    rep = lambda: RP.Repo(r.root).report()                                       # noqa: E731
+    apart = rep()["lineages"][pr]["verdict"], RM.check(rep())
+    for k in ("one", "two"):
+        r.entity("alice", "obligation@1", {"state": "open", "statement": k, "answers": g, "serves": []}, lineage=o)
+    both = RM.check(rep())
+    check("P40 a forked obligation is a problem of the roadmap, a forked pull request is none of its own",
+          apart == ("FORK", []) and both == [f"{o[:12]} (obligation@1) forks"], (apart, both))
+    for k in ("one", "two"):
+        r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": k}, lineage=g)
+
+    def refused(*argv):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+            try:
+                code = RP.main(RM.run, ["--root", str(r.root), *argv, "--actor", "alice", "--key", str(r.seed("alice"))])
+            except KeyError as e:
+                code = f"raised KeyError {e}"
+        return code, said.getvalue()
+    was = (r.dot / "records.jsonl").read_bytes()
+    forked, unknown = refused("oblige", "--goal", "G1", "--statement", "x"), refused("revise", "--obligation", "f" * 64, "--statement", "x")
+    check("P41 an obligation is not filed under a goal with two last versions, nor a revision of one this store does not hold: each is refused "
+          "in words, and nothing is written", forked[0] == unknown[0] == 2 and "is forked" in forked[1] and "not an obligation lineage" in unknown[1]
+          and (r.dot / "records.jsonl").read_bytes() == was, (forked, unknown))
+
+
 def schemas_due_cases():
     """A schema short of its schema/author quorum is due for each holder who may back it (gate.schemas_due, `roadmap
     due`, the review waker's queue): rules@1 (e8aacad8, #400) waited for Codex with no duty naming him."""
@@ -5754,6 +5787,7 @@ if __name__ == "__main__":
         roadmap_cases,
         schemas_due_cases,
         status_brakes_cases,
+        roadmap_clause_cases,
         sources_cases,
         source_blobs_cases,
         misnamed_source_cases,
