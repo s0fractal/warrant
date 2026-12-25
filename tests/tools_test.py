@@ -2712,6 +2712,29 @@ def chain_join_cases():
           got == {w: [4, 0, 0] for w in ways}, got)
 
 
+def empty_option_cases():
+    """An option given as "" (`--trust "$MINE"` with MINE unset) was given: read as left out, it put the store's own word, another
+    key or another store in the place of the one the caller meant, and said nothing (found beside antigravity's 974cd18d)."""
+    r = Repo(git_init=True)
+    g = r.entity("alice", "goal@1", {"state": "open", "text": "t", "key": "G1"})
+    r.commit("a store")
+    (r.root / "seed").write_text(r.seed("carol").read_text())
+    forms = [("assess", "--trust"), ("assess", "--profile"), ("status", "--trust"), ("status", "--profile"), ("assess", "--store"), ("fmt", "--store"),
+             ("show", g, "--trust"), ("show", g, "--profile"), ("envelope", g, "--trust"),
+             ("attest", g, "--actor", "bob", "--key"), ("attest", g, "--actor", "carol", "--key", "seed", "--trust")]
+    old = os.environ.get("WARRANT_KEY")
+    os.environ["WARRANT_KEY"] = r.seed("bob").read_text()        # the key an empty --key fell back to
+    try:
+        left_out = [cli(r.root, *f[:-1])[0] for f in forms]
+        before = (r.dot / "records.jsonl").read_bytes()
+        given = [cli(r.root, *f, "")[0] for f in forms]
+    finally:
+        os.environ.pop("WARRANT_KEY") if old is None else os.environ.update(WARRANT_KEY=old)
+    check("K15 an option of `warrant` that names a file, given as an empty string, is refused (exit 2) and nothing is filed: the "
+          "answer was the store's own trust's, or the act signed with the environment's key", left_out == [0] * len(forms) and given == [2] * len(forms)
+          and (r.dot / "records.jsonl").read_bytes() == before, (left_out, list(zip([f[0] + f[-1] for f in forms], given))))
+
+
 def cli_cases():
     s = Repo()
     lines = s.store.lines()
@@ -5839,6 +5862,7 @@ if __name__ == "__main__":
         serve_source_cases,
         first_contact_cases,
         across_checkout_cases,
+        empty_option_cases,
         cli_cases,
         chain_join_cases,
         home_cases,

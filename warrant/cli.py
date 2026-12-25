@@ -40,12 +40,17 @@ RECEIVER = "v3.json"                                 # a repository's trust and 
 
 
 def here(p):
-    """A store, trust, profile or blob file: inside the current directory."""
+    """A store, trust, profile or blob file: inside the current directory. "" names none, though the system reads it as the
+    directory itself."""
+    if p == "":
+        raise Refused("an empty string names no file: an unset variable?")
     return confined(p, os.getcwd())
 
 
 def home(p):
     """A seed: inside the current directory or the operator's home, never named by a path that leaves both."""
+    if p == "":
+        raise Refused("an empty string names no seed: an unset variable?")
     p = os.path.expanduser(p)
     try:
         return confined(p, os.getcwd())
@@ -60,7 +65,7 @@ def store_dir(a):
     leading out of its repository is refused, never followed into another store (Codex finding 24b91d75f065)."""
     if a.store is not None:
         return here(a.store)
-    if getattr(a, "repo", None):
+    if getattr(a, "repo", None) is not None:
         return H.store_of(H.load(), a.repo)
     if os.environ.get("WARRANT_REPO_ROOT"):
         root = Path(os.environ["WARRANT_REPO_ROOT"])
@@ -75,17 +80,18 @@ def store_dir(a):
 
 def receiver(a, store):
     """(trust, profile, repository name or None): each of --trust and --profile when given, else the store's
-    v3.json; refused when neither names it."""
+    v3.json; refused when neither names it. An option given as "" (a shell's unset variable) was given: read as left out,
+    the store would be assessed under its own word in place of the reader's."""
     doc = None
-    if not (getattr(a, "trust", None) and getattr(a, "profile", None)):
+    if getattr(a, "trust", None) is None or getattr(a, "profile", None) is None:
         f = Path(store) / RECEIVER
         if not os.path.lexists(f):
             raise Refused(f"no --trust/--profile and no {RECEIVER} in the store {store}")
         doc = json.loads(read_inside(f, store))
         if not (isinstance(doc, dict) and isinstance(doc.get("trust"), dict) and isinstance(doc.get("profile"), dict)):
             raise Refused(f"{f} is not a receiver configuration {{repository, trust, profile}}")
-    trust = json.loads(Path(here(a.trust)).read_text()) if getattr(a, "trust", None) else doc["trust"]
-    profile = json.loads(Path(here(a.profile)).read_text()) if getattr(a, "profile", None) else doc["profile"]
+    trust = json.loads(Path(here(a.trust)).read_text()) if getattr(a, "trust", None) is not None else doc["trust"]
+    profile = json.loads(Path(here(a.profile)).read_text()) if getattr(a, "profile", None) is not None else doc["profile"]
     for why in (E.trust_problem(trust), E.profile_problem(profile)):
         if why:
             raise Refused(why)
@@ -93,11 +99,11 @@ def receiver(a, store):
 
 
 def signer(a, kind=None):
-    seed = Path(home(a.key)).read_text() if a.key else os.environ.get("WARRANT_KEY")
+    seed = Path(home(a.key)).read_text() if a.key is not None else os.environ.get("WARRANT_KEY")
     if not seed:
         raise Refused("a signing seed is needed: --key FILE or WARRANT_KEY")
     key = K.Key.from_seed_hex(seed)
-    trust = json.loads(Path(here(a.trust)).read_text()) if a.trust else receiver(a, store_dir(a))[0]
+    trust = json.loads(Path(here(a.trust)).read_text()) if a.trust is not None else receiver(a, store_dir(a))[0]
     if key.public not in trust["keys"].get(a.actor, []) and not (kind == "challenge" and a.actor == f"key:{key.public}"):
         raise Refused(f"the trust does not bind this key to {a.actor!r}")
     return key, trust

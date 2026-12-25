@@ -405,7 +405,7 @@ def run(argv=None):
         headers = [block_header(h) for h in a.header]
     except ProofError as e:
         raise Failed("BLOCK_HEADER_INVALID", str(e)) from None
-    out = check_proof(repo, read_inside(a.ots, os.getcwd()), headers) if a.ots else check(repo, headers)
+    out = check_proof(repo, read_inside(a.ots, os.getcwd()), headers) if a.ots is not None else check(repo, headers)
     dump(out)
     return 0 if out["holds"] else 1
 

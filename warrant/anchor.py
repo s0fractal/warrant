@@ -263,7 +263,7 @@ def _run_export(repo, a):
     if a.of is not None and not S.hex64(a.of):
         raise Failed("BAD_REQUEST", "--of is a store identity (64 lowercase hex digits)")
     bundle = export_bundle(repo, a.of)
-    if a.out:
+    if a.out is not None:
         Path(a.out).write_bytes(json.dumps(bundle, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n")  # NOSONAR S8707
     else:
         dump(bundle)

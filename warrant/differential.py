@@ -307,7 +307,7 @@ def main(argv=None):
     ap.add_argument("--release", help="also require a release duty of this version accepted, as n assesses it")
     a = ap.parse_args(argv)
     try:
-        declared = declaration(a.declared) if a.declared else None
+        declared = declaration(a.declared) if a.declared is not None else None
         out = compare(published_report(a.python, a.root), head_report(a.root), declared)
         if a.release is not None:
             out = admit(a.python, a.root, a.release, out)
