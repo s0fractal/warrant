@@ -5446,6 +5446,7 @@ def shown_store_cases():
         check("LG5 one that lies in this store's own archive is counted apart, not lost", shelved["archived"] == 1 and shelved["lost"] == [] and shelved["held"] == 2, shelved)
         f.write_bytes(was)
         shutil.rmtree(r.dot / "archive")
+        r.commit("back from the shelf")
         f.write_bytes(b"".join((JCS.canon(dict(json.loads(x), sig=None)) if R.rid(json.loads(x)["record"]) == two else x) + b"\n" for x in was.split(b"\n") if x))
         bare = st()[0]
         check("LG11 so is one whose signature was taken off where it lies", [x["id"] for x in bare["lost"]] == [two] and bare["held"] == 2, bare)
