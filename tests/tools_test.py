@@ -6375,7 +6375,10 @@ def intoto_cases():
           and codes == ["PATH", "PATH"], (code3, out3, code4, code8, code9, codes))
     git(r.root, "init", "-q")                            # so that a --store left out has a store to fall back to
     fallback = cli(r.root, "intoto", "blob", t)[0]
-    bare = [cli(r.root, "intoto", *x)[0] for x in (
+    def direct(*argv):                                   # past the command line's own check of every option (store.empty_option, K17)
+        with contextlib.chdir(r.root), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return I.main(list(argv))
+    bare = [direct(*x) for x in (
         ("verify", "env.jsonl", "--signer", KEYS["bob"].public, "--receiver", ""), ("export", "--all", "--key", str(seed), "--store", ""),
         ("export", "--all", "--key", str(seed), "--store", ".warrant", "--out", ""), ("blob", t, "--store", ""))]
     check("IT13 an option given as an empty string (an unset variable of a shell) is refused, never taken for one left out: with no "
