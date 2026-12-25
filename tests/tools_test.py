@@ -5273,6 +5273,45 @@ def roadmap_clause_cases():
           and (r.dot / "records.jsonl").read_bytes() == was, (forked, unknown))
 
 
+def roadmap_view_cases():
+    """The view's line of one obligation and the sweep's rows over reports written by hand: a clause at a time (2026-12-25)."""
+    def line(state, guard, leaf, eff=None, residual=("why",)):
+        """The line's words between its id and the statement, and after it."""
+        body = {"statement": "S", "state": leaf, "residual": list(residual)}
+        rep = {"_recs": {"e": {"body": eff or body}}, "versions": {"v": {"guard": guard, "waiting": ["w"]}}}
+        return RM._obligation_view(rep, "o" * 64, {"effective": "e", "leaf": "v", "state": state, "reliance": "R"}, body).split("`", 2)[2].strip()
+    was = {"statement": "S", "state": "open"}
+    got = [line("open", "PENDING", "done", was), line("open", "PENDING", "open", was), line("open", "OK", "done", was),
+           line("open", "PENDING", "released", was, ("a", "", 7, "b")), line("open", "PENDING", "released", was, ()), line("open", "PENDING", None, was),
+           line("done", "OK", "done"), line("open", "OK", "open"), line("done", "OK", "done", None, ())]
+    check("P43 the view says what the last version would make of an obligation only while it waits and differs, gives the reason of a release that waits, "
+          "and what is left of one that ended",
+          got == ["**open** (R; leaf done PENDING: w) S", "**open** (R; leaf PENDING: w) S", "**open** (R) S",
+                  "**open** (R; leaf released PENDING: w [a; b]) S", "**open** (R; leaf released PENDING: w) S", "**open** (R; leaf PENDING: w) S",
+                  "**done** (R) S — why", "**open** (R) S", "**done** (R) S"], got)
+    r = Repo()
+    goals = {k: r.entity("alice", "goal@1", {"state": "open", "key": k, "text": k}) for k in ("G1", "G2")}
+    end = r.entity("alice", "goal@1", {"state": "met", "key": "G2", "text": "G2"}, lineage=goals["G2"])
+    r.attest("bob", end)
+    owed = r.entity("alice", "obligation@1", {"state": "open", "statement": "owed", "answers": goals["G1"], "serves": []})
+    pr = r.entity("alice", "pr-head@1", {"state": "open", "pr": 1, "repository": "o/r", "title": "t", "serves": []})
+    rep = RP.Repo(r.root).report()
+    day = 86400
+    at = {x: rep["_recs"][x]["at"] for x in (end, owed, pr)}
+
+    def rows(now, merged, **over):
+        doc = dict(rep, lineages={L: dict(x, **over.get(L[:8], {})) for L, x in rep["lineages"].items()})
+        return {(x["kind"], x["id"]) for x in RM.reconcile(doc, now, days=1, git_merged=merged)}
+    edge = rows(at[owed] + day, {pr: at[owed]}), rows(at[owed] + day + 1, {pr: at[owed]})
+    check("P44 the sweep's window is whole: at its last second a merge outside the plan is listed and an open obligation is not yet idle, a second later "
+          "it is the other way round", ("UNPLANNED", pr) in edge[0] and ("IDLE", owed) not in edge[0]
+          and ("UNPLANNED", pr) not in edge[1] and ("IDLE", owed) in edge[1], edge)
+    stale = {goals["G2"][:8]: {"reliance": "STALE"}, owed[:8]: {"reliance": "STALE"}}
+    got = rep["lineages"][goals["G2"]]["state"], rows(at[owed], {}, **stale)
+    check("P45 a goal that was met is asked for no next step, and is stale once its acceptance is; an open obligation is not, for nothing rests on it",
+          got[0] == "met" and ("STALE", goals["G2"]) in got[1] and ("STALE", owed) not in got[1] and not {("GOAL", g) for g in goals.values()} & got[1], got)
+
+
 def schemas_due_cases():
     """A schema short of its schema/author quorum is due for each holder who may back it (gate.schemas_due, `roadmap
     due`, the review waker's queue): rules@1 (e8aacad8, #400) waited for Codex with no duty naming him."""
@@ -5788,6 +5827,7 @@ if __name__ == "__main__":
         schemas_due_cases,
         status_brakes_cases,
         roadmap_clause_cases,
+        roadmap_view_cases,
         sources_cases,
         source_blobs_cases,
         misnamed_source_cases,
