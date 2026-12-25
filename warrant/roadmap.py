@@ -31,6 +31,7 @@ from . import rules as RU
 from .gate import ACTOR_FAMILIES, Refused, actor_families_problem, due_for, first_parent, git, reverted_rules, schemas_due
 from .repo import Failed, Repo, dump, emit, env_root, load_key, main
 from .sources import RECORDS
+from .store import Args
 
 GOAL, OBLIGATION, OBLIGATION2, PR_HEAD = "goal@1", "obligation@1", "obligation@2", "pr-head@1"
 OBLIGATIONS = (OBLIGATION, OBLIGATION2)
@@ -427,7 +428,7 @@ def _obligation_view(rep, o, olin, b, away=None):
 
 def run(argv=None):
     root, argv = env_root(list(sys.argv[1:] if argv is None else argv))
-    ap = argparse.ArgumentParser(prog="warrant.roadmap")
+    ap = Args(prog="warrant.roadmap")
     sub = ap.add_subparsers(dest="cmd", required=True)
     v = sub.add_parser("view")
     v.add_argument("--out")

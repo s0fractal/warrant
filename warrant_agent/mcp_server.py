@@ -17,7 +17,7 @@ import argparse
 import json
 import sys
 
-from warrant.store import empty_option
+from warrant.store import Args
 from typing import Annotated, Any, Literal
 
 from . import AGENT_API, api
@@ -304,12 +304,10 @@ def build(cfg):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
-    if empty_option(argv):
-        return 2
     from . import init
     if argv[:1] == ["init"]:                     # the operator's command; the server never runs it
         return init.main(argv[1:])
-    ap = argparse.ArgumentParser(prog="warrant-agent-mcp", description=__doc__, allow_abbrev=False,
+    ap = Args(prog="warrant-agent-mcp", description=__doc__, allow_abbrev=False,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     init.add_arguments(ap)
     a = ap.parse_args(argv)

@@ -22,7 +22,7 @@ from . import jcs as C
 from . import keys as K
 from . import records as R
 from .pins import git
-from .store import Refused, Snapshot, Store, dot_of, empty_option, read_inside
+from .store import Refused, Snapshot, Store, dot_of, read_inside
 
 PACKAGE = Path(__file__).resolve().parent        # the checker's code: every module of this package
 NAME = PACKAGE.name                              # its path in a repository that carries its source
@@ -206,8 +206,6 @@ def tree_id(root):
 
 def main(run, argv=None):
     """Run a tool's `run(argv)`: a Failed or a store refusal prints `REFUSED <code> <detail>` and exits 2."""
-    if empty_option(argv):
-        return 2
     try:
         return run(argv)
     except Failed as e:

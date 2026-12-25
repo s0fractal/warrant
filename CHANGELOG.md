@@ -20,8 +20,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **`--trust ""` is refused, not read as left out.** `warrant assess --trust "$MINE"` with `MINE` unset assessed a store under the store's own
   trust and said ELIGIBLE. The same held of `--profile`, of `--key` (the act was signed with `WARRANT_KEY`), of `--declared`, `--ots` and `--out`,
   and `fmt --store ""` made an empty `records.jsonl` in the current directory. An option given as an empty string was given. Every command of
-  `warrant`, `warrant-agent`, the MCP server and the tools now refuses one (exit 2) before it reads, asks or files anything; `--expect-head ""`
-  alone says something, that the actor has no signed record yet. A file a tool cannot read or write is `REFUSED IO`, not a traceback.
+  `warrant`, `warrant-agent`, the MCP server and the tools now refuses one (exit 2) before it reads, asks or files anything. It is the parser that asks, so a value that
+  looks like an option (`--title="--trust="`) is a value. The empty string is taken where it says something: `--expect-head ""`, the actor has no signed record yet, and
+  `--gate-var ""`, no hold is set, as the merge workflow passes it. A file a tool cannot read or write is `REFUSED IO`, not a traceback.
 - **[protocol] A second form of signature: the record as an in-toto statement** (docs/V3.md §2, docs/INTOTO.md `record-v1`). A line's `sig` may be `{"key", "dsse"}`: the
   actor's Ed25519 signature over the DSSE encoding of the statement the record makes, so the line is an in-toto attestation as it stands and `warrant intoto records`
   writes its envelope with no key. All readers here take both forms (the package, `warrant_verify.py`, `impl-js`, the browser's reader), record ids are the same, and no old line

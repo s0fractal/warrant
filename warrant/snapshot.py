@@ -20,7 +20,6 @@ store that has no witness is unchanged.
     python -m warrant.snapshot prove --use SNAPSHOT --roots ID ...   # a witness/1 for warrant verify --witness
     python -m warrant.snapshot check SNAPSHOT                 # its roots made again from the store at its commit
     python -m warrant.snapshot show [--json]                  # the store's roots now, and each witness's leaf"""
-import argparse
 import subprocess
 import sys
 
@@ -31,7 +30,7 @@ from . import records as R
 from . import shapes as S
 from .pins import git
 from .repo import Failed, Repo, dump, env_root, load_key, main
-from .store import Snapshot
+from .store import Args, Snapshot
 
 SCHEMA = {"name": "snapshot@1",
           "fields": {"state": "str", "repository": "str", "commit": "str", "records": "str", "index": "str",
@@ -158,7 +157,7 @@ def roots_now(repo):
 
 def run(argv=None):
     root, argv = env_root(list(sys.argv[1:] if argv is None else argv))
-    ap = argparse.ArgumentParser(prog="warrant snapshot")
+    ap = Args(prog="warrant snapshot")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for n in ("schema", "witness"):
         p = sub.add_parser(n)

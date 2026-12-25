@@ -1,12 +1,12 @@
 """The store (docs/V3.md §8): `records.jsonl`, one canonical line per record, and `blobs/<sha256>`.
 Read in any order with duplicates (union merge); written in canonical order (distinct lines by id)."""
+import argparse
 import contextlib
 import fcntl
 import copy
 import hashlib
 import json
 import os
-import sys
 import tempfile
 from pathlib import Path
 
@@ -43,19 +43,16 @@ def confined(path, base):
     return p
 
 
-def empty_option(argv, keep=()):
-    """Whether an option of a command line is given as "" (`--trust "$MINE"` with MINE unset), and says so: such an option was
-    given, and read as left out it puts another key, store or file in the place of the one the caller meant. `keep`: options to which
-    "" says something."""
-    argv = sys.argv[1:] if argv is None else argv
-    for n, x in enumerate(argv):
-        name, eq, value = x.partition("=")
-        if x == "--":
-            break
-        if x.startswith("--") and name not in keep and (eq and not value or not eq and list(argv[n + 1:n + 2]) == [""]):
-            print(f"REFUSED {name} is given as an empty string: an unset variable?", file=sys.stderr)
-            return True
-    return False
+class Args(argparse.ArgumentParser):
+    """The parser of every command here, subcommands included. An option given as "" (`--trust "$MINE"` with MINE unset) is refused:
+    it was given, and read as left out it puts another key, store or file in the place of the one the caller meant. "" is taken
+    where it says something: by an option whose default it is, and by one marked `.empty = True`. Asked while parsing, since only the parser
+    knows an option's name from a value that looks like one (`--title "--trust="`)."""
+
+    def _get_value(self, action, arg_string):
+        if arg_string == "" and action.option_strings and action.default != "" and not getattr(action, "empty", False):
+            self.exit(2, f"REFUSED {max(action.option_strings, key=len)} is given as an empty string: an unset variable?\n")
+        return super()._get_value(action, arg_string)
 
 
 def dot_of(root):
@@ -280,7 +277,7 @@ class Store:
         records)`, called under the lock on the store as it is then, returns why the records may not be filed
         (Inadmissible), so no other writer changes the store between that decision and the write. `beside`, a
         snapshot read with this store (a repository whose source this store is, warrant/sources.py), joins it for the
-        actor's head only: a chain that began there goes on here, one chain across the two. `known`: a snapshot the
+        actor's head, a chain that began there going on here, and for what a reader of the two would say. `known`: a snapshot the
         caller took before (Reading); the store is read again under the lock all the same. `no_earlier`: a record dated before
         the head is dated as the head is, not refused. `profile`: the store's own, for the limit only an assessment can
         weigh (engine.readable)."""
@@ -311,7 +308,7 @@ class Store:
             if why:
                 raise Inadmissible(why)
             # what every reader would say of the store with these lines in it: a line it rejects, or a limit that refuses the whole
-            after = Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], snap.blobs, sort=True, known=snap)
+            after = Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
             refused = [after.rejected[h] for h in (hashlib.sha256(x).hexdigest() for x in data) if h in after.rejected]
             if refused:
                 raise Refused(f"no reader would read the record back: {refused[0]}")

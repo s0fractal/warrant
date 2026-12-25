@@ -2734,7 +2734,10 @@ def empty_option_cases():
     tools = [("warrant.anchor", "export", "--out"), ("warrant.public_anchor", "check", "--ots"), ("warrant.roadmap", "view", "--out"), ("warrant.claims", "verify", "--done"),
              ("warrant.verify", "p.json", "--config", "v.json", "--trust"), ("warrant_agent.public_anchor", "stamp", "--actor", "carol", "--key", "seed", "--ots"),
              ("warrant_agent.rely", ".", "x", "--identity"), ("warrant_agent.serve", "--key"), ("warrant_agent.contract", "--feed", "--reader"), ("warrant_agent.commons", "--store"),
-             ("warrant_agent.cli", "--config"), ("warrant_agent.mcp_server", "init", "--actor", "a", "--seed", "s", "--config", "c", "--workspace"), ("warrant_agent.mcp_server", "--config")]
+             ("warrant_agent.cli", "--config"), ("warrant_agent.mcp_server", "init", "--actor", "a", "--seed", "s", "--config", "c", "--workspace"), ("warrant_agent.mcp_server", "--config"),
+             ("warrant.resolve", "--store"), ("warrant.intoto", "blob", g, "--store"), ("warrant.differential", "--python", sys.executable, "--release", "1", "--root"),
+             ("warrant.gate", "gate", "--base", "HEAD", "--summary"), ("warrant.gate", "gate", "--base", "HEAD", "--receipt"), ("warrant.bridge", "file", "--event", "e", "--store"),
+             ("warrant.receipt", "file", "--merge", "m", "--pull"), ("warrant.review", "gate", "--base", "HEAD", "--base")]
     env = dict(os.environ, PYTHONPATH=str(ROOT), WARRANT_REPO_ROOT=str(r.root))
     def ended(*argv):
         try:
@@ -2745,6 +2748,17 @@ def empty_option_cases():
     ran = {(*m[:-1], *last): (m[-1], ended(*m[:-1], *last)) for m in tools for last in [(m[-1], ""), (m[-1] + "=",)]}
     bad = {" ".join(k): got for k, (name, got) in ran.items() if got[0] != 2 or f"REFUSED {name} is given as an empty string" not in got[1]}
     check("K17 so is an option of every other command: refused before anything is asked, read or filed", not bad and (r.dot / "records.jsonl").read_bytes() == before, bad)
+    bare = [f"{f.parent.name}/{f.name}" for d in ("warrant", "warrant_agent") for f in sorted((ROOT / d).glob("*.py"))
+            if "argparse.ArgumentParser(" in f.read_text().replace("class Args(argparse.ArgumentParser):", "")]
+    check("K20 every command here reads its line with the parser that refuses one (store.Args)", bare == [], bare)
+    meant = [ended("warrant.gate", "gate", "--base", "HEAD", "--gate-var", ""), ended("warrant.review", "gate", "--base", "HEAD", "--gate-var", ""),
+             ended("warrant.review", "open", "--pr", "1", "--actor", "a", "--key", "k", "--title", "--trust="), ended("warrant.review", "open", "--pr", "1", "--actor", "a", "--key", "k", "--title=--trust=")]
+    (r.root / "seed").write_text(r.seed("dave").read_text())
+    first = cli(r.root, "attest", g, "--actor", "dave", "--key", "seed", "--expect-head", "")
+    left = CLI._parser().parse_args(["show", ""])
+    check("K21 the empty string that says something is taken: the gate's variable when no hold is set (the merge workflow passes it so), the head of an actor with no record yet, a "
+          "value that looks like an option, and what is no option", not [x for x in meant if "empty string" in x[1]] and first[0] == 0 and "" in vars(left).values(), (meant, first, left))
+    before = (r.dot / "records.jsonl").read_bytes()
     lost = subprocess.run([sys.executable, "-P", "-m", "warrant.anchor", "export", "--out", "."], cwd=r.root, env=env, capture_output=True, text=True, check=False)
     check("K18 a file a tool cannot write is a refusal, not a traceback", lost.returncode == 2 and "REFUSED IO" in lost.stderr, lost.stderr[-300:])
     def inner(f, *argv):                         # past the command's own check: whoever calls the function is told too
@@ -5389,6 +5403,30 @@ def writer_reads_back_cases():
         r.known = None
         said = tried(r, lambda: goal(r, "on top of them", R.rid(json.loads(out[-1])["record"])))
         check("WB10 unsigned lines that no migration vouches for keep nobody from writing", said == "filed" and r.report()["canonical"], said)
+        r = Repo(roles=dict(ROLES, migrator=["carol"]))
+        out, links = [], []                  # a chain at its limit, whose lines only a migration vouches for, its map a blob of the store beside
+        for n in range(4):
+            out.append(R.line(make("alice", f"m{n}", None, links[-1:]), None)[1])
+            links.append(R.rid(json.loads(out[-1])["record"]))
+        r.store.add_lines(out)
+        held = r.store.put_blob(JCS.canon({"map": sorted([i, [], []] for i in links)}))
+        r.known = None
+        vouch = R.record("attest", "carol", r.t + 60, {"target": held, "verdict": "migrated"}, R.MIGRATION, refs=[held])
+        r.store.append(vouch, KEYS["carol"], r.trust, profile=r.profile)
+        away = Path(tempfile.mkdtemp()) / "source" / ".warrant"
+        away.mkdir(parents=True)
+        dest = Store(away)
+        dest.write_lines([])
+        said = []
+        for n, req in ((links[-2], "at the limit"), (links[-1], "over")):
+            was = dest.lines()
+            try:
+                RP.Repo(r.root).file("bob", KEYS["bob"], [make("bob", req, None, [n])], into=str(away))
+                said.append(E.View(Snapshot([*r.store.lines(), *dest.lines()], r.store.snapshot().blobs, sort=True), r.trust, r.profile).recs != {})
+            except (S.Refused, R.Invalid) as e:
+                said.append((str(e), dest.lines() == was))
+        check("WB13 a record filed into a source is weighed with what the blobs of the store beside it vouch for", len(E.View(r.store.snapshot(), r.trust, r.profile).recs) >= 4
+              and said[0] is True and said[1][1] and no in said[1][0] and "5 deep" in said[1][0], said)
         rng, off, told = random.Random(885), [], {"read": 0, "refused": 0}
         r = Repo()
         for world in range(60):              # the writer's question and the reader's answer, over stores nobody would write by hand
@@ -6455,9 +6493,12 @@ def intoto_cases():
           and codes == ["PATH", "PATH"], (code3, out3, code4, code8, code9, codes))
     git(r.root, "init", "-q")                            # so that a --store left out has a store to fall back to
     fallback = cli(r.root, "intoto", "blob", t)[0]
-    def direct(*argv):                                   # past the command line's own check of every option (store.empty_option, K17)
+    def direct(*argv):                                   # past `warrant`'s own dispatch
         with contextlib.chdir(r.root), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            return I.main(list(argv))
+            try:
+                return I.main(list(argv))
+            except SystemExit as e:
+                return e.code
     bare = [direct(*x) for x in (
         ("verify", "env.jsonl", "--signer", KEYS["bob"].public, "--receiver", ""), ("export", "--all", "--key", str(seed), "--store", ""),
         ("export", "--all", "--key", str(seed), "--store", ".warrant", "--out", ""), ("blob", t, "--store", ""))]

@@ -13,7 +13,6 @@ gone. What was added after the stamp, and what was rewritten before it, it does 
                                                            # records are still here; `block` says whether a header was read
     python -m warrant.public_anchor record --ots FILE --actor A --key K
     warrant-agent's half, the network: python -m warrant_agent.public_anchor stamp|upgrade"""
-import argparse
 import hashlib
 import os
 import subprocess
@@ -75,7 +74,7 @@ __all__ = [
 from .pins import git
 from .repo import Failed, Repo, dump, env_root, load_key, main
 from .snapshot import RECORDS, at_commit
-from .store import Snapshot, read_inside
+from .store import Args, Snapshot, read_inside
 
 _Reader = _ots._Reader
 _parse_attestation = _ots._parse_attestation
@@ -377,7 +376,7 @@ def check(repo, headers=()):
 
 def run(argv=None):
     root, argv = env_root(list(sys.argv[1:] if argv is None else argv))
-    ap = argparse.ArgumentParser(prog="warrant public-anchor")
+    ap = Args(prog="warrant public-anchor")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p_sch = sub.add_parser("schema")
     p_sch.add_argument("--actor", required=True)

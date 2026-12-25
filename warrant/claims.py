@@ -42,7 +42,6 @@ heading line (`#`), must lie entirely inside the span of some live claim's
 sentence in that source, whatever the claim's state; one that does not is UNCLAIMED_KEYWORD. A sentence that
 states no rule (the RFC 2119 boilerplate, a scope remark) is filed as an `informative` claim with its reason: the
 exemption is a record, not a list in the configuration."""
-import argparse
 import contextlib
 import hashlib
 import json
@@ -62,7 +61,7 @@ from . import jcs as C
 from . import records as R
 from . import pins as P
 from .pins import blobs
-from .store import Snapshot, Store, _line_id
+from .store import Args, Snapshot, Store, _line_id
 from .repo import Failed, Repo, checker_code, checker_problem, code_tree, dump, emit, env_root, git, identity, inside, load_key, main, tree_id
 
 CONFIG = "claims/1"
@@ -742,7 +741,7 @@ def _closures_cmd(repo, root):
 
 
 def _parser():
-    ap = argparse.ArgumentParser(prog="warrant.claims")
+    ap = Args(prog="warrant.claims")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check")
     v = sub.add_parser("view")

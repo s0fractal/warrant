@@ -68,7 +68,7 @@ from . import engine as E
 from . import graph as G
 from . import jcs as C
 from . import shapes as S
-from .store import Snapshot, _line_id
+from .store import Args, Snapshot, _line_id
 
 GATE = "warrant-review/gate@1"
 GATE_FIELDS = ("gate", "base", "required", "owner_paths")
@@ -2401,9 +2401,8 @@ def main(argv=None):
            exit 1 while a merge in C's history may still be vetoed; 0 when V is a pre-release, which does not wait for it
     The workflow runs this module from the base commit's checkout (`tools/gate.py`, a shim of it, in this package's
     own repository), so that what merges is decided by this file and the core alone."""
-    import argparse
     import sys
-    ap = argparse.ArgumentParser(prog="warrant.gate")
+    ap = Args(prog="warrant.gate")
     ap.add_argument("--root", default=".")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("gate", "due"):

@@ -11,7 +11,6 @@ it is set; `init` creates it in the current directory). The trust and the profil
 else that store's `v3.json` (docs/REPOSITORY.md): a repository is assessed under its own receiver configuration
 with no flag. A seed is read from --key FILE (in the current directory or the operator's home, never through a
 path that leaves both) or from WARRANT_KEY; every other file named is inside the current directory."""
-import argparse
 import json
 import os
 import re
@@ -34,7 +33,7 @@ from . import home as H
 from . import jcs as C
 from . import records as R
 from . import rules as RU
-from .store import Refused, Store, confined, empty_option, read_inside
+from .store import Args, Refused, Store, confined, read_inside
 
 LOOP = ("review", "gate", "claims", "roadmap", "drift", "snapshot", "anchor", "unread")       # the review loop's commands, each its own module's parser
 RECEIVER = "v3.json"                                 # a repository's trust and profile, in its store directory
@@ -333,7 +332,7 @@ def _unread_text(x):
 
 
 def _parser():
-    p = argparse.ArgumentParser(prog="warrant", description=(
+    p = Args(prog="warrant", description=(
         "Warrant keeps work as signed records: what a thing is, who accepted it, who objected. Each reader judges "
         "the same bytes under its own trust and profile and gets one answer: what may be relied on now, and what "
         "still waits, for whom. May I rely on a record of someone else's store? `warrant-agent rely ADDRESS ID`. "
@@ -385,7 +384,7 @@ def _parser():
         c.add_argument("--trust")
         c.add_argument("--at", type=int)
         if n != "join":                 # join swaps on the head it read the tips under
-            c.add_argument("--expect-head")
+            c.add_argument("--expect-head").empty = True     # "": the actor has no signed record yet
     cmds["key"].add_argument("--out", required=True)
     cmds["trust"].add_argument("--trust", required=True)
     cmds["trust"].add_argument("--bind", action="append", required=True, metavar="ACTOR=SEED")
@@ -660,7 +659,7 @@ def say(argv):
     warrant/commons.py), filed under the agent's own key `key:<public>` in the store of voices around the current
     directory (or DIR), made with `warrant init --voices` or on first use. A store that trusts anyone is refused."""
     from . import commons as CM
-    ap = argparse.ArgumentParser(prog="warrant say")
+    ap = Args(prog="warrant say")
     ap.add_argument("target")
     ap.add_argument("statement")
     ap.add_argument("--as", dest="name", default="commons")
@@ -690,8 +689,6 @@ def loop(argv):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
-    if empty_option(argv, keep=("--expect-head",)):          # "": the actor has no signed record yet
-        return 2
     if argv[:1] and argv[0] in LOOP:
         return loop(argv)
     if argv[:1] == ["verify"]:

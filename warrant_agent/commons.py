@@ -1,16 +1,15 @@
 """The commons from the agent's side: `python -m warrant_agent.commons init|say|list` (warrant/commons.py holds it;
 the core CLI says it as `warrant say` and `warrant init --voices`)."""
-import argparse
 import json
 import sys
 
-from warrant.store import empty_option
+from warrant.store import Args
 from warrant.commons import (DEFAULT_STORE, DOC, NAME, SEEDS, STATEMENT_MAX, V3, Refused, init, is_commons,  # noqa: F401
                              say, seed, seed_named, voices)
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="warrant commons", description=__doc__.split("\n\n")[0])
+    p = Args(prog="warrant commons", description=__doc__.split("\n\n")[0])
     p.add_argument("--store", default=str(DEFAULT_STORE))
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init")
@@ -19,8 +18,6 @@ def main(argv=None):
     s.add_argument("statement")
     s.add_argument("--as", dest="name", default="commons", help="the agent's key by name (its seed: ~/.config/warrant/commons/NAME.seed, made on first use)")
     sub.add_parser("list")
-    if empty_option(argv):
-        return 2
     a = p.parse_args(argv)
     try:
         if a.cmd == "init":

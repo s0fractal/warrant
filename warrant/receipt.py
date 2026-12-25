@@ -29,7 +29,6 @@ makes the store not the gate's (Broken), so a forged line can neither stand in f
 
 Limits: one receipt per merge commit; a revert of a vetoed merge gets none (it targets a commit, not a record: the
 revert's own message names the merge it reverts)."""
-import argparse
 import json
 import os
 import re
@@ -42,7 +41,7 @@ from . import records as R
 from . import shapes as S
 from .engine import _authentic, head
 from .review import merged_how
-from .store import Refused as StoreRefused
+from .store import Args, Refused as StoreRefused
 from .store import Store
 
 ACTOR = "merge-gate"
@@ -192,7 +191,7 @@ def _json(path, what):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m warrant.receipt", description=__doc__.split("\n\n")[0])
+    ap = Args(prog="python -m warrant.receipt", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     f = sub.add_parser("file", help="file the receipt of one merge the gate made")
     f.add_argument("--merge", required=True, help="the gate's result for the merge (warrant.gate gate --receipt)")

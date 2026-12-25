@@ -38,7 +38,6 @@ built from what this run found.
 The agent interface's `handoff` reads a package through `unpack`, `snapshot` and `describe` here, so there is one
 reader of the format. warrant_verify.py at the repository's root is this module and the ones it imports as one
 standard-library file (tools/build_verify.py)."""
-import argparse
 import base64
 import re
 import hashlib
@@ -54,7 +53,7 @@ from . import ots as O
 from . import pins as P
 from . import records as R
 from . import shapes as S
-from .store import Refused, Snapshot, empty_option
+from .store import Args, Refused, Snapshot
 
 PACKAGE = "package/3"
 PUBLIC_ANCHOR, ANCHOR, ANCHOR_BUNDLE = "public-anchor@1", "anchor@1", "anchor/1"
@@ -868,7 +867,7 @@ def _receiver(a):
 
 
 def _run(argv, prog):
-    ap = argparse.ArgumentParser(prog=prog, allow_abbrev=False, description="May this receiver rely on what it was "
+    ap = Args(prog=prog, allow_abbrev=False, description="May this receiver rely on what it was "
                                  "handed? Exit 0: yes, every root asked for. 1: no. 2: a wrong command line. 3: an "
                                  "error of the verifier.")
     ap.add_argument("package", help="a package/3 file (handoff export)")
@@ -886,8 +885,6 @@ def _run(argv, prog):
                     help="an anchor/1 or package/3 file holding anchor@1 lineages of this store (repeatable)")
     ap.add_argument("--operators", help="your operators/1 file: whose account each actor is and its model family; each root is "
                                      "then answered with the operators and families behind it")
-    if empty_option(argv):
-        return 2
     a = ap.parse_args(argv)
     if a.extends is not None and (a.witness is None or not S.hex64(a.extends)):
         raise Usage("--extends names a snapshot id (64 lowercase hex digits), with --witness")

@@ -24,7 +24,7 @@ from warrant import public_anchor as PA
 from warrant import shapes as S
 from warrant.repo import Failed, Repo, load_key
 from warrant.snapshot import at_commit
-from warrant.store import Refused, confined, empty_option, replace_file
+from warrant.store import Args, Refused, confined, replace_file
 
 DEFAULT_CALENDARS = (
     "https://a.pool.opentimestamps.org",
@@ -211,7 +211,7 @@ def upgrade(repo, a):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m warrant_agent.public_anchor", description=__doc__,
+    ap = Args(prog="python -m warrant_agent.public_anchor", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", help="repository root directory")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -226,8 +226,6 @@ def main(argv=None):
     p = sub.add_parser("confirm")
     p.add_argument("--timeout", type=int, default=15)
     p.add_argument("--ots", metavar="FILE", help="a proof held in no record")
-    if empty_option(argv):
-        return 2
     a = ap.parse_args(argv)
     if a.cmd in ("stamp", "upgrade") and bool(a.ots) == bool(a.actor and a.key):
         ap.error("give --ots FILE, or --actor and --key to file a record")

@@ -27,7 +27,6 @@ digest of the checker's whole import closure: this package's modules; a tools/ s
 runs as `python3 -m warrant.review`)
 and its environment (`env`). Whoever holds its seed can sign as it, so CI re-executes every replay new since the
 base at the commit it names (`verify`), and refuses a different result or a `code` that is not that commit's."""
-import argparse
 import os
 import re
 import subprocess
@@ -41,6 +40,7 @@ from . import gate as GT
 from . import records as R
 from . import shapes as S
 from .repo import Failed, Repo, checker_problem, code_tree, dump, emit, env_root, identity, load_key, main
+from .store import Args
 
 REPLAYER = "review-replayer"          # the replay checker's actor: one key, bound once; its code is in each attest
 TEST_FILE = re.compile(r"[a-z0-9_]{1,80}_test\Z")
@@ -274,7 +274,7 @@ def _resolve_base(root, base):
 
 def run(argv=None):
     root, argv = env_root(list(sys.argv[1:] if argv is None else argv))
-    ap = argparse.ArgumentParser(prog="warrant.review")
+    ap = Args(prog="warrant.review")
     sub = ap.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("due")
     g = sub.add_parser("gate")

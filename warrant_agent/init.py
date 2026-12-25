@@ -24,7 +24,7 @@ from pathlib import Path
 from warrant import home as H
 from warrant import shapes as S
 from warrant.keys import Key
-from warrant.store import empty_option
+from warrant.store import Args
 
 from . import AGENT_API
 from . import gate as GT
@@ -230,7 +230,7 @@ def init(repo, actor, seed, config, workspace=None, operations=DEFAULT_OPERATION
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="warrant-agent-mcp init", description=__doc__, allow_abbrev=False,
+    ap = Args(prog="warrant-agent-mcp init", description=__doc__, allow_abbrev=False,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", default=".", help="the repository checkout (default: the current directory)")
     ap.add_argument("--actor", required=True, help="the signer's actor id, as .warrant/v3.json's trust binds it")
@@ -241,8 +241,6 @@ def main(argv=None):
                     help=f"comma-separated, of {','.join(OPERATIONS)} (default: %(default)s)")
     ap.add_argument("--force", action="store_true", help="replace an existing configuration init wrote")
     ap.add_argument("--state", help=argparse.SUPPRESS)        # Warrant 2's flag: no state directory any more
-    if empty_option(argv):
-        return 2
     a = ap.parse_args(argv)
     try:
         summary = init(a.repo, a.actor, a.seed, a.config, a.workspace,

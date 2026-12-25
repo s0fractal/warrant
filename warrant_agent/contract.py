@@ -8,14 +8,13 @@ does not keep. A broken promise is replayable, so it is a fact about the page, n
 with the same store, root and lens gets the same page and the same answer (`python -m warrant_agent.contract`).
 What it does not establish: that the marks are where a reader looks, or that a kept promise reads well."""
 
-import argparse
 import html
 import json
 import re
 import sys
 
 from warrant import shapes as S
-from warrant.store import empty_option
+from warrant.store import Args
 from warrant_agent import lens as LZ
 
 FLOOR = ("state", "reliance", "standing", "unattested", "lens")
@@ -133,7 +132,7 @@ def main(argv=None):
     1 with the broken promises as JSON, 2 when the page cannot be drawn."""
     from pathlib import Path
     from warrant_agent import serve as SV
-    ap = argparse.ArgumentParser(prog="python -m warrant_agent.contract")
+    ap = Args(prog="python -m warrant_agent.contract")
     ap.add_argument("store", nargs="?")
     ap.add_argument("lineage", nargs="?")
     ap.add_argument("--map", action="store_true", help="the lineage's map (/s/), not its page")
@@ -143,8 +142,6 @@ def main(argv=None):
     ap.add_argument("--lens", default=None, help="a lens version id, or builtin (default: the reader's choice)")
     ap.add_argument("--reader", default=None)
     ap.add_argument("--root", action="append", help="a repository to read (repeatable); default: every one Home registers")
-    if empty_option(argv):
-        return 2
     a = ap.parse_args(argv)
     space = SV.Space({Path(r).resolve().name: str(Path(r).resolve()) for r in a.root}) if a.root else SV.Space.from_home()
     if (a.store or not a.feed) and a.store not in space.roots:

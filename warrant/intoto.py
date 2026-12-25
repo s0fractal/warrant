@@ -28,7 +28,6 @@ that receiver binds to that actor, never whether the acceptance counts.
 
 Every file these commands read or write on the command line (FILE, --receiver, --store, --out) lies inside the
 current directory, as `warrant`'s others do; a seed lies outside the repository (warrant.repo.load_key)."""
-import argparse
 import base64
 import json
 import os
@@ -40,6 +39,7 @@ from . import jcs as C
 from . import keys as K
 from . import records as R
 from . import shapes as S
+from .store import Args
 
 STATEMENT, PAYLOAD_TYPE, pae = R.STATEMENT, R.PAYLOAD_TYPE, R.pae
 PREDICATE = "https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md#acceptance-v1"
@@ -367,7 +367,7 @@ def _same(a, b):
 
 
 def _parser():
-    ap = argparse.ArgumentParser(prog="warrant intoto", description=__doc__.split("\n\n")[0])
+    ap = Args(prog="warrant intoto", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="op", required=True)
     e = sub.add_parser("export", help="DSSE envelopes of acceptances, one JSON line each")
     e.add_argument("ids", nargs="*")

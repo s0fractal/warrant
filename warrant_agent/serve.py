@@ -14,7 +14,6 @@ evidence 0..100) and an optional note. No guard's match holds `react`, so it cre
 signed word on a version. It is filed only with `--actor` and `--key` (a seed outside the repository) in a store whose
 trust binds that key to that actor. The server listens on 127.0.0.1 only and refuses a request whose Host is not
 its own, and a POST without the token of this run (another page in the browser cannot sign as the reader)."""
-import argparse
 import hashlib
 import html
 import json
@@ -34,7 +33,7 @@ from warrant import records as R
 from warrant import drift as D
 from warrant import sources as SRC
 from warrant.repo import Failed, Repo, load_key
-from warrant.store import empty_option
+from warrant.store import Args
 from warrant_agent import glossary as GL
 from warrant_agent import changes as CH
 from warrant_agent import contract as CT
@@ -1308,7 +1307,7 @@ def handler(app, port):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="warrant serve", description=__doc__.split("\n\n")[0])
+    p = Args(prog="warrant serve", description=__doc__.split("\n\n")[0])
     p.add_argument("--root", action="append", help="a repository to read (repeatable); default: every one Home registers")
     p.add_argument("--port", type=int, default=8767)
     p.add_argument("--actor", help="who signs reactions")
@@ -1316,8 +1315,6 @@ def main(argv=None):
     p.add_argument("--reader", help="whose adopted lenses draw the pages (default: --actor)")
     p.add_argument("--mine", help="the store a reaction is filed in, whatever store its record is in "
                                    "(default: the one registered as `space`, if any; else the record's own store)")
-    if empty_option(argv):
-        return 2
     a = p.parse_args(argv)
     space = Space({Path(r).resolve().name: str(Path(r).resolve()) for r in a.root}) if a.root else Space.from_home()
     if not space.roots:

@@ -13,7 +13,7 @@ import argparse
 import json
 import sys
 
-from warrant.store import empty_option
+from warrant.store import Args
 from pathlib import Path
 
 from . import api, init
@@ -30,8 +30,6 @@ def _request(arg):
 
 def main(argv=None):
     args = sys.argv[1:] if argv is None else list(argv)
-    if empty_option(args):
-        return 2
     if args[:1] == ["anchor"]:                # a store by its address, anchored in the checkout's own (warrant.anchor)
         from . import anchor
         from warrant.repo import main as run_main
@@ -45,7 +43,7 @@ def main(argv=None):
     if args[:1] == ["rely"]:                  # needs no workspace: an address and a question (warrant_agent/rely.py)
         from . import rely
         return rely.main(args[1:])
-    ap = argparse.ArgumentParser(prog="warrant-agent", description=__doc__, allow_abbrev=False,
+    ap = Args(prog="warrant-agent", description=__doc__, allow_abbrev=False,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     init.add_arguments(ap)
     ap.add_argument("operation", choices=sorted(api.OPERATIONS_))

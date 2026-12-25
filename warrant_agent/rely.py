@@ -78,7 +78,7 @@ from warrant import envelope as EV
 from warrant import graph as G
 from warrant import rules as RU
 from warrant import shapes as S
-from warrant.store import empty_option
+from warrant.store import Args
 
 from .errors import AgentError
 
@@ -749,7 +749,7 @@ def _may(x):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="warrant-agent rely", description=__doc__,
+    ap = Args(prog="warrant-agent rely", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("address")
     ap.add_argument("what", nargs="?")
@@ -769,8 +769,6 @@ def main(argv=None):
     ap.add_argument("--action", metavar="NAME", help="the action of --policy you are about to take: refused (exit 1) unless its rule is met")
     ap.add_argument("--history", action="append", default=[], metavar="DIR",
                     help="a checkout of yours whose store remembers what was refuted after it was accepted (repeat): for a rule with max_refuted")
-    if empty_option(argv):
-        return 2
     a = ap.parse_args(argv)
     try:
         operators = None if a.operators is None else GT.own(a.operators, "--operators", G.operators_problem)
