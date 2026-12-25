@@ -2356,6 +2356,28 @@ def rules_cases():
         rec = R.record("entity", "mallory", p.r.t, dict(doc_of(p.r), state="in force"), RULES, p.g)
         p.r.store.append(rec, m, p.r.trust)
     mal = PR(before_base=genesis, before_x=mallory).assess()
+    def whole(again):
+        """bob's key ends in one pull request whose base binds the next key: `warrant end`, the version of the rules signed with the next key."""
+        from warrant import ended as ENDED
+        nxt = K.Key.from_seed_hex("ac" * 32)
+        def base(p):
+            p.r.trust["keys"]["bob"] = sorted([KEYS["bob"].public, nxt.public])
+            p.r.write_config()
+            genesis(p)
+            p.r.attest("bob", p.r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"}))
+        def put(p):
+            snap = p.r.store.snapshot()
+            doc, said, lines = ENDED.end(p.r.root, snap, doc_of(p.r), KEYS["bob"].public, (), nxt if again else None)
+            ENDED.write(p.r.root, doc, lines)
+            p.r.t += 1
+            p.r.store.append(R.record("entity", "bob", p.r.t, dict(doc, state="in force"), RULES, p.g), nxt, doc["trust"])
+            sizes.append((said["counts"] > 0, len(lines) == said["signed_again"] == (said["counts"] if again else 0)))
+        a = PR(before_base=base, before_x=put).assess()
+        return a.eligible, codes(a)
+    sizes = []
+    got = [whole(False), whole(True)]
+    check("RC44 a key is ended in one pull request, by a list or signed again with the next key: no reason of the gate stands against it but those any change of the rules has",
+          got[0] == got[1] and not {c for c in got[0][1] if c.startswith("RULES_") or c == "STORE_PROBLEMS"} and sizes == [(True, True)] * 2, (got, sizes))
     def bobs(keys, ended=None):
         """A version by bob, signed with the key the base binds to him, whose trust binds `keys` to him and ends `ended`."""
         def put(p):

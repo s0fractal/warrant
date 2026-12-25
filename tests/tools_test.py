@@ -5281,13 +5281,18 @@ def end_key_cases():
           and cli(r.root, "end", old, "--except", ids[1])[0] == 0 and config()["trust"]["ended"] == {old: [ids[0]]}, out)
     r.trust = config()["trust"]
     held = r.store.lines()
-    code, _ = cli(r.root, "attest", goal, "--actor", "bob", "--key", str(r.seed("bob")))
+    with mock.patch.object(CLI, "home", str):                                    # a seed under the test's own directory
+        code, _ = cli(r.root, "attest", goal, "--actor", "bob", "--key", str(r.seed("bob")))
+        fresh = r.home / "fresh.seed"
+        fresh.write_text(new.seed_hex())
+        code_new, _ = cli(r.root, "attest", goal, "--actor", "bob", "--key", str(fresh))
+        r.store.write_lines(held)
     try:
         RP.Repo(r.root).file("bob", KEYS["bob"], [R.record("attest", "bob", r.t + 60, {"target": goal, "verdict": "accept"}, refs=[goal])])
         why = "filed"
     except RP.Failed as e:
         why = e.code
-    check("EN4 no writer files a record under an ended key: no reader would count it", code == 2 and why == "SIGNER" and r.store.lines() == held, (code, why))
+    check("EN4 no writer files a record under an ended key: no reader would count it, and one under the key beside it is filed", (code, code_new) == (2, 0) and why == "SIGNER" and r.store.lines() == held, (code, why))
     env = I.native(json.loads(line[ids[0]])) if "dsse" in json.loads(line[ids[0]])["sig"] else None
     trust = r.trust
     say = lambda e, signers=(), t=trust: _refusal(I.verify_record, e, signers, t)                                  # noqa: E731
@@ -5317,6 +5322,38 @@ def end_key_cases():
         except Refused as e:
             return str(e)[:8]
     check("EN10 a list the store's own rules record could not hold is refused, and one no such record has to hold is written", size(many) == 1000 and size(with_rules) == "TOO_LONG", (size(many), size(with_rules)))
+    s = Repo(git_init=True)
+    goal2 = s.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    s.trust["keys"]["bob"] = sorted([old, new.public])
+    s.write_config()
+    s.store.add_lines(with_rules.raw)
+    mine_ids = [R.rid(json.loads(x)["record"]) for x in many.raw]
+    seeds = {n: s.home / f"{n}.again" for n in ("new", "old", "eve")}
+    for n, k in (("new", new), ("old", KEYS["bob"]), ("eve", KEYS["eve"])):
+        seeds[n].write_text(k.seed_hex())
+    was_file, was_lines = (s.dot / "v3.json").read_text(), s.store.lines()
+    with mock.patch.object(CLI, "home", str):
+        bad = [cli(s.root, "end", old, *x)[0] for x in ((), ("--sign-again", str(seeds["old"])), ("--sign-again", str(seeds["eve"])))]
+    untouched = (s.dot / "v3.json").read_text() == was_file and s.store.lines() == was_lines
+    with mock.patch.object(CLI, "home", str):
+        code, out = cli(s.root, "end", old, "--except", mine_ids[7], "--sign-again", str(seeds["new"]))
+    said, rep = json.loads(out or "{}"), RP.Repo(s.root).report()
+    check("EN12 a key of more records than a list can hold ends once another key of its actor signed them again: they count, the excepted one is not signed and does not, "
+          "nothing was taken from the store", code == 0 and (said.get("counts"), said.get("signed_again"), said.get("left_out")) == (999, 999, [mine_ids[7]])
+          and json.loads((s.dot / "v3.json").read_text())["trust"]["ended"] == {old: []} and set(was_lines) < set(s.store.lines()) and len(s.store.lines()) == len(was_lines) + 999
+          and sorted(set(rep["rejected"]) & set(mine_ids)) == [mine_ids[7]] and goal2, (code, out[:300], said.get("counts"), list(rep["rejected"].items())[:3]))
+    short = []
+    for k in (KEYS["bob"], KEYS["eve"]):                                            # where the list would fit, and the key alone is the reason
+        try:
+            short.append(ENDED.end(r.root, r.store.snapshot(), plain, old, (), k)[1]["counts"])
+        except Refused as e:
+            short.append(str(e)[:21])
+    check("EN13 the key that ends, and a key of someone else, sign nothing again, and a list too long is still refused without one: nothing is written",
+          bad == [2] * 3 and untouched and short == ["the key to sign again"] * 2, (bad, short))
+    doc3, said3, more = ENDED.end(r.root, Snapshot(r.store.lines() + many.raw, {}), dict(first, trust=dict(first["trust"])), old, (), new)
+    check("EN14 what a source or the shelf holds is not this store's to sign again: the list names it", said3["signed_again"] == len(more)
+          and {R.rid(json.loads(x)["record"]) for x in more} == set(r.store.snapshot().lines) & set(ENDED.signed_by(r.store.snapshot(), first["trust"], old))
+          and set(mine_ids) <= set(doc3["trust"]["ended"][old]), said3["signed_again"])
     check("EN8 a record that went is a loss only when its signature counts: one of an ended key that the trust names, and none it does not", lost == [ids[0]], lost)
     from warrant_agent import overlay as OV
     mine = {"warrant": "trust/3", "keys": {"alice": [KEYS["alice"].public]}}

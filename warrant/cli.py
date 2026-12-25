@@ -382,6 +382,8 @@ def _parser():
     cmds["end"].add_argument("key", metavar="PUBLIC", help="the public key, as v3.json names it")
     cmds["end"].add_argument("--except", action="append", default=[], dest="but", metavar="ID",
                              help="a record its owner did not sign (repeatable): neither it nor what the key signed after it in the chain counts")
+    cmds["end"].add_argument("--sign-again", dest="again", metavar="SEED",
+                             help="the seed file of another key of the same actor: it signs once more what still counts here, and the list need not name it")
     c = cmds["put"]
     c.add_argument("--kind", required=True, choices=R.KINDS)
     c.add_argument("--schema")
@@ -454,8 +456,10 @@ def _end(a):
         raise Refused("a key is ended in a repository's .warrant/v3.json")
     trust, profile, _ = receiver(a, store)
     root = Path(store).resolve().parent
-    doc, said = ended.end(root, _sourced(store, Store(store).snapshot(), trust, profile)[0], json.loads(read_inside(Path(store) / RECEIVER, store)), a.key, a.but)
-    ended.write(root, doc)
+    again = None if a.again is None else K.Key.from_seed_hex(Path(home(a.again)).read_text())
+    doc, said, lines = ended.end(root, _sourced(store, Store(store).snapshot(), trust, profile)[0], json.loads(read_inside(Path(store) / RECEIVER, store)),
+                                 a.key, a.but, again)
+    ended.write(root, doc, lines)
     return said
 
 
