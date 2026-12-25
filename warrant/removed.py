@@ -1,0 +1,183 @@
+"""Signed records that this checkout's history held and its store holds no more (SIG-5, goal G21).
+
+A store says nothing of a record taken out of it: `completeness` is UNATTESTED, and an acceptance cut from the middle
+of its writer's chain turned an obligation from done to open while `warrant status` exited 0 without a word (2026-12-25).
+The links do not tell either: 289 records of this repository name a `prev` it does not hold, all harmless (older checker
+acceptances lie on a shelf, joins were dropped before their first commit), and a record at the head of a chain leaves no
+gap at all. Git does tell: `.warrant/records.jsonl` only ever grows, so a commit that takes a line out of it stands
+out, and its parent still holds the line.
+
+`losses` reads the history of HEAD along first parents, `removed` what each loss took, then the file as it lies in the checkout. A line that
+went is nothing to report when its record is held today, signed, by the store or one of its sources, when it lies in the
+archive (`.warrant/archive/*/records.jsonl`) of a source that may speak for its actor, or when no key the receiver trusts
+signed it: anyone can commit a line that names another actor and take it out again. One moved to this store's own archive
+is counted apart: no reader assesses it there.
+
+What it does not show: a record that was never committed; a removal from a history that was rewritten, or that this clone
+does not hold (`shallow` says so); a record whose key the rules at hand no longer name; a record added and taken out on a side branch before its merge; what a source's own
+branch lost. A log outside the repository is the witness of those."""
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+
+from . import engine as E
+from . import records as R
+from .pins import git
+from .store import actor_of
+
+RECORDS = ".warrant/records.jsonl"
+ARCHIVE = ".warrant/archive"
+JOBS = 4                    # git processes at once: 615 commits of a 4 MB file take one of them 3.7 s, four about 1 s
+
+
+def _lines(root, commit, path=RECORDS):
+    """{raw line} of the regular file `path` at `commit`; empty when that commit holds none (a directory, a link and a
+    submodule are none)."""
+    return set().union(*_files(root, commit, path, lambda p: p == path.encode()))
+
+
+def _files(root, commit, under, want):
+    """The line sets of the regular files at or under `under` in the tree of `commit` whose path `want`s. A path is bytes: Git
+    holds names that are no UTF-8, and a branch of another's may hold one."""
+    for row in git(root, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit, "--", under, raw=True).split(b"\0"):
+        meta, _, path = row.partition(b"\t")
+        if want(path) and _regular(meta.split()[0]):
+            yield _split(git(root, "cat-file", "blob", meta.split()[2].decode(), raw=True))
+
+
+def _split(data):
+    return {x + b"\n" for x in data.split(b"\n") if x}
+
+
+def _shrunk(root, pairs):
+    """{(commit, parent)} of `pairs`, each commit once, whose step takes at least one line out of the records file, or the file itself
+    out of what `_lines` reads: the two must never disagree on what a commit holds (antigravity's 9fd6ffaf on #883)."""
+    given = "".join(f"{c} {p}\n" for c, p in pairs).encode()
+    out = subprocess.run(["git", "--no-replace-objects", "-C", str(root), "diff-tree", "--stdin", "-r", "--raw", "--numstat", "--text",
+                          "--no-renames", "--no-ext-diff", "--no-textconv", "--", RECORDS], input=given, capture_output=True, check=True).stdout
+    parent, at, hit = dict(pairs), None, set()
+    for row in out.split(b"\n")[:-1]:                              # bytes: a name in it need not be UTF-8, nor stay on what str calls a line
+        cells = row.split(b"\t")
+        if len(cells) == 1:
+            at = row.decode()
+        elif row.startswith(b":"):                                  # :OLD NEW ...: a link that keeps the file's bytes loses no line to
+            old, new = row[1:].split()[:2]                          # numstat, and _lines reads none there
+            if _regular(old) and not _regular(new):
+                hit.add((at, parent[at]))
+        elif cells[1] != b"0":
+            hit.add((at, parent[at]))
+    return hit
+
+
+def _regular(mode):
+    """Whether a tree's entry of this mode is a file whose lines are read here."""
+    return mode in (b"100644", b"100755")
+
+
+def _archived(root, commit, actors=None):
+    """The raw lines of every archive in the tree of `commit`, regular files alone: moved there as they were signed. `actors`:
+    whose lines a source may hold; another's in it is a copy that speaks for nobody (warrant/sources.py)."""
+    held = set().union(*_files(root, commit, ARCHIVE, lambda p: p.endswith(b"/records.jsonl")))
+    return held if actors is None else {raw for raw in held if actor_of(raw) in actors}
+
+
+def losses(root):
+    """{"hits": [(commit, parent)], "shallow": bool}: the steps along HEAD's first parents that took lines out of the records
+    file, each merge held against every parent it has (a merge made from the side that lacks them drops the other's in
+    silence). {"unread": why} where Git could not say, None where `root` is not the top of a checkout with a commit. Git's
+    work alone, so that a caller can let it run beside its own."""
+    try:
+        if git(root, "rev-parse", "--show-prefix", raw=True).strip(b"\n"):
+            return None
+        git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    try:
+        # every commit with the parents it has, not Git's own choice of those that touched the file: asked for a path beside --parents,
+        # it leaves out all that is older than an ancestor which a later merge takes in again
+        shallow = git(root, "rev-parse", "--is-shallow-repository") == "true"
+        rows = [row.split() for row in git(root, "rev-list", "--first-parent", "--parents", "HEAD").splitlines()]
+        parts = []
+        for n in range(1, max(map(len, rows), default=1)):
+            steps = [(r[0], r[n]) for r in rows if len(r) > n]
+            size = len(steps) // JOBS + 1
+            parts += [steps[k:k + size] for k in range(0, len(steps), size)]
+        with ThreadPoolExecutor(JOBS) as pool:
+            found = {h for part in pool.map(lambda x: _shrunk(root, x), parts) for h in part}
+        order = {r[0]: k for k, r in enumerate(rows)}
+        return {"hits": sorted(found, key=lambda h: (order[h[0]], h[1])), "shallow": shallow}      # newest first
+    except (OSError, subprocess.CalledProcessError) as e:
+        return {"unread": _why(e)}
+
+
+def _why(e):
+    said = getattr(e, "stderr", None) or str(e).encode(errors="replace")
+    return "git: " + (said.decode(errors="replace").strip().splitlines() or ["failed"])[-1][:200]
+
+
+def removed(root, found, snap, lines, trust, sources=()):
+    """{"records": [{id, kind, actor, at, commit, schema?, verdict?, target?}], "archived": n, "shallow": bool}; {"unread": why}
+    where Git could not say, None where there is no history to read. `found`: what losses(root) answered. `snap`: the store with
+    its sources; `lines`: the store's own, as they lie in the checkout; `sources`: [(commit, actors)]. `commit` is the one that
+    took the signed record out last, None for an uncommitted change; `archived` counts what lies in HEAD's own archive.
+
+    Held means held signed: a line whose signature was spoiled or taken off is the record gone (antigravity on #883). Signatures
+    alone are read here, never a body against its schema, so a goal or a finding that went is named as an acceptance is."""
+    if found is None or "unread" in found:
+        return found
+    try:
+        gone = [(raw, None) for raw in sorted(_lines(root, "HEAD") - set(lines))]
+        for commit, parent in found["hits"]:
+            gone += [(raw, commit) for raw in sorted(_lines(root, parent) - _lines(root, commit))]
+        if gone:
+            shelved = _archived(root, "HEAD")
+            elsewhere = set().union(*(_archived(root, c, actors) for c, actors in sources))
+    except (OSError, subprocess.CalledProcessError) as e:
+        return {"unread": _why(e)}
+    out, archived = {}, set()
+    if gone:
+        held = {i for i, b in E._authentic(snap, trust, None)[1].items() if b == "SIGNED"}
+        ids = {snap.reading.line(raw)[1][0] for raw, _ in gone} - held          # whose signature in an archive is worth reading
+        shelved, elsewhere = ({_signed(snap, trust, raw) for raw in raws if snap.reading.line(raw)[1][0] in ids} for raws in (shelved, elsewhere))
+        for raw, commit in gone:                                    # newest first: the first to name a record is its last loss
+            env, key, _ = snap.reading.line(raw)
+            i = key[0]
+            if i in held or i in out or i in elsewhere or not _signed(snap, trust, raw):
+                continue
+            if i in shelved:                                        # by its id: another key of its actor may have signed the copy there
+                archived.add(i)
+                continue
+            r = env["record"]
+            out[i] = {"id": i, "kind": r["kind"], "actor": r["actor"], "at": r["at"], "commit": commit,
+                      **({"schema": r["schema"]} if r["schema"] else {}),
+                      **{k: r["body"][k] for k in ("verdict", "target") if isinstance(r["body"].get(k), str)}}
+    return {"records": sorted(out.values(), key=lambda x: (x["at"], x["id"])), "archived": len(archived - set(out)), "shallow": found["shallow"]}
+
+
+def _signed(snap, trust, raw):
+    """The id of the record this very line holds signed, or None: an unsigned copy that came and went says nothing of when the
+    record did, and one in an archive keeps nothing."""
+    env, key, _ = snap.reading.line(raw)
+    if env is None or env["sig"] is None:
+        return None
+    i, r = key[0], env["record"]
+    keys = trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
+    return i if any(snap.reading.verifies(i, env["sig"], k) for k in keys) else None
+
+
+def rows(got):
+    """The lines `warrant status` prints of it."""
+    if got is None:
+        return []
+    if "unread" in got:
+        return [("removed", f"not read: {got['unread']}")]
+    part = f"; {got['archived']} lie(s) in this store's own archive, which no reader assesses" if got["archived"] else ""
+    part += " (this clone is shallow: what went before its first commit is not seen)" if got["shallow"] else ""
+    if not got["records"]:
+        return [("removed", f"no signed record that this branch's commits held is missing{part}")]
+    out = [("removed", f"{len(got['records'])} signed record(s) this branch's commits held are in no store read here{part}")]
+    for x in got["records"][:20]:
+        what = f"{x['verdict']} of {x['target'][:12]}" if "verdict" in x and "target" in x else x.get("schema") or x["kind"]
+        out.append(("", f"{x['id'][:12]}  {what} by {x['actor']}, " + (f"taken out by {x['commit'][:12]}" if x["commit"] else "taken out here, not committed")))
+    if len(got["records"]) > 20:
+        out.append(("", f"and {len(got['records']) - 20} more: --json lists them"))
+    return out

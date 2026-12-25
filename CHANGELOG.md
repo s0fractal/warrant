@@ -20,6 +20,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   trust and said ELIGIBLE. The same held of `--profile`, of `--key` (the act was signed with `WARRANT_KEY`), of `--declared`, `--ots` and `--out`,
   and `fmt --store ""` made an empty `records.jsonl` in the current directory. An option given as an empty string was given.
 
+- **`warrant status` names what was taken out.** A signed record that this branch's commits held and that no store read here holds any more is
+  listed with its writer, its target and the commit that took it out. An acceptance cut from a store used to reopen an obligation without a
+  word. It reads Git alone, needs no network, and says when a shallow clone hides the past; what was never committed, or was rewritten out of
+  the history, it cannot see. Held means held signed: a signature spoiled or taken off is the record gone, whatever its kind; a source's archive
+  answers only for the actors that source may speak for; where Git cannot say, the line says `not read` and why (eleven findings of
+  antigravity on #883).
 - **A pull request may ask that no silence merge it.** `warrant review head --awaits-family`: the reviewer is asked as ever, and the gate merges
   it only once a `pr/acceptor` of another declared model family has accepted its last head version (`AWAITS_FAMILY`). A draft was the one way to
   hold it, and no reviewer is offered a draft.
