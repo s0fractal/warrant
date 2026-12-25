@@ -119,6 +119,10 @@ def main():
           "actor ids use only code points assigned in Unicode 14.0.0, the format's version, checked first so the reason "
           "is one on every interpreter: U+0870 (new in 14.0) is an actor; U+16D67 twice (16.0, minds #94), U+1FAE8 "
           f"(15.0), U+31350 (15.0), an unassigned and a noncharacter are not, nor one also not in NFC; the carried table ({how})", (reasons, len(spans)))
+    held = set(cps)
+    parted = [hex(c) for c in range(0x110000) if S.assigned14(c) != (c in held)]
+    check("S11", not parted, "a code point is assigned when the carried table's ranges hold it, their first and last ones "
+          "too: every code point asked", parted[:5])
     cc = {c for c in range(0x110000) if unicodedata.category(chr(c)) == "Cc"}
     zs = {c for c in range(0x110000) if unicodedata.category(chr(c)) in ("Zs", "Zl", "Zp")}
     carried_cc = {c for a, b in S.CONTROL14 for c in range(a, b + 1)}

@@ -863,6 +863,71 @@ def canon_cases():
           not parted and both(edges[0])[0] == tokens(edges[0]), parted[:3])
 
 
+def strict_reader_cases():
+    """The strict reader's own edges, each with the reason its author is told, and the two ends of canon's bounds."""
+    def told(raw):
+        try:
+            return C.loads(raw)
+        except C.NotCanonical as e:
+            return str(e)
+        except Exception as e:                   # noqa: BLE001  a crash is no refusal
+            return ("crash", type(e).__name__)
+    n, top = C.MAX_DEPTH, 2**53 - 1
+    wide, quoted, after_quote = b"[" + b",".join([b"[]"] * 5 * n) + b"]", b'"' + b"[" * 5 * n + b'"', b'"\\"' + b"[" * 5 * n + b'"'
+    split = b'["\\\\",' + b",".join([b"[]"] * 5 * n) + b"]"
+    refused = {b'{"a":1,"a":1}': 'duplicate member "a"', '"a"'.encode("utf-16-le"): "not JSON: JSONDecodeError",
+               b"\xef\xbb\xbf1": "not JSON: JSONDecodeError", b"1.5": "floats are not admitted", b"NaN": "not JSON: NaN",
+               b'"\xff"': "not JSON: UnicodeDecodeError", b"": "not JSON: JSONDecodeError", b" 1": "bytes are not canonical",
+               b'"\\ud800"': "lone surrogate", str(top + 1).encode(): "integer outside ±(2^53-1)",
+               str(-top - 1).encode(): "integer outside ±(2^53-1)", b"[" * (n + 2) + b"]" * (n + 2): "nested too deep",
+               b"[" * 5 * n + b"]" * 5 * n: "nested too deep", b"[" * 5 * n + b"1.5" + b"]" * 5 * n: "nested too deep", "1": "bytes expected"}
+    got = {k: told(k) for k in refused}
+    check("K43 the strict reader refuses each of fifteen inputs outside the encoding and says which rule it breaks",
+          got == refused, {k: v for k, v in got.items() if v != refused[k]})
+    admitted = [str(top).encode(), str(-top).encode(), b"[" * (n + 1) + b"]" * (n + 1), wide, quoted, after_quote, split,
+                "\"\u00e9\"".encode(), b'{"":null}',
+                ('{"\U00010000":[%d,%d]}' % (top, -top)).encode()]     # a key outside the BMP: the token path's own bounds
+    lost = [x[:20] for x in admitted if told(x) != json.loads(x)]
+    check("K44 the strict reader admits what lies on its bounds: the two widest integers, the deepest nesting, and thousands "
+          "of brackets that nest nothing (in a string, past an escaped quote or backslash, side by side)",
+          not lost and [C.canon(json.loads(x)) for x in admitted] == admitted, lost)
+
+
+def weak_key_cases():
+    """A public key of small order signs anything: with S = 0 and R of small order a signature nobody made verifies for one
+    message in at most eight. OpenSSL admits them, so the refusal is ours alone."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    p, high = (1 << 255) - 19, 1 << 255
+    points = {0, 1, p - 1, p, p + 1, int.from_bytes(bytes.fromhex("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"), "little"),
+              int.from_bytes(bytes.fromhex("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"), "little")}
+    small = [(y | s).to_bytes(32, "little") for y in sorted(points) for s in (0, high)]
+
+    def forged(key):
+        for m in range(64):
+            for r in small:
+                sig, msg = r + bytes(32), b"message %d" % m
+                try:
+                    Ed25519PublicKey.from_public_bytes(key).verify(sig, msg)
+                    return sig.hex(), msg
+                except Exception:                # noqa: BLE001  this one is no forgery: the next
+                    pass
+        return None
+    made = {k.hex(): forged(k) for k in small}
+    check("K45 no signature counts under a public key of small order, in any of its fourteen encodings: under each the library "
+          "alone admits a signature nobody made", len(made) == 14 and all(made.values())
+          and not any(K.verify(k, *f) for k, f in made.items()), {k: bool(f) for k, f in made.items()})
+    r = R.record("entity", "alice", 5, {"x": 1}, "thing@1")
+    one, other = K.Key.from_seed_hex("11" * 32), K.Key.from_seed_hex("22" * 32)
+    i, raw = R.line(r, one)
+    sig = json.loads(raw)["sig"]
+    pub = "ab" * 32
+    names = [R.named_key({"kind": k, "actor": a}) for k, a in
+             (("challenge", "key:" + pub), ("challenge", "yek:" + pub), ("entity", "key:" + pub))]
+    check("K46 a signature names the key that made it: under another key's id it is none; and only `key:` before a challenge's "
+          "actor names a key", R.verifies(i, sig, one.public) and not R.verifies(i, dict(sig, key=other.id), one.public)
+          and names == [pub, None, None], names)
+
+
 def record_shape_cases():
     """Every sentence of a record's shape (docs/V3.md §2), broken one at a time on a record that is well-formed."""
     H, Q = "a" * 64, "b" * 64
@@ -1030,6 +1095,8 @@ def main():
     chain_cases()
     migration_cases()
     canon_cases()
+    strict_reader_cases()
+    weak_key_cases()
     write_cases()
     print(f"{'FAILED ' + str(len(FAILS)) if FAILS else 'all passed'}")
     return 1 if FAILS else 0
