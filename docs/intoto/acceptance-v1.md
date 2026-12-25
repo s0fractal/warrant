@@ -56,7 +56,7 @@ decimal. The payload is an in-toto Statement v1 as JSON in UTF-8. Whoever export
 | `at` | `R.at` |
 | `target` | `R.body.target` |
 | `schema` | `T.schema` |
-| `lineage` | `T.lineage`; where that is `null` and `T.kind` is `"entity"`, `target`; else `null` |
+| `lineage` | `target` where `T.kind` is `"entity"` and `T.lineage` is `null` (a first version is the root of its own lineage); in every other case `T.lineage`, whatever it is: an id for a later version, `null` for a record that is no entity |
 
 `subject` is an array, sorted by `name`, of exactly:
 

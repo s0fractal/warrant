@@ -115,6 +115,9 @@ def build():
     ]
     far = R.record("entity", "Зоря", 1794615503, {"\uffff": 1, "\U0001f600": "\u2028/é\u0007", "a": -1}, "note@1")      # no commit: one subject
     foreign = I.statement(stored(far, actor="Ґава é"), ACTOR.public, far, REPO)
+    later = R.record("entity", "claude", 1794615504, {"commit": COMMIT, "state": "head", "tree": "no tree"}, "pr-head@1", lineage=R.rid(target))
+    said = stored(target)["record"]                     # an acceptance of an acceptance: a target that is no entity, though its body names a commit
+    said = R.record("attest", "codex", said["at"], dict(said["body"], commit=COMMIT), refs=said["refs"])
     verified = [
         ("spaces between the members: the payload need not be canonical", raw(json.dumps(stmt, indent=2).encode())),
         ("a statement member this type does not know", raw(b'{"x":[1.5],' + canon[1:])),
@@ -122,7 +125,13 @@ def build():
         ("a signature that does not verify before the one that does", dict(env, signatures=[{"keyid": "x", "sig": "AAAA"}] + env["signatures"])),
         ("names and a body outside ASCII: escapes as RFC 8785 writes them, members in the order of UTF-16 code units; a target with no commit has one subject",
          resigned(foreign)),
+        ("the target is a later version: its lineage is the version it names; its tree is no hex40, so the commit's digest has none",
+         resigned(I.statement(stored(later), ACTOR.public, later, REPO))),
+        ("the target is no entity: no lineage, no schema, and no commit subject though its body names one", resigned(I.statement(stored(said), ACTOR.public, said, REPO))),
     ]
+    wrong_root = I.statement(stored(later), ACTOR.public, later, REPO)
+    wrong_root["predicate"]["lineage"] = R.rid(later)
+    refused.append(("a later version said to be its own lineage's root", resigned(wrong_root), [EXPORTER.public], None, "PREDICATE"))
     return {
         "warrant": "intoto-vectors/1",
         "predicateType": I.PREDICATE,
