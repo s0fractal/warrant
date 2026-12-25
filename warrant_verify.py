@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "5f4904b4e7c44baf1fad8fa3f9a2e95c85bd308097926c48e6d5ed68c94815bc",
-    "warrant/store.py": "3e4decd6a06eece8263faf0d026c089132a8841891ae48a8490fe8b83ee63b70",
+    "warrant/store.py": "9789d212b3b7464c1d7cb5b8003980959b3e651ceb372c8082f67a02e1f11df5",
     "warrant/engine.py": "02878da01bd95ab1b7dbb11478ed37d626789deae7b534d6ad9cdb92b914a308",
     "warrant/verify.py": "97f2950db446ccd66692d559846c0d03a252ba45e6a974e76983215b1d1f4dfd",
 }
@@ -2295,6 +2295,8 @@ class Store:
         caller took before (Reading); the store is read again under the lock all the same. `no_earlier`: a record dated before
         the head is dated as the head is, not refused."""
         from .engine import head
+        if key.public in trust.get("ended", {}):
+            raise Refused("KEY_ENDED: the trust has ended this key, and nothing it signs now counts")
         out, data, chained = [], [], []
         with self.locked():
             snap = self.snapshot(known)

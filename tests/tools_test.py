@@ -5248,10 +5248,12 @@ def status_brakes_cases():
 def end_key_cases():
     """`warrant end` (warrant/ended.py): the list of what an ended key signed that still counts, and what every writer and reader does with it."""
     from warrant import intoto as I
+    from warrant import claims as CL
+    from warrant import ended as ENDED
     from warrant import repo as RP
-    from warrant.store import Snapshot
+    from warrant.store import Refused, Snapshot
     r = Repo(git_init=True)
-    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g", "horizon": "h"})
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
     ids = [r.attest("bob", goal, n=n) for n in range(4)]
     old, new = KEYS["bob"].public, K.Key.from_seed_hex("0d" * 32)
     r.trust["keys"]["bob"] = sorted([old, new.public])
@@ -5303,6 +5305,16 @@ def end_key_cases():
     r.store.write_lines([x for i, x in line.items() if i not in ids[:2]])
     with contextlib.chdir(r.root):
         lost = [x["id"] for x in CLI.status(CLI._parser().parse_args(["status"]))["removed"]["records"]]
+    check("EN9 the claims check finds no fault in a store for what an ended key signed", not [x for x in CL.store_problems(r.report()) if x[0] == "REJECTED"] and r.report()["rejected"], CL.store_problems(r.report()))
+    many = Snapshot([R.line(R.record("attest", "bob", n, {"target": goal, "verdict": "accept"}, refs=[goal]), KEYS["bob"])[1] for n in range(1000)], {})
+    plain = dict(first, trust=dict(first["trust"]))
+    with_rules = Snapshot(many.raw + [R.line(R.record("entity", "alice", 1, {"state": "in force"}, "rules@1"), KEYS["alice"])[1]], {})
+    def size(snap):
+        try:
+            return ENDED.end(r.root, snap, plain, old)[1]["counts"]
+        except Refused as e:
+            return str(e)[:8]
+    check("EN10 a list the store's own rules record could not hold is refused, and one no such record has to hold is written", size(many) >= 1000 and size(with_rules) == "TOO_LONG", (size(many), size(with_rules)))
     check("EN8 a record that went is a loss only when its signature counts: one of an ended key that the trust names, and none it does not", lost == [ids[0]], lost)
     from warrant_agent import overlay as OV
     mine = {"warrant": "trust/3", "keys": {"alice": [KEYS["alice"].public]}}

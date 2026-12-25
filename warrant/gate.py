@@ -805,10 +805,14 @@ def _shared(a, root, b, pr, checks, now=None):
     except Exception as e:                     # a store beyond limits, a malformed one: refused, never a crash
         sh.append(("STORE_PROBLEMS", f"the head's store cannot be assessed under the base's terms: {e}"))
         return
-    if rep["rejected"] or rep["problems"]:
-        sh.append(("STORE_PROBLEMS", f"under the base's trust and profile the head's store rejects {len(rep['rejected'])} "
+    # what a key signed that the trust has ended since stays in the store and counts for nothing: refused only where this head brings it
+    ended = {i for i, w in rep["rejected"].items() if w.startswith("KEY_ENDED")}
+    known = store_at(root, b.commit)[0].lines if ended else {}
+    rejected = {i: w for i, w in rep["rejected"].items() if i not in ended or i not in known}
+    if rejected or rep["problems"]:
+        sh.append(("STORE_PROBLEMS", f"under the base's trust and profile the head's store rejects {len(rejected)} "
                    f"line(s) and has {len(rep['problems'])} problem(s): "
-                   + "; ".join([f"{i[:12]} {w[:80]}" for i, w in list(rep["rejected"].items())[:2]]
+                   + "; ".join([f"{i[:12]} {w[:80]}" for i, w in list(rejected.items())[:2]]
                                + [f"{c} {str(i)[:12]}" for c, i, _ in rep["problems"][:2]])))
     if not rep["canonical"]:
         sh.append(("STORE_NOT_CANONICAL", "the head's records.jsonl is not in canonical order (`warrant fmt`)"))

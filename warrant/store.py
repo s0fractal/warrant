@@ -267,6 +267,8 @@ class Store:
         caller took before (Reading); the store is read again under the lock all the same. `no_earlier`: a record dated before
         the head is dated as the head is, not refused."""
         from .engine import head
+        if key.public in trust.get("ended", {}):
+            raise Refused("KEY_ENDED: the trust has ended this key, and nothing it signs now counts")
         out, data, chained = [], [], []
         with self.locked():
             snap = self.snapshot(known)

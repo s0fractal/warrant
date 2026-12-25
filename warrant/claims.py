@@ -197,7 +197,7 @@ def store_problems(rep):
     out = []
     if not rep["canonical"]:
         out.append(("NOT_CANONICAL", "records.jsonl is not in canonical order: `python3 -m warrant fmt`"))
-    out += [("REJECTED", f"{i[:12]} {w[:120]}") for i, w in rep["rejected"].items()]
+    out += [("REJECTED", f"{i[:12]} {w[:120]}") for i, w in rep["rejected"].items() if not w.startswith("KEY_ENDED")]      # of an ended key: held, and no fault of the store's
     out += [(c, f"{str(i)[:12]} {d[:120]}") for c, i, d in rep["problems"]]
     return out          # a schema awaiting backers (schemas_pending) is a proposal, not a problem: no claim rests on it
 

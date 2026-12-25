@@ -104,6 +104,18 @@ def ended_cases():
     check("EK8 a new record may be signed by a key that is bound and not ended", [E.may_sign(w.trust, who, k.public) for who, k in (("bob", new), ("bob", old), ("eve", new))] == [True, False, False], None)
 
 
+def ended_writer_cases():
+    from warrant.store import Refused, Store
+    with tempfile.TemporaryDirectory() as d:
+        st, k = Store(d).init(), K.Key.from_seed_hex("0b" * 32)
+        t = {"warrant": "trust/3", "keys": {"bob": [k.public]}, "ended": {k.public: []}}
+        try:
+            got = st.append(R.record("schema", "bob", 1, B.SCHEMAS[0]), k, t)
+        except Refused as e:
+            got = str(e)
+        check("EK9 the store takes no new record under a key its writer's trust has ended, whichever tool writes", got.startswith("KEY_ENDED") and st.lines() == [], got)
+
+
 def lineage_cases():
     w = World()
     c1 = w.claim()
@@ -1536,6 +1548,7 @@ def refused_input_cases():
 def main():
     lineage_cases()
     ended_cases()
+    ended_writer_cases()
     graph_cases()
     hand_made_report_cases()
     refused_input_cases()

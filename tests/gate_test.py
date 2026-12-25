@@ -102,6 +102,21 @@ def eligible_cases():
     check("E12 an acceptance by an actor who is no pr/acceptor does not count", codes(q.assess(recommit=True)) == {"NO_ACCEPT"})
 
 
+def ended_key_cases():
+    """A key the base's trust has ended (docs/V3.md §10): what it signed that does not count stays in the store and stops nobody; a head that brings more of it is refused."""
+    old = {}
+    def stolen(p):
+        old["i"] = p.r.put("eve", "attest", {"verdict": "accept", "target": p.r.schemas["claim@1"]}, refs=[p.r.schemas["claim@1"]])
+        p.r.trust["ended"] = {KEYS["eve"].public: []}
+        p.r.write_config()
+    p = PR(before_base=stolen)
+    a = p.assess()
+    check("KG1 a line of an ended key that the base holds already refuses nothing", a.eligible and old["i"] in p.r.report()["rejected"], a.reasons)
+    p.r.store.add_lines([R.line(R.record("attest", "eve", 5, {"verdict": "accept", "target": p.head_v}, refs=[p.head_v]), KEYS["eve"])[1]])
+    a = p.assess(recommit=True)
+    check("KG2 one that the head brings refuses both verdicts, dated before the end or not", "STORE_PROBLEMS" in codes(a) and "KEY_ENDED" in str(a.reasons) and old["i"][:12] not in str(a.reasons), a.reasons)
+
+
 def store_cases():
     p = PR()
     bad = R.record("attest", "eve", 1_900_000_000, {"verdict": "accept", "target": p.head_v}, refs=[p.head_v])
@@ -2875,6 +2890,7 @@ if __name__ == "__main__":
         interpreter_cases,
         eligible_cases,
         store_cases,
+        ended_key_cases,
         schema_cases,
         tail_cases,
         catch_up_cases,

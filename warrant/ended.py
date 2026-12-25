@@ -9,7 +9,10 @@ import json
 from pathlib import Path
 
 from . import engine as E
+from . import jcs as C
+from . import records as R
 from . import shapes as S
+from .graph import RULES
 from .store import Refused, dot_of, read_inside, replace_file
 
 
@@ -58,6 +61,10 @@ def end(root, snap, doc, public, but=()):
     if public in trust.get("ended", {}):
         kept &= set(trust["ended"][public])
     ended = dict(trust.get("ended", {}), **{public: sorted(kept)})
+    size = len(C.canon(dict(doc, trust=dict(trust, ended=ended))))
+    if size > R.LINE_MAX - 1024 and any(e["record"]["schema"] == RULES for envs in snap.lines.values() for e in envs):
+        raise Refused(f"TOO_LONG: {len(kept)} records of this key still count, and with their ids v3.json is {size} bytes: more than the {RULES} "
+                      f"record that has to hold it may be ({R.LINE_MAX}), so no version of the rules could name it")
     left = {a: [k for k in trust["keys"][a] if k not in ended] for a in actors}
     return dict(doc, trust=dict(trust, ended=ended)), {"key": public, "actors": actors, "counts": len(kept), "left_out": sorted(set(recs) - kept),
                                                        "keys_left": left}
