@@ -6118,7 +6118,7 @@ def intoto_cases():
     check("IT3 every refused vector is refused with its code (another signer, a payload changed after signing, another "
           "predicate type, a member named twice in the payload, a member that is not its record's, a record whose signature is another key's, changed or none, "
           "a decline, another target, another subject, an actor key the receiver does not bind; bytes that are no JSON in UTF-8, a value with no canonical bytes)",
-          not wrong and len(vec["refused"]) == 150, wrong)
+          not wrong and len(vec["refused"]) == 156, wrong)
     said, off = 0, []
     for c in vec["verified"]:
         try:
@@ -6126,7 +6126,16 @@ def intoto_cases():
         except ValueError as e:
             off.append((c["case"], str(e)[:100]))
     check("IT8 what the document leaves open verifies: spaces, a member it does not name, a wrong keyid, a signature of another before the right one; and so do a record outside ASCII, a later version, a target that is no entity, and what lies at the edge of each limit",
-          said == 26 and not off, (said, off))
+          said == 35 and not off, (said, off))
+    check("IT18 docs/intoto/unicode-14.0.0-assigned.txt, which a reader with another Unicode library goes by, is the table the reader here has",
+          IV.TABLE.read_text() == IV.table() and sum(int(b, 16) - int(a, 16) + 1 for a, b in (x.split("-") for x in IV.TABLE.read_text().split()))
+          == sum(IV.S.assigned14(c) for c in range(0x110000)))
+    import intoto_odd as IO
+    counts, off = IO.differences(vec)
+    check("IT19 a verifier another family wrote from the document alone (tests/second_reader) gives this one's answer on every vector and on every envelope "
+          "with one value replaced, dropped or added", not off and sum(counts.values()) > 2700 and len(counts) == 11, (off[:5], dict(counts)))
+    doc = (IV.ROOT / "docs/intoto/acceptance-v1.md").read_text()
+    check("IT20 the weak keys the document lists are the ones the reader refuses", {bytes.fromhex(x) for x in re.findall(r"^  `([0-9a-f]{64})`[,.]$", doc, re.M)} == IV.K._WEAK)
     r = Repo()
     t = r.entity("alice", "pr-head@1", {"state": "head", "commit": "c" * 40, "tree": "d" * 40})
     a = r.attest("bob", t)

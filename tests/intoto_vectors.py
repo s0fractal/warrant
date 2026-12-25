@@ -9,6 +9,7 @@ implementation of another language reproduces `envelope` from `actor_line` and `
 seed, and refuses each case of `refused` with its code. tests/tools_test.py (section intoto_cases) holds this file
 equal to the build and runs every case."""
 import base64
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -20,8 +21,10 @@ from warrant import intoto as I  # noqa: E402
 from warrant import jcs as C  # noqa: E402
 from warrant import keys as K  # noqa: E402
 from warrant import records as R  # noqa: E402
+from warrant import shapes as S  # noqa: E402
 
 OUT = ROOT / "docs" / "intoto" / "vectors" / "acceptance-v1.json"
+TABLE = ROOT / "docs" / "intoto" / "unicode-14.0.0-assigned.txt"
 REPO = "s0fractal/warrant"
 ACTOR = K.Key.from_seed_hex("a1" * 32)        # the acceptance's actor, "codex" in these vectors
 EXPORTER = K.Key.from_seed_hex("e1" * 32)     # a store's exporter that is not the actor
@@ -43,6 +46,39 @@ def stored(target, actor="codex", verdict="accept", key=ACTOR, at=1794616654):
 
 def resigned(stmt, key=EXPORTER):
     return I.envelope(stmt, key)
+
+
+def off_by_torsion(message, seed="e1" * 32):
+    """A signature of `message` under the exporter's key whose R is off by a point of order 8: the equation of RFC 8032 with the
+    cofactor holds for it, the one without does not (tools/verify_single.py has the same curve, for verification)."""
+    p, d = 2 ** 255 - 19, -121665 * pow(121666, -1, 2 ** 255 - 19) % (2 ** 255 - 19)
+
+    def add(a, b):
+        t = d * a[0] * b[0] * a[1] * b[1]
+        return (a[0] * b[1] + b[0] * a[1]) * pow(1 + t, -1, p) % p, (a[1] * b[1] + a[0] * b[0]) * pow(1 - t, -1, p) % p
+
+    def times(n, a):
+        out = (0, 1)
+        for bit in bin(n)[2:]:
+            out = add(out, out)
+            out = add(out, a) if bit == "1" else out
+        return out
+
+    def point(y):                          # the point with this y whose x is even
+        xx = (y * y - 1) * pow(d * y * y + 1, -1, p) % p
+        x = pow(xx, (p + 3) // 8, p)
+        x = x if (x * x - xx) % p == 0 else x * pow(2, (p - 1) // 4, p) % p
+        return (x if x % 2 == 0 else p - x), y
+
+    def h(*parts):
+        return int.from_bytes(hashlib.sha512(b"".join(parts)).digest(), "little")
+    base, eighth = point(4 * pow(5, -1, p) % p), point(int.from_bytes(bytes.fromhex("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"), "little"))
+    assert times(8, eighth) == (0, 1) != times(4, eighth)
+    a = int.from_bytes(hashlib.sha512(bytes.fromhex(seed)).digest()[:32], "little") & (2 ** 254 - 8) | 2 ** 254
+    r = h(b"off by torsion", message) % ORDER
+    x, y = add(times(r, base), eighth)
+    first = (y | (x & 1) << 255).to_bytes(32, "little")
+    return first + ((r + h(first, bytes.fromhex(EXPORTER.public), message) * a) % ORDER).to_bytes(32, "little")
 
 
 def nest(n, x=1):
@@ -113,6 +149,8 @@ def well_formed():
         ("a commit of 64 digits is no hex40: one subject", b(body={"commit": COMMIT + "0" * 24, "tree": TREE})),
         ("a commit of 40 characters that are not all hex digits: one subject", b(body={"commit": COMMIT[:-1] + "g", "tree": TREE})),
         ("a commit that is a list: one subject", b(body={"commit": [COMMIT], "tree": TREE})),
+        ("an actor with a code point of private use", b(actor="a\ue000b")),
+        ("an actor with a line separator and a paragraph separator inside", b(actor="a\u2028\u2029b")),
         ("a schema record", b(kind="schema", schema=None)),
         ("an attest with no schema", said),
         ("a challenge with a schema and two refs", dict(said, kind="challenge", schema="finding@1", refs=[H1, H2])),
@@ -127,6 +165,7 @@ def well_formed():
         ("a line separator after the actor", b(actor="a\u2028")),
         ("an actor of a code point no Unicode version assigns", b(actor="a\u0378")),
         ("an actor of a code point assigned after Unicode 14.0.0", b(actor="a\U0001fa75")),
+        ("an actor with a noncharacter", b(actor="a\ufdd0b")),
         ("a time before 0", b(at=-1)), ("true for a time", b(at=True)), ("a string for a time", b(at="1")), ("no time", b(at=None)),
         ("a prev of 63 digits", b(prev="1" * 63)), ("a prev in upper case", b(prev="A" * 64)), ("a prev with a newline after it", b(prev=H1 + "\n")),
         ("a lineage that is no id", b(lineage="root")), ("an empty string for a lineage", b(lineage="")),
@@ -217,7 +256,7 @@ def build():
         ("a lone surrogate in the acceptance's body", spelled(b'"verdict":"accept"},"guard":null', b'"verdict":"accept","x":"\\ud800"},"guard":null'), [EXPORTER.public], None, "RECORD"),
         ("a lone surrogate in the target's body", spelled(b'"state":"head"', b'"state":"\\ud800"'), [EXPORTER.public], None, "TARGET"),
         ("the target's time with an exponent", spelled(made, b'"at":1e3,"body":{"answers"'), [EXPORTER.public], None, "TARGET"),
-        ("true where the time is 1", resigned(edited(at=True)), [EXPORTER.public], None, "PREDICATE"),
+        ("true where the time is 1", resigned(whole(target, acceptance(target, at=1), at=True)), [EXPORTER.public], None, "PREDICATE"),
         ("a third subject", resigned(dict(stmt, subject=stmt["subject"] + [{"name": "x", "digest": {"sha256": "0" * 64}}])), [EXPORTER.public], None, "SUBJECT"),
         ("the subjects in another order", resigned(dict(stmt, subject=stmt["subject"][::-1])), [EXPORTER.public], None, "SUBJECT"),
     ]
@@ -241,6 +280,21 @@ def build():
     tid, by = R.rid(target), [EXPORTER.public]
     good, bad = well_formed()
     verified += [("no signer given: every key of the trust is one", env)]
+    sig64 = env["signatures"][0]["sig"]
+    last = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    many = b"9" * 5000
+    zero = C.canon(whole(dict(target, at=0)))
+    if not (sig64.endswith("==") and zero.count(b'"at":0,') == 1):
+        raise SystemExit("the signature's padding or the target's time is not where these cases need it")
+    verified += [
+        ("an integer of 5000 digits in a member this type does not know", raw(b'{"x":' + many + b"," + canon[1:])),
+        ("a number past every double in a member this type does not know", raw(b'{"x":1e400,' + canon[1:])),
+        ("a lone surrogate in a member this type does not know", raw(b'{"x":"\\ud800",' + canon[1:])),
+        ("the target's time written -0", raw(zero.replace(b'"at":0,', b'"at":-0,'))),
+        ("a sig whose last character holds bits past the data", dict(env, signatures=[dict(env["signatures"][0], sig=sig64[:-3] + last[last.index(sig64[-3]) + 1] + "==")])),
+        ("an entry that is no signature, after the one that verifies", dict(env, signatures=env["signatures"] + [7])),
+        ("a signer that is no key beside the one that signed", env),
+    ]
     verified += [(f"an acceptance with {what} below it", resigned(whole(target, acceptance(target, body={"target": tid, "verdict": "accept", "x": nest(n, x)}))))
                  for what, n, x in (("a number 256 levels", 254, 1), ("an empty array 255 levels, the 256th array or object,", 253, []))]
     verified += [("a target at the edge of section 4: " + why, resigned(whole(t))) for why, t in good]
@@ -270,6 +324,12 @@ def build():
     def shaped(value):                     # a statement whose record member is any value
         return resigned(edited(record=value))
     refused += [
+        ("an integer of 5000 digits as the acceptance's time", spelled(at, b'"at":' + many + b',"body":{"target"'), by, None, "RECORD"),
+        ("an integer of 18 digits as the target's time", spelled(made, b'"at":100000000000000000,"body":{"answers"'), by, None, "TARGET"),
+        ("an entry that is no signature, before the right one", dict(env, signatures=[7] + env["signatures"]), by, None, "ENVELOPE"),
+        ("no signer, and an entry that is no signature: nothing is tried", dict(env, signatures=[7]), [], None, "SIGNATURE"),
+        ("a signature that holds under the equation with the cofactor alone",
+         dict(env, signatures=[{"keyid": EXPORTER.id, "sig": b64(off_by_torsion(I.pae(I.PAYLOAD_TYPE, base64.b64decode(env["payload"]))))}]), by, None, "SIGNATURE"),
         ("an envelope that is a list", [env], by, None, "ENVELOPE"),
         ("another payload type, signed as it stands", typed_env, by, None, "ENVELOPE"),
         ("no payload", {k: x for k, x in env.items() if k != "payload"}, by, None, "ENVELOPE"),
@@ -339,7 +399,7 @@ def build():
         "envelope": env,
         "first_person": first,
         "receiver_trust": trust,
-        "verified": [{"case": why, "envelope": e, "signers": [] if "no signer" in why else [EXPORTER.public], "trust": None if "ASCII" in why else trust} for why, e in verified],
+        "verified": [{"case": why, "envelope": e, "signers": [] if "no signer" in why else ["x", EXPORTER.public] if "no key" in why and "beside" in why else [EXPORTER.public], "trust": None if "ASCII" in why else trust} for why, e in verified],
         "refused": [{"case": why, "envelope": e, "signers": s, "trust": t, "code": code} for why, e, s, t, code in refused],
         "interop": {
             "signer": {"keyid": EXPORTER.id, "public": EXPORTER.public},
@@ -352,17 +412,23 @@ def build():
     }
 
 
+def table():
+    """The code points an actor's name may hold, for a reader whose library has another version of Unicode."""
+    return "".join(f"{x}\n" for x in S.UNICODE14_ASSIGNED.split(","))
+
+
 def text():
     return json.dumps(build(), indent=1, sort_keys=True, ensure_ascii=False) + "\n"
 
 
 def main(argv):
     if argv == ["--check"]:
-        same = OUT.is_file() and OUT.read_text() == text()
-        print(f"{OUT.relative_to(ROOT)}: {'same' if same else 'DIFFERS from the build'}")
-        return 0 if same else 1
+        off = [p for p, t in ((OUT, text()), (TABLE, table())) if not (p.is_file() and p.read_text() == t)]
+        print("\n".join(f"{p.relative_to(ROOT)}: {'DIFFERS from the build' if p in off else 'same'}" for p in (OUT, TABLE)))
+        return 1 if off else 0
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(text())
+    TABLE.write_text(table())
     print(f"wrote {OUT.relative_to(ROOT)}")
     return 0
 

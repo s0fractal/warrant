@@ -16,6 +16,7 @@ MUST, MUST NOT and MAY are RFC 2119's.
   `null` and **integers** from -(2^53-1) to 2^53-1, with at most 256 arrays and objects inside one another (the value itself is the first), with no lone surrogate in a string or a member name. Members are ordered by the UTF-16 code units of their names, and a
   character outside ASCII is written as itself, in UTF-8, not as a `\u` escape. A number
   written with a fraction or an exponent (`1.0`, `1e3`) is no integer here. A value outside this domain **has no canonical bytes**.
+  `-0` is the integer 0, and canon writes it `0`.
 - **Same**: two values are the same when both have canonical bytes and these are equal. `1` and `true` are not the same.
 - **id(record)**: the lower-case hex SHA-256 of canon(record).
 - **key id**: the lower-case hex SHA-256 of the 32 raw bytes of an Ed25519 public key.
@@ -31,11 +32,14 @@ MUST, MUST NOT and MAY are RFC 2119's.
   `c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa`,
   `ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f`,
   `ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff`.
+  The equation is checked without the cofactor: the 32 bytes of R, as the signature has them, are those of [S]B - [k]A. (RFC 8032 section 5.1.7 leaves
+  the choice open, and libraries differ; OpenSSL checks this one.)
 
 ## 2. The envelope
 
 A DSSE v1 envelope: `{"payloadType": "application/vnd.in-toto+json", "payload": BASE64, "signatures": [{"keyid": ..., "sig": BASE64}, ...]}`.
-BASE64 is RFC 4648 section 4, the standard alphabet with padding, and no other character. What a signature signs is
+BASE64 is RFC 4648 section 4, the standard alphabet with padding, and no other character. The bits its last character holds past the data are not looked at (RFC 4648 section 3.5
+leaves it open): `QR==` is the same byte as `QQ==`. What a signature signs is
 `"DSSEv1 " + len(payloadType) + " " + payloadType + " " + len(payload) + " " + payload`, over the decoded payload; the lengths are in bytes, in
 decimal. The payload is an in-toto Statement v1 as JSON in UTF-8. Whoever exports the acceptance signs the envelope; this need not be A.
 
@@ -81,12 +85,17 @@ A record is well formed when it has canonical bytes and every line holds:
 - `schema` is `null` or a string of 1 to 100 code points; it is `null` where `kind` is `"schema"`, and not `null` where `kind` is `"entity"`;
 - where `kind` is `"attest"` or `"challenge"`: `body.target` is a hex64 that is one of `refs`, and `lineage` and `guard` are `null`.
 
+The code points assigned in Unicode 14.0.0 are the ranges of [`unicode-14.0.0-assigned.txt`](unicode-14.0.0-assigned.txt), one to a line, first and last in
+hex, both included: private use is among them, a noncharacter is not. For a string of these alone, NFC and the categories named here are the same under
+Unicode 14.0.0 and every later version measured (to 17.0.0), so a library of a later version may answer the rest. Any of the three kinds of space may
+stand inside a name.
+
 ## 5. What a verifier does
 
 Input: an envelope; the public keys the caller accepts as its signer (`signers`); and, where the caller has one, a receiver's trust, an
 object `{"warrant": "trust/3", "keys": {ACTOR: [KEY, ...]}}` that binds to each actor's name its public keys (hex64). With no `signers`, every key
 under `keys` is one. The checks run in this order, and the first that fails
-refuses with its code. A verifier MUST answer with a code for every input: no input may stop it.
+refuses with its code. A verifier MUST answer with a code for every input: no input may stop it. An implementation handed an envelope or a trust that is parsed already cannot see a name written twice, nor how deep it was: whoever parsed it owes those checks.
 
 0. `RECEIVER`, only with a trust: it is an object of exactly `warrant`, which is `"trust/3"`, and `keys`, an object each of whose names is as `actor` in
    section 4 and each of whose values is an array of hex64, strictly ascending; and it has canonical bytes. A trust that is anything else is no
@@ -94,11 +103,13 @@ refuses with its code. A verifier MUST answer with a code for every input: no in
 1. `ENVELOPE`: the envelope is an object, and, read from bytes, JSON in which no object names a member twice (two readers would verify two payloads); `payloadType` is the string of section 2; `payload` is BASE64; `signatures` is an array that is not empty.
 2. `SIGNATURE`: there is at least one signer, and one of `signatures` verifies under one of the signers. The signatures are tried in order until one
    does; one tried whose `sig` is absent or no BASE64 is refused as `ENVELOPE`. `keyid` is a hint: it MUST NOT decide anything. Members of
-   the envelope or of a signature that this document does not name are ignored.
+   the envelope or of a signature that this document does not name are ignored. With no signer nothing is tried; a signer that is no hex64 verifies
+   nothing; and what stands after the signature that verified is not looked at.
 3. `STATEMENT`: the payload is JSON in UTF-8 with no byte order mark (`NaN` and `Infinity` are no JSON), with at most 512 arrays and objects inside
    one another, wherever they stand (a reader's own stack MUST NOT decide it; the same holds of an envelope and a trust read from bytes, with their own codes); no object in it, at any depth, names a member
    twice; it is an object; `_type` is as in section 3; `predicateType` is this type. Other members of the statement beside `subject` and
-   `predicate` are ignored. The payload need not be in canonical form.
+   `predicate` are ignored. The payload need not be in canonical form. The payload's own object is
+   the first of the 512. A number of any length or size is JSON: in an ignored member it refuses nothing, and in a record it has no canonical bytes unless it is one of canon's integers.
 4. `PREDICATE`: `predicate` is an object of exactly the twelve members.
 5. `RECORD`: `record` is an object of exactly `record` and `sig`; R is well formed (section 4), of kind `attest`, and `R.body.verdict` is `"accept"`.
 6. `ACTOR_SIG`: S is an object of exactly `key` and `ed25519`; `ed25519` is a hex128 that verifies under `actorKey` over the 15 ASCII bytes
