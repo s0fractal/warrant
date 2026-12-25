@@ -1323,6 +1323,17 @@ def graph_cases():
           and [x["accepted"]["unnamed"] if isinstance(x, dict) else x for x in (unheld, held)] == [["bob"], []]
           and alone[0] == [] and len(alone[1]) == 1 and "names no operator for it" in alone[1][0], (problems, unheld, held, alone))
 
+    stand = {"kind": "attest", "actor": "alice", "body": {"target": "v", "verdict": "stand", "answers": "c", "reason": "w"}}
+    of = lambda **kw: dict(stand, body=dict(stand["body"], **kw))                                             # noqa: E731
+    others = [dict(stand, kind="challenge"), dict(stand, actor="bob"), of(target="u"), of(verdict="accept"), of(answers=["c"]),
+              of(answers=None), of(reason=["w"]), of(reason=None), of(reason=" ")]
+    stood = [tried(G.stood, rep, "v", {"v": {"kind": "entity", "actor": "alice", "body": {}}, "a": x}) for x in (stand, *others)]
+    room = R.BODY_MAX - len(C.canon(dict(bare, note="")))
+    full, over = (G.with_seen(rep, {"target": met, "verdict": "accept", "note": "n" * n}) for n in (room, room + 1))
+    check("GR10 an author stands by an attest of its own on that version, that names the challenge and gives a reason: anything "
+          "less answers none; an acceptance names what it saw up to the last byte a body may have, and not past it",
+          stood == [{"c": ("a", "w")}] + [{}] * 9 and full.get("seen") == bare["seen"] and "seen" not in over, stood)
+
     x = World()
     body = {"warrant": "repository/3", "repository": "r", "trust": {"warrant": "trust/3", "keys": {"bob": bob}},
             "profile": {"warrant": "profile/3", "roles": x.roles}, "state": "in force"}
