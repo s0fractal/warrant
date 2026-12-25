@@ -1071,6 +1071,10 @@ def work_cases():
     arec = repo.store.snapshot().lines.get((answered.get("filed") or [None])[0], [{}])[0].get("record", {})
     check("WK2b act: review-head says which required check waits for the verdict, as `warrant review head --awaits` does; unasked it says none",
           arec.get("body", {}).get("residual") == ["awaits a verdict: lint"] and "residual" not in hrec.get("body", {}), (arec, hrec))
+    _, apart = both(act="review-head", pr=7, awaits_family=True)
+    frec = repo.store.snapshot().lines.get((apart.get("filed") or [None])[0], [{}])[0].get("record", {})
+    check("WK2c act: review-head says that only another model family's acceptance merges it, as `warrant review head --awaits-family` does",
+          frec.get("body", {}).get("residual") == ["awaits another model family's acceptance"], frec)
     after = ok(api.call(cfg, "inbox", {}))
     do = lambda box: [(x["do"], x["id"]) + ((x["challenge"],) if "challenge" in x else ()) for w in box.get("workspaces", []) for x in w["items"]]  # noqa: E731
     check("WK3 inbox: the signer's closure waits on roadmap/acceptor; bob's inbox asks him to attest it and the pull request's head; bob's challenge "
