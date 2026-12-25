@@ -222,9 +222,9 @@ def _derived(stmt):
     need(isinstance(p, dict) and set(p) == set(PREDICATE_MEMBERS), "PREDICATE", f"the predicate has exactly {list(PREDICATE_MEMBERS)}")
     stored, target = p["record"], p["targetRecord"]
     check_acceptance(stored, p["actorKey"], target)
-    need(isinstance(p["repository"], str), "PREDICATE", "repository is not a string")
+    need(isinstance(p["repository"], str) and _same(p["repository"], p["repository"]), "PREDICATE", "repository is not a string with canonical bytes")
     expect = predicate(stored, p["actorKey"], target, p["repository"])
-    for m in PREDICATE_MEMBERS:
+    for m in sorted(set(PREDICATE_MEMBERS) - {"record", "targetRecord", "repository"}):      # those three are what the others derive from
         need(_same(p[m], expect[m]), "PREDICATE", f"{m} is not what the record says")
     need(_same(stmt.get("subject"), subjects(p["target"], target, p["repository"])), "SUBJECT",
          "the subjects are not the target record and the commit it names")
@@ -319,7 +319,7 @@ def _read_store(a):
     from .repo import Repo
     from .store import Store
     from .store import read_inside
-    dot = _inside(a.store) if a.store else Repo().dot
+    dot = _inside(a.store) if a.store is not None else Repo().dot
     doc = _receiver(read_inside(dot / "v3.json", dot), "v3.json")    # a link out of the store is refused, not followed
     need(isinstance(doc.get("repository"), str), "RECEIVER", "v3.json names no repository")
     return Store(dot).snapshot(), doc["trust"], doc["repository"], dot.parent
@@ -380,10 +380,10 @@ def _line(r):
 
 
 def _verify_cmd(a):
-    trust = _receiver(_inside(a.receiver).read_bytes(), a.receiver)["trust"] if a.receiver else None
+    trust = _receiver(_inside(a.receiver).read_bytes(), a.receiver)["trust"] if a.receiver is not None else None
     try:
         envs = _envelopes(_inside(a.file).read_bytes())
-    except ValueError:                  # UnicodeDecodeError is a ValueError
+    except UnicodeDecodeError:          # not ValueError: Refused is one, and a PATH refused is no envelope
         raise Refused("ENVELOPE", f"{a.file}: not UTF-8") from None
     results = []
     for env in envs:
@@ -421,7 +421,7 @@ def _export_cmd(a, snap, trust, repository, root):
     except Failed as e:
         raise Refused(e.code, str(e)) from None
     text = "".join(C.canon(env).decode() + "\n" for env in export(snap, ids, key, trust, repository))
-    if a.out:
+    if a.out is not None:                # an option given as "" names no file: refused, not taken for one left out
         _inside(a.out).write_text(text)
     else:
         sys.stdout.write(text)

@@ -48,7 +48,7 @@ decimal. The payload is an in-toto Statement v1 as JSON in UTF-8. Whoever export
 | `record` | `{"record": R, "sig": S}`, exactly these two: the acceptance R as stored, and its actor's signature S |
 | `targetRecord` | T, the accepted record as stored |
 | `actorKey` | the Ed25519 public key S verifies under, hex64 |
-| `repository` | a string: the name the exporter's store gives itself. Data, not an identity |
+| `repository` | a string that has canonical bytes (no lone surrogate): the name the exporter's store gives itself. Data, not an identity |
 | `warrant` | `"3"` |
 | `verdict` | `"accept"` |
 | `acceptance` | id(R) |
@@ -104,7 +104,8 @@ refuses with its code. A verifier MUST answer with a code for every input: no in
 6. `ACTOR_SIG`: S is an object of exactly `key` and `ed25519`; `ed25519` is a hex128 that verifies under `actorKey` over the 15 ASCII bytes
    `warrant-sig-v3:` followed by the 32 raw bytes of id(R); `key` is the key id of `actorKey`.
 7. `TARGET`: T is well formed, and id(T) is `R.body.target`.
-8. `PREDICATE`: `repository` is a string, and each of the other members is the same as the value section 3 derives.
+8. `PREDICATE`: `repository` is a string that has canonical bytes, and each member beside it, `record` and `targetRecord` is the same as the value
+   section 3 derives from those.
 9. `SUBJECT`: `subject` is the same as the array section 3 derives.
 10. `UNBOUND`, only with a trust: `actorKey` is one of the keys the trust binds to `actor`.
 

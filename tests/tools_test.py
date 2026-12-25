@@ -5725,7 +5725,7 @@ def intoto_cases():
     check("IT3 every refused vector is refused with its code (another signer, a payload changed after signing, another "
           "predicate type, a member named twice in the payload, a member that is not its record's, a record whose signature is another key's, changed or none, "
           "a decline, another target, another subject, an actor key the receiver does not bind; bytes that are no JSON in UTF-8, a value with no canonical bytes)",
-          not wrong and len(vec["refused"]) == 146, wrong)
+          not wrong and len(vec["refused"]) == 148, wrong)
     said, off = 0, []
     for c in vec["verified"]:
         try:
@@ -5733,7 +5733,7 @@ def intoto_cases():
         except ValueError as e:
             off.append((c["case"], str(e)[:100]))
     check("IT8 what the document leaves open verifies: spaces, a member it does not name, a wrong keyid, a signature of another before the right one; and so do a record outside ASCII, a later version, a target that is no entity, and what lies at the edge of each limit",
-          said == 23 and not off, (said, off))
+          said == 24 and not off, (said, off))
     r = Repo()
     t = r.entity("alice", "pr-head@1", {"state": "head", "commit": "c" * 40, "tree": "d" * 40})
     a = r.attest("bob", t)
@@ -5771,12 +5771,28 @@ def intoto_cases():
     code3, out3 = cli(r.root, "intoto", "verify", "bad.json", "--receiver", ".warrant/v3.json")
     code4, _ = cli(r.root, "intoto", "verify", "env.jsonl", "--signer", KEYS["carol"].public)
     (r.home / "env.jsonl").write_text(out)
-    code8, _ = cli(r.root, "intoto", "verify", str(r.home / "env.jsonl"), "--receiver", ".warrant/v3.json")
-    code9, _ = cli(r.root, "intoto", "verify", "env.jsonl", "--receiver", str(r.home / "nowhere.json"))
+    outside = (str(r.home / "env.jsonl"), "--receiver", ".warrant/v3.json"), ("env.jsonl", "--receiver", str(r.home / "nowhere.json"))
+    (code8, _), (code9, _) = (cli(r.root, "intoto", "verify", *x) for x in outside)
+    codes = []
+    for x in outside:                                   # `cli` keeps no standard error, where the refusal's code is said
+        try:
+            with contextlib.chdir(r.root):
+                codes.append(I._verify_cmd(I._parser().parse_args(["verify", *x])))
+        except I.Refused as e:
+            codes.append(e.code)
+        except OSError as e:
+            codes.append(type(e).__name__)
     check("IT6 `warrant intoto verify` exits 1 on an envelope changed after signing, and on one no --signer key signed; "
-          "it reads no envelope or receiver outside the current directory (exit 2)",
-          code3 == 1 and out3.startswith("REFUSED SIGNATURE") and code4 == 1 and code8 == 2 and code9 == 2,
-          (code3, out3, code4, code8, code9))
+          "it reads no envelope or receiver outside the current directory (exit 2, and PATH is what it says)",
+          code3 == 1 and out3.startswith("REFUSED SIGNATURE") and code4 == 1 and code8 == 2 and code9 == 2
+          and codes == ["PATH", "PATH"], (code3, out3, code4, code8, code9, codes))
+    git(r.root, "init", "-q")                            # so that a --store left out has a store to fall back to
+    fallback = cli(r.root, "intoto", "blob", t)[0]
+    bare = [cli(r.root, "intoto", *x)[0] for x in (
+        ("verify", "env.jsonl", "--signer", KEYS["bob"].public, "--receiver", ""), ("export", "--all", "--key", str(seed), "--store", ""),
+        ("export", "--all", "--key", str(seed), "--store", ".warrant", "--out", ""), ("blob", t, "--store", ""))]
+    check("IT13 an option given as an empty string (an unset variable of a shell) is refused, never taken for one left out: with no "
+          "receiver the actor's key would go unbound", fallback == 0 and bare == [2, 2, 2, 2], (fallback, bare))
     code7, _ = cli(r.root, "intoto", "export", a, "--key", str(seed), "--store", ".warrant", "--out", str(r.home / "out.jsonl"))
     r.trust["keys"]["bob"] = [KEYS["carol"].public]
     r.write_config()

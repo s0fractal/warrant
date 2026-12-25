@@ -241,6 +241,8 @@ def build():
     tid, by = R.rid(target), [EXPORTER.public]
     good, bad = well_formed()
     verified += [("no signer given: every key of the trust is one", env)]
+    verified += [("an acceptance whose arrays end 256 deep, the record itself the first",
+                  resigned(whole(target, acceptance(target, body={"target": tid, "verdict": "accept", "x": nest(254)}))))]
     verified += [("a target at the edge of section 4: " + why, resigned(whole(t))) for why, t in good]
     refused += [("a target that is not well formed: " + why, resigned(whole(t)), by, None, "TARGET") for why, t in bad]
     refused += [("an acceptance that is not well formed: " + why, resigned(whole(target, acceptance(target, **kw))), by, None, "RECORD") for why, kw in [
@@ -293,6 +295,9 @@ def build():
          resigned(edited(actorKey=ZERO, record=dict(line, sig={"key": K.key_id(ZERO), "ed25519": FREE}))), by, None, "ACTOR_SIG"),
         ("an actorKey that is null", resigned(edited(actorKey=None)), by, None, "ACTOR_SIG"),
         ("a repository that is a number, and no commit subject to show it", resigned(whole(good[3][1], repository=1)), by, None, "PREDICATE"),
+        ("a lone surrogate in repository, a target with a commit", spelled(b'"repository":"' + REPO.encode(), b'"repository":"\\ud800'), by, None, "PREDICATE"),
+        ("a lone surrogate in repository, a target with no commit", raw(C.canon(whole(good[3][1])).replace(b'"repository":"' + REPO.encode(), b'"repository":"\\ud800')),
+         by, None, "PREDICATE"),
         ("the statement's warrant a number", resigned(edited(warrant=3)), by, None, "PREDICATE"),
         ("the predicate says decline of a record that says accept", resigned(edited(verdict="decline")), by, None, "PREDICATE"),
         ("another id for the acceptance", resigned(edited(acceptance=H1)), by, None, "PREDICATE"),

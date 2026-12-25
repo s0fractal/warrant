@@ -81,7 +81,7 @@ store as of 2026-12-24 (`warrant intoto export --all`, an exporter key of no act
 
 | Tool | What it checks | Result |
 | --- | --- | --- |
-| `warrant intoto verify` | envelope, statement, predicate derived from its records, the actor's signature, subjects; with `--receiver`, the actor's key binding | verified; each of the 146 refusals in the vectors refused with its code |
+| `warrant intoto verify` | envelope, statement, predicate derived from its records, the actor's signature, subjects; with `--receiver`, the actor's key binding | verified; each of the 148 refusals in the vectors refused with its code |
 | [securesystemslib](https://github.com/secure-systems-lab/securesystemslib) `dsse.Envelope.verify` with an `ed25519` `SSlibKey` | the DSSE signature | verified; refuses another key and a changed payload |
 | [in-toto](https://github.com/in-toto/in-toto) `models.metadata.Envelope` | reads the payload as a Statement v1 | read |
 | [in-toto-attestation](https://github.com/in-toto/attestation) `v1.Statement.validate()` | the Statement v1 and its resource descriptors | valid |
