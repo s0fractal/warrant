@@ -30,7 +30,7 @@ import types
 
 # Built by tools/build_verify.py from the files below, each byte for byte; edit those and build again.
 DIGESTS = {
-    "warrant/jcs.py": "2f0d8abc6a9f9e4282adda3907fe0966b36c1d6e13ea4bcaa0ac58dabf0cb6d6",
+    "warrant/jcs.py": "f576bc99d4e47f5f8a952b5176378f43c03e095e70600c2f327605477b2856cb",
     "warrant/shapes.py": "290685204b8457314661d2055ab973115a4c1356f6e03ed8b5cae2ad6f0a4761",
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "c8ebbcb9cacacf4a4b7d712e17daaacac469d8fe161db76ad158c5d4415e8130",
@@ -52,7 +52,7 @@ import json
 import re
 
 MAX_INT = 2**53 - 1
-MAX_DEPTH = 256
+MAX_DEPTH = 256        # arrays and objects inside one another, the value itself the first when it is one
 
 
 class NotCanonical(ValueError):
@@ -107,8 +107,6 @@ def _plain(v, depth):
     JSON types, integers within ±(2^53-1), no lone surrogate, no key outside the Basic Multilingual Plane (there
     sort_keys's code point order and RFC 8785's UTF-16 order agree), nesting within MAX_DEPTH. Then canon is one
     json.dumps call; anything else, an error included, takes the token-by-token path. The vectors hold both."""
-    if depth > MAX_DEPTH:
-        return False
     t = type(v)
     if t is str:
         return v.isascii() or not _SURROGATE.search(v)
@@ -116,6 +114,8 @@ def _plain(v, depth):
         return True
     if t is int:
         return -MAX_INT <= v <= MAX_INT
+    if t in (list, dict) and depth >= MAX_DEPTH:     # a container at depth 256 would be the 257th, empty or not
+        return False
     if t is list:
         return all(_plain(x, depth + 1) for x in v)
     if t is dict:
@@ -127,7 +127,8 @@ def _plain(v, depth):
 def canon(value):
     """RFC 8785 bytes. Object members are ordered by UTF-16 code units; integers
     outside ±(2^53-1), floats and lone surrogates are refused. Iterative, so
-    nesting depth is bounded by MAX_DEPTH, not by the interpreter's stack."""
+    nesting depth is bounded by MAX_DEPTH, not by the interpreter's stack: at most MAX_DEPTH arrays and objects
+    inside one another, an empty innermost one counted too (a value at depth d lies inside d containers)."""
     if _plain(value, 0):
         return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     out = []
@@ -137,12 +138,12 @@ def canon(value):
         if tag == "s":
             out.append(v)
             continue
-        if depth > MAX_DEPTH:
-            raise NotCanonical("nested too deep")
         text = _scalar(v)
         if text is not None:
             out.append(text)
         else:
+            if isinstance(v, (list, dict)) and depth >= MAX_DEPTH:      # the 257th, though it holds nothing
+                raise NotCanonical("nested too deep")
             _push_container(stack, v, depth)
     return "".join(out).encode("utf-8")
 

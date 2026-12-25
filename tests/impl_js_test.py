@@ -342,7 +342,7 @@ def line_cases():
                     "a tree that is none": rec(kind="entity", schema="pr-head@1", body=dict(commit, tree="d" * 40 + "\n")), "a tree and no commit": rec(kind="entity", schema="pr-head@1", body={"tree": "d" * 40}),
                     "an attest that names a commit": rec(body=dict(commit, target=c)), "names outside ASCII": rec(body={"target": c, "é\u2028": "\U0001F600\u007f", "\uffff": 1}),
                     "a schema record": rec(kind="schema", schema=None, body=dict(B.SCHEMAS[0], commit="c" * 40)), "a challenge": rec(kind="challenge", body={"target": c, "statement": "s"}),
-                    "nested to the limit": rec(body={"target": c, "x": json.loads("[" * 254 + "]" * 254)})}.items():
+                    "nested to the limit": rec(body={"target": c, "x": json.loads("[" * 253 + "]" * 253)})}.items():
         out.append((f"line: signed as DSSE, {name}", dict(rc, lines=base + [R.line(r, bob, "dsse")[1]], blobs={}, as_of=None)))
     out.append(("line: the good line, alone", dict(rc, lines=base + [good], blobs={}, as_of=None)))
     return out

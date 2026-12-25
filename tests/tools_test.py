@@ -6198,7 +6198,7 @@ def intoto_cases():
     check("IT3 every refused vector is refused with its code (another signer, a payload changed after signing, another "
           "predicate type, a member named twice in the payload, a member that is not its record's, a record whose signature is another key's, changed or none, "
           "a decline, another target, another subject, an actor key the receiver does not bind; bytes that are no JSON in UTF-8, a value with no canonical bytes)",
-          not wrong and len(vec["refused"]) == 155, wrong)
+          not wrong and len(vec["refused"]) == 156, wrong)
     said, off = 0, []
     for c in vec["verified"]:
         try:
