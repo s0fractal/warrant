@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A record as deep as a record may be is read as it was written.** Nesting was counted in two ways: a record with 257 arrays and objects inside
+  one another (its innermost one empty) has canonical bytes, and `warrant` filed it. If it held more than 1024 of them in all, both readers then
+  refused the line (`nested too deep`), and one such record made the store `NOT canonical`. Both count alike now. Found beside a finding of
+  antigravity on #862.
+
 - **`--trust ""` is refused, not read as left out.** `warrant assess --trust "$MINE"` with `MINE` unset assessed a store under the store's own
   trust and said ELIGIBLE. The same held of `--profile`, of `--key` (the act was signed with `WARRANT_KEY`), of `--declared`, `--ots` and `--out`,
   and `fmt --store ""` made an empty `records.jsonl` in the current directory. An option given as an empty string was given.

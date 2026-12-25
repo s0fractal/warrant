@@ -324,7 +324,7 @@ function depthOf(raw) {
 export function loads(raw) {
   let count = 0;
   for (const b of raw) if (b === 0x5b || b === 0x7b) count++;
-  if (count > MAX_DEPTH * 4 && depthOf(raw) > MAX_DEPTH) throw new NotCanonical("nested too deep");
+  if (count > MAX_DEPTH * 4 && depthOf(raw) > MAX_DEPTH + 1) throw new NotCanonical("nested too deep");
   let text, value;
   try { text = DEC.decode(raw); } catch { throw new NotCanonical("not JSON: UnicodeDecodeError"); }
   try { value = parseJSON(text, true); } catch (e) {

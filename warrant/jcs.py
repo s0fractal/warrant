@@ -152,7 +152,8 @@ def decoded(raw, end=b""):
                 why.append(e)
                 return plain(x)
         return hook
-    if raw.count(b"[") + raw.count(b"{") > MAX_DEPTH * 4 and _depth(raw) > MAX_DEPTH:
+    # one more than MAX_DEPTH: canon counts the levels below the outermost, _depth counts that one too
+    if raw.count(b"[") + raw.count(b"{") > MAX_DEPTH * 4 and _depth(raw) > MAX_DEPTH + 1:
         why.append(NotCanonical("nested too deep"))
     try:
         raw.decode("utf-8")

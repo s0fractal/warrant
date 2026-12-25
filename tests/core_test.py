@@ -1125,6 +1125,7 @@ def strict_reader_cases():
             return ("crash", type(e).__name__)
     n, top = C.MAX_DEPTH, 2**53 - 1
     wide, quoted, after_quote = b"[" + b",".join([b"[]"] * 5 * n) + b"]", b'"' + b"[" * 5 * n + b'"', b'"\\"' + b"[" * 5 * n + b'"'
+    full = b"[" + b"[]," * 5 * n + b"[" * n + b"]" * n + b"]"            # as deep as the line above, with brackets enough to be counted
     split = b'["\\\\",' + b",".join([b"[]"] * 5 * n) + b"]"
     refused = {b'{"a":1,"a":1}': 'duplicate member "a"', '"a"'.encode("utf-16-le"): "not JSON: JSONDecodeError",
                b"\xef\xbb\xbf1": "not JSON: JSONDecodeError", b"1.5": "floats are not admitted", b"NaN": "not JSON: NaN",
@@ -1135,7 +1136,7 @@ def strict_reader_cases():
     got = {k: told(k) for k in refused}
     check("K43 the strict reader refuses each of fifteen inputs outside the encoding and says which rule it breaks",
           got == refused, {k: v for k, v in got.items() if v != refused[k]})
-    admitted = [str(top).encode(), str(-top).encode(), b"[" * (n + 1) + b"]" * (n + 1), wide, quoted, after_quote, split,
+    admitted = [str(top).encode(), str(-top).encode(), b"[" * (n + 1) + b"]" * (n + 1), full, wide, quoted, after_quote, split,
                 "\"\u00e9\"".encode(), b'{"":null}',
                 ('{"\U00010000":[%d,%d]}' % (top, -top)).encode()]     # a key outside the BMP: the token path's own bounds
     lost = [x[:20] for x in admitted if told(x) != json.loads(x)]

@@ -30,7 +30,7 @@ import types
 
 # Built by tools/build_verify.py from the files below, each byte for byte; edit those and build again.
 DIGESTS = {
-    "warrant/jcs.py": "2f0d8abc6a9f9e4282adda3907fe0966b36c1d6e13ea4bcaa0ac58dabf0cb6d6",
+    "warrant/jcs.py": "c8206840094b6cb17769e89f26a98c27c9fc4bb607f7fadb3a985bab3f022d52",
     "warrant/shapes.py": "290685204b8457314661d2055ab973115a4c1356f6e03ed8b5cae2ad6f0a4761",
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "c8ebbcb9cacacf4a4b7d712e17daaacac469d8fe161db76ad158c5d4415e8130",
@@ -199,7 +199,8 @@ def decoded(raw, end=b""):
                 why.append(e)
                 return plain(x)
         return hook
-    if raw.count(b"[") + raw.count(b"{") > MAX_DEPTH * 4 and _depth(raw) > MAX_DEPTH:
+    # one more than MAX_DEPTH: canon counts the levels below the outermost, _depth counts that one too
+    if raw.count(b"[") + raw.count(b"{") > MAX_DEPTH * 4 and _depth(raw) > MAX_DEPTH + 1:
         why.append(NotCanonical("nested too deep"))
     try:
         raw.decode("utf-8")

@@ -290,6 +290,7 @@ def line_cases():
         "two newlines": good + b"\n", "no newline": good[:-1], "a tab": good[:-1] + b"\t\n",
         "nested 300 deep": sub('"accept"', "[" * 300 + "]" * 300), "nested 1100 deep": sub('"accept"', "[" * 1100 + "]" * 1100),
         "nested 257 deep, empty": sub('"accept"', "[" * 254 + "]" * 254),
+        "nested 257 deep, empty, among 2000 brackets": sub('"accept"', "[" + "[]," * 2000 + "[" * 253 + "]" * 253 + "]"),
         "1100 brackets 3 deep": sub('"accept"', "[" + ",".join(["[[]]"] * 370) + "]"),
         "brackets inside a string": sub('"accept"', '"' + "[" * 1100 + '"'),
         "not JSON": b"not json\n", "an array": b"[]\n", "an object": b"{}\n", "a record that is a number": b'{"record":1,"sig":null}\n',
