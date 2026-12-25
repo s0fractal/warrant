@@ -6,10 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
-- **A record as deep as a record may be is read as it was written.** Nesting was counted in two ways: a record with 257 arrays and objects inside
-  one another (its innermost one empty) has canonical bytes, and `warrant` filed it. If it held more than 1024 of them in all, both readers then
-  refused the line (`nested too deep`), and one such record made the store `NOT canonical`. Both count alike now. Found beside a finding of
-  antigravity on #862.
+- **A deep record is read as it was written, however many arrays it holds.** Nesting was counted in two ways: a record that held more than 1024 arrays and
+  objects was held to another bound than one that held fewer, so one that `warrant` had filed could be refused by both readers (`nested too deep`) and
+  make the store `NOT canonical`. There is one count now, that of the next entry's 256. Found beside a finding of antigravity on #862.
 
 - **A record that would stop every reader is not written.** A chain of lineages requiring lineages longer than 128, a lineage longer than 4096
   versions, or a record beyond the size a store may have makes every reader refuse the whole store (docs/V3.md §8). `warrant put` filed such a
@@ -23,6 +22,13 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   `warrant`, `warrant-agent`, the MCP server and the tools now refuses one (exit 2) before it reads, asks or files anything. It is the parser that asks, so a value that
   looks like an option (`--title="--trust="`) is a value. The empty string is taken where it says something: `--expect-head ""`, the actor has no signed record yet, and
   `--gate-var ""`, no hold is set, as the merge workflow passes it. A file a tool cannot read or write is `REFUSED IO`, not a traceback.
+
+- **[protocol] At most 256 arrays and objects inside one another, an empty innermost one counted.** `jcs.canon` (and the
+  JavaScript port) refused a value 257 levels down but let an empty array or object stand there, so a record of 257 containers had
+  canonical bytes and an id. The domain now ends at 256 containers, the outermost counted, as acceptance-v1 section 1 states it; a
+  string, a number, `true`, `false` or `null` may still stand 256 levels down. No record of this repository's store is affected (0
+  lines rejected under the new rule). Found by antigravity on #862 (finding fd97d83f).
+
 - **[protocol] A second form of signature: the record as an in-toto statement** (docs/V3.md §2, docs/INTOTO.md `record-v1`). A line's `sig` may be `{"key", "dsse"}`: the
   actor's Ed25519 signature over the DSSE encoding of the statement the record makes, so the line is an in-toto attestation as it stands and `warrant intoto records`
   writes its envelope with no key. All readers here take both forms (the package, `warrant_verify.py`, `impl-js`, the browser's reader), record ids are the same, and no old line

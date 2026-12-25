@@ -129,6 +129,11 @@ def first(env, signers, trust):
         return "RAISED " + type(e).__name__
 
 
+# The document was sharpened after the second reader was written: an empty innermost array or object counts among the 256 now (warrant#887).
+# Its answer is the older rule's, on this one vector; anything else it differs on is a finding.
+SHARPENED = {("a body whose empty array stands 256 levels below the record: the 257th array or object", "TARGET", "OK")}
+
+
 def differences(vectors):
     """(how often each answer was given, [(case, this verifier's answer, the second reader's)] where they differ)."""
     other, said, off = second(), collections.Counter(), []
@@ -136,7 +141,7 @@ def differences(vectors):
     for case, *x in asked + [(n, e, [V.EXPORTER.public], None) for n, e in cases()]:
         a, b = first(*x), other(*x)
         said[a] += 1
-        if a != b:
+        if a != b and (case, a, b) not in SHARPENED:
             off.append((case, a, b))
     return said, off
 

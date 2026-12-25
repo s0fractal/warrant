@@ -324,7 +324,7 @@ function depthOf(raw) {
 export function loads(raw) {
   let count = 0;
   for (const b of raw) if (b === 0x5b || b === 0x7b) count++;
-  if (count > MAX_DEPTH * 4 && depthOf(raw) > MAX_DEPTH + 1) throw new NotCanonical("nested too deep");
+  if (count > MAX_DEPTH * 4 && depthOf(raw) > MAX_DEPTH) throw new NotCanonical("nested too deep");
   let text, value;
   try { text = DEC.decode(raw); } catch { throw new NotCanonical("not JSON: UnicodeDecodeError"); }
   try { value = parseJSON(text, true); } catch (e) {
@@ -366,9 +366,9 @@ export function canonStr(value) {
   while (stack.length) {
     const [tag, v, depth] = stack.pop();
     if (tag === "s") { out.push(v); continue; }
-    if (depth > MAX_DEPTH) throw new NotCanonical("nested too deep");
     const t = scalar(v);
     if (t !== undefined) { out.push(t); continue; }
+    if ((Array.isArray(v) || isObj(v)) && depth >= MAX_DEPTH) throw new NotCanonical("nested too deep");   // the 257th, though empty
     if (Array.isArray(v)) {
       stack.push(["s", "]", 0]);
       for (let i = v.length - 1; i >= 0; i--) { stack.push(["v", v[i], depth + 1]); if (i) stack.push(["s", ",", 0]); }

@@ -826,6 +826,8 @@ def canon_cases():
             if t is not None:
                 out.append(t)
             else:
+                if isinstance(x, (list, dict)) and d >= C.MAX_DEPTH:
+                    raise C.NotCanonical("nested too deep")
                 C._push_container(st, x, d)
         return "".join(out).encode("utf-8")
 
@@ -854,8 +856,13 @@ def canon_cases():
     deep = 0
     for _ in range(C.MAX_DEPTH + 1):
         deep = [deep]
+    empty256, empty257 = [], []
+    for _ in range(C.MAX_DEPTH - 1):
+        empty256 = [empty256]
+    empty257 = [empty256]
     edges = [{"\U00010000": 1, "\ue000": 2, "\uffff": 3, "a": 4}, {"\ue000": {"\U0001f600": [1]}}, "\ud800",
-             {"\udc00": 1}, 2**53, -(2**53), 1.0, {1: 2}, (1, 2), deep, [True, 1, "1"], {"": None}]
+             {"\udc00": 1}, 2**53, -(2**53), 1.0, {1: 2}, (1, 2), deep, empty256, empty257, {"a": empty256},
+             [True, 1, "1"], {"": None}]
     parted = [v for v in sample + edges if both(v)[0] != both(v)[1]]
     check("K40 canon's one-call path writes what its token path writes: 3000 seeded values and each edge (a key outside "
           "the BMP beside U+E000..U+FFFF ones, a lone surrogate as text or key, an integer past 2^53-1, a float, a key "
@@ -1125,18 +1132,20 @@ def strict_reader_cases():
             return ("crash", type(e).__name__)
     n, top = C.MAX_DEPTH, 2**53 - 1
     wide, quoted, after_quote = b"[" + b",".join([b"[]"] * 5 * n) + b"]", b'"' + b"[" * 5 * n + b'"', b'"\\"' + b"[" * 5 * n + b'"'
-    full = b"[" + b"[]," * 5 * n + b"[" * n + b"]" * n + b"]"            # as deep as the line above, with brackets enough to be counted
+    full = b"[" + b"[]," * 5 * n + b"[" * (n - 1) + b"]" * (n - 1) + b"]"            # as deep as the line above, with brackets enough to be counted
     split = b'["\\\\",' + b",".join([b"[]"] * 5 * n) + b"]"
     refused = {b'{"a":1,"a":1}': 'duplicate member "a"', '"a"'.encode("utf-16-le"): "not JSON: JSONDecodeError",
                b"\xef\xbb\xbf1": "not JSON: JSONDecodeError", b"1.5": "floats are not admitted", b"NaN": "not JSON: NaN",
                b'"\xff"': "not JSON: UnicodeDecodeError", b"": "not JSON: JSONDecodeError", b" 1": "bytes are not canonical",
                b'"\\ud800"': "lone surrogate", str(top + 1).encode(): "integer outside ±(2^53-1)",
                str(-top - 1).encode(): "integer outside ±(2^53-1)", b"[" * (n + 2) + b"]" * (n + 2): "nested too deep",
+               b"[" * (n + 1) + b"]" * (n + 1): "nested too deep", b"{\"a\":" * n + b"{}" + b"}" * n: "nested too deep",
                b"[" * 5 * n + b"]" * 5 * n: "nested too deep", b"[" * 5 * n + b"1.5" + b"]" * 5 * n: "nested too deep", "1": "bytes expected"}
     got = {k: told(k) for k in refused}
-    check("K43 the strict reader refuses each of fifteen inputs outside the encoding and says which rule it breaks",
+    check("K43 the strict reader refuses each of seventeen inputs outside the encoding and says which rule it breaks; "
+          "257 arrays or objects inside one another are refused though the innermost is empty (it admitted them)",
           got == refused, {k: v for k, v in got.items() if v != refused[k]})
-    admitted = [str(top).encode(), str(-top).encode(), b"[" * (n + 1) + b"]" * (n + 1), full, wide, quoted, after_quote, split,
+    admitted = [str(top).encode(), str(-top).encode(), b"[" * n + b"]" * n, b"[" * (n - 1) + b"1" + b"]" * (n - 1), full, wide, quoted, after_quote, split,
                 "\"\u00e9\"".encode(), b'{"":null}',
                 ('{"\U00010000":[%d,%d]}' % (top, -top)).encode()]     # a key outside the BMP: the token path's own bounds
     lost = [x[:20] for x in admitted if told(x) != json.loads(x)]
