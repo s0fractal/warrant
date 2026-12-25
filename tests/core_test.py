@@ -863,8 +863,538 @@ def canon_cases():
           not parted and both(edges[0])[0] == tokens(edges[0]), parted[:3])
 
 
+STEP = {"name": "step@1", "fields": {"state": "str", "n": "int"}, "states": {"open": None, "done": None}, "closed": ["done"],
+        "successors": {}}
+
+
+def engine_clause_cases():
+    """Clauses of the engine no case held by itself on 2026-12-25: each world parts the engine from one without the clause."""
+    def world(**more):
+        w = World()
+        w.roles.update(more)
+        w.put("alice", "schema", STEP)
+        return w
+
+    def said(fn, *args):
+        try:
+            return fn(*args)
+        except Exception as e:                   # noqa: BLE001  a crash is no answer: the case fails by it
+            return f"crash: {e!r}"
+
+    def step(w, n, state="open", lineage=None, requires=(), **more):
+        g = R.guard(0, (), {}, requires) if requires else None
+        return w.put("alice", "entity", {"state": state, "n": n}, "step@1", lineage, guard=g, **more)
+
+    early = []
+    for n in range(16):                          # sixteen worlds: in about half the ids have the later closure met second
+        w = world()
+        first, other, still = step(w, n), step(w, 100 + n), step(w, 200 + n)
+        one = step(w, n, "done", first)
+        step(w, n, "done", one, requires=[other])
+        step(w, 100 + n, "done", other)
+        user = step(w, 300 + n, "done", requires=[first, still])
+        rep = w.report()
+        v, lin = rep["versions"][user], rep["lineages"][user]
+        if (v["guard"], v["waiting"], lin["effective"], lin["reliance"]) != ("PENDING", [f"requires {still} closed"], None, "PENDING"):
+            early.append((n, v, lin))
+    check("EC1 a lineage closed twice over counts once for who requires it: what waits for two lineages is not met by one of "
+          "them closing, and closing again", not early, early[:2])
+
+    w = world(migrator=["carol"])
+    lone, line = R.line(R.record("entity", "bob", 50, {"state": "open", "n": 1}, "step@1"), None)
+    w.lines.append(line)
+    blob = C.canon({"map": [[lone, [], []]]})
+    h = C.digest(blob)
+    w.blobs[h] = blob
+    w.put("carol", "entity", {"target": h, "verdict": "migrated"}, R.MIGRATION, refs=[h])
+    w.put("carol", "challenge", {"target": h, "verdict": "migrated"}, R.MIGRATION, refs=[h])
+    w.put("carol", "attest", {"target": h, "verdict": "accept"}, refs=[h])
+    before = w.report()
+    rows = [said(E._map_rows, {"map": [x]}) for x in (7, None, {"0": lone, "1": [], "2": []})]
+    w.put("carol", "attest", {"target": h, "verdict": "migrated"}, R.MIGRATION, refs=[h])
+    check("EC2 only a migration's own attest vouches for unsigned records: no entity or challenge under its name, and no plain "
+          "attest on the map; and a map with a row that is no list is no map", lone in before["rejected"]
+          and lone in w.report()["versions"] and rows == [None] * 3, (before["rejected"].get(lone), rows))
+
+    w = World()
+    two = {"warrant": "profile/3", "roles": dict(w.roles, **{"schema/author": ["alice", "bob"]}), "quorum": {"schema/author": 2}}
+    mine = w.put("alice", "schema", STEP)
+    assess = lambda: E.assess(Snapshot(w.lines, {}), w.trust, two)["schemas"]
+    w.attest("bob", mine, verdict="reject")
+    refused = assess()
+    w.attest("bob", mine)
+    check("EC3 a schema's quorum is made up of acceptances: a schema author who refused it does not stand behind it",
+          (refused, list(assess())) == ({}, ["step@1"]), refused)
+
+    w = world()
+    w.put("alice", "schema", dict(STEP, name="note@1", states=None, closed=[]))
+    note = w.put("alice", "entity", {"state": "open", "n": 1}, "note@1")
+    w.roles["challenger"] = ["eve"]
+    away = w.put("eve", "challenge", {"target": "ab" * 32, "statement": "x"}, refs=["ab" * 32])
+    root = step(w, 1)
+    here = w.put("eve", "challenge", {"target": root, "statement": "x"}, refs=[root])
+    for verdict in ("accept", "reproduces"):
+        w.attest("carol", here, verdict=verdict, on=root)
+    rep = said(w.report)
+    check("EC4 an entity under a schema without states is INVALID, no crash; a counted challenge of a record not in the view "
+          "stands against nothing; and a challenge's replays are its replays, no other word of a replayer",
+          isinstance(rep, dict) and rep["rejected"].get(note, "").startswith("INVALID: state") and rep["challenges"][away]["counted"]
+          and not rep["challenges"][away]["stands"] and rep["challenges"][here]["replays"] == [[root, "reproduces", "carol"]],
+          rep if isinstance(rep, str) else (rep["rejected"].get(note), rep["challenges"][away], rep["challenges"][here]))
+
+    w = world()
+    good = step(w, 1)
+    back = step(w, 2, at=5)                      # chained to `good` and dated before it
+    rep, at = w.report(), E.head(Snapshot(w.lines, {}), w.trust, "alice")
+    check("EC5 a record dated before the one it follows is unanchored, and no head to go on from",
+          at["id"] != back and rep["chains"]["unanchored"] == [back] and good in rep["versions"], (at, rep["chains"]["unanchored"]))
+
+    w = world()
+    chain = [step(w, 0)]
+    for n in range(1, 12):
+        chain.append(step(w, n, lineage=chain[-1], at=300 - n))
+    told = [p[1] for p in w.report()["problems"] if p[0] == "LINEAGE_BACKDATED"]
+    check("EC6 what is wrong with a version is said once, wherever its id sorts among its lineage's",
+          sorted(told) == sorted(chain[2:]), (len(told), len(chain)))
+
+    keys, roles = World().trust["keys"], World().roles
+    trusts = [[], dict(keys, alice=keys["alice"] * 2), dict(keys, alice="ab" * 32), dict(keys, alice=["AB" * 32]), {"": keys["alice"]}]
+    parts = [{"roles": []}, {"roles": dict(roles, x=["b", "a"])}, {"roles": dict(roles, x="bob")}, {"roles": dict(roles, x=[""])},
+             {"roles": {1: ["bob"]}}, *({"quorum": q} for q in ([], {"r": 0}, {"r": True}, {"r": "1"}))]
+    told = [said(E.trust_problem, {"warrant": "trust/3", "keys": k}) for k in trusts] \
+        + [said(E.profile_problem, dict({"warrant": "profile/3", "roles": roles}, **x)) for x in parts]
+    fine = [E.trust_problem({"warrant": "trust/3", "keys": keys}), E.profile_problem({"warrant": "profile/3", "roles": roles, "quorum": {"r": 1}})]
+    check("EC7 each part of a trust and of a profile has its shape or the whole is refused: an actor's name, its sorted keys, a "
+          "role's sorted actors, a quorum of at least 1", all(x and not x.startswith("crash") for x in told) and fine == [None, None], told)
+
+
+def store_clause_cases():
+    """Clauses of the store's reader and writer no case held by itself on 2026-12-25."""
+    from warrant import store as ST
+    key = K.Key.from_seed_hex("01" * 32)
+
+    def line_of(size):
+        """A signed record's line of exactly `size` bytes: references fill it, the schema's name the rest."""
+        make = lambda refs, name: R.line(R.record("entity", "alice", 5, {"x": 1}, name, refs=refs), key)[1]
+        n = (size - len(make([], "s"))) // 67
+        refs = [f"{i:064x}" for i in range(n)]
+        return make(refs, "s" * (1 + size - len(make(refs, "s"))))
+    at, past = line_of(R.LINE_MAX), line_of(R.LINE_MAX + 1)
+    got = Snapshot([at, past], {})
+    check("SR1 a line of the longest length is read, one byte more is refused by its length",
+          (len(at), len(past)) == (R.LINE_MAX, R.LINE_MAX + 1) and len(got.lines) == 1
+          and list(got.rejected.values()) == [f"line: line longer than {R.LINE_MAX} bytes"], list(got.rejected.values()))
+
+    env = json.loads(R.line(R.record("entity", "alice", 5, {"x": 1}, "thing@1"), key)[1])
+    sig = env["sig"]
+    odd = [[], 7, None, "x", ["record", "sig"], {"record": env["record"]}, dict(env, more=1), dict(env, sig=7), dict(env, sig=[]), dict(env, sig={}),
+           dict(env, sig=dict(sig, more=1)), dict(env, sig={"key": sig["key"]}), dict(env, sig=dict(sig, key="x")), dict(env, sig=dict(sig, key=7)),
+           dict(env, sig=dict(sig, ed25519="x")), dict(env, sig=dict(sig, ed25519=None))]
+    read = Snapshot([C.canon(x) + b"\n" for x in odd], {})
+    why = set(read.rejected.values())
+    check("SR2 a line is {record, sig} and its sig null or {key, ed25519}, each of its shape: sixteen others are refused for that, and stop no reader",
+          len(read.rejected) == len(odd) and not read.lines
+          and why == {"line: a line is {record, sig}", "line: sig is null or {key, ed25519}"}, why)
+
+    w = World()
+    snap = Snapshot(w.lines, {})
+    lines = snap.raw
+    ids = lambda s: [R.rid(C.loads(x.rstrip(b"\n"))["record"]) for x in s.raw]
+    ordered = Snapshot(sorted(lines, key=lambda x: R.rid(C.loads(x.rstrip(b"\n"))["record"]), reverse=True), {}, sort=True)
+    check("SR3 lines read as a union of stores are put in order, and then are canonical", ids(ordered) == sorted(ids(snap)) and ordered.canonical)
+
+    keep, size = dict(LIMITS), sum(map(len, lines))
+
+    def fits(records, size, blobs):
+        LIMITS.update(records=records, bytes=size)
+        try:
+            return len(Snapshot(lines, blobs).lines) == len(lines)
+        except ST.Refused:
+            return False
+        finally:
+            LIMITS.update(keep)
+    n = len(lines)
+    held = [fits(*x) for x in ((n, size, {}), (n - 1, size, {}), (n, size - 1, {}), (n, size + 3, {"h": b"abc"}), (n, size + 2, {"h": b"abc"}))]
+    check("SR4 a store at its limits is read, and one record or one byte more is refused, its blobs' bytes among them",
+          held == [True, False, False, True, False] and LIMITS == keep, held)
+
+    trust, prof = w.trust, {"warrant": "profile/3", "roles": w.roles}
+    other = Snapshot(lines, {}, known=snap)
+    other.own = {"x"}
+    one, two = snap.reading.view(snap, trust, prof), snap.reading.view(other, trust, prof)
+    check("SR5 one assessment serves two reads of the same bytes, and each has the snapshot it asked for: which records are a store's "
+          "own is the read's", one.snap is snap and two.snap is other and one.recs is two.recs)
+
+    with tempfile.TemporaryDirectory() as d:
+        base = Path(d) / "base"
+        (base / "in").mkdir(parents=True)
+        (Path(d) / "base2").mkdir()
+
+        def lies(p):
+            try:
+                return ST.confined(p, base) == str(p.resolve())
+            except ST.Refused:
+                return False
+        where = [lies(p) for p in (base, base / "in", Path(d) / "base2", Path(d), base / ".." / "base2")]
+        check("SR6 a path is in a directory when it is that directory or under it, and not when its name only begins alike",
+              where == [True, True, False, False, False], where)
+
+        st = Store(Path(d) / "st").init()
+        rec = lambda at, n: R.record("entity", "alice", at, {"x": n}, "thing@1")
+
+        def put(r, **more):
+            i = st.append(r, key, w.trust, **more)
+            return st.snapshot().lines[i][0]["record"]["at"]
+        dated = [put(rec(50, 1)), put(rec(50, 2)), put(rec(40, 3), no_earlier=True), put(rec(60, 4), no_earlier=True)]
+        before = st.lines()
+        try:
+            put(rec(70, 5), admit=lambda snap, chained: ["not this one"])
+            told = None
+        except ST.Inadmissible as e:
+            told = e.why
+        check("SR7 with `no_earlier` a record dated before the head is dated as the head, a later one keeps its date; and what the "
+              "caller's admission refuses is not written", dated == [50, 50, 50, 60] and told == ["not this one"] and st.lines() == before,
+              (dated, told))
+
+
+def pin_clause_cases():
+    """The comparison of an acceptance's files with a tree (warrant/pins.py), clause by clause."""
+    import subprocess
+    from warrant import pins as P
+
+    def said(fn, *args, **more):
+        try:
+            return fn(*args, **more)
+        except Exception as e:                   # noqa: BLE001  a crash is no answer: the case fails by it
+            return f"crash: {e!r}"
+    x, y, h = "a" * 40, "b" * 40, "c" * 64
+    tree = {"kept": x, "other": y}
+    truth = {("kept", x): True, ("kept", y): False, ("gone", x): True, ("gone", "d" * 40): False}
+    got = {k: P.fresh(tree, *k) for k in truth}
+    rows = P.compare(".", x, {"kept": x, "gone": x, "other": x, "lost": "d" * 40}, tree, P.paths_of(tree), since=False)
+    want = [("MOVED", "gone", "now at kept"), ("UNCHANGED", "kept", ""), ("GONE", "lost", ""), ("CHANGED", "other", "")]
+    check("PC1 a file is fresh with its bytes at its path, or its path gone and its bytes elsewhere; other bytes at the path are a "
+          "change, wherever the old ones are", got == truth and rows == want, (got, rows))
+    words = {("UNCHANGED",): "UNCHANGED", ("UNCHANGED", "MOVED"): "UNCHANGED", ("UNKNOWN",): "UNKNOWN", ("MOVED", "GONE"): "CHANGED",
+             ("UNCHANGED", "UNKNOWN"): "CHANGED"}
+    told = {k: P.verdict([(v, "", "") for v in k]) for k in words}
+    check("PC2 an acceptance is UNCHANGED when every file is fresh, a moved one beside a kept one too", told == words, told)
+    whole = C.canon({"f": x})
+    asked = [({"f": x}, None), (h, {h: whole}), (h, None), (h, {}), (h, {"e" * 64: whole}), (h, {h: b"[1]"}), (h, {h: b"\xff"}), (h, {h: b"{"}), ("name", {"name": whole}), (7, {7: whole})]
+    files = [said(P.resolve_files, f, b) for f, b in asked]
+    odd = [None, {}, h, [x], 7, {"f": 7}, {"f": x, "g": None}]
+    check("PC3 files named by a blob are read from it only by a full id, where the blob is held and holds a map; what is no "
+          "{path: blob} is said not to be one", files == [{"f": x}, {"f": x}, *[h] * 6, "name", 7]
+          and [said(P.unreadable, f) for f in odd] == ["the acceptance names no files"] * 2 + ["the acceptance's files are not {path: blob}"] * 5
+          and P.unreadable({"f": x}) is None, files)
+
+    with tempfile.TemporaryDirectory() as d:
+        def git(*a):
+            return subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *a],
+                                  capture_output=True, text=True, check=True).stdout.strip()
+        git("init", "-q")
+        commits = []
+        for text in ("one", "two", "one", "three", "four"):
+            (Path(d) / "f").write_text(text)
+            git("add", "f")
+            git("commit", "-qm", text)
+            commits.append(git("rev-parse", "HEAD"))
+        blob = P.blobs(d, commits[0])["f"]
+        since = [P.first_change(d, commits[0], "f", blob), P.first_change(d, commits[0], "f", "no object"),
+                 P.first_change(d, commits[0], "f", blob, head=commits[2]), P.first_change(d, "e" * 40, "f", blob)]
+        real, called = P.git, []
+        P.git = lambda *a, **k: called.append(a) or real(*a, **k)
+        try:
+            for c in ("HEAD", commits[0][:12], "--all", None, ["x"]):
+                since.append(said(P.first_change, d, c, "f", blob))
+        finally:
+            P.git = real
+        check("PC4 a file changed at the first commit after the last one that held its bytes; bytes that are no object's id, a "
+              "commit not here: no crash; and what is no full commit id never reaches Git",
+              since == [commits[3], commits[1], None, None] + [None] * 5 and called == [], (since, commits, called))
+
+
+def strict_reader_cases():
+    """The strict reader's own edges, each with the reason its author is told, and the two ends of canon's bounds."""
+    def told(raw):
+        try:
+            return C.loads(raw)
+        except C.NotCanonical as e:
+            return str(e)
+        except Exception as e:                   # noqa: BLE001  a crash is no refusal
+            return ("crash", type(e).__name__)
+    n, top = C.MAX_DEPTH, 2**53 - 1
+    wide, quoted, after_quote = b"[" + b",".join([b"[]"] * 5 * n) + b"]", b'"' + b"[" * 5 * n + b'"', b'"\\"' + b"[" * 5 * n + b'"'
+    split = b'["\\\\",' + b",".join([b"[]"] * 5 * n) + b"]"
+    refused = {b'{"a":1,"a":1}': 'duplicate member "a"', '"a"'.encode("utf-16-le"): "not JSON: JSONDecodeError",
+               b"\xef\xbb\xbf1": "not JSON: JSONDecodeError", b"1.5": "floats are not admitted", b"NaN": "not JSON: NaN",
+               b'"\xff"': "not JSON: UnicodeDecodeError", b"": "not JSON: JSONDecodeError", b" 1": "bytes are not canonical",
+               b'"\\ud800"': "lone surrogate", str(top + 1).encode(): "integer outside ±(2^53-1)",
+               str(-top - 1).encode(): "integer outside ±(2^53-1)", b"[" * (n + 2) + b"]" * (n + 2): "nested too deep",
+               b"[" * 5 * n + b"]" * 5 * n: "nested too deep", b"[" * 5 * n + b"1.5" + b"]" * 5 * n: "nested too deep", "1": "bytes expected"}
+    got = {k: told(k) for k in refused}
+    check("K43 the strict reader refuses each of fifteen inputs outside the encoding and says which rule it breaks",
+          got == refused, {k: v for k, v in got.items() if v != refused[k]})
+    admitted = [str(top).encode(), str(-top).encode(), b"[" * (n + 1) + b"]" * (n + 1), wide, quoted, after_quote, split,
+                "\"\u00e9\"".encode(), b'{"":null}',
+                ('{"\U00010000":[%d,%d]}' % (top, -top)).encode()]     # a key outside the BMP: the token path's own bounds
+    lost = [x[:20] for x in admitted if told(x) != json.loads(x)]
+    check("K44 the strict reader admits what lies on its bounds: the two widest integers, the deepest nesting, and thousands "
+          "of brackets that nest nothing (in a string, past an escaped quote or backslash, side by side)",
+          not lost and [C.canon(json.loads(x)) for x in admitted] == admitted, lost)
+
+
+def weak_key_cases():
+    """A public key of small order signs anything: with S = 0 and R of small order a signature nobody made verifies for one
+    message in at most eight. OpenSSL admits them, so the refusal is ours alone."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    p, high = (1 << 255) - 19, 1 << 255
+    points = {0, 1, p - 1, p, p + 1, int.from_bytes(bytes.fromhex("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"), "little"),
+              int.from_bytes(bytes.fromhex("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"), "little")}
+    small = [(y | s).to_bytes(32, "little") for y in sorted(points) for s in (0, high)]
+
+    def forged(key):
+        for m in range(64):
+            for r in small:
+                sig, msg = r + bytes(32), b"message %d" % m
+                try:
+                    Ed25519PublicKey.from_public_bytes(key).verify(sig, msg)
+                    return sig.hex(), msg
+                except Exception:                # noqa: BLE001  this one is no forgery: the next
+                    pass
+        return None
+    made = {k.hex(): forged(k) for k in small}
+    check("K45 no signature counts under a public key of small order, in any of its fourteen encodings: under each the library "
+          "alone admits a signature nobody made", len(made) == 14 and all(made.values())
+          and not any(K.verify(k, *f) for k, f in made.items()), {k: bool(f) for k, f in made.items()})
+    r = R.record("entity", "alice", 5, {"x": 1}, "thing@1")
+    one, other = K.Key.from_seed_hex("11" * 32), K.Key.from_seed_hex("22" * 32)
+    i, raw = R.line(r, one)
+    sig = json.loads(raw)["sig"]
+    pub = "ab" * 32
+    names = [R.named_key({"kind": k, "actor": a}) for k, a in
+             (("challenge", "key:" + pub), ("challenge", "yek:" + pub), ("entity", "key:" + pub))]
+    check("K46 a signature names the key that made it: under another key's id it is none; and only `key:` before a challenge's "
+          "actor names a key", R.verifies(i, sig, one.public) and not R.verifies(i, dict(sig, key=other.id), one.public)
+          and names == [pub, None, None], names)
+
+
+def record_shape_cases():
+    """Every sentence of a record's shape (docs/V3.md §2), broken one at a time on a record that is well-formed."""
+    H, Q = "a" * 64, "b" * 64
+    good = {"entity": R.record("entity", "alice", 5, {"x": 1}, "thing@1", lineage=H, refs=[H], guard=R.guard(1, ["r"], {}, [H]), prev=Q),
+            "schema": R.record("schema", "alice", 5, {"name": "thing@1"}),
+            "attest": R.record("attest", "bob", 5, {"target": H}, refs=[H]),
+            "challenge": R.record("challenge", "bob", 5, {"target": H}, refs=[H])}
+    guards = [dict(good["entity"]["guard"], **x) for x in (
+        {"quorum": -1}, {"quorum": True}, {"quorum": "1"}, {"roles": ["b", "a"]}, {"roles": ["a", "a"]}, {"roles": [7]}, {"roles": "a"},
+        {"match": []}, {"match": None}, {"requires": [Q, H]}, {"requires": ["x"]}, {"requires": None}, {"more": 1})] + [
+        {k: v for k, v in good["entity"]["guard"].items() if k != "match"}, [], "g", 0]
+    bad = [("entity", {"guard": g}) for g in guards]
+    bad += [("entity", x) for x in ({"warrant": 3}, {"kind": "note"}, {"actor": ""}, {"at": -1}, {"at": True}, {"at": 1.0}, {"prev": "x"},
+                                    {"lineage": 7}, {"refs": [Q, H]}, {"refs": [H, H]}, {"refs": {}}, {"body": []}, {"more": 1},
+                                    {"body": {"x": "y" * R.BODY_MAX}}, {"schema": None}, {"schema": ""}, {"schema": "s" * 101}, {"schema": 7})]
+    bad += [("schema", {"schema": "thing@1"}), ("schema", {"schema": ""})]
+    for kind in ("attest", "challenge"):
+        bad += [(kind, x) for x in ({"body": {}}, {"body": {"target": None}}, {"body": {"target": "x"}, "refs": []}, {"refs": []},
+                                    {"body": {"target": Q}}, {"lineage": H}, {"guard": R.guard()})]
+
+    def refused(r):
+        try:
+            R.check(r)
+        except R.Invalid:
+            return True
+        except Exception:                                # an error that is not the shape's own is no refusal
+            return False
+        return False
+    admitted = [(kind, x) for kind, x in bad if not refused({**good[kind], **x})]
+    check("RS1 a record is refused for each sentence of its shape alone: a guard's quorum, roles, match and requires; a schema "
+          "record that names a schema, an entity that names none; an attest or challenge whose target is no id or not in "
+          "refs, or that has a lineage or a guard", not any(refused(r) for r in good.values()) and not admitted, admitted)
+    k = K.Key.from_seed_hex("07" * 32)
+    sig = k.sign(b"m")
+    odd = [(None, sig), (7, sig), ("x" * 64, sig), (k.public[:-2], sig), (k.public.upper(), sig), (k.public, None), (k.public, 7),
+           (k.public, "x" * 128), (k.public, sig[:-2]), (k.public, sig + "00"), (k.public + "\n", sig)]
+
+    def verdict(p, s):
+        try:
+            return K.verify(p, s, b"m")
+        except Exception as e:
+            return repr(e)
+    said = [verdict(*x) for x in odd]
+    check("RS2 a key or a signature of another shape verifies nothing, and is no error: hex of another length or case, another "
+          "kind of value, a newline after it", K.verify(k.public, sig, b"m") is True and said == [False] * len(odd), said)
+
+
+def graph_cases():
+    """What a report's readers say of an actor and of a version (warrant.graph), each rule with the neighbour it excludes."""
+    from warrant import graph as G
+    w = World()
+    met, waits = w.claim(), w.claim(text="y")
+    w.attest("bob", met)
+    front = lambda actor: G.frontier(w.report(), {"roles": w.roles}, actor)
+    check("GR1 an actor's `pending` are its own versions that still wait: one whose guard is met, or another's, is not there",
+          front("alice")["pending"] == [waits] and front("carol")["pending"] == []
+          and [x["version"] for x in front("bob")["attest"]] == [waits], (front("alice"), front("bob")))
+
+    def asks(whom, text, actor="alice", lineage=None):
+        """An entity version of `actor`'s that asks `whom` for something."""
+        return w.put(actor, "entity", {"state": "open", "statement": text, "serves": [], "opened": {"for": whom}}, "obligation@1", lineage)
+    hers, theirs, own, forked = asks("bob", "p"), asks("carol", "q"), asks("bob", "r", "bob"), asks("bob", "s")
+    sides = [asks("bob", x, lineage=forked) for x in ("s1", "s2")]
+    said = {i: w.attest("bob", i, verdict="decline", reason="no key") for i in (hers, theirs, waits, own, forked, *sides)}
+    recs = {R.rid(json.loads(x)["record"]): json.loads(x)["record"] for x in w.lines}
+    rep = dict(w.report(), _recs=recs)
+    try:
+        declined = G.frontier(rep, {"roles": w.roles}, "bob")["declined"]
+    except KeyError as e:
+        declined = [{"version": repr(e), "decline": None, "reason": None}]
+    check("GR2 `declined` lists what was asked of the actor and it answered with a decline; a decline of what was asked of "
+          "another, of nobody or of itself, or in a lineage with two latest versions, answers no ask", [(x["version"], x["decline"], x["reason"]) for x in declined] == [(hers, said[hers], "no key")],
+          declined)
+    named = {"target": met, "verdict": "accept", "seen": {"root": "r", "challenges": []}}
+    bare = G.with_seen(rep, {"target": met, "verdict": "accept"})
+    check("GR3 an acceptance that names what it saw keeps its own word; one that does not gets the report's",
+          G.with_seen(rep, named) == named and bare["seen"] == G.seen_of(rep, met) != named["seen"], bare)
+    ops = {"warrant": "operators/1", "actors": {"alice": {"operator": "o1"}, "bob": {"operator": "o2"}}}
+    nobody, known = G.behind_text(G.behind(rep, hers, ops)), G.behind_text(G.behind(rep, met, ops))
+    check("GR4 a version nobody accepted is said to be accepted by nobody", nobody == ([], ["accepted by nobody"])
+          and known[0] == ["accepted by 1 actor(s) of 1 operator(s) (o2)"], (nobody, known))
+    net = {"a": "bc", "b": "d", "c": "d", "d": "ae", "e": "", "f": "a"}
+
+    def walk(roots, limit):
+        left = iter(range(50))                           # a walk that goes round a cycle ends as a failure, not never
+        try:
+            return G.bounded_depth(roots, lambda x: net[x] if next(left, None) is not None else net[None], limit)
+        except KeyError:
+            return {}, None
+    check("GR5 a bounded walk gives each node its shortest distance, once, over diamonds and cycles, and says when the limit "
+          "left a node out, a root too", walk("a", 9) == ({"a": 0, "b": 1, "c": 1, "d": 2, "e": 3}, True)
+          and walk("a", 3) == ({"a": 0, "b": 1, "c": 1}, False) and walk("e", 1) == ({"e": 0}, True)
+          and walk("fe", 1) == ({"e": 0}, False) and walk("ef", 2)[1] is False, [walk("a", 9), walk("a", 3), walk("fe", 1), walk("ef", 2)])
+
+    # a store's name: the rules genesis, signed by a key its own body binds to its author
+    rules = {"name": G.RULES, "fields": {"warrant": "str", "repository": "str", "trust": "obj", "profile": "obj", "state": "str"},
+             "states": {"in force": None}, "closed": [], "successors": {"in force": ["pr/acceptor"]}}     # its own: core_test rests on no gate (CF6)
+
+    def named_by(keys, sig=True):
+        """The identity of a store whose one rules@1 genesis binds `keys`; `sig` False: held with no signature."""
+        x = World()
+        x.put("alice", "schema", rules)
+        body = {"warrant": "repository/3", "repository": "r", "trust": {"warrant": "trust/3", "keys": keys},
+                "profile": {"warrant": "profile/3", "roles": x.roles}, "state": "in force"}
+        i = x.put("bob", "entity", body, G.RULES)
+        rep = x.report()
+        lines = x.lines if sig else [*x.lines[:-1], R.line(json.loads(x.lines[-1])["record"])[1]]
+        try:
+            return G.identity(rep, Snapshot(lines, {}))["identity"] == i
+        except Exception as e:
+            return repr(e)
+    bob = w.trust["keys"]["bob"]
+    odd = [named_by(k) for k in ({}, {"bob": None}, {"bob": bob[0]}, {"bob": []}, {"bob": [7]}, {"bob": w.trust["keys"]["eve"]}, [], None)]
+    check("GR6 a store is named by its rules genesis only where a key its own body binds to its author signed it: bound to "
+          "nobody, to another's key, to what is no list of keys, or unsigned, it names none, and none of these is an error",
+          named_by({"bob": bob}) is True and odd == [False] * 8 and named_by({"bob": bob}, sig=False) is False, odd)
+
+    def tried(fn, *args, **kw):
+        try:
+            return fn(*args, **kw)
+        except Exception as e:
+            return repr(e)
+    saw = [{"root": "r", "challenges": []}, {"root": 7, "challenges": []}, {"challenges": []}, {"root": "r", "challenges": [7]},
+           {"root": "r", "challenges": "c"}, ["root", "challenges"], None]
+    seen = [tried(G.horizon, rep, "a", {"a": {"body": {"target": met, "seen": x}}}) for x in saw]
+    against = w.put("eve", "challenge", {"target": met, "statement": "no"}, refs=[met])
+    later = w.report()
+    shown = [G.around(later, i)["node"].get("challenge") for i in (against, met)]
+    check("GR7 an acceptance whose `seen` has another shape names no horizon, nor does one this report does not hold; a report "
+          "read without its records names no author who stood; a record "
+          "shown by itself says what became of it as a challenge", seen == [{"root": "r", "unseen": []}] + [None] * 6
+          and tried(G.horizon, rep, "f" * 64) is None and tried(G.stood, later, met) == {} and shown == [later["challenges"].get(against, 0), None], (seen, shown))
+    key = w.trust["keys"]["bob"]
+    shapes = [["warrant", "actors"], {"warrant": "operators/1", "actors": ["bob"]}, {"warrant": "operators/1", "actors": None}, None, 7]
+    problems = [tried(G.operators_problem, x) for x in shapes]
+    kept = {"warrant": "operators/1", "actors": {"bob": {"operator": "o2", "keys": key}}}
+    unheld, held = (tried(G.behind, rep, met, kept, k) for k in (None, {"bob": key}))
+    alone = tried(G.behind_text, G.behind(rep, met, {"warrant": "operators/1", "actors": {}}))
+    check("GR8 an operators file of another shape is refused by the word for it, and one that names nobody leaves an "
+          "acceptance unnamed: neither is an error, nor is a reader who holds no keys", G.operators_problem(ops) is None
+          and all(isinstance(x, str) and x.startswith("operators is {") for x in problems)
+          and [x["accepted"]["unnamed"] if isinstance(x, dict) else x for x in (unheld, held)] == [["bob"], []]
+          and alone[0] == [] and len(alone[1]) == 1 and "names no operator for it" in alone[1][0], (problems, unheld, held, alone))
+
+    stand = {"kind": "attest", "actor": "alice", "body": {"target": "v", "verdict": "stand", "answers": "c", "reason": "w"}}
+    of = lambda **kw: dict(stand, body=dict(stand["body"], **kw))                                             # noqa: E731
+    others = [dict(stand, kind="challenge"), dict(stand, actor="bob"), of(target="u"), of(verdict="accept"), of(answers=["c"]),
+              of(answers=None), of(reason=["w"]), of(reason=None), of(reason=" ")]
+    stood = [tried(G.stood, rep, "v", {"v": {"kind": "entity", "actor": "alice", "body": {}}, "a": x}) for x in (stand, *others)]
+    room = R.BODY_MAX - len(C.canon(dict(bare, note="")))
+    full, over = (G.with_seen(rep, {"target": met, "verdict": "accept", "note": "n" * n}) for n in (room, room + 1))
+    check("GR10 an author stands by an attest of its own on that version, that names the challenge and gives a reason: anything "
+          "less answers none; an acceptance names what it saw up to the last byte a body may have, and not past it",
+          stood == [{"c": ("a", "w")}] + [{}] * 9 and full.get("seen") == bare["seen"] and "seen" not in over, stood)
+
+    x = World()
+    body = {"warrant": "repository/3", "repository": "r", "trust": {"warrant": "trust/3", "keys": {"bob": bob}},
+            "profile": {"warrant": "profile/3", "roles": x.roles}, "state": "in force"}
+    first = x.put("bob", "entity", body, G.RULES)
+    served = {k: v for k, v in body.items() if k != "state"}
+    beside = [("entity", dict(body, state="proposed"), G.RULES), ("entity", body, "notes@1"), ("attest", dict(body, target=first), G.RULES),
+              ("entity", [body], G.RULES)]
+
+    def led(extra=()):
+        """What the store's rules lead to with one more record of bob's beside the genesis."""
+        snap = Snapshot(x.lines, {})
+        for kind, b, schema in extra:
+            i, line = R.line(dict(json.loads(x.lines[-1])["record"], kind=kind, body=b, schema=schema), x.keys["bob"])
+            snap.lines[i] = [json.loads(line)]
+        got = tried(G.rules, snap, served)
+        return (got["state"], got["identity"] == first) if isinstance(got, dict) else got
+    twin = led([("entity", dict(body, repository="s"), G.RULES)])
+    said = [led([b]) for b in beside]
+    check("GR9 the publisher's rules are its rules@1 entities in force: a draft of them, a record of another schema or kind, and "
+          "one whose body is no object stand beside them and change nothing, where a second genesis does",
+          led() == ("CURRENT", True) and twin == ("TWO", False) and said == [("CURRENT", True)] * 4, (led(), twin, said))
+
+
+def refused_input_cases():
+    """What the engine and the store refuse before they read or write anything."""
+    w = World()
+    prof = {"warrant": "profile/3", "roles": w.roles}
+    snap = Snapshot(w.lines, {})
+
+    def why(fn):
+        try:
+            fn()
+            return None
+        except ValueError as e:
+            return type(e).__name__
+        except Exception as e:
+            return repr(e)
+    asked = [why(lambda: E.View(snap, t, p)) for t, p in (
+        ({}, prof), (dict(w.trust, warrant="trust/2"), prof), (w.trust, {}), (w.trust, dict(prof, warrant="profile/2")), (None, prof), (w.trust, None))]
+    check("ST1 a trust or a profile of another shape is refused before any record is read under it",
+          why(lambda: E.View(snap, w.trust, prof)) is None and asked == ["Invalid"] * 6, asked)
+    with tempfile.TemporaryDirectory() as d:
+        st = Store(d).init()
+        rec = lambda actor, at, n: R.record("entity", actor, at, {"x": n}, "thing@1")
+        st.extend([rec("alice", 10, 0)], w.keys["alice"], w.trust)
+        before = st.lines()
+        got = [why(lambda: st.extend(rs, w.keys["alice"], w.trust)) for rs in (
+            [rec("alice", 9, 1)], [rec("alice", 11, 1), rec("alice", 10, 2)], [rec("alice", 11, 1), rec("bob", 12, 2)])]
+        kept = st.lines() == before
+        ids = []
+        took = why(lambda: ids.extend(st.extend([rec("alice", 10, 1), rec("alice", 11, 2)], w.keys["alice"], w.trust)))
+        check("ST2 records are filed as one actor's chain, each no earlier than the last: an earlier date, or another's record "
+              "among them, refuses them all and writes none", got == ["Refused"] * 3 and kept and took is None
+              and len(ids) == 2 and len(st.lines()) == 3, (got, kept, took))
+
+
 def main():
     lineage_cases()
+    graph_cases()
+    refused_input_cases()
+    record_shape_cases()
     schema_cases()
     pin_cases()
     guard_cases()
@@ -876,6 +1406,11 @@ def main():
     chain_cases()
     migration_cases()
     canon_cases()
+    engine_clause_cases()
+    store_clause_cases()
+    pin_clause_cases()
+    strict_reader_cases()
+    weak_key_cases()
     write_cases()
     print(f"{'FAILED ' + str(len(FAILS)) if FAILS else 'all passed'}")
     return 1 if FAILS else 0

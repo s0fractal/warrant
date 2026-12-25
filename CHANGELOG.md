@@ -34,6 +34,14 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - `warrant serve` no longer fails when a file of the store goes while it is read: a writer's unfinished file is not looked at, and one
   deleted meanwhile is read as gone. Since #848 either raised `FileNotFoundError` (found by antigravity).
 - `warrant drift` reads a store where an acceptance names a list as its commit; it stopped with an exception when a file under it had changed.
+- **A pull request may ask that no silence merge it.** `warrant review head --awaits-family`: the reviewer is asked as ever, and the gate merges
+  it only once a `pr/acceptor` of another declared model family has accepted its last head version (`AWAITS_FAMILY`). A draft was the one way to
+  hold it, and no reviewer is offered a draft.
+
+- **One refused merge no longer stops the gate.** It tried the first eligible pull request alone, so one that GitHub refused kept every other
+  waiting (interdict-mesh: #207, accepted, behind #206). It now goes on to the next, still at most one merge a run, and carries a pull request of
+  verdicts whose branch fell behind the base as it carried one in conflict.
+
 ## 3.0.0a17 — what silence may not merge
 
 Read first. Upgrade if your repository's gate merges by silence (`solo` in `.warrant/merge.json`): under 3.0.0a16 and earlier a change that
