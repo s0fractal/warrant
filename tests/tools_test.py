@@ -5633,12 +5633,17 @@ def intoto_cases():
         try:
             I.verify(c["envelope"], c["signers"], c["trust"])
             wrong.append((c["case"], "VERIFIED"))
-        except I.Refused as e:
+        except ValueError as e:                    # one that is no Refused has no code: it would stop a whole file of envelopes
+            e.code = getattr(e, "code", type(e).__name__)
             if e.code != c["code"]:
                 wrong.append((c["case"], e.code, str(e)))
     check("IT3 every refused vector is refused with its code (another signer, a payload changed after signing, another "
           "predicate type, a member named twice in the payload, a member that is not its record's, a record whose signature is another key's, changed or none, "
-          "a decline, another target, another subject, an actor key the receiver does not bind)", not wrong and len(vec["refused"]) == 13, wrong)
+          "a decline, another target, another subject, an actor key the receiver does not bind; bytes that are no JSON in UTF-8, a value with no canonical bytes)",
+          not wrong and len(vec["refused"]) == 26, wrong)
+    said = [I.verify(c["envelope"], c["signers"], c["trust"])["verdict"] for c in vec["verified"]]
+    check("IT8 what the document leaves open verifies: spaces, a member it does not name, a wrong keyid, a signature of another before the right one",
+          said == ["VERIFIED"] * 4, said)
     r = Repo()
     t = r.entity("alice", "pr-head@1", {"state": "head", "commit": "c" * 40, "tree": "d" * 40})
     a = r.attest("bob", t)

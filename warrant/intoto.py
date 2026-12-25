@@ -116,18 +116,20 @@ def check_acceptance(stored, actor_public, target):
     r, sig = stored["record"], stored["sig"]
     try:
         R.check(r)
-    except R.Invalid as e:
+        rid = R.rid(r)
+    except (R.Invalid, C.NotCanonical) as e:       # a number or a string with no canonical bytes, and so no id
         raise Refused("RECORD", f"the acceptance is not a record: {e}") from None
     need(r["kind"] == "attest" and r["body"].get("verdict") == ACCEPT, "RECORD", "the record is no acceptance (an attest of verdict accept)")
     need(isinstance(sig, dict) and set(sig) == {"key", "ed25519"}, "ACTOR_SIG",
          "the acceptance carries no signature of its actor (a migrated record has none)")
-    need(R.verifies(R.rid(r), sig, actor_public), "ACTOR_SIG",          # names actorKey by its id, and verifies under it
+    need(R.verifies(rid, sig, actor_public), "ACTOR_SIG",          # names actorKey by its id, and verifies under it
          "the actor's signature does not verify over the record's id under actorKey")
     try:
         R.check(target)
-    except (R.Invalid, TypeError) as e:
+        tid = R.rid(target)
+    except (R.Invalid, C.NotCanonical, TypeError) as e:
         raise Refused("TARGET", f"the target is not a record: {e}") from None
-    need(R.rid(target) == r["body"]["target"], "TARGET", "the target record's id is not the acceptance's target")
+    need(tid == r["body"]["target"], "TARGET", "the target record's id is not the acceptance's target")
 
 
 def _signed(lines, i, trust):
@@ -188,11 +190,11 @@ def _signer(sigs, keys, message):
 def _statement(payload):
     """The in-toto Statement v1 of `acceptance-v1` that `payload` holds, refused unless it is one."""
     try:
-        stmt = json.loads(payload, object_pairs_hook=_unique)
+        stmt = json.loads(payload.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_constant)
     except _Twice as e:
         raise Refused("STATEMENT", f"the payload names {e} twice: two parsers may read two statements") from None
     except (ValueError, RecursionError):
-        raise Refused("STATEMENT", "the payload is not JSON") from None
+        raise Refused("STATEMENT", "the payload is not JSON in UTF-8 (RFC 8259)") from None
     need(isinstance(stmt, dict) and stmt.get("_type") == STATEMENT, "STATEMENT", f"_type is not {STATEMENT}")
     need(stmt.get("predicateType") == PREDICATE, "STATEMENT", f"predicateType is not {PREDICATE}")
     return stmt
@@ -241,6 +243,10 @@ def verify(env, signers=(), trust=None):
 
 class _Twice(ValueError):
     pass
+
+
+def _constant(word):
+    raise ValueError(f"{word} is no JSON")          # NaN and Infinity: Python's reader takes them, no other need
 
 
 def _unique(pairs):

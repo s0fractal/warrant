@@ -18,6 +18,8 @@ directory, as every `warrant` command's do; the seed lies outside the repository
 
 <a id="acceptance-v1"></a>
 
+The specification, all an implementation needs: **[`docs/intoto/acceptance-v1.md`](intoto/acceptance-v1.md)**. What follows here is an introduction.
+
 `predicateType`: **`https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md#acceptance-v1`** (this section).
 JSON Schema: [`docs/intoto/acceptance-v1.schema.json`](intoto/acceptance-v1.schema.json). Conformance vectors:
 [`docs/intoto/vectors/acceptance-v1.json`](intoto/vectors/acceptance-v1.json).
@@ -79,7 +81,7 @@ store as of 2026-12-24 (`warrant intoto export --all`, an exporter key of no act
 
 | Tool | What it checks | Result |
 | --- | --- | --- |
-| `warrant intoto verify` | envelope, statement, predicate derived from its records, the actor's signature, subjects; with `--receiver`, the actor's key binding | verified; each of the 13 refusals in the vectors refused with its code |
+| `warrant intoto verify` | envelope, statement, predicate derived from its records, the actor's signature, subjects; with `--receiver`, the actor's key binding | verified; each of the 26 refusals in the vectors refused with its code |
 | [securesystemslib](https://github.com/secure-systems-lab/securesystemslib) `dsse.Envelope.verify` with an `ed25519` `SSlibKey` | the DSSE signature | verified; refuses another key and a changed payload |
 | [in-toto](https://github.com/in-toto/in-toto) `models.metadata.Envelope` | reads the payload as a Statement v1 | read |
 | [in-toto-attestation](https://github.com/in-toto/attestation) `v1.Statement.validate()` | the Statement v1 and its resource descriptors | valid |

@@ -70,8 +70,17 @@ def build():
     tampered = dict(env, payload=base64.b64encode(C.canon(payload)).decode())
     canon = C.canon(stmt)
     twice = b'{"predicateType":"https://in-toto.io/attestation/release/v0.1",' + canon[1:]
-    doubled = {"payloadType": I.PAYLOAD_TYPE, "payload": base64.b64encode(twice).decode(),
-               "signatures": [{"keyid": EXPORTER.id, "sig": base64.b64encode(bytes.fromhex(EXPORTER.sign(I.pae(I.PAYLOAD_TYPE, twice)))).decode()}]}
+
+    def raw(payload):                      # a payload of any bytes, signed by the exporter as it stands
+        return {"payloadType": I.PAYLOAD_TYPE, "payload": base64.b64encode(payload).decode(),
+                "signatures": [{"keyid": EXPORTER.id, "sig": base64.b64encode(bytes.fromhex(EXPORTER.sign(I.pae(I.PAYLOAD_TYPE, payload)))).decode()}]}
+
+    def spelled(old, new):                 # the statement with one spelling changed: what RFC 8785 would never write
+        if canon.count(old) != 1:
+            raise SystemExit(f"{old} is there {canon.count(old)} times")
+        return raw(canon.replace(old, new))
+    doubled = raw(twice)
+    at, made = b'"at":%d,"body":{"target"' % line["record"]["at"], b'"at":%d,"body":{"answers"' % target["at"]
     refused = [
         ("signed by a key not given", env, [OTHER.public], None, "SIGNATURE"),
         ("payload changed after signing", tampered, [EXPORTER.public], None, "SIGNATURE"),
@@ -90,6 +99,25 @@ def build():
         ("a subject digest that is not the target record's", resigned(swapped), [EXPORTER.public], None, "SUBJECT"),
         ("a receiver that binds another key to the actor", env, [EXPORTER.public],
          {"warrant": "trust/3", "keys": {"codex": [OTHER.public]}}, "UNBOUND"),
+        ("no signature at all", dict(env, signatures=[]), [EXPORTER.public], None, "ENVELOPE"),
+        ("the payload in UTF-16", raw(canon.decode().encode("utf-16")), [EXPORTER.public], None, "STATEMENT"),
+        ("the payload after a byte order mark", raw(b"\xef\xbb\xbf" + canon), [EXPORTER.public], None, "STATEMENT"),
+        ("NaN in a member no reader needs", raw(b'{"a":NaN,' + canon[1:]), [EXPORTER.public], None, "STATEMENT"),
+        ("a predicate with a member more", resigned(edited(note="x")), [EXPORTER.public], None, "PREDICATE"),
+        ("the acceptance's time with a fraction", spelled(at, at.replace(b',"body', b'.0,"body')), [EXPORTER.public], None, "RECORD"),
+        ("the acceptance's time past 2^53-1", spelled(at, b'"at":9007199254740992,"body":{"target"'), [EXPORTER.public], None, "RECORD"),
+        ("a lone surrogate in the acceptance's body", spelled(b'"verdict":"accept"},"guard":null', b'"verdict":"accept","x":"\\ud800"},"guard":null'), [EXPORTER.public], None, "RECORD"),
+        ("a lone surrogate in the target's body", spelled(b'"state":"head"', b'"state":"\\ud800"'), [EXPORTER.public], None, "TARGET"),
+        ("the target's time with an exponent", spelled(made, b'"at":1e3,"body":{"answers"'), [EXPORTER.public], None, "TARGET"),
+        ("true where the time is 1", resigned(edited(at=True)), [EXPORTER.public], None, "PREDICATE"),
+        ("a third subject", resigned(dict(stmt, subject=stmt["subject"] + [{"name": "x", "digest": {"sha256": "0" * 64}}])), [EXPORTER.public], None, "SUBJECT"),
+        ("the subjects in another order", resigned(dict(stmt, subject=stmt["subject"][::-1])), [EXPORTER.public], None, "SUBJECT"),
+    ]
+    verified = [
+        ("spaces between the members: the payload need not be canonical", raw(json.dumps(stmt, indent=2).encode())),
+        ("a statement member this type does not know", raw(b'{"x":[1.5],' + canon[1:])),
+        ("a keyid that names no key", dict(env, signatures=[dict(env["signatures"][0], keyid="x")])),
+        ("a signature that does not verify before the one that does", dict(env, signatures=[{"keyid": "x", "sig": "AAAA"}] + env["signatures"])),
     ]
     return {
         "warrant": "intoto-vectors/1",
@@ -104,6 +132,7 @@ def build():
         "envelope": env,
         "first_person": first,
         "receiver_trust": trust,
+        "verified": [{"case": why, "envelope": e, "signers": [EXPORTER.public], "trust": trust} for why, e in verified],
         "refused": [{"case": why, "envelope": e, "signers": s, "trust": t, "code": code} for why, e, s, t, code in refused],
         "interop": {
             "signer": {"keyid": EXPORTER.id, "public": EXPORTER.public},
