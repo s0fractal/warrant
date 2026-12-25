@@ -12,7 +12,7 @@ solo, verdicts, accepted (the gate's, by its commit message) or hand.
     python3 -m warrant.review [--root DIR] due --base M [--json]           # the waker's: due for review
     python3 -m warrant.review [--root DIR] gate --base M [--merge] [--gate-var V] [--summary FILE] [--pr N ...]
     python3 -m warrant.review open --pr N --title T [--serves ID ...] --actor A --key SEED
-    python3 -m warrant.review head --pr N [--commit SHA] [--answers ID ...] [--awaits CHECK ...] --actor A --key SEED
+    python3 -m warrant.review head --pr N [--commit SHA] [--answers ID ...] [--awaits CHECK ...] [--awaits-family] --actor A --key SEED
     python3 -m warrant.review merged --pr N --merge SHA --actor A --key SEED
     python3 -m warrant.review identity                                      # the replay checker's actor, code, env
     python3 -m warrant.review [--root DIR] replay --key -                   # the checker: run, attest, print ids
@@ -294,6 +294,8 @@ def run(argv=None):
     h.add_argument("--answers", action="append", default=[])
     h.add_argument("--awaits", action="append", default=[], metavar="CHECK",
                    help="a required check that stays red until the verdict: the reviewer is asked all the same")
+    h.add_argument("--awaits-family", action="store_true",
+                   help="no silence merges it: it waits for a reviewer of another model family, who is asked as ever")
     m = sub.add_parser("merged")
     m.add_argument("--merge", required=True)
     j = sub.add_parser("join")
@@ -399,8 +401,9 @@ def _pr_record(repo, rep, a, name):
         schema = rep["_recs"][rep["schemas"][PR_HEAD]]["body"]
         state = _head_state(repo, rep["_recs"][L]["actor"], a, schema)
         body = {"state": state, "commit": x, "tree": git(repo.root, "rev-parse", f"{x}^{{tree}}"), "answers": sorted(a.answers)}
-        if a.awaits:
-            body["residual"] = [GT.AWAITS + c for c in sorted(set(a.awaits))]
+        waits = [GT.AWAITS + c for c in sorted(set(a.awaits))] + [GT.AWAITS_FAMILY] * a.awaits_family
+        if waits:
+            body["residual"] = waits
         return R.record("entity", a.actor, 0, body, PR_HEAD, lineage=leaf, refs=a.answers, guard=schema["states"][state])
     merge = git(repo.root, "rev-parse", "--verify", f"{a.merge}^{{commit}}")
     tip = git(repo.root, "rev-parse", f"{merge}^2")
