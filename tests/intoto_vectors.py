@@ -256,7 +256,7 @@ def build():
         ("a lone surrogate in the acceptance's body", spelled(b'"verdict":"accept"},"guard":null', b'"verdict":"accept","x":"\\ud800"},"guard":null'), [EXPORTER.public], None, "RECORD"),
         ("a lone surrogate in the target's body", spelled(b'"state":"head"', b'"state":"\\ud800"'), [EXPORTER.public], None, "TARGET"),
         ("the target's time with an exponent", spelled(made, b'"at":1e3,"body":{"answers"'), [EXPORTER.public], None, "TARGET"),
-        ("true where the time is 1", resigned(edited(at=True)), [EXPORTER.public], None, "PREDICATE"),
+        ("true where the time is 1", resigned(whole(target, acceptance(target, at=1), at=True)), [EXPORTER.public], None, "PREDICATE"),
         ("a third subject", resigned(dict(stmt, subject=stmt["subject"] + [{"name": "x", "digest": {"sha256": "0" * 64}}])), [EXPORTER.public], None, "SUBJECT"),
         ("the subjects in another order", resigned(dict(stmt, subject=stmt["subject"][::-1])), [EXPORTER.public], None, "SUBJECT"),
     ]

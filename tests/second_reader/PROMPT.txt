@@ -1,0 +1,12 @@
+You implement a verifier from a specification. The directory you are in holds acceptance-v1.md (the specification), acceptance-v1.schema.json and
+unicode-14.0.0-assigned.txt, and nothing else. They are all you may use: do not search the web, do not fetch anything, do not look for another
+implementation or for test vectors. If the documents leave you to guess, guess, and say where.
+
+Write verifier.py in this directory: one Python 3 module with a function
+
+    verify(envelope, signers, trust) -> str
+
+`envelope` is the DSSE envelope as parsed JSON (any JSON value), `signers` a list of the hex Ed25519 public keys the caller accepts for the envelope,
+`trust` the receiver's trust document or None. It returns "OK" when the attestation verifies, else the refusal code the document gives for the reason.
+It never raises. Use the standard library and `cryptography` only. Every string, number and nesting in the payload is hostile input.
+You may write and run tests of your own. Finish with a list headed UNCLEAR: every place where the document left you to guess, one line each.

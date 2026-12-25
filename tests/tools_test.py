@@ -6130,6 +6130,12 @@ def intoto_cases():
     check("IT18 docs/intoto/unicode-14.0.0-assigned.txt, which a reader with another Unicode library goes by, is the table the reader here has",
           IV.TABLE.read_text() == IV.table() and sum(int(b, 16) - int(a, 16) + 1 for a, b in (x.split("-") for x in IV.TABLE.read_text().split()))
           == sum(IV.S.assigned14(c) for c in range(0x110000)))
+    import intoto_odd as IO
+    counts, off = IO.differences(vec)
+    check("IT19 a verifier another family wrote from the document alone (tests/second_reader) gives this one's answer on every vector and on every envelope "
+          "with one value replaced, dropped or added", not off and sum(counts.values()) > 2700 and len(counts) == 11, (off[:5], dict(counts)))
+    doc = (IV.ROOT / "docs/intoto/acceptance-v1.md").read_text()
+    check("IT20 the weak keys the document lists are the ones the reader refuses", {bytes.fromhex(x) for x in re.findall(r"^  `([0-9a-f]{64})`[,.]$", doc, re.M)} == IV.K._WEAK)
     r = Repo()
     t = r.entity("alice", "pr-head@1", {"state": "head", "commit": "c" * 40, "tree": "d" * 40})
     a = r.attest("bob", t)
