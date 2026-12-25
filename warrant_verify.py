@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "c54ba7a6710c949b3765e74b4aac900e2e51483a851383b621178370dc90ac6d",
     "warrant/graph.py": "0deb88dd5c258f136ab028d2db800cbfb24b8f1566f7c7eb5b59066d52983ea0",
-    "warrant/store.py": "b6e59ee7e1b1c2cdecdfc2efd98ad0b38b352c783f16c7558a62e4a499bbb706",
+    "warrant/store.py": "ac6b8ad098316b4c95345aced2f4f384de26053a4352767481a7b050d5774c9a",
     "warrant/engine.py": "47a674e51382efa377540081866483069a07f30a8b41b8f27ffc34da155ed5c6",
     "warrant/verify.py": "f370907d01589a17b7e297fc732c674d7dde8478fc58fa609006329213a774c8",
 }
@@ -2123,7 +2123,8 @@ def actor_of(raw):
     """The actor a raw line names when it is JSON but not canonical, or None: which of a source's lines are whose
     (warrant/sources.py) does not wait for them to be records."""
     try:
-        return C.parse(raw)["record"]["actor"]
+        a = C.parse(raw)["record"]["actor"]
+        return a if isinstance(a, str) else None          # a list is no name, and no member of a set
     except (ValueError, KeyError, TypeError):
         return None
 
