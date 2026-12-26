@@ -2901,6 +2901,7 @@ MUTANTS = [
      '    if False:\n        reason = "NOT_ELIGIBLE"',
      "tests/envelope_test.py", ["EV9", "EV10"]),
     ("SX11", "warrant/envelope.py", 'for a, _ in _counted_acceptances(rep, xid, recs)', 'for rel, a in G.index(rep)[2].get(xid, ()) if rel == _ATTEST', "tests/envelope_test.py", ["SX2"]),
+    ("RM82M", "warrant/roadmap.py", 'goal_of.get(stands.get("answers"))', 'goal_of.get(leaf.get("answers"))', TOOLS, ["P07c"]),
     ("RM80M", "warrant/roadmap.py", 'reason=_residual(b))', 'reason=(b.get("residual") or [None])[-1])', TOOLS, ["P06z"]),
     ("RM81M", "warrant/roadmap.py", "challenges=held, **waits, **why)", "challenges=held, **waits)", TOOLS, ["P06z"]),
     ("SX30", "warrant/roadmap.py", ' and r["actor"] in may:', ':', "tests/envelope_test.py", ["SX3"]),

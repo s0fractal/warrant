@@ -26,7 +26,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   the tips their own head does not reach (Codex 9512115f6cc9).
 
 - **`roadmap reconcile` tells the whole reason of a release.** Of a reason and its trigger in two entries only the last was told, and of a release whose later
-  proposal is challenged neither (Codex 6ab735b8f4f2).
+  proposal is challenged neither (Codex 6ab735b8f4f2). `roadmap view` keeps an obligation under the goal its version in force answers: a version nobody had
+  accepted moved it under another.
 
 - **A challenger no longer answers its own challenge.** `inbox` took any record that names a challenge in `answers` for its answer: the challenger's own
   version, another's stand, or a stand that gives no reason. Now it is a version by anyone but the challenger, for work is taken over, or the author's stand

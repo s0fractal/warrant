@@ -2414,6 +2414,16 @@ def reconcile_cases():
     told = {x["id"]: (x["kind"], x.get("reason")) for x in json.loads(cli(z.root, "roadmap", "--root", str(z.root), "reconcile", "--json")[1])["reconcile"]}
     check("P06z a release says all of its reason and when to take it up again, also where a later proposal is challenged",
           told == {apart["two notes"][1]: ("DEFERRED", "no sponsor; again when one signs"), first: ("ANSWER", "no sponsor; again when one signs")}, told)
+    # P07c (a reader of ACC-3): the goal an unaccepted version names is not the goal the obligation answers
+    m = Repo()
+    m.put("alice", "schema", RM.OBLIGATION2_SCHEMA)
+    ones = [m.entity("alice", "goal@1", dict(state="open", key=k, text=k)) for k in ("G1", "G2")]
+    owed = m.put("alice", "entity", dict(state="open", statement="mesh sync", serves=[], answers=ones[0]), schema="obligation@2", refs=ones[:1])
+    m.put("alice", "entity", dict(state="done", statement="mesh sync", serves=[], answers=ones[1], evidence=[]), schema="obligation@2", lineage=owed,
+          refs=ones[1:], guard=RM.OBLIGATION2_SCHEMA["states"]["done"])
+    drawn = cli(m.root, "roadmap", "--root", str(m.root), "view")[1]
+    check("P07c the view keeps an obligation under the goal its version in force answers, whatever goal a waiting one names",
+          drawn.index("## G1") < drawn.index("mesh sync") < drawn.index("## G2"), drawn)
     # P06m (Codex 53abccf2, 2026-12-17): a met goal accepted at bytes since changed was not listed, the done obligation beside it was
     q = Repo(git_init=True)
     (q.root / "kept.txt").write_text("one\n")

@@ -394,7 +394,8 @@ def view(rep, away=None):
     for L, lin in rep["lineages"].items():
         if lin["schema"] in OBLIGATIONS:
             leaf = recs[lin["leaf"]]["body"] if lin["leaf"] else recs[L]["body"]
-            by_goal.setdefault(goal_of.get(leaf.get("answers")), []).append((L, lin, leaf))
+            stands = recs[lin["effective"] or L]["body"]        # an unaccepted version moves it under no other goal
+            by_goal.setdefault(goal_of.get(stands.get("answers")), []).append((L, lin, leaf))
     for L, lin in sorted(((L, lin) for L, lin in rep["lineages"].items() if lin["schema"] == GOAL),
                          key=lambda x: _goal_order(recs[x[0]]["body"].get("key"))):
         g = recs[lin["effective"] or L]["body"]
