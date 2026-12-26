@@ -4309,6 +4309,52 @@ def whatif_cases():
           and app.page_whatif({"store": "w", "without": "nothing"})[0] == 404, kept["floor"])
 
 
+def site_sources_cases():
+    """The reader's site compares a store with itself: as marked, as a view was recorded, without some records, under the reader's rules. Its report
+    reads the sources the store names, so the other side reads them too: else each lineage a source speaks on differs with nothing changed."""
+    from warrant_agent import changes as CH
+    from warrant_agent import serve as SV
+    from world import moved_to_source
+    r, me = Repo(git_init=True), Repo()
+    o = r.entity("alice", "obligation@1", {"state": "open", "statement": "the task", "serves": []})
+    d = r.entity("alice", "obligation@1", {"state": "done", "statement": "the task", "serves": []}, lineage=o)
+    r.attest("bob", d)
+    base = r.store.lines()
+    c = r.put("bob", "challenge", {"target": d, "statement": "only the source says it"}, refs=[d])
+    moved_to_source(r, base, "bob")
+    space = SV.Space({"w": str(r.root), "me": str(me.root)})
+    app = SV.App(space, "dave", KEYS["dave"], mine="me", marks=CH.Marks(r.home / "seen.json"))
+    now = space.report("w")
+    none, without = app.hypothesis("w", "actor:nobody"), app.hypothesis("w", "challenges")
+    check("WI5 a hypothesis that leaves out no record changes nothing, and one that leaves out a source's challenge names the lineage it stood against",
+          now["lineages"][o]["reliance"] == "CHALLENGED" and none["rows"] == [] and without["dropped"] == 1
+          and [x["lineage"] for x in without["rows"]] == [o] and without["rows"][0]["floor_before"]["standing"] == [], (none["rows"], without["rows"]))
+    day = [CH.before(RP.Repo(r.root).read(), r.t + 1), app.past_report("w", RP.Repo(r.root).read())[1]]
+    marked = app.seen({"token": app.token})[0]
+    quiet = app.page_changes({})
+    check("CH8 a look marks a source's records as seen: with nothing new the page says nothing changed", c in day[0] and not day[1] and marked == 303
+          and c in app.marks.get("dave", "w") and "Нічого не змінилось" in quiet, re.findall("нових записів [^<]*", quiet))
+    code, page_ = app.page_overlay({"store": "w", "with": "me"})
+    check("OV9 under the same rules a store reads for its reader as it does for itself, its sources beside it both times",
+          code == 200 and "змінилось для тебе ліній: 0 " in page_, re.findall("змінилось для тебе ліній: [0-9]+", page_))
+    seen = me.put("dave", "attest", {"target": o, "verdict": "seen", "root": now["snapshot"]}, refs=[o], at=r.t + 5)
+    then = app.seen_then("w", seen)
+    check("CH9 a view recorded over a store with its sources is rebuilt exactly", then and then[0]["snapshot"] == now["snapshot"] and "відтворено точно" in then[2],
+          then and then[2])
+    unseen = r.put("carol", "attest", {"target": o, "verdict": "note"}, refs=[o])
+    rules = (r.dot / "v3.json").read_bytes()
+    (r.dot / "v3.json").write_bytes(b"{}")
+    try:
+        off, broken = app.seen({"token": app.token})[0], space.report("w").get("_error", "")
+    except KeyError as e:
+        off, broken = None, f"the site falls: {e!r}"
+    (r.dot / "v3.json").write_bytes(rules)
+    held = app.marks.get("dave", "w") or set()
+    check("CH10 a look while a store cannot be read marks nothing of it as seen, and what was marked before stands", off == 303 and c in held and unseen not in held,
+          (off, c in held, unseen in held))
+    check("CH11 a store whose rules lack a part is named with the reason, and the site shows the others", "does not hold a trust" in broken and "_error" not in space.report("me"), broken)
+
+
 def audit_cases():
     """Codex's observer pack (2026-11-11), the gaps it found: OBS-P02 the interpreter's identity, OBS-P03 what a page
     cannot see, OBS-A07 a lens changed since the mark, OBS-P11 no script at all."""
@@ -4743,6 +4789,7 @@ if __name__ == "__main__":
         scene_cases,
         fragile_cases,
         whatif_cases,
+        site_sources_cases,
         audit_cases,
         overlay_cases,
         commons_cases,

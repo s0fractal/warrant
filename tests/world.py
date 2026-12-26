@@ -151,6 +151,19 @@ class Repo:
         return git(self.root, "rev-parse", "HEAD")
 
 
+def moved_to_source(r, base, actor):
+    """What `r` (a Git repository) holds beyond the lines `base` moves to a source of `actor`, with the blobs only it needs; `base` stays its own."""
+    held = {p.name for p in (r.dot / "blobs").iterdir()}
+    git(r.root, "update-ref", f"refs/heads/stores/{actor}", r.commit(f"what the source of {actor} holds"))
+    r.store.write_lines(base)
+    needed = {b for b in held if any(b.encode() in ln for ln in base)}
+    for b in held - needed:
+        (r.dot / "blobs" / b).unlink()
+    (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": actor, "actors": [actor], "ref": f"refs/heads/stores/{actor}"}]}))
+    r.known = None
+    r.commit("the source is named")
+
+
 def signed_sources_store():
     """(publisher, source, obligation, closure, challenge): the publisher's own signed store@1 records name the source twice, once
     by no identity for bob and once by its identity for carol, once by another store's identity for dave, and a place that is no

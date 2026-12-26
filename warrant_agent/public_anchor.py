@@ -137,7 +137,7 @@ def upgrade_store(repo, actor, key, calendars=CALENDARS, timeout: int = 15, open
         body = rep["_recs"][leaf]["body"] if leaf else None
         if body is None or rep["_recs"][L]["actor"] != actor or body.get("bitcoin_height") is not None:
             continue
-        blob = repo.store.snapshot().blob(body["proof"])
+        blob = repo.read().blob(body["proof"])
         try:
             got = upgrade_proof(body["records"], blob, calendars, timeout, opener)
             filed = got and PA.record_anchor(repo, actor, key, got, after=leaf)

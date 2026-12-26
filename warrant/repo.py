@@ -55,17 +55,23 @@ class Repo:
     def config(self):
         """(trust, profile, repository name) of .warrant/v3.json."""
         doc = json.loads(read_inside(self.dot / "v3.json", self.dot))
+        if not isinstance(doc, dict) or {"trust", "profile", "repository"} - set(doc):
+            raise Failed("CONFIG", ".warrant/v3.json: it does not hold a trust, a profile and a repository")
         for why in (E.trust_problem(doc["trust"]), E.profile_problem(doc["profile"])):
             if why:
                 raise Failed("CONFIG", f".warrant/v3.json: {why}")
         return doc["trust"], doc["profile"], doc["repository"]
 
+    def read(self):
+        """The snapshot `view` and `report` go by: the store with the sources it names beside it. What is compared with a report, or looked up for
+        a record of one, is taken from here: `store.snapshot()` is the store's own records alone, and lacks what a source brought."""
+        trust, profile, _ = self.config()
+        return SRC.with_sources(self.root, self.store.snapshot(), SRC.config_doc(self.root), trust=trust, profile=profile)[0]
+
     def view(self, snap=None):
         """The store under its receiver; read now (no `snap`), with the sources .warrant/sources.json names beside it."""
         trust, profile, _ = self.config()
-        if snap is None:
-            snap, _ = SRC.with_sources(self.root, self.store.snapshot(), SRC.config_doc(self.root),
-                                       trust=trust, profile=profile)
+        snap = self.read() if snap is None else snap
         return snap.reading.view(snap, trust, profile)          # one assessment, when the call made it before
 
     def report(self, snap=None):

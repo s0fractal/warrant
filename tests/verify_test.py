@@ -1044,6 +1044,40 @@ def anchor_cases():
           and not none["holds"] and none["anchors"] == [], (broken, self_, own, none))
 
 
+def anchor_in_source_cases():
+    """An anchor a source of the store holds has its blob there: it is read from there, whoever checks it or goes on from it."""
+    from warrant import gate as GT
+    from warrant import public_anchor as PA
+    from world import moved_to_source
+    a = anchored_store("s0fractal/sa", carol=False)
+    b = Repo(name="s0fractal/sb", git_init=True)
+    b.put("alice", "schema", GT.RULES_SCHEMA)
+    b.put("bob", "entity", dict(json.loads((b.dot / "v3.json").read_text()), state="in force"), GT.RULES)
+    b.put("alice", "schema", AN.SCHEMA)
+    b.attest("bob", b.put("alice", "schema", PA.SCHEMA))
+    b.commit("rules")
+    base, rb = b.store.lines(), RP.Repo(b.root)
+    AN.witness(rb, a.root, "carol", KEYS["carol"])
+    pending = bytes([PA.OP_ATTEST]) + PA.TAG_PENDING + PA.encode_varbytes(PA.encode_varbytes(b"https://calendar.example"))
+    ots = PA.build_ots_file(M.roots(SN.at_commit(b.root, git(b.root, "rev-parse", "HEAD")))["records"], pending)
+    PA.record_anchor(rb, "carol", KEYS["carol"], ots)
+    moved_to_source(b, base, "carol")
+    held, stamps = AN.check(rb, a.root), PA.check(rb)
+    a.entity("alice", "obligation@1", {"state": "open", "statement": "later", "serves": []})
+    a.commit("later")
+    try:
+        on = AN.witness(rb, a.root, "carol", KEYS["carol"])
+    except RP.Failed as e:
+        on = e.code
+    asked = []
+    from warrant_agent import public_anchor as UP
+    with mock.patch.object(UP, "upgrade_proof", lambda records, blob, *_: asked.append(blob)):
+        UP.upgrade_store(rb, "carol", KEYS["carol"])
+    check("AN10 an anchor and a stamp that a source holds are checked, gone on from and upgraded with the blobs of that source",
+          held["holds"] and stamps["holds"] and S.hex64(on) and AN.check(rb, a.root)["holds"] and asked == [ots],
+          (held, [x["problem"] for x in stamps["anchors"]], on, asked))
+
+
 def anchor_rely_cases():
     """`warrant-agent rely` reads anchors: the store asked about is checked in each store anchoring it, named by the
     receiver (--anchor) or by the publisher (v3.json `anchors`), each read over HTTP(S) under its own rules."""
@@ -3292,6 +3326,7 @@ def main():
             witness_requires_cases,
             witness_walk_cases,
             anchor_cases,
+            anchor_in_source_cases,
             public_anchor_cases,
             no_http_cases,
             public_anchor_history_cases,

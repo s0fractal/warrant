@@ -145,7 +145,7 @@ def witness(repo, of, actor, key, commit=None, read=read):
         raise Failed("ANCHOR_LINEAGES", f"{actor} keeps {len(mine)} anchor lineages of {store[:12]}")
     if mine:
         (L, lin), = mine.items()
-        have, why = held(repo.store.snapshot().blob, rep, lin)
+        have, why = held(repo.read().blob, rep, lin)
         if why:
             raise Failed("ANCHOR_BROKEN", why)
         prev = lin["leaf"]
@@ -166,7 +166,7 @@ def check(repo, of, commit=None, read=read):
     holds, anchors: [{lineage, actor, leaf, at, held, missing, problem}], one_account}. `holds`: at least one anchor and
     none whose ids are gone or whose blobs are broken."""
     commit, snap, store, _, theirs = read(of, commit)
-    out = against(repo.report(), repo.store.snapshot().blob, repo.config()[0], store, set(snap.lines), theirs)
+    out = against(repo.report(), repo.read().blob, repo.config()[0], store, set(snap.lines), theirs)
     return {"store": store, "commit": commit, **out}
 
 

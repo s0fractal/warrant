@@ -322,7 +322,7 @@ def check(repo, headers=()):
     """Verify every `public-anchor@1` lineage's leaf in `repo` offline: its proof blob against the root it names, and that
     root against the history (`against_history`): the stamped records are some commit's, and the store holds them all."""
     snap = repo.store.snapshot()
-    rep = repo.report()
+    rep, blobs = repo.report(), repo.read()                      # a stamp of a source has its proof there
     current = M.roots(snap)["records"]
     rows, lins = [], _lineages(rep)
     leaves = [rep["_recs"][lin["leaf"]]["body"] for lin in lins.values() if lin["leaf"]]
@@ -334,7 +334,7 @@ def check(repo, headers=()):
             continue
         rec = rep["_recs"][leaf]
         body = rec["body"]
-        blob = snap.blob(body["proof"]) if S.hex64(body.get("proof")) else None
+        blob = blobs.blob(body["proof"]) if S.hex64(body.get("proof")) else None
         problem = None
         verified = None
         if blob is None:

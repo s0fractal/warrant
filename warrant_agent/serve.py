@@ -752,7 +752,7 @@ class App:
             rep1 = self.space.report(n)
             if "_error" not in rep1:
                 now[n] = rep1
-                past[n], marked = self.past_report(n, Repo(root).store.snapshot())
+                past[n], marked = self.past_report(n, Repo(root).read())
         new = {n: set(now[n]["_recs"]) - set(past[n]["_recs"]) for n in now}
         results, accounted = {}, set()
         for n in now:
@@ -790,7 +790,9 @@ class App:
         ok = secrets.compare_digest(form.get("token", ""), self.token)
         if not ok:
             return 403, "the token of this run is missing or wrong"
-        self.marks.set(self.reader, {n: set(Repo(r).store.snapshot().lines) for n, r in self.space.roots.items()})
+        reports = self.reports()             # of a store the site cannot read now the reader was shown nothing: its earlier mark stands
+        marks = {n: self.marks.get(self.reader, n) if "_error" in reports[n] else set(Repo(r).read().lines) for n, r in self.space.roots.items()}
+        self.marks.set(self.reader, {n: ids for n, ids in marks.items() if ids is not None})
         return 303, "/changes"
 
     def reports(self):
@@ -866,7 +868,7 @@ class App:
         r = next((x["_recs"][seen_id] for x in self.reports().values() if "_error" not in x and seen_id in x["_recs"]), None)
         if r is None or r["body"].get("verdict") != "seen":
             return None
-        snap = Repo(self.space.roots[store]).store.snapshot()
+        snap = Repo(self.space.roots[store]).read()
         past = CH.report_of(self.space.roots[store], CH.subset(snap, CH.before(snap, r["at"] + 1)))
         same = past["snapshot"] == r["body"].get("root")
         note = (f' · як ти бачив {when(r["at"])}: '
@@ -1039,7 +1041,7 @@ class App:
         if drop is None:
             return None
         card = lambda schema: LZ.card_of(self.pick(schema, None)[1])
-        return VW.what_if(sys.modules[__name__], self.space.roots[store], Repo(self.space.roots[store]).store.snapshot(),
+        return VW.what_if(sys.modules[__name__], self.space.roots[store], Repo(self.space.roots[store]).read(),
                           drop, card, now=rep)
 
     def page_whatif(self, q):
@@ -1078,7 +1080,7 @@ class App:
             return 404, page("Для мене", h + f"<p>Немає такого сховища: {E(str(store))}.</p>")
         chosen = [n for n in (q.get("with").split(",") if q.get("with") else readable) if n in readable and n != store]
         names = [store] + chosen
-        snaps = {n: Repo(self.space.roots[n]).store.snapshot() for n in names}
+        snaps = {n: Repo(self.space.roots[n]).read() for n in names}
         trust, profile, _ = Repo(self.space.roots[self.mine]).config()
         t, p, conflicts = OVL.receiver(trust, profile, {n: Repo(self.space.roots[n]).config()[0] for n in names})
         over = OVL.assess(snaps, t, p)   # the engine's union, as site/reader.mjs compares it; shown here with no pins
