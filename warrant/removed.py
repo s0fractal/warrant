@@ -80,16 +80,23 @@ def _archived(root, commit, actors=None):
     return held if actors is None else {raw for raw in held if actor_of(raw) in actors}
 
 
+def is_top(root):
+    """Whether `root` is the top of a Git checkout with a commit."""
+    try:
+        if git(root, "rev-parse", "--show-prefix", raw=True).strip(b"\n"):
+            return False
+        git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    return True
+
+
 def losses(root):
     """{"hits": [(commit, parent)], "shallow": bool}: the steps along HEAD's first parents that took lines out of the records
     file, each merge held against every parent it has (a merge made from the side that lacks them drops the other's in
     silence). {"unread": why} where Git could not say, None where `root` is not the top of a checkout with a commit. Git's
     work alone, so that a caller can let it run beside its own."""
-    try:
-        if git(root, "rev-parse", "--show-prefix", raw=True).strip(b"\n"):
-            return None
-        git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
-    except (OSError, subprocess.CalledProcessError):
+    if not is_top(root):
         return None
     try:
         # every commit with the parents it has, not Git's own choice of those that touched the file: asked for a path beside --parents,
@@ -153,10 +160,11 @@ def removed(root, found, snap, lines, trust, sources=()):
     return {"records": sorted(out.values(), key=lambda x: (x["at"], x["id"])), "archived": len(archived - set(out)), "shallow": found["shallow"]}
 
 
-def lost(root, rows, snap, trust, sources=()):
+def lost(root, rows, snap, trust, sources=(), shelf=()):
     """What a file of a log's proofs (warrant.tlog.read's `rows`) says of this store: {"held": n, "refused": [{line, record, problem}],
     "lost": [...], "archived": n}. `lost`: records a log was shown, signed under the trust, that neither the store, a source, nor a source's
-    archive holds signed: a record cut at the head of its chain, and one a rewritten history hides, are seen here and nowhere else."""
+    archive holds signed: a record cut at the head of its chain, and one a rewritten history hides, are seen here and nowhere else. `shelf`:
+    the raw lines of the store's own archives, for one that is no checkout (`root` None)."""
     held = {i for i, b in E._authentic(snap, trust, None)[1].items() if b == "SIGNED"}
     for g in rows:
         if g["problem"] is None and not T.signed(g, trust):
@@ -165,9 +173,9 @@ def lost(root, rows, snap, trust, sources=()):
     away = {g["record"]: g for g in good if g["record"] not in held}
     out = {"held": len({g["record"] for g in good} & held), "archived": 0, "lost": [],
            "refused": [{"line": g["at"], "record": g["record"], "problem": g["problem"]} for g in rows if g["problem"]]}
-    if away and root is not None:
+    if away:
         try:
-            own = {_signed(snap, trust, x) for x in _archived(root, "HEAD")}
+            own = {_signed(snap, trust, x) for x in (shelf if root is None else _archived(root, "HEAD"))}
             for commit, actors in sources:
                 away = {i: g for i, g in away.items() if i not in {_signed(snap, trust, x) for x in _archived(root, commit, actors)}}
             out["archived"] = len(set(away) & own)

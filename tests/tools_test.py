@@ -5757,6 +5757,90 @@ def end_key_cases():
           joined.get("ended") == {old: [ids[0]]} and "ended" not in own, (joined.get("ended"), own.get("ended")))
 
 
+def ended_mid_chain_cases():
+    """Codex on #898: a key that ends while its actor went on with another, and what a log was shown before and is asked about after."""
+    from warrant.store import LIMITS, Refused
+    from warrant_agent import tlog as SHOW
+    old, new = KEYS["bob"], K.Key.from_seed_hex("0d" * 32)
+    config = lambda r: json.loads((r.dot / "v3.json").read_text())                               # noqa: E731
+
+    def two_keys():
+        r = Repo(git_init=True)
+        r.trust["keys"]["bob"] = sorted([old.public, new.public])
+        r.write_config()
+        (r.home / "next.seed").write_text(new.seed_hex())
+        (r.root / "logs.json").write_text(json.dumps({"warrant": "logs/1", "logs": {LOG: LOG_KEY.public}}))
+        return r, r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+
+    got = []
+    for shelve in (False, True):
+        r, goal = two_keys()
+        ids = [r.attest("bob", goal), r.attest("bob", goal)]
+        r.t += 1
+        ids.append(r.append(R.record("attest", "bob", r.t, {"target": goal, "verdict": "accept"}, refs=[goal]), new))
+        ids.append(r.attest("bob", goal))
+        if shelve:                                       # the link between them lies on the shelf
+            link = [x for x in r.store.lines() if R.rid(json.loads(x)["record"]) == ids[2]]
+            (r.dot / "archive" / "a").mkdir(parents=True)
+            (r.dot / "archive" / "a" / "records.jsonl").write_bytes(b"".join(link))
+            r.store.write_lines([x for x in r.store.lines() if x not in link])
+        code, out = cli(r.root, "end", old.public, "--except", ids[1])
+        got.append((code, config(r)["trust"].get("ended") == {old.public: [ids[0]]}, json.loads(out or "{}").get("left_out") == sorted([ids[1], ids[3]])))
+    check("EN19 --except takes what followed in the actor's chain, also past a link its other key signed, in the store or on the shelf", got == [(0, True, True)] * 2, got)
+
+    r, goal = two_keys()
+    i = r.attest("bob", goal)
+    files = lambda: [(r.dot / n).read_bytes() for n in ("records.jsonl", "v3.json")]             # noqa: E731
+    before = files()
+    with mock.patch.object(CLI, "home", str), mock.patch.dict(LIMITS, bytes=len(before[0])):
+        code, _ = cli(r.root, "end", old.public, "--sign-again", str(r.home / "next.seed"))
+        try:
+            whole = r.store.snapshot().canonical
+        except Refused:
+            whole = False
+    check("EN20 signing again what would make the store too large for its reader is refused before anything is written", code == 2 and files() == before and whole, code)
+
+    entry = logged([entry_of(TL.digest(r.store.snapshot().lines[i][0]["record"]))], 0)
+    args = ["--root", str(r.root), "show", i, "--log", "http://localhost", "--name", LOG, "--logs", "logs.json", "--out", "proofs"]
+    held, said = [], []
+
+    def ask():
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = SHOW.main(args)
+        said.append((code, [x["index"] for x in json.loads(out.getvalue())["shown"]]))
+        held.append(json.loads(cli(r.root, "status", "--shown", "proofs", "--logs", "logs.json", "--json")[1])["shown"]["held"])
+    with contextlib.chdir(r.root), mock.patch.object(SHOW, "show", return_value=(entry, {"index": 0})) as log, mock.patch.object(CLI, "home", str):
+        ask()
+        ended = cli(r.root, "end", old.public, "--sign-again", str(r.home / "next.seed"))[0]
+        ask()
+        ask()
+    check("LG14 a record signed again after a log took it is shown by its new line with the answer the file has: the log is not asked twice, nor the line written twice",
+          ended == 0 and said == [(0, [0]), (0, [0]), (0, [])] and held == [1, 1, 1] and log.call_count == 1
+          and len((r.root / "proofs").read_bytes().splitlines()) == 2, (ended, said, held, log.call_count))
+
+    r, goal = two_keys()
+    i = r.attest("bob", goal)
+    r.commit("accepted")
+    raw = next(x for x in r.store.lines() if R.rid(json.loads(x)["record"]) == i)
+    (r.dot / "archive" / "a").mkdir(parents=True)
+    (r.dot / "archive" / "a" / "records.jsonl").write_bytes(raw)
+    r.store.write_lines([x for x in r.store.lines() if x != raw])
+    r.commit("shelved")
+    (r.root / "proofs").write_bytes(TL.row(logged([entry_of(TL.digest(json.loads(raw)["record"]))], 0), raw))
+    shown = lambda *x: {k: json.loads(cli(r.root, "status", "--shown", "proofs", "--logs", "logs.json", "--json", *x)[1])["shown"][k] for k in ("archived", "lost")}  # noqa: E731
+    got = [shown(), shown("--as-of", str(r.t + 100))]
+    (r.dot / "archive").rename(r.home / "off")           # HEAD's archive counts, whatever lies in the working tree
+    got.append(shown("--as-of", str(r.t + 100)))
+    (r.home / "off").rename(r.dot / "archive")
+    shutil.rmtree(r.root / ".git")
+    got.append(shown())                                  # no checkout: the shelf as it lies
+    shutil.rmtree(r.dot / "archive")
+    gone = [x["id"] for x in shown()["lost"]]
+    check("LG15 an acceptance on the store's own shelf is no loss, with a cutoff or outside Git either; off the shelf it is",
+          got == [{"archived": 1, "lost": []}] * 4 and gone == [i], (got, gone))
+
+
 def _refusal(f, *a):
     from warrant import intoto
     try:
@@ -7297,6 +7381,7 @@ if __name__ == "__main__":
         random_history_cases,
         roadmap_clause_cases,
         writer_reads_back_cases,
+        ended_mid_chain_cases,
         roadmap_view_cases,
         sources_cases,
         source_blobs_cases,

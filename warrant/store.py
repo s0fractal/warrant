@@ -224,6 +224,24 @@ def replace_file(path, data, beside, prefix):
         raise
 
 
+def shelved(dot):
+    """The raw lines of every archive that lies in the store `dot` now."""
+    return [x + b"\n" for f in sorted(Path(dot).glob("archive/**/records.jsonl")) for x in read_inside(f, dot).split(b"\n") if x]
+
+
+def _read_back(snap, data, trust, profile, joined=None, beside=None):
+    """Refused where a reader would not read the store `snap` with the lines `data` in it: a line it rejects, or a limit that refuses the whole."""
+    from .engine import readable
+    after = Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
+    refused = [after.rejected[h] for h in (hashlib.sha256(x).hexdigest() for x in data) if h in after.rejected]
+    if refused:
+        raise Refused(f"no reader would read the record back: {refused[0]}")
+    try:
+        readable(joined(after) if joined else after, trust, profile)
+    except ValueError as e:              # R.Invalid, Refused, or a sources.json that is none
+        raise Refused(f"no reader would read the store with this record in it: {e}") from None
+
+
 class Store:
     def __init__(self, root):
         self.root = Path(root)
@@ -283,7 +301,7 @@ class Store:
         the head is dated as the head is, not refused. `profile`: the store's own, for the limit only an assessment can
         weigh (engine.readable). `joined(snapshot)`: what a reader of the repository reads for this store, the sources it names
         beside it (sources.joined): the limits are weighed on that (Codex 7e0ee9c85251)."""
-        from .engine import head, readable
+        from .engine import head
         if key.public in trust.get("ended", {}):
             raise Refused("KEY_ENDED: the trust has ended this key, and nothing it signs now counts")
         out, data, chained = [], [], []
@@ -311,21 +329,16 @@ class Store:
             why = admit(snap, chained) if admit else []
             if why:
                 raise Inadmissible(why)
-            # what every reader would say of the store with these lines in it: a line it rejects, or a limit that refuses the whole
-            after = Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
-            refused = [after.rejected[h] for h in (hashlib.sha256(x).hexdigest() for x in data) if h in after.rejected]
-            if refused:
-                raise Refused(f"no reader would read the record back: {refused[0]}")
-            try:
-                readable(joined(after) if joined else after, trust, profile)
-            except ValueError as e:              # R.Invalid, Refused, or a sources.json that is none
-                raise Refused(f"no reader would read the store with this record in it: {e}") from None
+            _read_back(snap, data, trust, profile, joined, beside)
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out
 
-    def add_lines(self, lines):
-        """Add lines as they are (an import, a union): under the writers' lock, in canonical order."""
+    def add_lines(self, lines, readable=None):
+        """Add lines as they are (an import, a union): under the writers' lock, in canonical order. `readable`, (trust, profile, joined) as
+        extend takes them: refused, and nothing written, where a reader under them would not read the store with the lines in it."""
         with self.locked():
+            if readable is not None:
+                _read_back(self.snapshot(), list(lines), *readable)
             self.write_lines(self.lines() + list(lines))
 
     def write_lines(self, lines, key=_line_id):

@@ -3,8 +3,8 @@
     warrant end PUBLIC [--except ID ...] [--sign-again SEED]          # in the repository's .warrant/v3.json
 
 The list is every record this store, its sources and its own archive hold signed by the key, but those `--except` names and
-each later one of the same key whose chain runs through them: whoever took the key went on from there. What a thief signed beside the
-chain has to be named by itself: no reader can tell it from its owner's. Ending a key again takes away and never gives back.
+each later one of the same key whose chain runs through them, by whatever key the links between were signed: whoever took the key went on from
+there. What a thief signed beside the chain, or after a link that is not here, has to be named by itself: no reader can tell it from its owner's. Ending a key again takes away and never gives back.
 A source that names one of the key's actors and cannot be read here stops the command: its records would leave the list unseen, and for good.
 
 `--sign-again SEED`, another key of the same actor, signs those records of this store that still count once more, and the list need not name them:
@@ -18,18 +18,23 @@ from . import records as R
 from . import shapes as S
 from . import sources as SRC
 from .graph import RULES
-from .store import Refused, Store, dot_of, read_inside, replace_file
+from .store import Refused, Store, dot_of, replace_file, shelved
 
 
-def signed_by(snap, trust, public, archived=()):
-    """{id: record} of the records whose line `public` signed, in `snap` and among the raw lines `archived`."""
-    found = {}
+def read_lines(snap, archived=()):
+    """[(id, envelope)] of every line of `snap` and of the raw lines `archived`, whoever signed it."""
     lines = [(i, e) for i, envs in snap.lines.items() for e in envs]
     for raw in archived:
         env, key, _ = snap.reading.line(raw)
         if env is not None:
             lines.append((key[0], env))
-    for i, e in lines:
+    return lines
+
+
+def signed_by(snap, trust, public, archived=()):
+    """{id: record} of the records whose line `public` signed, in `snap` and among the raw lines `archived`."""
+    found = {}
+    for i, e in read_lines(snap, archived):
         r = e["record"]
         if e["sig"] is not None and public in E.bound(trust, r) and snap.reading.verifies(r, i, e["sig"], public):
             found[i] = r
@@ -37,7 +42,7 @@ def signed_by(snap, trust, public, archived=()):
 
 
 def after(recs, ids):
-    """`ids` and every record of `recs` whose chain of `prev` runs through one of them."""
+    """`ids` and every record of `recs` whose chain of `prev` runs through one of them. A link is an id, so it holds whoever signed the record that names it."""
     following = {}
     for i, r in recs.items():
         following.setdefault(r["prev"], []).append(i)
@@ -63,8 +68,8 @@ def end(root, snap, doc, public, but=(), again=None):
     actors = sorted(a for a, ks in trust["keys"].items() if public in ks)
     if not S.hex64(public) or not actors:
         raise Refused(f"the trust binds no key {public[:64]!r}: name the public key, 64 hex digits, as v3.json does")
-    shelf = sorted(dot_of(root).glob("archive/**/records.jsonl"))
-    recs = signed_by(snap, trust, public, [x + b"\n" for f in shelf for x in read_inside(f, dot_of(root)).split(b"\n") if x])
+    archived = shelved(dot_of(root))
+    recs = signed_by(snap, trust, public, archived)
     named = set(trust.get("ended", {}).get(public, ()))
     away = named - set(recs) - set(but)                      # counted when the list was written, and not here now
     strange = sorted(i for i in but if i not in recs and i not in named)
@@ -73,7 +78,7 @@ def end(root, snap, doc, public, but=(), again=None):
     if away and but:
         raise Refused(f"the list names {len(away)} record(s) that are not here ({min(away)[:12]}): whether the key signed them after what --except names cannot "
                       "be said. Bring them back, or name them too")
-    gone = after(recs, but)
+    gone = after({i: e["record"] for i, e in read_lines(snap, archived)}, but) if but else set()
     kept = set(recs) - gone
     if public in trust.get("ended", {}):
         kept = kept & named | away
@@ -94,5 +99,6 @@ def end(root, snap, doc, public, but=(), again=None):
 def write(root, doc, lines=()):
     dot = dot_of(Path(root))
     if lines:
-        Store(dot).add_lines(lines)          # before the key ends: stopped between the two, the store holds a second line that harms nothing
+        trust, profile = doc["trust"], doc["profile"]
+        Store(dot).add_lines(lines, readable=(trust, profile, SRC.joined(Path(root), trust, profile)))          # before the key ends: stopped between the two, the store holds a second line that harms nothing
     replace_file(dot / "v3.json", (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode(), dot, ".v3.")

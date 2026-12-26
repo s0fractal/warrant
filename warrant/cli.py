@@ -34,7 +34,7 @@ from . import jcs as C
 from . import records as R
 from . import rules as RU
 from . import tlog as T
-from .store import Args, Refused, Store, confined, read_inside
+from .store import Args, Refused, Store, confined, read_inside, shelved
 
 LOOP = ("review", "gate", "claims", "roadmap", "drift", "snapshot", "anchor", "unread")       # the review loop's commands, each its own module's parser
 RECEIVER = "v3.json"                                 # a repository's trust and profile, in its store directory
@@ -542,10 +542,12 @@ def status(a):
         rep["_recs"], rep["_basis"] = view.recs, view.basis
         D.not_checked(rep)
     brakes = open_brakes(root) if a.as_of is None and Path(store).name == ".warrant" else None
-    gone = None
-    if found:
+    gone, kept = None, []
+    in_git = a.shown is not None and Path(store).name == ".warrant" and RV.is_top(root)            # with --as-of too: what is archived now is not lost
+    if found or in_git:
         read = {x["name"]: x["commit"] for x in srcs if x["commit"] and not x.get("why")}
         kept = [(read[s["name"]], set(s["actors"])) for s in SRC.all_declared(own, SRC.config_doc(root), trust, profile) if s["name"] in read]
+    if found:
         gone = RV.removed(root, found.result(), snap, own.raw, trust, kept)
     shown = None
     if a.shown is not None:
@@ -553,8 +555,8 @@ def status(a):
             logs = T.logs_of(Path(here(a.logs)).read_bytes())
         except T.Bad as e:
             raise Refused(f"--logs {a.logs}: {e}") from None
-        in_git = found is not None and found.result() is not None
-        shown = RV.lost(root if in_git else None, T.read(Path(here(a.shown)).read_bytes(), logs), snap, trust, kept if in_git else ())
+        shown = RV.lost(root if in_git else None, T.read(Path(here(a.shown)).read_bytes(), logs), snap, trust,
+                        *((kept, ()) if in_git else ((), shelved(store))))
     lineages, reliance = {}, {}
     for lin in rep["lineages"].values():
         by, state = lineages.setdefault(lin["schema"], {}), lin["state"] or "none"     # none: no effective version yet
