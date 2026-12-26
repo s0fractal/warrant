@@ -1329,6 +1329,15 @@ def witness_schema_cases():
           and nobody["rely"] and nobody["absence"]["uncounted"] == [old],
           (whole["rely"], whole["absence"], cut["rely"], cut["absence"], nobody["rely"], nobody["absence"]))
 
+    ended_key = K.Key.from_seed_hex("5a" * 32)
+    pkg = json.dumps({"warrant": "package/3", "roots": [d], "blobs": {}, "lines": [x if R.rid(json.loads(x)["record"]) != old else R.line(json.loads(x)["record"], ended_key)[1].decode().rstrip("\n")
+                                                                                 for x in (r.dot / "records.jsonl").read_text().splitlines() if R.rid(json.loads(x)["record"]) != vouch]}).encode()
+    theirs = dict(cfg["trust"], keys=dict(cfg["trust"]["keys"], zed=[ended_key.public]), ended={ended_key.public: []})
+    snap_id = next(R.rid(e[0]["record"]) for e in reversed(list(r.store.snapshot().lines.values())) if e[0]["record"]["schema"] == "snapshot@1")
+    moved = V.verify(pkg, theirs, cfg["profile"], witness=SN.prove(RP.Repo(r.root), snap_id, [d]))
+    check("EV5 nor does a migrated, unsigned challenge become `uncounted` by a signature under a key this receiver ended, its migration left out: it is missing",
+          moved["absence"]["missing"] == [old] and moved["absence"]["uncounted"] == [] and not moved["rely"], moved["absence"])
+
     # every line and blob of such stores taken out, alone and by twos: no list of what may be hidden, only the oracle
     made = [store() for _ in range(6)]
     for k, (r, first, d, _) in enumerate(made):
@@ -1547,6 +1556,16 @@ def witness_cases():
     check("EV2 against a witness, a record in the package signed by a key this receiver ended is `uncounted`, not missing; left out of the package it is missing",
           here["absence"]["uncounted"] == [c] and here["absence"]["missing"] == [] and here["absence"]["holds"]
           and gone["absence"]["missing"] == [c] and not gone["rely"], (here["absence"], gone["absence"]))
+    stolen = K.Key.from_seed_hex("5a" * 32)
+    next_key = dict(T, keys=dict(T["keys"], **{author: sorted([KEYS[author].public, stolen.public])}), ended={stolen.public: []})
+    def under_stolen(x):
+        env = json.loads(x)
+        return x if R.rid(env["record"]) != c else R.line(env["record"], stolen)[1].decode().rstrip("\n")
+    hidden, open_ = (V.verify(pkg_lines(f), next_key, Pf, witness=w) for f in (under_stolen, lambda x: x))
+    check("EV4 a challenge its actor signed with the key that counts, brought under a key of that actor this receiver ended, is missing and the package is not relied on: "
+          "the witness's index does not say whose key signed what, so the line may stand in for the one left out",
+          hidden["authenticity"]["rejected"] == {c: "KEY_ENDED"} and hidden["absence"]["missing"] == [c] and hidden["absence"]["uncounted"] == [] and not hidden["rely"]
+          and open_["absence"]["holds"], (hidden["authenticity"]["rejected"], hidden["absence"], open_["absence"]))
     said_by = rep["_recs"][s2]["actor"]
     theirs = sorted(i for i, x in rep["_recs"].items() if x["actor"] == said_by)
     still, not_it = (V.verify(package_of(r, [d]), dict(T, ended={KEYS[said_by].public: ids}), Pf, witness=w)["absence"] for ids in (theirs, [i for i in theirs if i != s2]))

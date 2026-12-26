@@ -532,7 +532,9 @@ def _self_signed(i, env, verifies=None, body=None):
     keys = keys.get(rec.get("actor")) if isinstance(keys, dict) else None
     if not isinstance(sig, dict) or not isinstance(keys, list):
         return False
-    ended = trust.get("ended") or ()
+    ended = trust.get("ended", {})             # any JSON value: the body is read before anything says it is a trust
+    if not isinstance(ended, dict):
+        return False
     return any(isinstance(k, str) and k not in ended and _verifies(rec, i, sig, k, verifies) for k in keys)
 
 

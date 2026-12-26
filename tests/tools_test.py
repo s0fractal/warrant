@@ -4,6 +4,7 @@ replay checker (warrant/review.py), the roadmap (warrant/roadmap.py) and what a 
 
     python3 tests/tools_test.py
 """
+import base64
 import contextlib
 import hashlib
 import io
@@ -5304,6 +5305,24 @@ def end_key_cases():
     boxes = {i: I.export(snap, [i], KEYS["carol"], dict(trust, ended={}), "s0fractal/warrant")[0] for i in ids[:2]}
     by = dict(trust, ended=dict(trust["ended"], **{KEYS["carol"].public: []}))
     got = [_refusal(I.verify, boxes[i], s, t) for i, s, t in ((ids[0], (), trust), (ids[1], (), trust), (ids[0], (), by), (ids[0], (KEYS["carol"].public,), None))]
+    from warrant.keys import key_id as KID
+    two = {i: [{"keyid": KID(k.public), "sig": base64.b64encode(bytes.fromhex(k.sign(I.pae(I.PAYLOAD_TYPE, R.statement(json.loads(line[i])["record"], i))))).decode()}
+               for k in (KEYS["bob"], new)] for i in ids[:2]}
+    rec = lambda i, sigs: say(dict(I.native(dsse[i]), signatures=sigs))                                         # noqa: E731
+    waste = [{"keyid": "", "sig": "not base64!"}]
+    dave = KEYS["dave"]
+    wrapped = {i: [I.export(snap, [i], k, dict(trust, ended={}, keys=dict(trust["keys"], dave=[dave.public])), "s0fractal/warrant")[0] for k in (KEYS["carol"], dave)] for i in ids[:1]}
+    box = dict(wrapped[ids[0]][0], signatures=[x["signatures"][0] for x in wrapped[ids[0]]])
+    both_end = dict(trust, keys=dict(trust["keys"], dave=[dave.public]))
+    ends = lambda **k: dict(both_end, ended=dict(trust["ended"], **{KEYS[a].public: x for a, x in k.items()}))    # noqa: E731
+    seen = {"record, the ended key first": rec(ids[1], two[ids[1]]), "record, the ended key alone": rec(ids[1], two[ids[1]][:1]),
+            "record, what follows is no signature": rec(ids[1], two[ids[1]][:1] + waste), "record, waste before": rec(ids[1], waste + two[ids[1]]),
+            "wrapped, the first ended": _refusal(I.verify, box, (), ends(carol=[])), "wrapped, both ended, the second names it": _refusal(I.verify, box, (), ends(carol=[], dave=[ids[0]])),
+            "wrapped, signers given": _refusal(I.verify, box, (KEYS["carol"].public, dave.public), ends(carol=[])), "wrapped, both ended": _refusal(I.verify, box, (), ends(carol=[], dave=[]))}
+    check("EN15 an envelope of several signatures is refused as ENDED only when every key it verifies under is ended and does not name the record: a signature by the next "
+          "key stands wherever it is, and what follows the first that verifies refuses nothing", seen == {
+              "record, the ended key first": "VERIFIED", "record, the ended key alone": "ENDED", "record, what follows is no signature": "ENDED", "record, waste before": "ENVELOPE",
+              "wrapped, the first ended": "VERIFIED", "wrapped, both ended, the second names it": "VERIFIED", "wrapped, signers given": "VERIFIED", "wrapped, both ended": "ENDED"}, seen)
     check("EN11 an acceptance the ended key signed and the trust does not name is not exported", _refusal(lambda: {"verdict": len(I.export(snap, [ids[0]], KEYS["carol"], trust, "s0fractal/warrant"))}) == 1
           and _refusal(lambda: {"verdict": len(I.export(snap, [ids[1]], KEYS["carol"], trust, "s0fractal/warrant"))}) not in (0, 1), None)
     check("EN6 and the reader of acceptances: by the key of the acceptance, and by the key of whoever wrapped it", got == ["VERIFIED", "ENDED", "ENDED", "VERIFIED"], got)

@@ -37,10 +37,10 @@ DIGESTS = {
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
-    "warrant/graph.py": "f9a91ea2f808a01688b9ca6858dc985dca9fc205d949f77a64a799532dc2be06",
+    "warrant/graph.py": "fd59514a8ad50a126008af0fb890d13e9ad993102caa95b38b7b47f7625afd9c",
     "warrant/store.py": "9789d212b3b7464c1d7cb5b8003980959b3e651ceb372c8082f67a02e1f11df5",
     "warrant/engine.py": "02878da01bd95ab1b7dbb11478ed37d626789deae7b534d6ad9cdb92b914a308",
-    "warrant/verify.py": "97f2950db446ccd66692d559846c0d03a252ba45e6a974e76983215b1d1f4dfd",
+    "warrant/verify.py": "bba2524f72356e25fec75a713008f7fa96d61d515035198697aae6fb45cffc03",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
 SOURCES = {}
@@ -1801,7 +1801,9 @@ def _self_signed(i, env, verifies=None, body=None):
     keys = keys.get(rec.get("actor")) if isinstance(keys, dict) else None
     if not isinstance(sig, dict) or not isinstance(keys, list):
         return False
-    ended = trust.get("ended") or ()
+    ended = trust.get("ended", {})             # any JSON value: the body is read before anything says it is a trust
+    if not isinstance(ended, dict):
+        return False
     return any(isinstance(k, str) and k not in ended and _verifies(rec, i, sig, k, verifies) for k in keys)
 
 
@@ -3412,21 +3414,19 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     # left out by the engine, and counted here as missing (the analysis session on #393: a challenge kept in the
     # package with its signature spoiled read as present). A line signed under a key this receiver's trust does not bind
     # is in the package and counted for nothing here: `uncounted`, said, never folded into either answer.
-    # The split is by the actor: one this receiver binds keys to (or a challenge's own named key), whose line it did not
-    # admit, is missing: its signature was not delivered, and a line signed again under another key is no less missing.
-    # A line of an actor it binds no key to is uncounted: present, and a signature this receiver cannot check (a line
-    # names its key by id, not the key). One the witnessed store held unsigned has no such excuse, whatever signature the
+    # The split is by the keys: where a signature of one this receiver goes by for the record (bound to its actor and not ended, or
+    # a challenge's own named key) would count, the line it did not admit is missing: that signature may be what the witnessed store
+    # holds, was not delivered, and a line signed again under another key, an ended one too, is no less missing: the witness's index
+    # says which records there are and not whose key signed them (antigravity's finding on #893). Where no key would count, the actor
+    # bound to none or only to keys this receiver ended, it is uncounted: present, and nothing its sender could have left out. One the witnessed store held unsigned has no such excuse, whatever signature the
     # package brings it with: a migration vouches for it there, and not admitted here it came without that migration, or
     # with its line changed, so it is missing; unless this receiver lets nobody migrate, and it would count nowhere.
-    # And one signed by a key this receiver ended is here with its signature: the end is the receiver's word, not a gap in the package.
     migrates = bool(profile.get("roles", {}).get("migrator"))
     def own_key(x, mark):
-        if rep["rejected"].get(x, "").startswith("KEY_ENDED"):
-            return True
         envs = snap.lines.get(x, [])
         if not envs or (migrates and mark):
             return False
-        return envs[0]["record"]["actor"] not in trust.get("keys", {}) and not R.named_key(envs[0]["record"])
+        return not E.signers(trust, envs[0]["record"], x)
     # A later version left out changes the verdict in the roots' own lineages and in those they require closed, there and
     # further: it is missing. In a lineage the frame only names, it changes none here: it is said (`later`).
     for i in ids:
@@ -3679,7 +3679,7 @@ def _sentences(ans):
     if ab and ab["uncounted"]:
         no.append(f"absence: {_n(len(ab['uncounted']), 'record')} the witness saw against the frame "
                   f"{'is' if len(ab['uncounted']) == 1 else 'are'} in the package, of an actor your trust binds no key "
-                  "to, or signed by a key it ended: you count them for nothing; they are not hidden from you")
+                  "to but one it ended: you count them for nothing; they are not hidden from you")
     _anchor_sentences(ans, yes, no)
     if co["unavailable"]:
         no.append(f"completeness: {_n(len(co['unavailable']), 'record or blob', 'records or blobs')} that the roots rest "

@@ -10,6 +10,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   else it signs, whatever date it writes; such a record is `KEY_ENDED`. Until now the only way to stop a lost key was to take its binding away, and every record
   it ever signed went with it. `warrant end PUBLIC [--except ID]` writes the list from the store, and with
   `--sign-again SEED` another key of the actor signs those records once more, so a key of any number of records can end. An older reader refuses a trust with this member.
+  A line brought under an ended key hides nothing: against a witness it is missing where a key that has not ended could have signed the record, and in a pull
+  request it is refused unless the base's store read the record as `KEY_ENDED` already (findings of antigravity on #893).
 - **The words of §4 (when a schema counts) and §6 (what a weaker guard is) say what the inputs that change nothing do.** The rules are the same; strangers misread the
   old words and read these rightly (`experiments/strangers-read/plain`).
 - **[protocol] At most 256 arrays and objects inside one another, an empty innermost one counted.** `jcs.canon` (and the
