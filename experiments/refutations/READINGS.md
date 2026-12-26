@@ -36,9 +36,9 @@ party in standing verifies as OK) was found, with a test that fails there and pa
 the repair: a witness of refusal beside a reason that is none, and a certificate of one party with itself. The module, `warrant/witness.py`, has since left the package, so
 they were not followed up.
 
-**4ac723c4073f9801.** Of the two known faults one was found, with a test that fails there and passes on the repair: the prescription read a key nobody writes. Four
-more were reported with tests; one of them, a command the document named and the tool did not have, the repair mended too. The module, `warrant/dream.py`, has since left
-the package, so the other three were not followed up.
+**4ac723c4073f9801.** Both known faults were found, each with a test that fails there and passes on the repair: a prescription that lost the checkers' names (`31bd83207675`)
+and a command the document named and the MCP tool did not have (`73cbdc60c2cc`). Three more were reported with tests. The module, `warrant/dream.py`, has since left
+the package, so they were not followed up.
 
 **ad247acb813291c2.** "Sound" was wrong again. Five reports, each with a test that fails there. Two had been mended since (a forked anchor stopped the check; an anchor of
 another store held for this one). Three were in today's code and are repaired beside this file: an anchor's record could name a Bitcoin block its proof does not hold,
