@@ -110,11 +110,10 @@ def init(store, key):
         "the store is not this bridge's: its trust is not the one name github-bridge bound to this key, or it gives a role"))
 
 
-def filed_for(dot, repository, number):
-    """The id of the record the store already holds for this issue, or None."""
-    for rid, envs in Store(dot).snapshot().lines.items():
-        r = envs[0]["record"]
-        g = r["body"].get("github") if r["actor"] == ACTOR and isinstance(r["body"], dict) else None
+def filed_for(dot, trust, repository, number):
+    """The id of the voice the bridge already filed for this issue, or None (every line is the bridge's: ownstore.signed)."""
+    for rid, r in OS.signed(dot, trust, ACTOR).items():
+        g = r["body"].get("github") if isinstance(r["body"], dict) else None
         if isinstance(g, dict) and g.get("repository") == repository and g.get("issue") == number:
             return rid
     return None
@@ -126,7 +125,7 @@ def file(store, event, key, at=None):
     kind, body = voice(event)
     dot, doc = init(store, key)
     g = body["github"]
-    had = filed_for(dot, g["repository"], g["issue"])
+    had = filed_for(dot, doc["trust"], g["repository"], g["issue"])
     out = {"kind": kind, "target": body["target"], "stance": body["stance"]}
     if had is not None:
         return dict(out, filed=had, already=True)

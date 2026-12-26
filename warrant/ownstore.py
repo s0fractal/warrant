@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 
 from . import keys as K
+from .engine import _authentic
 from .store import Store
 
 V3 = "v3.json"
@@ -53,6 +54,17 @@ def init(store, doc, own, foreign):
     (dot / V3).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
     Store(dot).init()
     return dot, doc
+
+
+def signed(dot, trust, actor):
+    """{id: record} of what the store holds, all of it signed by its writer. A line that is not (unsigned, signed by another
+    key, another actor's) makes the store not its writer's: Broken, so that a forged line neither stands for the writer's
+    own nor is written after."""
+    snap = Store(dot).snapshot()
+    recs, basis, _, _ = _authentic(snap, trust, None)
+    if set(snap.lines) - {i for i in recs if basis[i] == "SIGNED" and recs[i]["actor"] == actor}:
+        raise Broken(f"the store holds a line that is not signed under {actor}'s key: it is not its writer's alone")
+    return recs
 
 
 def key_from(env):

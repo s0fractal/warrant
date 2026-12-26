@@ -38,7 +38,7 @@ from pathlib import Path
 from . import ownstore as OS
 from . import records as R
 from . import shapes as S
-from .engine import _authentic, head
+from .engine import head
 from .ownstore import Broken
 from .review import merged_how
 from .store import Args, Refused as StoreRefused
@@ -118,14 +118,9 @@ def init(store, key):
 
 def filed_for(dot, trust, body):
     """The id of the receipt the store already holds for this body's merge commit, or None. Only a record signed under
-    the key the store binds to merge-gate stands for a receipt: a line that is not one (unsigned, signed by another key,
-    another actor's) makes the store not the gate's, and so does a signed receipt for the same merge that says
-    something else; either is Broken, never a reason to skip signing."""
-    snap = Store(dot).snapshot()
-    recs, basis, _, _ = _authentic(snap, trust, None)
-    if set(snap.lines) - {i for i in recs if basis[i] == "SIGNED" and recs[i]["actor"] == ACTOR}:
-        raise Broken("the store holds a line that is not signed under merge-gate's key: it is not the gate's")
-    for rid, r in recs.items():
+    the key the store binds to merge-gate stands for a receipt (ownstore.signed); a signed receipt for the same merge that
+    says something else is Broken too, never a reason to skip signing."""
+    for rid, r in OS.signed(dot, trust, ACTOR).items():
         if isinstance(r["body"], dict) and r["body"].get("merge") == body["merge"]:
             if (r["kind"], r["refs"], r["body"]) != ("attest", [body["target"]], body):
                 raise Broken("the store holds a signed receipt for this merge that says something else")
