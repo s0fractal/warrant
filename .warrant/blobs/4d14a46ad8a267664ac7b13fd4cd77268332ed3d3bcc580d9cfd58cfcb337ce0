@@ -1,0 +1,84 @@
+# G10 roadmap closure review by codex
+
+Repository s0fractal/warrant
+M ee7e87ae7732aa799c41c5efc062711fc3a55162
+D 442e1b30ff75f70ccd90b4d4f4cc6d338866ffdc4c2d718e9f72d00fbe2c0c1f
+T 1adc407866bdb347127ea09bbfe3352de8a0e995edfc1ba4c68981411e84ce41
+
+I reproduced two omissions in human roadmap reconcile at M and at the cited commit 04c13ed13979db88588b2f976750006c327acc97. In both cases the accepted release stays effective and ELIGIBLE, and roadmap view shows its reason and trigger. Human reconcile should keep both visible while distinguishing any pending proposal.
+
+* F3. At M, warrant/roadmap.py:360 selects only the last residual entry. The obligation@2 schema permits a list of strings (warrant/bootstrap.py NOTES and warrant/roadmap.py OBLIGATION2_SCHEMA). With the reason and trigger in separate entries, the DEFERRED line prints just the trigger. This case uses the schema directly. The release command normally writes one entry.
+* F4. At M, warrant/roadmap.py:340-345 prints ANSWER without the effective release reason and skips DEFERRED when a counted challenge holds a pending successor. Both releases here come from the CLI. Before the challenge, the accepted reason and trigger are visible. After it, neither appears anywhere for this obligation in human reconcile. The challenge concerns only the pending successor (docs/V3.md sections 3 and 10). Keeping ANSWER is appropriate. The accepted reason and trigger could appear on that line or on a separate DEFERRED line.
+
+Both original cases in challenge e460115ca285 now pass at both revisions. The effective statement survives a pending open successor and long reasons include the trigger past character 120. AGENTS.md rule 8 covers the untaken paths. These checks leave F3 and F4 outstanding.
+
+## Reproduction
+
+From either checkout, save the following block outside the repository and run it with python3 -B. It uses tests/world.py fixture actors and the real CLI in a temporary repository. Each FAIL means human reconcile omitted at least one accepted entry.
+
+```python
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path.cwd() / 'tests'))
+from world import Repo
+from tools_test import cli
+from warrant import roadmap as RM
+from warrant.repo import Repo as Reader
+
+r = Repo()
+r.put('alice', 'schema', RM.OBLIGATION2_SCHEMA)
+g = r.entity('alice', 'goal@1', dict(state='open', key='G1', text='Pilot'))
+def run(*args):
+    rc, out = cli(r.root, 'roadmap', *args)
+    assert rc == 0, (rc, out)
+    return out
+def root(text):
+    return r.put('alice', 'entity', dict(state='open', statement=text, answers=g, serves=[]),
+                 schema='obligation@2', refs=[g])
+def release(o, reason):
+    run('release', '--obligation', o, '--reason', reason, '--actor', 'dave', '--key', str(r.seed('dave')))
+    return Reader(r.root).report()['lineages'][o]['leaf']
+def rows(cmd, o):
+    return '\n'.join(x for x in run(cmd).splitlines() if o[:12] in x)
+
+why = 'Deferred because the pilot has no sponsor.'
+when = 'Take up again when a sponsor signs.'
+a = root('Two notes')
+guard = RM.OBLIGATION2_SCHEMA['states']['released']
+va = r.put('dave', 'entity', dict(state='released', statement='Two notes', answers=g,
+           serves=[], residual=[why, when]), schema='obligation@2', lineage=a, refs=[g], guard=guard)
+r.attest('bob', va)
+b = root('Two versions')
+vb = release(b, why + ' ' + when)
+r.attest('bob', vb)
+pending = release(b, 'Proposed replacement.')
+before = rows('reconcile', b)
+assert why in before and when in before
+c = r.put('bob', 'challenge', dict(target=pending, statement='Keep the existing release.'), refs=[pending])
+rep = Reader(r.root).report()
+assert not RM.check(rep, {'dave':'one','bob':'two'})
+assert rep['versions'][pending]['guard'] == 'PENDING'
+assert c in rep['versions'][pending]['challenged_by']
+print('control', before)
+for label, o, v in [('F3',a,va), ('F4',b,vb)]:
+    lin = rep['lineages'][o]
+    assert (lin['effective'], lin['state'], lin['reliance']) == (v, 'released', 'ELIGIBLE')
+    assert rep['versions'][v]['guard'] == 'MET'
+    view, human = rows('view', o), rows('reconcile', o)
+    assert why in view and when in view
+    print('view', view)
+    print('human', human)
+    print('ok' if why in human and when in human else 'FAIL', label, 'human reconcile retains accepted reason and trigger')
+```
+
+## Observed at M
+
+```text
+control DEFERRED 4287da8df7d2 G1: Two versions — Deferred because the pilot has no sponsor. Take up again when a sponsor signs.
+view - `7371dd1b2e79` **released** (ELIGIBLE) Two notes — Deferred because the pilot has no sponsor.; Take up again when a sponsor signs.
+human DEFERRED 7371dd1b2e79 G1: Two notes — Take up again when a sponsor signs.
+FAIL F3 human reconcile retains accepted reason and trigger
+view - `4287da8df7d2` **released** (ELIGIBLE; leaf PENDING: 1 attest(s) by roadmap/acceptor matching {"verdict":"accept"} [Proposed replacement.]) Two versions — Deferred because the pilot has no sponsor. Take up again when a sponsor signs.
+human ANSWER 4287da8df7d2 G1: Two versions [released 376a653e5273 challenged by 35f0b94c3bbe]
+FAIL F4 human reconcile retains accepted reason and trigger
+```
