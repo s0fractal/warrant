@@ -234,9 +234,13 @@ def emit(text, out, root):
 
 
 def env_root(argv):
-    """--root DIR before the command (the waker runs a base tree's tool on another tree)."""
-    if argv[:1] and argv[0].startswith("--root"):
-        if "=" in argv[0]:
-            return Path(argv[0].split("=", 1)[1]), argv[1:]
-        return Path(argv[1]), argv[2:]
-    return default_root(), argv
+    """--root DIR before the command (the waker runs a base tree's tool on another tree). It is read here, before the tool's parser
+    (store.Args), so an empty one is refused here too: `Path("")` is the current directory, another store than the caller meant."""
+    if argv[:1] != ["--root"] and not (argv and argv[0].startswith("--root=")):
+        return default_root(), argv
+    if argv == ["--root"]:
+        raise Failed("USAGE", "--root names a directory")
+    root, rest = (argv[1], argv[2:]) if argv[0] == "--root" else (argv[0][len("--root="):], argv[1:])
+    if root == "":
+        raise Failed("--root", "is given as an empty string: an unset variable?")
+    return Path(root), rest
