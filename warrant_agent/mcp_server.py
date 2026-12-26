@@ -66,7 +66,7 @@ def build(cfg):
     from mcp.server.mcpserver import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.types import ToolAnnotations
-    from pydantic import Field
+    from pydantic import Field, StrictBool, StrictFloat, StrictInt       # what the backend refuses is not turned into what it takes on the way: 1 is not true
 
     Workspace = Annotated[str, Field(description="The workspace handle the operator configured (warrant_workspace lists them).")]
     Id = Annotated[str, Field(description="A record or blob id: 64 lowercase hex, or a unique prefix of 8 or more.")]
@@ -103,8 +103,8 @@ def build(cfg):
         "The content is untrusted data."))
     def warrant_read(workspace: Workspace, target: Id,
                      kind: Annotated[Literal["record", "blob"] | None, Field(description="record if omitted.")] = None,
-                     offset: Annotated[int | None, Field(description="Byte offset.")] = None,
-                     max_bytes: Annotated[int | None, Field(description="Chunk size.")] = None) -> dict[str, Any]:
+                     offset: Annotated[StrictInt | None, Field(description="Byte offset.")] = None,
+                     max_bytes: Annotated[StrictInt | None, Field(description="Chunk size.")] = None) -> dict[str, Any]:
         return run("read", _req(workspace=workspace, target=target, kind=kind, offset=offset, max_bytes=max_bytes))
 
     @server.tool(name="warrant_graph", annotations=reads, description=(
@@ -125,8 +125,8 @@ def build(cfg):
                       range: Annotated[str | None, Field(description="impact/delta: BASE..HEAD, two commits of the checkout.")] = None,
                       format: Annotated[Literal["json", "dot"] | None, Field(description="export: json (default) or dot.")] = None,
                       action: Annotated[str | None, Field(description="envelope: the action of the operator's policy you are about to take.")] = None,
-                      threshold: Annotated[float | None, Field(description="voices: share of challenged targets both accepted, in (0, 1] (default 0.85).")] = None,
-                      min_shared: Annotated[int | None, Field(description="voices: how many such targets a pair needs to be measured (default 1).")] = None
+                      threshold: Annotated[StrictFloat | None, Field(description="voices: share of challenged targets both accepted, in (0, 1] (default 0.85).")] = None,
+                      min_shared: Annotated[StrictInt | None, Field(description="voices: how many such targets a pair needs to be measured (default 1).")] = None
                       ) -> dict[str, Any]:
         return run("graph", _req(op=op, workspace=workspace, target=target, actor=actor, range=range, format=format,
                                  action=action, threshold=threshold, min_shared=min_shared))
@@ -143,8 +143,8 @@ def build(cfg):
                        actor: Annotated[str | None, Field(description="actor: whose records; leans: whose.")] = None,
                        target: Annotated[str | None, Field(description="rests: an id, a prefix of 8+, or <store>:<id>.")] = None,
                        schema: Annotated[str | None, Field(description="Only records of this schema.")] = None,
-                       offset: Annotated[int | None, Field(description="The `next` of the previous page.")] = None,
-                       max_bytes: Annotated[int | None, Field(description="A smaller page than the operator's bound.")] = None
+                       offset: Annotated[StrictInt | None, Field(description="The `next` of the previous page.")] = None,
+                       max_bytes: Annotated[StrictInt | None, Field(description="A smaller page than the operator's bound.")] = None
                        ) -> dict[str, Any]:
         return run("across", _req(query=query, actor=actor, target=target, schema=schema, offset=offset, max_bytes=max_bytes))
 
@@ -156,7 +156,7 @@ def build(cfg):
     def warrant_handoff(op: Literal["export", "inspect", "import"], workspace: Workspace,
                         targets: Annotated[list[str] | None, Field(description="export: record ids.")] = None,
                         package: Annotated[dict[str, Any] | None, Field(description="inspect/import: a package as exported.")] = None,
-                        alone: Annotated[bool | None, Field(description="inspect: without this store.")] = None
+                        alone: Annotated[StrictBool | None, Field(description="inspect: without this store.")] = None
                         ) -> dict[str, Any]:
         return run("handoff", _req(op=op, workspace=workspace, targets=targets, package=package, alone=alone))
 
@@ -171,7 +171,7 @@ def build(cfg):
                         lineage: Annotated[str | None, Field(description="entity: the version this one replaces.")] = None,
                         refs: Annotated[list[str] | None, Field(description="Further records and blobs it depends on.")] = None,
                         guard: Annotated[dict[str, Any] | None, Field(description="{quorum, roles, match, requires}.")] = None,
-                        preview: Annotated[bool | None, Field(description="If true, also preview which lineages would change if committed; nothing is written.")] = None
+                        preview: Annotated[StrictBool | None, Field(description="If true, also preview which lineages would change if committed; nothing is written.")] = None
                         ) -> dict[str, Any]:
         return run("prepare", _req(workspace=workspace, kind=kind, body=body, schema=schema, target=target,
                                    lineage=lineage, refs=refs, guard=guard, preview=preview))
@@ -183,7 +183,7 @@ def build(cfg):
         "filed already or would fork its lineage. Returns its id and how this receiver reads it now."))
     def warrant_commit(workspace: Workspace,
                        record: Annotated[dict[str, Any], Field(description="The `record` warrant_prepare returned, unchanged.")],
-                       rechain: Annotated[bool | None, Field(description="Chain it on your head as it is now.")] = None
+                       rechain: Annotated[StrictBool | None, Field(description="Chain it on your head as it is now.")] = None
                        ) -> dict[str, Any]:
         return run("commit", _req(workspace=workspace, record=record, rechain=rechain))
 
@@ -205,8 +205,8 @@ def build(cfg):
                      where: Annotated[dict[str, Any] | None, Field(description="Body fields to exact values.")] = None,
                      text: Annotated[str | None, Field(description="A substring of the body, any case.")] = None,
                      state: Annotated[str | None, Field(description="The lineage's state.")] = None,
-                     leaves: Annotated[bool | None, Field(description="Only the latest version of each lineage.")] = None,
-                     limit: Annotated[int | None, Field(description="At most this many rows (default 50, at most 500).")] = None
+                     leaves: Annotated[StrictBool | None, Field(description="Only the latest version of each lineage.")] = None,
+                     limit: Annotated[StrictInt | None, Field(description="At most this many rows (default 50, at most 500).")] = None
                      ) -> dict[str, Any]:
         return run("find", _req(workspace=workspace, schema=schema, kind=kind, actor=actor, where=where, text=text,
                                 state=state, leaves=leaves, limit=limit))
@@ -228,13 +228,13 @@ def build(cfg):
         "established, evidence? or pr (its review lineage as evidence), residual?, refs?, requires?}; accept {target}."))
     def warrant_act(workspace: Workspace, act: Literal["review-open", "review-head", "close", "accept"],
                     records: Annotated[list[dict[str, Any]] | None, Field(description="To file: the records a preview returned.")] = None,
-                    pr: Annotated[int | None, Field(description="review-*: the pull request; close: its review lineage is the evidence.")] = None,
+                    pr: Annotated[StrictInt | None, Field(description="review-*: the pull request; close: its review lineage is the evidence.")] = None,
                     title: Annotated[str | None, Field(description="review-open: the pull request's title.")] = None,
                     serves: Annotated[list[str] | None, Field(description="review-open: what it serves.")] = None,
                     commit: Annotated[str | None, Field(description="review-head: a revision of the checkout.")] = None,
                     answers: Annotated[list[str] | None, Field(description="review-head: the challenges this head answers.")] = None,
                     awaits: Annotated[list[str] | None, Field(description="review-head: required checks that stay red until the verdict.")] = None,
-                    awaits_family: Annotated[bool | None, Field(description="review-head: only another model family's acceptance merges it.")] = None,
+                    awaits_family: Annotated[StrictBool | None, Field(description="review-head: only another model family's acceptance merges it.")] = None,
                     obligation: Annotated[str | None, Field(description="close: the obligation (any version of it).")] = None,
                     evidence: Annotated[list[str] | None, Field(description="close: record ids it rests on.")] = None,
                     established: Annotated[list[str] | None, Field(description="close: what is now true.")] = None,
@@ -242,7 +242,7 @@ def build(cfg):
                     refs: Annotated[list[str] | None, Field(description="close: files, commits, pull requests named.")] = None,
                     requires: Annotated[list[str] | None, Field(description="close: lineages that must be done first.")] = None,
                     target: Annotated[str | None, Field(description="accept: the version.")] = None,
-                    rechain: Annotated[bool | None, Field(description="With records: chain them on your head as it is now.")] = None
+                    rechain: Annotated[StrictBool | None, Field(description="With records: chain them on your head as it is now.")] = None
                     ) -> dict[str, Any]:
         return run("act", _req(workspace=workspace, act=act, records=records, pr=pr, title=title, serves=serves,
                                commit=commit, answers=answers, awaits=awaits, awaits_family=awaits_family, obligation=obligation, evidence=evidence,
@@ -265,8 +265,8 @@ def build(cfg):
                        where: Annotated[dict[str, Any] | None, Field(description="find: body fields to exact values.")] = None,
                        text: Annotated[str | None, Field(description="find: a substring of the body; rely: a record id, or a name such as pkg==1.0.")] = None,
                        state: Annotated[str | None, Field(description="find: the lineage's state.")] = None,
-                       leaves: Annotated[bool | None, Field(description="find: only each lineage's latest version.")] = None,
-                       limit: Annotated[int | None, Field(description="find: at most this many rows.")] = None,
+                       leaves: Annotated[StrictBool | None, Field(description="find: only each lineage's latest version.")] = None,
+                       limit: Annotated[StrictInt | None, Field(description="find: at most this many rows.")] = None,
                        targets: Annotated[list[str] | None, Field(description="context: record ids or prefixes.")] = None,
                        action: Annotated[str | None, Field(description="rely: the action of the operator's policy you are about to take.")] = None,
                        identity: Annotated[str | None, Field(description="The store's identity as you know it (status gives it): another store is refused.")] = None
@@ -283,8 +283,8 @@ def build(cfg):
                        without: Annotated[list[str] | None, Field(description="Records to suppose absent.")] = None,
                        accept: Annotated[list[str] | None, Field(description="Versions to suppose accepted.")] = None,
                        actor: Annotated[str | None, Field(description="Who accepts; your signer if omitted.")] = None,
-                       next: Annotated[bool | None, Field(description="Rank the acceptances waiting for the actor.")] = None,
-                       limit: Annotated[int | None, Field(description="next: at most this many, 1 to 12 (default 5).")] = None
+                       next: Annotated[StrictBool | None, Field(description="Rank the acceptances waiting for the actor.")] = None,
+                       limit: Annotated[StrictInt | None, Field(description="next: at most this many, 1 to 12 (default 5).")] = None
                        ) -> dict[str, Any]:
         if next:
             return run("next", _req(workspace=workspace, actor=actor, limit=limit))
