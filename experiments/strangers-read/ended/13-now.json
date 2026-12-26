@@ -1,0 +1,36 @@
+{
+ "source": "docs/V3.md §10 and §14",
+ "words": "Each version of the store's rules is signed under the rules of the version before it. A version of the store's rules signed by a key that the version before it ends is no version. A version signed by a key it takes away or ends is refused (`RULES_SIGNER`): under its own trust it would count for nothing, and no pull request after it could be judged.",
+ "name": "version",
+ "params": [
+  "before_binds",
+  "before_ends",
+  "own_binds",
+  "own_ends"
+ ],
+ "coding": "A new version N of the store's rules is signed by one key K alone. before_binds: 1 when the trust in the version before N binds K to N's author, else 0. before_ends: 1 when the trust in the version before N has ended K, else 0. own_binds: 1 when the trust N itself brings binds K to N's author, else 0. own_ends: 1 when the trust N itself brings has ended K, else 0. Return 0 when N is no version of the rules, 1 when it is a version but the gate refuses its pull request with RULES_SIGNER, and 2 when it is a version and is not refused.",
+ "tests": [
+  "version(1, 0, 1, 0) == 2",
+  "version(0, 0, 0, 0) == 0"
+ ],
+ "reference": "def version(before_binds, before_ends, own_binds, own_ends):\n    if before_binds == 0 or before_ends == 1:\n        return 0\n    if own_binds == 0 or own_ends == 1:\n        return 1\n    return 2\n",
+ "grid": [
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ]
+ ],
+ "expected": "The end in N's own trust taken as making it no version, or a key the version before does not bind overlooked when N binds it."
+}
