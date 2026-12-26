@@ -10,6 +10,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   else it signs, whatever date it writes; such a record is `KEY_ENDED`. Until now the only way to stop a lost key was to take its binding away, and every record
   it ever signed went with it. `warrant end PUBLIC [--except ID]` writes the list from the store, and with
   `--sign-again SEED` another key of the actor signs those records once more, so a key of any number of records can end. An older reader refuses a trust with this member.
+- **The words of §4 (when a schema counts) and §6 (what a weaker guard is) say what the inputs that change nothing do.** The rules are the same; strangers misread the
+  old words and read these rightly (`experiments/strangers-read/plain`).
 - **[protocol] At most 256 arrays and objects inside one another, an empty innermost one counted.** `jcs.canon` (and the
   JavaScript port) refused a value 257 levels down but let an empty array or object stand there, so a record of 257 containers had
   canonical bytes and an id. The domain now ends at 256 containers, the outermost counted, as acceptance-v1 section 1 states it; a
