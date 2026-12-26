@@ -17,6 +17,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **A failed revert is retried after the veto's fuse too.** With `fuse_hours` set, a veto that stood when its brake ended was dropped where the revert had
   failed and the retry came after the fuse. The fuse is read at the brake's end. (These four were found by a reader of `experiments/refutations`, ACC-3.)
 
+- **The Claude Code plugin writes down what an install guard would have stopped** (ACC-6; plugin 0.3.0). For each package a Bash command installs: whether the
+  store named for it on this machine has an accepted record of that version, by `warrant-agent rely`. It stops nothing and asks about no package whose store
+  is not named. `guard.py scan` reads the same from the session transcripts.
+
 - **The bridge answers with a voice it signed.** An issue whose voice was already filed was answered with the first line that named `github-bridge` and the
   issue, signed or not. The bridge now reads its store as the merge gate reads its receipts: a line that is not its writer's stops the run, and nothing is filed or answered.
 - **A finding's test may write a colon after its case.** `FAIL F1: ...` was read as no result, so a proof that was there counted for nothing. No filed replay

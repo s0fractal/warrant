@@ -33,6 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 COPY = ROOT / "build" / "mutants"
 TMP = ROOT / "build" / "mutants-tmp"          # outside the copy: fixtures' homes and seeds lie outside its repository
+GUARD = "integrations/claude-code-plugin/scripts/guard.py"
 CORE, AGENT, GATE, TOOLS, WAKER = ("tests/core_test.py", "tests/agent_test.py", "tests/gate_test.py",
                                    "tests/tools_test.py", "integrations/warrant-review/test_plugin.py")
 E, S, RC = "warrant/engine.py", "warrant/store.py", "warrant/records.py"
@@ -810,6 +811,19 @@ MUTANTS = [
     ("T269", "warrant/receipt.py", '!= ("attest", [body["target"]], body):', '!= ("attest", [body["target"]], dict(r["body"])):', TOOLS, ["RC6"]),
     ("BR8M", "warrant/bridge.py", 'in OS.signed(dot, trust, ACTOR).items():', 'in ((i, e[0]["record"]) for i, e in Store(dot).snapshot().lines.items()):', TOOLS, ["BR8"]),
     ("RV3M", "warrant/review.py", '([case], [case + ":"])', '([case],)', TOOLS, ["R03c"]),
+    ("GD1M", GUARD, 'if not isinstance(doc, dict) or "error" in doc:', 'if not isinstance(doc, dict):', AGENT, ["GD1"]),
+    ("GD2M", GUARD, '"RELY" if r.returncode == 0 else "WOULD_STOP"', '"RELY"', AGENT, ["GD1", "GD3"]),
+    ("GD3M", GUARD, '        return "NO_STORE", "no store is named for it on this machine", None', '        store = "github.com/unknown/unknown"', AGENT, ["GD1"]),
+    ("GD4M", GUARD, '        return got, f"no version was given', '        return "RELY", f"no version was given', AGENT, ["GD1"]),
+    ("GD5M", GUARD, 'HEREDOC.sub(lambda m: " " + m[3], command.replace("\\\\\\n", " "))', 'command.replace("\\\\\\n", " ")', AGENT, ["GD2"]),
+    ("GD6M", GUARD, '        return _split(re.sub(', '        raise ValueError(re.sub(', AGENT, ["GD2"]),
+    ("GD7M", GUARD, '    return [] if dry else out', '    return out', AGENT, ["GD2"]),
+    ("GD8M", GUARD, '        if rid in known:\n            continue\n', '', AGENT, ["GD3"]),
+    ("GD9M", GUARD, 'for b in uses if at >= since else []:', 'for b in uses:', AGENT, ["GD3"]),
+    ("GD10M", GUARD, '        except Exception as e:                                  # an observer', '        except KeyError as e:                                  # an observer', AGENT, ["GD3"]),
+    ("GD11M", GUARD, 'if r.get("verdict") == "WOULD_STOP"}', '}', AGENT, ["GD4"]),
+    ("GD12M", GUARD, '.get("judged") == "wrong" for r in stops)', '.get("judged") is not None and False for r in stops)', AGENT, ["GD4"]),
+    ("GD13M", GUARD, '            seen.setdefault(r["id"], r)', '            seen[len(seen)] = r', AGENT, ["GD3", "GD4"]),
     ("T270", "warrant/shapes.py", '    if not all(assigned14(ord(c)) for c in v):\n', '    if False:\n', SHAPES_TEST, ["S9"]),
     ("T271", "warrant/shapes.py", '    return i >= 0 and cp <= _U14[i][1]\n', '    return i >= 0\n', SHAPES_TEST, ["S9"]),
     ("T272", "warrant/shapes.py", '    if not all(assigned14(ord(c)) for c in v):\n        return "must use only code points assigned in Unicode 14.0.0"\n    if not unicodedata.is_normalized("NFC", v):\n        return "must be in Unicode NFC"\n', '    if not unicodedata.is_normalized("NFC", v):\n        return "must be in Unicode NFC"\n    if not all(assigned14(ord(c)) for c in v):\n        return "must use only code points assigned in Unicode 14.0.0"\n', SHAPES_TEST, ["S9"]),

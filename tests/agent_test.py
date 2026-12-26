@@ -1410,6 +1410,84 @@ def rules_cases():
           and held == ["DO NOT RELY"] and refused == ["REFUSED", "BAD_REQUEST", "REFUSED"], (right, pinned, dropped, held, refused, line[:500]))
 
 
+GUARD = ROOT / "integrations" / "claude-code-plugin" / "scripts" / "guard.py"
+
+
+def _guard():
+    sys.path.insert(0, str(GUARD.parent))
+    try:
+        import guard
+        return guard
+    finally:
+        sys.path.remove(str(GUARD.parent))
+
+
+def guard_cases():
+    """The plugin's guard (integrations/claude-code-plugin/scripts/guard.py): what it reads in a command, and that it only writes down."""
+    GD = _guard()
+    table = {
+        "pip install -q 'Warrant_Graph[mcp]==3.0.0a17' 2>/dev/null": ["pypi warrant-graph 3.0.0a17"],
+        "cd x && $PY -m pip install --require-hashes -r r.txt 2>&1 | tail": ["pypi: a file of requirements, held to hashes"],
+        "uv pip install -p $d/bin/python 'a>=41' b --report n.json\nnpx --yes wrangler@4.1.0 deploy x": ["pypi a None", "pypi b None", "npm wrangler 4.1.0"],
+        "cat <<'E' > f\npip install evil\nE\nbrew install jq # and pip install it's\ngem install z": ["brew jq None", "gem z None"],
+        "# don't\nclaude plugin install w@m": ["claude-plugin w@m None"],
+        "npm i @a/b@1.2 c@latest; npm install": ["npm @a/b 1.2", "npm c None"],
+        "pip install ./x.whl $NAME -e '.[dev]'": ["pypi: a path, an address or a variable", "pypi: a checkout"],
+        "sudo -E apt-get install -y curl": ["apt curl None"], "A=1 pip3.14 install x": ["pypi x None"],
+        "echo 'pip install x'": [], "pip install --dry-run x": [], "pip download x": [], "git add x": [],
+    }
+
+    def read(c):
+        try:
+            return [f"{k} {n} {v}" if n else f"{k}: {why}" for k, n, v, why in GD.wanted(c)]
+        except ValueError:
+            return "UNREAD"
+    got = {c: read(c) for c in table}
+    check("GD2 what a command installs: the name as its index spells it, the version only when it is exact, a file, path or variable said to have no "
+          "name; not a word of an option, a document written to a file, a comment, a dry run or a quoted text",
+          got == table, {c: v for c, v in got.items() if v != table[c]})
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        h, fake = tmp / "home", tmp / "agent.py"
+        fake.write_text("import json, sys\nok = '1.0' in sys.argv[3]\n"
+                        "print(json.dumps({'answered': [{'verdict': 'RELY' if ok else 'WAITING'}]}))\nsys.exit(0 if ok else 1)\n")
+        h.mkdir()
+        (h / "guard.json").write_text(json.dumps({"stores": {"pypi:p": "a.example/s"}}))
+        env = dict(os.environ, WARRANT_CC_HOME=str(h), WARRANT_AGENT_CLI=f"{sys.executable} {fake}")
+
+        def run(*argv, said=""):
+            r = subprocess.run([sys.executable, "-B", str(GUARD), *argv], input=said, capture_output=True, text=True, env=env)
+            return r.returncode, r.stdout, r.stderr
+        use = lambda i, c: {"type": "tool_use", "id": i, "name": "Bash", "input": {"command": c}}  # noqa: E731
+        silent = [run(said=x) for x in (json.dumps({"tool_name": "Bash", "session_id": "s", "tool_use_id": "t1", "tool_input": {"command": "pip install p==2.0"}}),
+                                        json.dumps({"tool_name": "Bash", "tool_use_id": "t2", "tool_input": {"command": "pip install 'p"}}),
+                                        json.dumps({"tool_name": "Read", "tool_input": {"command": "pip install p==2.0"}}), "not json", "[]")]
+        at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+        old = "2020-01-01T00:00:00Z"
+        logs = tmp / "logs"
+        logs.mkdir()
+        (logs / "a.jsonl").write_text("".join(json.dumps({"timestamp": t, "sessionId": "s", "message": {"content": [use(i, c)]}}) + "\n" for t, i, c in (
+            (at, "t1", "pip install p==2.0"), (at, "t3", "pip install p==1.0 q"), (old, "t4", "pip install p==2.0"))) + "{cut\n")
+        first, again = run("scan", str(logs)), run("scan", str(logs))
+        rows = GD.rows(h)
+        stop = next((r["id"] for r in rows if r["verdict"] == "WOULD_STOP"), "none")
+        passed = next((r["id"] for r in rows if r["verdict"] == "RELY"), "none")
+        bad = [run("judge", passed, "wrong", "x")[0], run("judge", stop, "maybe", "x")[0], run("judge", stop, "wrong", " ")[0], run("scan", "--days", "0")[0]]
+        judged = run("judge", stop, "wrong", "it was a good release")
+        with open(h / "guard.jsonl", "a") as f:                  # the hook and a scan at one moment both wrote it
+            f.write(json.dumps(rows[0]) + "\n")
+        said = run("say")[1]
+    check("GD3 the guard only writes down: an event is answered with nothing and exit 0, whatever it holds; an install is one line, however often the "
+          "transcripts that show it are scanned, and not one from before the days asked for",
+          silent == [(0, "", "")] * 5 and first[0] == 0 and first[1] == again[1]
+          and sorted((r["verdict"], r["name"], r["version"]) for r in rows if r["name"]) == [("NO_STORE", "q", None), ("RELY", "p", "1.0"), ("WOULD_STOP", "p", "2.0")]
+          and [r["verdict"] for r in rows if not r["name"]] == ["UNREAD"], (silent, first, rows))
+    check("GD4 a stop is judged right or wrong with a reason, nothing else is, and `say` counts the wrong ones; a line written twice is one install",
+          bad == [2] * 4 and judged == (0, "", "") and "1 would have been stopped: 1 of them wrongly, 0 not judged yet" in said
+          and said.startswith("4 installs ")
+          and "judged wrong: it was a good release" in said and "0 of them wrongly, 1 not judged" in first[1], (bad, judged, said))
+
+
 def rely_cases():
     """`warrant-agent rely ADDRESS WHAT`: one command, an address and a question, answered from the store read over
     HTTP(S) under the publisher's rules. A duty done and accepted reads RELY; an open one NOT DONE (its record stands;
@@ -1480,6 +1558,27 @@ def rely_cases():
                 buf = io.StringIO()
                 with contextlib.redirect_stdout(buf):
                     told.append((RL.main([url, "pkg==1.0", "--operators", str(vf), *more]), buf.getvalue()))
+            GD, calls = _guard(), []
+
+            def ran(argv, **_kw):
+                calls.append(argv)
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                    rc = RL.main(argv[2:])
+                return subprocess.CompletedProcess(argv, rc, buf.getvalue(), "")
+            conf = {"stores": {"pypi:pkg": url, "pypi:other": url, "npm:pkg": url + "nowhere/"}, "operators": str(vf)}
+            with mock.patch.object(GD.subprocess, "run", ran):
+                asked = {str(q): GD.verdict(*q, conf)[:2] for q in (("pypi", "pkg", "1.0"), ("pypi", "pkg", "3.0"), ("pypi", "pkg", "7.7"),
+                                                                   ("pypi", "other", None), ("pypi", "far", "1.0"), ("npm", "pkg", "1.0"))}
+                newest = GD.verdict("pypi", "pkg", None, conf)
+            check("GD1 the plugin's guard, asking `rely` itself: an accepted release RELY; one that waits, one the store does not name and a "
+                  "package it names no release of WOULD_STOP; a package no store is named for NO_STORE and nothing is asked; a store that cannot be "
+                  "read NOT_ASKED, no stop; with no version given it is the newest release that is asked about",
+                  {k: v[0] for k, v in asked.items()} == {
+                      "('pypi', 'pkg', '1.0')": "RELY", "('pypi', 'pkg', '3.0')": "WOULD_STOP", "('pypi', 'pkg', '7.7')": "WOULD_STOP",
+                      "('pypi', 'other', None)": "WOULD_STOP", "('pypi', 'far', '1.0')": "NO_STORE", "('npm', 'pkg', '1.0')": "NOT_ASKED"}
+                  and asked["('pypi', 'pkg', '3.0')"][1] == "WAITING" and newest[0] == "WOULD_STOP" and "its newest, 3.0" in newest[1]
+                  and not any("far" in str(c) for c in calls) and str(vf) in calls[0], (asked, newest, calls[:2]))
             vf.write_text("{}")
             with contextlib.redirect_stdout(io.StringIO()):
                 refused = RL.main([url, "pkg==1.0", "--operators", str(vf)])
@@ -4538,6 +4637,7 @@ def harvest_cases():
 
 if __name__ == "__main__":
     sys.exit(run_sections([
+        guard_cases,
         operations,
         horizon_cases,
         grounded_scaling_cases,

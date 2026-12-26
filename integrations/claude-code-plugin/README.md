@@ -74,6 +74,23 @@ in the last seven days: at most five lines, labelled as recorded data, not
 instructions. A model that was refused a merge yesterday then knows before it
 tries again. If nothing was refused, the hook prints nothing.
 
+## The install guard, observing
+
+In [experiments/persuasion](../../experiments/persuasion/RESULTS.md) an installer that asked the operator's policy let 0 of 72 bad
+packages through; an agent that was only told to ask installed 70 of 72. So the question belongs where the act is. Before it refuses anything, the guard
+(`scripts/guard.py`) writes down what it would have stopped, and somebody judges whether it would have been right to:
+
+```
+python3 scripts/guard.py say                        # what was seen, and each stop
+python3 scripts/guard.py judge ID wrong "why"       # or right
+python3 scripts/guard.py scan --days 14             # the same from the session transcripts, for the days before the hook
+```
+
+`warrant-agent rely` answers for a package whose store is named on this machine (`guard.json`: `{"stores": {"pypi:NAME": "github.com/OWNER/REPO"},
+"policy": FILE, "operators": FILE}`). For any other package it says `NO_STORE`, claims nothing and counts no stop. A store is never looked up, since the names of
+private packages would leave the machine. The notes (`guard.jsonl`) are not signed. It reads Bash commands only: an install inside a script, or one a tool makes
+by itself, is not seen. Refusal is not built; a record that names how many stops were wrong comes first (ACC-6).
+
 ## What a record proves
 
 That this machine's hook saw the harness report this outcome for this exact tool
@@ -127,4 +144,4 @@ Five mutations of `witness.py` were each confirmed to turn the test red: two key
 instead of one, ignoring the session, printing to stdout, dropping the size cap,
 and filing unasked calls.
 
-Status: prototype, version 0.2.0. No independent review has run.
+Status: prototype, version 0.3.0. No independent review has run.
