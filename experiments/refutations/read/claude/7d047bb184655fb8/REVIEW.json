@@ -1,0 +1,34 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": [
+        "identity.py:28",
+        "identity.py:48"
+      ],
+      "statement": "The encoding claimed collision-free is not: json.dumps escapes an astral character and the corresponding pair of lone surrogates to the same text, so TypedSet merges two different strings and a step or fork can replace one invariant by the other with inv_ok passing.",
+      "test": "review_1_test",
+      "case": "F1"
+    },
+    {
+      "severity": "P2",
+      "where": [
+        "identity.py:426",
+        "identity.py:342"
+      ],
+      "statement": "identity_certificate reports the ATP a node was born with and not what is left after forks, so after a parent with 100 ATP forks all of it away the parent and child certificates attest 200 in total, contradicting the conservative split the module claims.",
+      "test": "review_2_test",
+      "case": "F2"
+    },
+    {
+      "severity": "P3",
+      "where": [
+        "identity.py:419"
+      ],
+      "statement": "The provenance certificate omits the warrants and the step/fork kind of ancestor edges, so lineages with different authorizations, or with a fork and a step swapped among the ancestors, get the same digest.",
+      "test": "review_3_test",
+      "case": "F3"
+    }
+  ]
+}

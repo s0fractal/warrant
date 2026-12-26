@@ -1,0 +1,15 @@
+{"verdict": "refuse",
+ "findings": [
+  {"severity": "P2", "where": ["identity.py:431", "identity.py:347"],
+   "statement": "identity_certificate emits the node's birth ATP and never the balance left after a fork, so a parent with 100 ATP that forks 100 away keeps the same digest and atp=100 while available_atp is 0, and parent and child together are certified for 200 out of a budget of 100.",
+   "test": "review_1_test", "case": "F1"},
+  {"severity": "P2", "where": ["identity.py:28", "identity.py:37", "identity.py:48"],
+   "statement": "The encoding documented as collision-free is not: json.dumps escapes an astral character and its surrogate pair to the same text, so two unequal strings are one TypedSet member with one digest, and default_inv_ok accepts a step that replaces an invariant by a different string.",
+   "test": "review_2_test", "case": "F2"},
+  {"severity": "P3", "where": ["identity.py:424"],
+   "statement": "The identity and provenance certificate binds neither warrant sort, so two histories authorized by different EnabledBy and IdentityContinuation warrants yield the same digest.",
+   "test": "review_3_test", "case": "F3"},
+  {"severity": "P3", "where": ["identity.py:70", "identity.py:95"],
+   "statement": "An int beyond Python's integer-to-string digit limit makes TypedSet raise a bare ValueError instead of failing closed with IdentityError UNSUPPORTED_VALUE.",
+   "test": "review_4_test", "case": "F4"}
+ ]}
