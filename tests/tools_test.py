@@ -6016,6 +6016,48 @@ def ended_source_shelf_cases():
     check("EN23 a source whose archive cannot be read stops the end", why == "a source's archive cannot be read", why)
 
 
+def ended_worlds_cases():
+    """`warrant end` over stores made at random, held against who knows where each record was put: in the store, in a source, in the archive of either,
+    or nowhere. A chain may fork and go on, by the ended key or by the actor's other one."""
+    old, new, off, told = KEYS["bob"], K.Key.from_seed_hex("0d" * 32), [], set()
+    for world in range(24):
+        rng, r = random.Random(world), Repo(git_init=True)
+        r.trust["keys"]["bob"] = sorted([old.public, new.public])
+        r.write_config()
+        goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+        base, made, lies = r.store.lines(), [], {}
+        for n in range(rng.randint(4, 9)):
+            prev = made and rng.choice([made[-1][0]] * 3 + [rng.choice([*(m[0] for m in made), None])]) or None
+            key = rng.choice([old, old, new])
+            i, line = R.line(dict(R.record("attest", "bob", r.t + n, {"target": goal, "verdict": "accept", "n": n}, refs=[goal]), prev=prev), key)
+            made.append((i, prev, key is old, line))
+            lies[i] = rng.choice(["store", "store", "source", "source", "shelf", "source's shelf", "nowhere"])
+        put = lambda where, made=made, lies=lies: [m[3] for m in made if lies[m[0]] == where]              # noqa: E731
+        shelf = r.dot / "archive" / "a"
+        shelf.mkdir(parents=True)
+        for own, records, archive in ((False, "source", "source's shelf"), (True, "store", "shelf")):
+            (shelf / "records.jsonl").write_bytes(b"".join(put(archive)))
+            r.store.write_lines(base + put(records))
+            if not own:
+                git(r.root, "update-ref", "refs/heads/stores/bob", r.commit("the source"))
+        (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "bob", "actors": ["bob"], "ref": "refs/heads/stores/bob"}]}))
+        held = [m for m in made if lies[m[0]] != "nowhere"]
+        signed = [m[0] for m in held if m[2]]
+        but = rng.sample(signed, min(len(signed), rng.choice([0, 1, 1, 2])))
+        out, ids = set(but), {m[0] for m in held}
+        for i, prev, _, _ in held:                              # as they were made: a link stands before what names it
+            out |= {i} if prev in out else set()
+        want = sorted(set(signed) - out)
+        gap = sorted(m[0] for m in held if m[0] in want and m[1] and m[1] not in ids)
+        code, said = cli(r.root, "end", old.public, *(x for i in but for x in ("--except", i)))
+        got = json.loads((r.dot / "v3.json").read_text())["trust"].get("ended", {}).get(old.public)
+        told |= {"excepted" if out else "whole", "followed" if len(out) > len(but) else "alone", "gap" if gap else "no gap"}
+        if (code, got, json.loads(said or "{}").get("after_a_gap")) != (0, want, gap):
+            off.append((world, code, got, want, gap))
+    check("EN25 over stores made at random, the list `warrant end` writes is what the key signed and did not follow what --except names, wherever each record lies",
+          not off and len(told) == 6, (off[:2], told))
+
+
 def writers_terms_cases():
     """Codex on #898: a writer goes by a trust of its own, and the store is read by its own v3.json."""
     from warrant.store import LIMITS
@@ -7599,7 +7641,7 @@ if __name__ == "__main__":
         random_history_cases,
         roadmap_clause_cases,
         writer_reads_back_cases,
-        ended_mid_chain_cases, ended_source_shelf_cases, writers_terms_cases,
+        ended_mid_chain_cases, ended_source_shelf_cases, ended_worlds_cases, writers_terms_cases,
         roadmap_view_cases,
         sources_cases,
         source_blobs_cases,

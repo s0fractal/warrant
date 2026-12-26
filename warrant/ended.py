@@ -64,6 +64,23 @@ def unread(snap, doc, trust, profile, public, rows):
     return SRC.unread([x for x in rows if x["name"] in mine])
 
 
+def _on_shelves(root, sources):
+    """The raw lines of the archives: this store's, and of each source's what its actors wrote."""
+    try:
+        return shelved(dot_of(root)) + sorted(set().union(*(RV.archive_at(root, commit, whose) for commit, whose in sources)))
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise Refused(f"a source's archive cannot be read ({RV.why(e)}): what it holds would no longer count") from None
+
+
+def _fits(snap, doc, listed):
+    """Refused where the store's rules are a record and `doc`, whose list holds `listed` ids, is longer than its body may be."""
+    size = len(C.canon(dict(doc, state="in force")))         # the body of the version of the rules that has to say this
+    if size > R.BODY_MAX and any(e["record"]["schema"] == RULES for envs in snap.lines.values() for e in envs):
+        raise Refused(f"TOO_LONG: {listed} records count by this key alone, and with their ids the rules are {size} bytes: more than the body of the {RULES} "
+                      f"record that has to hold them may be ({R.BODY_MAX}), so no version of the rules could name it. --sign-again SEED, another key of "
+                      "the actor, signs them once more, and the list need not name them")
+
+
 def end(root, snap, doc, public, but=(), again=None, sources=()):
     """(v3.json's document with `public` ended, {"key", "actors", "counts", "signed_again", "left_out", "after_a_gap", "keys_left"}, the lines to add);
     `snap` is the store as it is read, sources included, and `sources` where those lie (sources.places), for their archives. The lines: what still counts of this store's own, signed by `again`, a key that counts for the same actor."""
@@ -71,11 +88,7 @@ def end(root, snap, doc, public, but=(), again=None, sources=()):
     actors = sorted(a for a, ks in trust["keys"].items() if public in ks)
     if not S.hex64(public) or not actors:
         raise Refused(f"the trust binds no key {public[:64]!r}: name the public key, 64 hex digits, as v3.json does")
-    archived = shelved(dot_of(root))
-    try:
-        archived += sorted(set().union(*(RV.archive_at(root, commit, whose) for commit, whose in sources)))
-    except (OSError, subprocess.CalledProcessError) as e:
-        raise Refused(f"a source's archive cannot be read ({RV.why(e)}): what it holds would no longer count") from None
+    archived = _on_shelves(root, sources)
     recs = signed_by(snap, trust, public, archived)
     named = set(trust.get("ended", {}).get(public, ()))
     away = named - set(recs) - but                      # counted when the list was written, and not here now
@@ -94,15 +107,12 @@ def end(root, snap, doc, public, but=(), again=None, sources=()):
         raise Refused(f"the key to sign again with is not another key the trust binds to {', '.join(actors)} and has not ended")
     twice = set() if again is None else {i for i in Store(dot_of(root)).snapshot().lines if i in kept and E.may_sign(trust, recs[i]["actor"], again.public)}
     ended = dict(trust.get("ended", {}), **{public: sorted(kept - twice)})
-    size = len(C.canon(dict(doc, trust=dict(trust, ended=ended), state="in force")))     # the body of the version of the rules that has to say this
-    if size > R.BODY_MAX and any(e["record"]["schema"] == RULES for envs in snap.lines.values() for e in envs):
-        raise Refused(f"TOO_LONG: {len(kept - twice)} records count by this key alone, and with their ids the rules are {size} bytes: more than the body of the {RULES} "
-                      f"record that has to hold them may be ({R.BODY_MAX}), so no version of the rules could name it. --sign-again SEED, another key of "
-                      "the actor, signs them once more, and the list need not name them")
-    left = {a: [k for k in trust["keys"][a] if k not in ended] for a in actors}
-    return dict(doc, trust=dict(trust, ended=ended)), {"key": public, "actors": actors, "counts": len(kept), "signed_again": len(twice),
-                                                       "left_out": sorted(set(recs) - kept),
-                                                       "after_a_gap": sorted(i for i in kept & set(recs) if recs[i]["prev"] and recs[i]["prev"] not in here), "keys_left": left}, [R.line(recs[i], again)[1] for i in sorted(twice)]
+    doc = dict(doc, trust=dict(trust, ended=ended))
+    _fits(snap, doc, len(kept - twice))
+    said = {"key": public, "actors": actors, "counts": len(kept), "signed_again": len(twice), "left_out": sorted(set(recs) - kept),
+            "after_a_gap": sorted(i for i in kept & set(recs) if recs[i]["prev"] and recs[i]["prev"] not in here),
+            "keys_left": {a: [k for k in trust["keys"][a] if k not in ended] for a in actors}}
+    return doc, said, [R.line(recs[i], again)[1] for i in sorted(twice)]
 
 
 def write(root, doc, lines=()):
