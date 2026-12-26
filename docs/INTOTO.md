@@ -69,7 +69,8 @@ signature travels inside it:
   that holds the actor's public key has the whole claim. `warrant intoto verify` says `first_person: true`.
 - **A store's export.** Otherwise the envelope says "this acceptance is in the exporter's store". A reader who does not
   trust the exporter still checks the actor's signature offline (`verify` does, always), and with `--receiver` that
-  the key is the one that receiver binds to that actor (`actor_key_bound`, refusal `UNBOUND`).
+  the key is the one that receiver binds to that actor (`actor_key_bound`, refusal `UNBOUND`), and has not ended without naming this
+  acceptance (refusal `ENDED`, docs/V3.md §10).
 
 A migrated record has no signature (`sig: null`); it is not exported (`ACTOR_SIG`): nothing would vouch for it but the
 exporter.

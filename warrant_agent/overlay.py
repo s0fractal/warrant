@@ -53,7 +53,13 @@ def receiver(reader_trust, reader_profile, sources):
             keys[actor] = list(distinct.pop())
         else:
             conflicts.append((actor, by, "disagree"))
-    return dict(reader_trust, keys=dict(sorted(keys.items()))), reader_profile, conflicts
+    # a key a source ended is no better here than there; where several ended it, only what all of them still count
+    taken, ended = {k for a, ks in keys.items() if a not in reader_trust["keys"] for k in ks} - set().union(*reader_trust["keys"].values()), dict(reader_trust.get("ended", {}))
+    for t in sources.values():
+        for k, ids in t.get("ended", {}).items():
+            if k in taken:
+                ended[k] = sorted(set(ids) & set(ended.get(k, ids)))
+    return dict(reader_trust, keys=dict(sorted(keys.items())), **({"ended": ended} if ended else {})), reader_profile, conflicts
 
 
 def assess(snaps, trust, profile):

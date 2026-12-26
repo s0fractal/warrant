@@ -196,7 +196,7 @@ def store_problems(rep):
     out = []
     if not rep["canonical"]:
         out.append(("NOT_CANONICAL", "records.jsonl is not in canonical order: `python3 -m warrant fmt`"))
-    out += [("REJECTED", f"{i[:12]} {w[:120]}") for i, w in rep["rejected"].items()]
+    out += [("REJECTED", f"{i[:12]} {w[:120]}") for i, w in rep["rejected"].items() if not w.startswith("KEY_ENDED")]      # of an ended key: held, and no fault of the store's
     out += [(c, f"{str(i)[:12]} {d[:120]}") for c, i, d in rep["problems"]]
     return out          # a schema awaiting backers (schemas_pending) is a proposal, not a problem: no claim rests on it
 
@@ -591,7 +591,7 @@ def replay(repo, key, into=None):
     root = repo.root
     me = identity(root)
     trust, _, _ = repo.config()
-    if key.public not in trust["keys"].get(CHECKER, []):
+    if not E.may_sign(trust, CHECKER, key.public):
         raise Failed("SIGNER", f"the seed's key is not one .warrant/v3.json binds to {CHECKER}")
     commit, tree = tree_id(root)
     rep, problems = check(repo)

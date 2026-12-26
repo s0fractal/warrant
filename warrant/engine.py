@@ -2,6 +2,7 @@
 profile. Authentication, actor chains, schemas, lineages with FORK, guards, challenges, reliance
 and the graph come out of the same View."""
 import json
+import bisect
 import hashlib
 import unicodedata
 from pathlib import Path
@@ -41,9 +42,33 @@ def code_identity():
 
 
 def trust_problem(t):
-    ok = isinstance(t, dict) and set(t) == {"warrant", "keys"} and t["warrant"] == "trust/3" and isinstance(t["keys"], dict) \
-        and all(S.is_actor(a) and R.is_list(ks, S.hex64, True) for a, ks in t["keys"].items())
-    return None if ok else "trust is {warrant: trust/3, keys: {actor: [sorted public hex]}}"
+    ok = isinstance(t, dict) and {"warrant", "keys"} <= set(t) <= {"warrant", "keys", "ended"} and t["warrant"] == "trust/3" and isinstance(t["keys"], dict) \
+        and all(S.is_actor(a) and R.is_list(ks, S.hex64, True) for a, ks in t["keys"].items()) \
+        and isinstance(t.get("ended", {}), dict) and all(S.hex64(k) and R.is_list(ids, S.hex64, True) for k, ids in t.get("ended", {}).items())
+    return None if ok else "trust is {warrant: trust/3, keys: {actor: [sorted public hex]}, ended?: {public hex: [sorted record ids]}}"
+
+
+def bound(trust, r):
+    """The keys whose signature `trust` takes for the actor of record `r`: the ones it binds to that name, and the one a challenge names itself by."""
+    return trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
+
+
+def counts(trust, public, i):
+    """Whether a signature by `public` still counts under the record whose id is `i`: one by a key the trust ended counts under the records the
+    trust names there and no other. The bound is that list and no time: a record's `at` is the word of whoever holds the key."""
+    ids = trust.get("ended", {}).get(public)
+    n = 0 if ids is None else bisect.bisect_left(ids, i)
+    return ids is None or ids[n:n + 1] == [i]
+
+
+def signers(trust, r, i):
+    """Those of `bound` whose signature counts under record `r`, whose id is `i`."""
+    return [k for k in bound(trust, r) if counts(trust, k, i)]
+
+
+def may_sign(trust, actor, public):
+    """Whether a new record signed by `public` counts for `actor`: the trust binds the key and has not ended it."""
+    return public in trust["keys"].get(actor, []) and public not in trust.get("ended", {})
 
 
 def profile_problem(p):
@@ -66,11 +91,13 @@ def _authentic(snap, trust, as_of, only=None):
             later += 1
             continue
         sigs = [e["sig"] for e in envs if e["sig"] is not None]
-        keys = trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
+        keys = signers(trust, r, i)
         if any(snap.reading.verifies(r, i, s, k) for s in sigs for k in keys):
             recs[i], basis[i] = r, "SIGNED"
         elif any(e["sig"] is None for e in envs):          # a bad signature beside it never revokes the unsigned line's basis
             recs[i], basis[i] = r, "UNSIGNED"
+        elif any(snap.reading.verifies(r, i, s, k) for s in sigs for k in bound(trust, r)):
+            bad[i] = "KEY_ENDED: signed by a key the trust has ended, and not among the records of it that still count"
         else:
             bad[i] = "BAD_SIGNATURE: no signature verifies under a key the trust binds to the actor, or a challenge's own"
     return recs, basis, bad, later

@@ -5474,6 +5474,132 @@ def writer_reads_back_cases():
         check("WB4 so is a record beyond the number a store may hold", "beyond limits" in full, full)
     finally:
         S.LIMITS.update(keep)
+def end_key_cases():
+    """`warrant end` (warrant/ended.py): the list of what an ended key signed that still counts, and what every writer and reader does with it."""
+    from warrant import intoto as I
+    from warrant import claims as CL
+    from warrant import ended as ENDED
+    from warrant import repo as RP
+    from warrant.store import Refused, Snapshot
+    r = Repo(git_init=True)
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    ids = [r.attest("bob", goal, n=n) for n in range(4)]
+    old, new = KEYS["bob"].public, K.Key.from_seed_hex("0d" * 32)
+    r.trust["keys"]["bob"] = sorted([old, new.public])
+    r.write_config()
+    beside = R.record("attest", "bob", r.t + 50, {"target": goal, "verdict": "accept", "beside": 1}, refs=[goal])    # chained to nothing: `except` names it by itself
+    r.store.add_lines([R.line(beside, KEYS["bob"])[1]])
+    shelf = r.dot / "archive" / "old"
+    shelf.mkdir(parents=True)
+    was = r.store.lines()
+    line = {R.rid(json.loads(x)["record"]): x for x in was}
+    (shelf / "records.jsonl").write_bytes(line[ids[0]])
+    r.store.write_lines([x for i, x in line.items() if i != ids[0]])
+    config = lambda: json.loads((r.dot / "v3.json").read_text())                                                # noqa: E731
+    first = config()
+    bad = [cli(r.root, "end", *x)[0] for x in ((KEYS["eve"].seed_hex(),), ("bob",), (old, "--except", goal), (old, "--except", "ab" * 32))]
+    same = config() == first
+    code, out = cli(r.root, "end", old, "--except", ids[2], "--except", R.rid(beside))
+    said, doc = json.loads(out or "{}"), config()
+    check("EN1 `warrant end KEY --except ID` leaves the key what it signed here and on the shelf, but the record named and what followed it in the chain, and touches nothing else in v3.json",
+          code == 0 and said.get("counts") == 2 and set(said.get("left_out", [])) == {ids[2], ids[3], R.rid(beside)} and doc["trust"]["ended"] == {old: sorted(ids[:2])}
+          and said["keys_left"] == {"bob": [new.public]} and dict(doc, trust={k: v for k, v in doc["trust"].items() if k != "ended"}) == first, (said, doc["trust"].get("ended")))
+    check("EN2 a key the trust binds to nobody, and an exception the key did not sign, are refused, and nothing is written", bad == [2] * 4 and same, bad)
+    code, out = cli(r.root, "end", old)
+    check("EN3 ended again, a key gets nothing back; and what is taken is taken from what was left", code == 0 and config()["trust"]["ended"] == {old: sorted(ids[:2])}
+          and cli(r.root, "end", old, "--except", ids[1])[0] == 0 and config()["trust"]["ended"] == {old: [ids[0]]}, out)
+    r.trust = config()["trust"]
+    held = r.store.lines()
+    with mock.patch.object(CLI, "home", str):                                    # a seed under the test's own directory
+        with mock.patch.object(CLI, "put", lambda a, *_x, **_y: CLI.signer(a) and "past the signer"):      # the command's own check, not the store's behind it
+            code, said_by = cli(r.root, "attest", goal, "--actor", "bob", "--key", str(r.seed("bob")))
+        fresh = r.home / "fresh.seed"
+        fresh.write_text(new.seed_hex())
+        code_new, _ = cli(r.root, "attest", goal, "--actor", "bob", "--key", str(fresh))
+        r.store.write_lines(held)
+    try:
+        RP.Repo(r.root).file("bob", KEYS["bob"], [R.record("attest", "bob", r.t + 60, {"target": goal, "verdict": "accept"}, refs=[goal])])
+        why = "filed"
+    except (RP.Failed, Refused) as e:                          # Refused: the store's own check, had this one let the key through
+        why = getattr(e, "code", None) or str(e)
+    check("EN4 no writer files a record under an ended key: no reader would count it, and one under the key beside it is filed", (code, code_new) == (2, 0) and why == "SIGNER" and r.store.lines() == held, (code, said_by, why))
+    env = I.native(json.loads(line[ids[0]])) if "dsse" in json.loads(line[ids[0]])["sig"] else None
+    trust = r.trust
+    say = lambda e, signers=(), t=trust: _refusal(I.verify_record, e, signers, t)                                  # noqa: E731
+    dsse = {i: json.loads(R.line(json.loads(line[i])["record"], KEYS["bob"], "dsse")[1]) for i in ids}
+    got = [say(I.native(dsse[ids[0]])), say(I.native(dsse[ids[1]])), say(I.native(dsse[ids[1]]), [old]), say(I.native(dsse[ids[1]]), [old], None)]
+    check("EN5 the in-toto reader of records goes by it too", env is None and got == ["VERIFIED", "ENDED", "ENDED", "VERIFIED"], got)
+    snap = Snapshot(was, {})
+    boxes = {i: I.export(snap, [i], KEYS["carol"], dict(trust, ended={}), "s0fractal/warrant")[0] for i in ids[:2]}
+    by = dict(trust, ended=dict(trust["ended"], **{KEYS["carol"].public: []}))
+    got = [_refusal(I.verify, boxes[i], s, t) for i, s, t in ((ids[0], (), trust), (ids[1], (), trust), (ids[0], (), by), (ids[0], (KEYS["carol"].public,), None))]
+    check("EN11 an acceptance the ended key signed and the trust does not name is not exported", _refusal(lambda: {"verdict": len(I.export(snap, [ids[0]], KEYS["carol"], trust, "s0fractal/warrant"))}) == 1
+          and _refusal(lambda: {"verdict": len(I.export(snap, [ids[1]], KEYS["carol"], trust, "s0fractal/warrant"))}) not in (0, 1), None)
+    check("EN6 and the reader of acceptances: by the key of the acceptance, and by the key of whoever wrapped it", got == ["VERIFIED", "ENDED", "ENDED", "VERIFIED"], got)
+    r.store.write_lines([x for x in was if R.rid(json.loads(x)["record"]) != ids[0]] + [line[ids[0]]])
+    (shelf / "records.jsonl").unlink()
+    r.commit("all of it in one place")
+    r.store.write_lines([x for i, x in line.items() if i not in ids[:2]])
+    with contextlib.chdir(r.root):
+        lost = [x["id"] for x in CLI.status(CLI._parser().parse_args(["status"]))["removed"]["records"]]
+    check("EN9 the claims check finds no fault in a store for what an ended key signed", not [x for x in CL.store_problems(r.report()) if x[0] == "REJECTED"] and r.report()["rejected"], CL.store_problems(r.report()))
+    many = Snapshot([R.line(R.record("attest", "bob", n, {"target": goal, "verdict": "accept"}, refs=[goal]), KEYS["bob"])[1] for n in range(1000)], {})
+    plain = dict(first, trust=dict(first["trust"]))
+    with_rules = Snapshot(many.raw + [R.line(R.record("entity", "alice", 1, {"state": "in force"}, "rules@1"), KEYS["alice"])[1]], {})
+    def size(snap):
+        try:
+            return ENDED.end(r.root, snap, plain, old)[1]["counts"]
+        except Refused as e:
+            return str(e)[:8]
+    check("EN10 a list the store's own rules record could not hold is refused, and one no such record has to hold is written", size(many) == 1000 and size(with_rules) == "TOO_LONG", (size(many), size(with_rules)))
+    s = Repo(git_init=True)
+    goal2 = s.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    s.trust["keys"]["bob"] = sorted([old, new.public])
+    s.write_config()
+    s.store.add_lines(with_rules.raw)
+    mine_ids = [R.rid(json.loads(x)["record"]) for x in many.raw]
+    seeds = {n: s.home / f"{n}.again" for n in ("new", "old", "eve")}
+    for n, k in (("new", new), ("old", KEYS["bob"]), ("eve", KEYS["eve"])):
+        seeds[n].write_text(k.seed_hex())
+    was_file, was_lines = (s.dot / "v3.json").read_text(), s.store.lines()
+    with mock.patch.object(CLI, "home", str):
+        bad = [cli(s.root, "end", old, *x)[0] for x in ((), ("--sign-again", str(seeds["old"])), ("--sign-again", str(seeds["eve"])))]
+    untouched = (s.dot / "v3.json").read_text() == was_file and s.store.lines() == was_lines
+    with mock.patch.object(CLI, "home", str):
+        code, out = cli(s.root, "end", old, "--except", mine_ids[7], "--sign-again", str(seeds["new"]))
+    said, rep = json.loads(out or "{}"), RP.Repo(s.root).report()
+    check("EN12 a key of more records than a list can hold ends once another key of its actor signed them again: they count, the excepted one is not signed and does not, "
+          "nothing was taken from the store", code == 0 and (said.get("counts"), said.get("signed_again"), said.get("left_out")) == (999, 999, [mine_ids[7]])
+          and json.loads((s.dot / "v3.json").read_text())["trust"]["ended"] == {old: []} and set(was_lines) < set(s.store.lines()) and len(s.store.lines()) == len(was_lines) + 999
+          and sorted(set(rep["rejected"]) & set(mine_ids)) == [mine_ids[7]] and goal2, (code, out[:300], said.get("counts"), list(rep["rejected"].items())[:3]))
+    short = []
+    for k in (KEYS["bob"], KEYS["eve"]):                                            # where the list would fit, and the key alone is the reason
+        try:
+            short.append(ENDED.end(r.root, r.store.snapshot(), plain, old, (), k)[1]["counts"])
+        except Refused as e:
+            short.append(str(e)[:21])
+    check("EN13 the key that ends, and a key of someone else, sign nothing again, and a list too long is still refused without one: nothing is written",
+          bad == [2] * 3 and untouched and short == ["the key to sign again"] * 2, (bad, short))
+    doc3, said3, more = ENDED.end(r.root, Snapshot(r.store.lines() + many.raw, {}), dict(first, trust=dict(first["trust"])), old, (), new)
+    check("EN14 what a source or the shelf holds is not this store's to sign again: the list names it", said3["signed_again"] == len(more)
+          and {R.rid(json.loads(x)["record"]) for x in more} == set(r.store.snapshot().lines) & set(ENDED.signed_by(r.store.snapshot(), first["trust"], old))
+          and set(mine_ids) <= set(doc3["trust"]["ended"][old]), said3["signed_again"])
+    check("EN8 a record that went is a loss only when its signature counts: one of an ended key that the trust names, and none it does not", lost == [ids[0]], lost)
+    from warrant_agent import overlay as OV
+    mine = {"warrant": "trust/3", "keys": {"alice": [KEYS["alice"].public]}}
+    theirs = {"a": trust, "b": dict(trust, ended={old: sorted(ids[:2])}), "c": {k: v for k, v in trust.items() if k != "ended"}}
+    joined, _, _ = OV.receiver(mine, {"roles": {}}, theirs)
+    own = OV.receiver(dict(mine, keys=dict(mine["keys"], bob=[old])), {"roles": {}}, theirs)[0]
+    check("EN7 a reader that takes a key from stores that ended it takes the end with it, by what all of them still count; its own binding is its own word",
+          joined.get("ended") == {old: [ids[0]]} and "ended" not in own, (joined.get("ended"), own.get("ended")))
+
+
+def _refusal(f, *a):
+    from warrant import intoto
+    try:
+        return f(*a)["verdict"]
+    except intoto.Refused as e:
+        return e.code
 
 
 def removed_records_cases():
@@ -5707,6 +5833,19 @@ def shown_store_cases():
         rest = show(one, two, out="y.jsonl")
         check("LG9 what the log took is kept when a record beside it fails, and only the rest is shown the next time",
               half[0] == 1 and len(half[1]["shown"]) == len(half[1]["failed"]) == 1 and rest[0] == 0 and [x["record"] for x in rest[1]["shown"]] == [x["record"] for x in half[1]["failed"]], (half, rest))
+        nxt, v3 = K.Key.from_seed_hex("0e" * 32), json.loads((r.dot / "v3.json").read_text())
+        ends = dict(v3, trust=dict(v3["trust"], keys=dict(v3["trust"]["keys"], bob=sorted([KEYS["bob"].public, nxt.public])), ended={KEYS["bob"].public: [two]}))
+        plain, had = (r.dot / "v3.json").read_text(), f.read_bytes()
+        (r.dot / "v3.json").write_text(json.dumps(ends))
+        r.store.add_lines([R.line(json.loads(x)["record"], nxt)[1] for x in had.split(b"\n") if x and R.rid(json.loads(x)["record"]) == one])
+        by_next = show(one, out="next.jsonl")
+        signers = [g["env"]["sig"]["key"] for g in TL.read((r.root / "next.jsonl").read_bytes(), {LOG: LOG_KEY.public})]
+        f.write_bytes(b"".join(x + b"\n" for x in had.split(b"\n") if x and R.rid(json.loads(x)["record"]) not in (one, two)))
+        gone = [sorted(x["id"] for x in st(shown=p)[0]["lost"]) for p in ("shown.jsonl", "next.jsonl")]
+        check("LG12 a record signed again after its key ended is shown by the line that counts, and its loss is told by that line; by the ended key's own only where the trust names it",
+              by_next[0] == 0 and signers == [nxt.id] and gone == [[two], [one]], (by_next, signers, gone))
+        (r.dot / "v3.json").write_text(plain)
+        f.write_bytes(had)
         with contextlib.chdir(r.root):
             def code(*x):
                 try:
@@ -6918,6 +7057,7 @@ if __name__ == "__main__":
         schemas_due_cases,
         status_brakes_cases,
         shown_store_cases,
+        end_key_cases,
         removed_records_cases,
         removed_records_review_cases,
         odd_names_cases,

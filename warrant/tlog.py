@@ -26,6 +26,7 @@ import json
 import math
 import re
 
+from . import engine as E
 from . import jcs as C
 from . import keys as K
 from . import merkle as M
@@ -200,9 +201,9 @@ def read(raw, logs):
 
 
 def signed(got, trust):
-    """Whether the line of a read proof is signed by a key `trust` binds to its actor, or by the key a challenge names itself by."""
+    """Whether the line of a read proof is signed by a key whose signature `trust` counts under its record (engine.signers): bound to its
+    actor, or the one a challenge names itself by, and not ended without naming the record."""
     if got["record"] is None:
         return False
     r = got["env"]["record"]
-    keys = trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
-    return any(R.verifies(r, got["record"], got["env"]["sig"], k) for k in keys)
+    return any(R.verifies(r, got["record"], got["env"]["sig"], k) for k in E.signers(trust, r, got["record"]))

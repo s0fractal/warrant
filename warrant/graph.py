@@ -524,14 +524,16 @@ def identity(rep, snap):
 
 def _self_signed(i, env, verifies=None, body=None):
     """Whether envelope `env` of record `i` is signed by a key that `body`, the record's own unless given, binds to its actor
-    (a rules body's trust.keys). The signature is of the record as it is, whoever's body names the key."""
+    (a rules body's trust.keys) and does not end: what `body` says still counts of an ended key cannot name a record that names `body`,
+    whose id it would have to hold. The signature is of the record as it is, whoever's body names the key."""
     rec, sig = env.get("record") or {}, env.get("sig")
     trust = ((rec.get("body") if body is None else body) or {}).get("trust")
     keys = trust.get("keys") if isinstance(trust, dict) else None
     keys = keys.get(rec.get("actor")) if isinstance(keys, dict) else None
     if not isinstance(sig, dict) or not isinstance(keys, list):
         return False
-    return any(isinstance(k, str) and _verifies(rec, i, sig, k, verifies) for k in keys)
+    ended = trust.get("ended") or ()
+    return any(isinstance(k, str) and k not in ended and _verifies(rec, i, sig, k, verifies) for k in keys)
 
 
 def _verifies(r, i, sig, public, verifies):

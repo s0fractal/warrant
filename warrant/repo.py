@@ -79,7 +79,7 @@ class Repo:
         that is later; the ids. `into`: the .warrant directory of another store (a
         checkout of a source's ref, warrant/sources.py) to file there instead, the actor's chain read across both."""
         trust, profile, _ = self.config()
-        if key.public not in trust["keys"].get(actor, []):
+        if not E.may_sign(trust, actor, key.public):
             raise Failed("SIGNER", f"the key {key.id[:12]} is not one .warrant/v3.json binds to {actor!r}")
         if not records:
             return []

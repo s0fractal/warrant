@@ -647,7 +647,7 @@ def commit(cfg, req):
         key = K.Key.from_seed_hex(ws.signer[1].read_text())
     except (OSError, ValueError) as e:
         raise AgentError("NO_SIGNER", f"the signer's seed cannot be read: {type(e).__name__}") from None
-    need(key.public in trust["keys"].get(actor, []), "SIGNER_NOT_TRUSTED",
+    need(E.may_sign(trust, actor, key.public), "SIGNER_NOT_TRUSTED",
          f"the signer's key {key.id[:12]} is not one this workspace's trust binds to {actor!r}")
     signed = r
 

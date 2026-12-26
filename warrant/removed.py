@@ -20,7 +20,6 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
 from . import engine as E
-from . import records as R
 from . import tlog as T
 from .pins import git
 from .store import actor_of
@@ -209,8 +208,7 @@ def _signed(snap, trust, raw):
     if env is None or env["sig"] is None:
         return None
     i, r = key[0], env["record"]
-    keys = trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
-    return i if any(snap.reading.verifies(r, i, env["sig"], k) for k in keys) else None
+    return i if any(snap.reading.verifies(r, i, env["sig"], k) for k in E.signers(trust, r, i)) else None
 
 
 def rows(got):

@@ -21,6 +21,7 @@ import os
 import sys
 from pathlib import Path
 
+from warrant import engine as E
 from warrant import home as H
 from warrant import shapes as S
 from warrant.keys import Key
@@ -141,7 +142,7 @@ def checked(repo, actor, seed, workspace=None, operations=DEFAULT_OPERATIONS):
     except AgentError as e:
         raise Refused("INIT_TRUST_SHAPE", e.message) from None
     _refuse(actor in trust["keys"], "INIT_ACTOR_NOT_PINNED", f".warrant/v3.json binds no key to {actor!r}")
-    _refuse(key.public in trust["keys"][actor], "INIT_KEY_NOT_PINNED",
+    _refuse(E.may_sign(trust, actor, key.public), "INIT_KEY_NOT_PINNED",
             f"the seed's key {key.id[:12]} is not a key .warrant/v3.json binds to {actor!r}; no other key signs as it")
     ws = {"repo": str(repo), "signer": {"actor": actor, "key": str(seed)}, "operations": operations}
     try:

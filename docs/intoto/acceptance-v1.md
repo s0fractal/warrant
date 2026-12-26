@@ -122,6 +122,10 @@ refuses with its code. A verifier MUST answer with a code for every input: no in
 
 Then the envelope is verified.
 
+A receiver may have ended a key (docs/V3.md section 10, `ended`). That member is no part of the trust of this document: a verifier that knows it runs
+these checks with the trust without it, and then refuses with `ENDED` where `actorKey`, or every signer the envelope verifies under, is an ended key whose
+list does not name `acceptance`. One that does not know it answers `RECEIVER`, and so takes nothing under a trust it cannot read whole.
+
 ## 6. What it does not say
 
 That the acceptance **counts**. Whether A holds a role the receiver asks for, whether enough others accepted, whether an objection stands against T,

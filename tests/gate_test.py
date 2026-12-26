@@ -102,6 +102,21 @@ def eligible_cases():
     check("E12 an acceptance by an actor who is no pr/acceptor does not count", codes(q.assess(recommit=True)) == {"NO_ACCEPT"})
 
 
+def ended_key_cases():
+    """A key the base's trust has ended (docs/V3.md §10): what it signed that does not count stays in the store and stops nobody; a head that brings more of it is refused."""
+    old = {}
+    def stolen(p):
+        old["i"] = p.r.put("eve", "attest", {"verdict": "accept", "target": p.r.schemas["claim@1"]}, refs=[p.r.schemas["claim@1"]])
+        p.r.trust["ended"] = {KEYS["eve"].public: []}
+        p.r.write_config()
+    p = PR(before_base=stolen)
+    a = p.assess()
+    check("KG1 a line of an ended key that the base holds already refuses nothing", a.eligible and old["i"] in p.r.report()["rejected"], a.reasons)
+    p.r.store.add_lines([R.line(R.record("attest", "eve", 5, {"verdict": "accept", "target": p.head_v}, refs=[p.head_v]), KEYS["eve"])[1]])
+    a = p.assess(recommit=True)
+    check("KG2 one that the head brings refuses both verdicts, dated before the end or not", "STORE_PROBLEMS" in codes(a) and "KEY_ENDED" in str(a.reasons) and old["i"][:12] not in str(a.reasons), a.reasons)
+
+
 def store_cases():
     p = PR()
     bad = R.record("attest", "eve", 1_900_000_000, {"verdict": "accept", "target": p.head_v}, refs=[p.head_v])
@@ -2341,6 +2356,43 @@ def rules_cases():
         rec = R.record("entity", "mallory", p.r.t, dict(doc_of(p.r), state="in force"), RULES, p.g)
         p.r.store.append(rec, m, p.r.trust)
     mal = PR(before_base=genesis, before_x=mallory).assess()
+    def whole(again):
+        """bob's key ends in one pull request whose base binds the next key: `warrant end`, the version of the rules signed with the next key."""
+        from warrant import ended as ENDED
+        nxt = K.Key.from_seed_hex("ac" * 32)
+        def base(p):
+            p.r.trust["keys"]["bob"] = sorted([KEYS["bob"].public, nxt.public])
+            p.r.write_config()
+            genesis(p)
+            p.r.attest("bob", p.r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"}))
+        def put(p):
+            snap = p.r.store.snapshot()
+            doc, said, lines = ENDED.end(p.r.root, snap, doc_of(p.r), KEYS["bob"].public, (), nxt if again else None)
+            ENDED.write(p.r.root, doc, lines)
+            p.r.t += 1
+            p.r.store.append(R.record("entity", "bob", p.r.t, dict(doc, state="in force"), RULES, p.g), nxt, doc["trust"])
+            sizes.append((said["counts"] > 0, len(lines) == said["signed_again"] == (said["counts"] if again else 0)))
+        a = PR(before_base=base, before_x=put).assess()
+        return a.eligible, codes(a)
+    sizes = []
+    got = [whole(False), whole(True)]
+    check("RC44 a key is ended in one pull request, by a list or signed again with the next key: no reason of the gate stands against it but those any change of the rules has",
+          got[0] == got[1] and not {c for c in got[0][1] if c.startswith("RULES_") or c == "STORE_PROBLEMS"} and sizes == [(True, True)] * 2, (got, sizes))
+    def bobs(keys, ended=None):
+        """A version by bob, signed with the key the base binds to him, whose trust binds `keys` to him and ends `ended`."""
+        def put(p):
+            base = json.loads(json.dumps(p.r.trust))
+            p.r.trust["keys"]["bob"] = sorted(keys)
+            if ended is not None:
+                p.r.trust["ended"] = ended
+            p.r.write_config()
+            p.r.t += 1
+            p.r.store.append(R.record("entity", "bob", p.r.t, dict(doc_of(p.r), state="in force"), RULES, p.g), KEYS["bob"], base)
+        return rcodes(PR(before_base=genesis, before_x=put, accept=False).assess())
+    mine, next_key = KEYS["bob"].public, K.Key.from_seed_hex("ac" * 32).public
+    got = [bobs([mine, next_key]), bobs([next_key]), bobs([mine, next_key], {mine: []}), bobs([mine, next_key], {next_key: []})]
+    check("RC43 a version of the rules signed by a key it takes away or ends would count for nothing once merged, and stop every pull request after it: "
+          "refused (RULES_SIGNER); one that binds the next key beside it, or ends another, is not", got == [set(), {"RULES_SIGNER"}, {"RULES_SIGNER"}, set()], got)
     check("RC8 a version signed by a key the new file adds, its actor a pr/acceptor of the new file only: under the base's "
           "trust that line is no one's, and the file is no version's: refused (the counterexample of N+1 admitting itself)",
           "RULES_PROJECTION" in rcodes(mal), codes(mal))
@@ -2875,6 +2927,7 @@ if __name__ == "__main__":
         interpreter_cases,
         eligible_cases,
         store_cases,
+        ended_key_cases,
         schema_cases,
         tail_cases,
         catch_up_cases,

@@ -135,6 +135,16 @@ def base(roles=None):
     return src, h, o, d, a
 
 
+def ended_cases():
+    """`warrant verify` under a trust that ended a key (docs/V3.md §10): the end is the receiver's, so no package can leave it out."""
+    r, _, _, d, a = base()
+    pkg, bob = export(r, d)["package"], KEYS["bob"].public
+    code = lambda ended: ask(pkg, Receiver(dict(r.trust, ended=ended), r.profile))                 # noqa: E731
+    (c1, one), (c2, two) = code({bob: [a]}), code({bob: []})
+    check("EV1 an acceptance under an ended key is relied on when the receiver's trust names it, and is KEY_ENDED when it does not",
+          (c1, c2) == (0, 1) and one["authenticity"]["rejected"] == {} and two["authenticity"]["rejected"] == {a: "KEY_ENDED"}, (c1, c2, two.get("authenticity")))
+
+
 def with_line(pkg, rid, change):
     """The package with the line of record `rid` changed by `change(envelope)`."""
     lines = []
@@ -1532,6 +1542,17 @@ def witness_cases():
           and not resigned["rely"] and c in unbound["absence"]["uncounted"] and c not in unbound["absence"]["missing"]
           and any(x.startswith("absence:") and "binds no key" in x for x in unbound["not_established"]),
           (spoiled["absence"], resigned["absence"], unbound["absence"]))
+    author = rep["_recs"][c]["actor"]
+    over = dict(T, ended={KEYS[author].public: sorted(i for i, x in rep["_recs"].items() if x["actor"] == author and i != c)})
+    here, gone = (V.verify(package_of(r, [d], drop=x), over, Pf, witness=w) for x in (set(), {c}))
+    check("EV2 against a witness, a record in the package signed by a key this receiver ended is `uncounted`, not missing; left out of the package it is missing",
+          here["absence"]["uncounted"] == [c] and here["absence"]["missing"] == [] and here["absence"]["holds"]
+          and gone["absence"]["missing"] == [c] and not gone["rely"], (here["absence"], gone["absence"]))
+    said_by = rep["_recs"][s2]["actor"]
+    theirs = sorted(i for i, x in rep["_recs"].items() if x["actor"] == said_by)
+    still, not_it = (V.verify(package_of(r, [d]), dict(T, ended={KEYS[said_by].public: ids}), Pf, witness=w)["absence"] for ids in (theirs, [i for i in theirs if i != s2]))
+    check("EV3 a witness's snapshot signed by a key this receiver ended counts when the end names it, and shows nothing when it does not",
+          still["holds"] and not not_it["holds"] and "is no snapshot@1 signed" in not_it["why"], (still, not_it))
     acc = next(i for i, x in rep["_recs"].items() if x["kind"] == "attest" and x["body"].get("target") == d and x["actor"] == "bob")
     on_acc = r.put("eve", "challenge", {"target": acc, "statement": "this acceptance is wrong"}, refs=[acc])
     r.commit("a challenge against the acceptance")
@@ -3033,6 +3054,10 @@ def shown_cases():
     eve = TL.read(json.dumps({"entry": good, "line": json.loads(R.line(recs[4], KEYS["eve"])[1])}).encode(), mine)[0]
     check("TL10 anyone may show a log a record in another's name: whose key signed the line is asked apart",
           TL.signed(got[0], keys) and eve["problem"] is None and not TL.signed(eve, keys) and not TL.signed(got[1], keys), None)
+    by = lambda ended, *more: {"keys": {"bob": sorted([KEYS["bob"].public, *more])}, "ended": {KEYS["bob"].public: ended}}                       # noqa: E731
+    again = TL.read(json.dumps({"entry": good, "line": json.loads(R.line(recs[4], KEYS["carol"])[1])}).encode(), mine)[0]
+    check("TL24 a line an ended key signed is the actor's only where the trust names its record; signed again with the next key it is",
+          not TL.signed(got[0], by([])) and TL.signed(got[0], by([R.rid(recs[4])])) and not TL.signed(again, by([])) and TL.signed(again, by([], KEYS["carol"].public)), None)
     docs = [{"warrant": "logs/1", "logs": x} for x in (mine, {}, [], {"a b": LOG_KEY.public}, {"a+b": LOG_KEY.public}, {"a\n": LOG_KEY.public}, {"a\ud800": LOG_KEY.public}, {"a": "x"}, {"a": 7}, {"a": "00" * 32})] \
         + [[], {"warrant": "logs/2", "logs": {}}, {"warrant": "logs/1"}, {"warrant": "logs/1", "logs": {}, "x": 1}]
     check("TL11 a logs/1 document is {warrant, logs}, each name one a note may carry and each key a strong Ed25519 key",
@@ -3129,6 +3154,7 @@ def main():
     try:
         return run_sections([
             reliance_cases,
+            ended_cases,
             more_reliance_cases,
             pin_cases,
             refusal_cases,

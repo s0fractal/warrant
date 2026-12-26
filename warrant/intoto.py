@@ -138,7 +138,7 @@ def _signed(lines, i, trust):
         if not isinstance(sig, dict) or "ed25519" not in sig:       # acceptance-v1 names that form alone; a record signed as DSSE is its own envelope
             continue
         for pub in trust.get("keys", {}).get(stored["record"]["actor"], []):
-            if K.key_id(pub) == sig.get("key") and R.verifies(stored["record"], i, sig, pub):
+            if E.counts(trust, pub, i) and K.key_id(pub) == sig.get("key") and R.verifies(stored["record"], i, sig, pub):
                 return stored, pub
     return None
 
@@ -202,12 +202,14 @@ def verify_record(env, signers=(), trust=None):
         raise Refused("RECORD", f"the predicate is not a record: {e}") from None
     keys = dict.fromkeys(signers)
     if trust is not None:
-        bound = trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
-        keys = dict.fromkeys(k for k in bound if not keys or k in keys)
-        need(keys, "UNBOUND", f"the receiver binds no such key to {r['actor']!r}")
+        bound = [k for k in E.bound(trust, r) if not keys or k in keys]
+        need(bound, "UNBOUND", f"the receiver binds no such key to {r['actor']!r}")
+        keys = dict.fromkeys(sorted(bound, key=lambda k: not E.counts(trust, k, i)))       # a signature that counts, beside one that does not
     need(keys, "SIGNATURE", "no key given: --signer, or a receiver's trust")
     signer = _signer(env["signatures"], keys, pae(PAYLOAD_TYPE, payload))
     need(signer, "SIGNATURE", "no signature of the envelope verifies under the keys given")
+    need(trust is None or E.counts(trust, signer, i), "ENDED",
+         f"the receiver has ended that key of {r['actor']!r}, and this record is not among those of it that still count")
     return {"verdict": "VERIFIED", "record": i, "kind": r["kind"], "actor": r["actor"], "schema": r["schema"], "signer": K.key_id(signer),
             "subjects": [x["name"] for x in stmt["subject"]], "actor_key_bound": None if trust is None else True,
             "not_established": "whether the record counts: a guard, a role, a challenge are the store's (warrant status)"}
@@ -308,7 +310,8 @@ def verify(env, signers=(), trust=None):
     payload, sigs = _payload(env), env["signatures"]
     keys = dict.fromkeys(signers)
     if not keys and trust is not None:
-        keys = {p: a for a, ps in sorted(trust.get("keys", {}).items()) for p in ps}
+        ended = trust.get("ended", {})                       # those it ended last: a signature beside theirs is the one to go by
+        keys = {p: a for last in (False, True) for a, ps in sorted(trust["keys"].items()) for p in ps if (p in ended) == last}
     need(keys, "SIGNATURE", "no key to verify the envelope with (--signer, or a receiver's trust)")
     signer = _signer(sigs, keys, pae(PAYLOAD_TYPE, payload))
     need(signer, "SIGNATURE", "no signature of the envelope verifies under the keys given")
@@ -318,6 +321,8 @@ def verify(env, signers=(), trust=None):
     if trust is not None:
         bound = p["actorKey"] in trust.get("keys", {}).get(actor, [])
         need(bound, "UNBOUND", f"the receiver binds no such key to {actor!r}")
+        need(all(E.counts(trust, k, p["acceptance"]) for k in (p["actorKey"], signer)), "ENDED",
+             "the receiver has ended a key this rests on, and the acceptance is not among the records of it that still count")
     return {"verdict": "VERIFIED", "acceptance": p["acceptance"], "actor": actor, "target": p["target"],
             "schema": p["schema"], "subjects": [x["name"] for x in stmt["subject"]], "signer": K.key_id(signer),
             "signer_actor": keys.get(signer), "first_person": signer == p["actorKey"], "actor_key_bound": bound,

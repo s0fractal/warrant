@@ -282,6 +282,8 @@ class Store:
         the head is dated as the head is, not refused. `profile`: the store's own, for the limit only an assessment can
         weigh (engine.readable)."""
         from .engine import head, readable
+        if key.public in trust.get("ended", {}):
+            raise Refused("KEY_ENDED: the trust has ended this key, and nothing it signs now counts")
         out, data, chained = [], [], []
         with self.locked():
             snap = self.snapshot(known)

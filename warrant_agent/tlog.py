@@ -28,7 +28,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from warrant import engine as E
 from warrant import tlog as T
 from warrant.repo import Failed, Repo
-from warrant.store import Refused, confined
+from warrant.store import Args, Refused, confined
 
 ANSWER_MAX = 1 << 20
 AT_ONCE = 8                 # a log answers when its next checkpoint is signed, seconds later: entries wait side by side
@@ -92,7 +92,7 @@ def wanted(repo, ids, accepts):
         if basis.get(i) != "SIGNED":
             raise Failed("RECORD", f"{i[:64]}: no record of this store signed under its trust")
         r = recs[i]
-        keys = trust["keys"].get(r["actor"], []) + ([T.R.named_key(r)] if T.R.named_key(r) else [])
+        keys = E.signers(trust, r, i)                      # a record signed again after its key ended is shown by the line that counts
         raw = next(T.C.canon(e) + b"\n" for e in snap.lines[i] if e["sig"] is not None and any(snap.reading.verifies(r, i, e["sig"], k) for k in keys))
         out[i] = r, raw
     return out
@@ -134,7 +134,7 @@ def run(a):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m warrant_agent.tlog", description=__doc__, allow_abbrev=False, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = Args(prog="python -m warrant_agent.tlog", description=__doc__, allow_abbrev=False, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", help="repository root directory")
     p = ap.add_subparsers(dest="cmd", required=True).add_parser("show", allow_abbrev=False)
     p.add_argument("ids", nargs="*", metavar="ID", help="record ids, whole")
