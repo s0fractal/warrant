@@ -117,13 +117,13 @@ def join(a):
     key, trust = signer(a, "attest")
     s = Store(store)
     profile = receiver(a, store)[1]
-    view = E.View(s.snapshot(), trust, profile)
-    recs = CH.join_records(view, a.actor)
+    here = s.snapshot()
+    h = E.head(here, trust, a.actor)["id"]
+    recs = CH.join_records(E.View(_sourced(store, here, trust, profile)[0], trust, profile), a.actor, h)
     if not recs:
         return []
-    h = CH.tips(view, a.actor)[-1][1]
     at = a.at if a.at is not None else max(int(time.time()), recs[0]["at"])
-    return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h, profile=profile,
+    return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h or "", profile=profile,
                     joined=lambda snap: _sourced(store, snap, trust, profile)[0])
 
 

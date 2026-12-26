@@ -338,7 +338,7 @@ def run(argv=None):
         return 0
     key = load_key(a.key, root)
     if a.cmd == "join":
-        fork_joins = CH.join_records(repo.view(), a.actor)
+        fork_joins = CH.join_records(repo.view(), a.actor, repo.head(a.actor))
         dump({"filed": repo.file(a.actor, key, fork_joins) if fork_joins else [], "joined": len(fork_joins)})
         return 0
     _, _, name = repo.config()
@@ -346,7 +346,7 @@ def run(argv=None):
     # the loose tips in first, nothing re-signed, so the record lands on one chain (antigravity's ISM-W6, the form
     # that keeps every record as it was signed). Not with a head: what is filed after the commit it names is its tail,
     # where the gate admits no record of another lineage (TAIL_RECORD_UNREVIEWED), a `joined` attest no more than any
-    joins = CH.join_records(repo.view(), a.actor)
+    joins = CH.join_records(repo.view(), a.actor, repo.head(a.actor))
     left = len(joins) if a.cmd == "head" else 0
     if left:
         joins = []

@@ -28,11 +28,12 @@ def tips(view, actor, mine=None):
     return E.tips_of(_mine(view, actor) if mine is None else mine)
 
 
-def taken_in(view, actor):
-    """The ids the actor's head reaches, through `prev` and through the targets of its own `joined` attests."""
+def taken_in(view, actor, head=None):
+    """The ids the actor's head, or the record given for it, reaches: through `prev` and through the targets of its own
+    `joined` attests."""
     mine = _mine(view, actor)
     ts = tips(view, actor, mine)
-    seen, todo = set(), [ts[-1][1]] if ts else []
+    seen, todo = set(), [head or ts[-1][1]] if ts else []
     while todo:
         i = todo.pop()
         while i in mine and i not in seen:
@@ -62,10 +63,15 @@ def loose(view, actor):
     return [i for _, i in tips(view, actor) if i not in t]
 
 
-def join_records(view, actor):
-    """One `joined` attest per loose tip of the actor (records.record dicts, chained by the filer), dated a second
-    after its latest tip at least. The filer may date them later, never earlier: of tips of one second the head is
+def join_records(view, actor, head):
+    """One `joined` attest per loose tip of the actor (records.record dicts, chained by the filer), when it has any.
+    `head`: the id the filer chains them on, the actor's head in the store it files in. Where a source holds a branch
+    this store does not, that is not the head of the view, and the tips to name are those `head` does not reach: a join
+    that named its own `prev` left the source's branch out (Codex 9512115f6cc9). Dated a second after its latest tip at least. The filer may date them later, never earlier: of tips of one second the head is
     the one with the greatest id, so a join of that second could leave a branch as head, and be filed for ever again."""
-    names = loose(view, actor)
+    names = []
+    if loose(view, actor):
+        t = taken_in(view, actor, head)
+        names = [i for _, i in tips(view, actor) if i not in t]
     after = tips(view, actor)[-1][0] + 1 if names else 0
     return [R.record("attest", actor, after, {"verdict": JOINED, "target": i}, refs=[i]) for i in names]

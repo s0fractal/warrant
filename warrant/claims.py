@@ -624,7 +624,7 @@ def replay(repo, key, into=None):
         # its whole chain, shelves included: a record whose successor is shelved is no loose tip
         beside = repo.view().snap
         whole = Snapshot([*beside.raw, *dest.lines(), *shelved(dest)], {}, sort=True)
-        joins = CH.join_records(E.View(whole, *repo.config()[:2]), CHECKER)
+        joins = CH.join_records(E.View(whole, *repo.config()[:2]), CHECKER, repo.head(CHECKER, into))
         if joins:
             print(f"claims checker: {len(joins)} loose tip(s) of its chain taken in")
         recs = joins + recs

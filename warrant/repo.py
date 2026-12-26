@@ -72,6 +72,16 @@ class Repo:
         v = self.view(snap)
         return dict(G.reported(v), _profile=v.profile)
 
+    def _both(self, here, into):
+        """`here`, and beside it the store at `into`: what an actor's chain is read across when it files there."""
+        if into is None:
+            return here
+        return Snapshot(sorted(set(here.raw) | set(Store(Path(into)).snapshot(here).raw), key=here.reading.key), {}, known=here)
+
+    def head(self, actor, into=None):
+        """The id the actor's next record is chained on when `file` files it: a source's branch of its chain is not here."""
+        return E.head(self._both(self.store.snapshot(), into), self.config()[0], actor)["id"]
+
     def file(self, actor, key, records, into=None):
         """Append `records` (dicts as records.record makes them, actor and prev filled here) signed by `key` as
         `actor`, each dated now, or at the actor's head or the latest date they bring (chains.join_records) when
@@ -84,8 +94,7 @@ class Repo:
             return []
         dest = self.store if into is None else Store(Path(into))
         here = self.store.snapshot()
-        both = here if into is None else Snapshot(sorted(set(here.raw) | set(dest.snapshot(here).raw), key=here.reading.key), {}, known=here)
-        h = E.head(both, trust, actor)
+        h = E.head(self._both(here, into), trust, actor)
         at = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records))
         return dest.extend([dict(r, actor=actor, at=at, prev=None) for r in records], key, trust, expect_head=h["id"] or "",
                            beside=None if into is None else here, known=here, profile=profile, joined=SRC.joined(self.root, trust, profile))

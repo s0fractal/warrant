@@ -2711,7 +2711,8 @@ def chain_join_cases():
 
     def by_agent(x):
         repo = RP.Repo(x.root)
-        new = WK._chained(x.store.snapshot(), x.trust, "alice", CH.join_records(repo.view(), "alice"))
+        new = CH.join_records(repo.view(), "alice", repo.head("alice"))
+        new = WK._chained(x.store.snapshot(), x.trust, "alice", new) if new else []
         x.store.add_lines([R.line(y, KEYS["alice"])[1] for y in new])
         return len(new)
 
@@ -2730,6 +2731,28 @@ def chain_join_cases():
     check("CJ5 one join takes in every branch when the branches and the clock share one second, and the next files "
           "nothing: `warrant join`, `warrant review join` and an agent's act",
           got == {w: [4, 0, 0] for w in ways}, got)
+    # CJ6 (Codex 9512115f6cc9): one branch is in the store of a source, and a join is chained on the head of this store
+    # alone. Whichever of the two is the head of both read together, the one to name is the one not under it.
+    got = {}
+    for way, go in ways.items():
+        for here in (0, 1, None):                             # the lower id here, the higher, and no fork: the source is ahead
+            x = Repo(git_init=True)
+            x.commit("a store")
+            at, base, prev = x.t + 10, x.store.lines(), E.head(x.store.snapshot(), x.trust, "alice")["id"]
+            two = sorted(R.line(R.record("entity", "alice", at, {"state": "open", "statement": f"branch {k}", "serves": []},
+                                         "obligation@1", prev=prev), KEYS["alice"]) for k in range(2))
+            x.store.add_lines([two[1 - (here or 0)][1]])
+            git(x.root, "branch", "stores/reviews", x.commit("the source's branch"))
+            (x.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+                {"name": "reviews", "ref": "refs/heads/stores/reviews", "actors": ["alice"]}]}))
+            x.store.write_lines(base + ([] if here is None else [two[here][1]]))
+            had = x.store.lines()
+            forks = lambda: len(CH.forks(RP.Repo(x.root).view())["open"])                              # noqa: B023, E731
+            with mock.patch("time.time", return_value=at), mock.patch.dict(os.environ, WARRANT_KEY=KEYS["alice"].seed_hex()):
+                got[f"{way} {here}"] = [forks(), go(x), forks(), go(x), set(had) <= set(x.store.lines())]
+    check("CJ6 a branch of the chain that only a source holds is taken in by the first join, whichever branch is the "
+          "head of both; the next files nothing, and a source that is only ahead is no fork",
+          got == {f"{w} {h}": [0, 0, 0, 0, True] if h is None else [1, 1, 0, 0, True] for w in ways for h in (0, 1, None)}, got)
 
 
 def empty_option_cases():

@@ -694,6 +694,7 @@ def reading_cases():
     check("RD3 so does filing what an act previewed", "ok" in f and set(repo.store.lines()) - set(fl) == set()
           and max(fl.values(), default=0) == 1 and max(fs.values(), default=0) == 1, (err(a), str(a)[:200], str(f)[:200], max(fl.values(), default=0)))
     source_reading_cases(counted)
+    source_branch_cases()
     repeated_reading_cases()
     odd_line_cases(local, target)
     bad = b'{"extra":0}\n'
@@ -749,6 +750,31 @@ def odd_line_cases(cfg, target):
     same_ = [(ST._parse(x + b"\n")[1], ST._parse(x + b"\n")[3]) == (ST._line_id(x + b"\n"), ST.actor_of(x + b"\n")) for x in odd]
     check("RD11 and that one decoding gives the place in the file and the actor the plain reader gives", all(same_), same_)
     st.file.write_bytes(b"".join(x for x in st.lines() if x.rstrip(b"\n") not in odd))
+
+
+def source_branch_cases():
+    """A branch of the signer's chain that only a source holds: an act takes it in before what it files (Codex 9512115f6cc9)."""
+    from warrant import chains as CH
+    from world import git
+    got = []
+    for here in (0, 1):                                    # the lower id here, or the higher
+        r = Repo(git_init=True)
+        target = r.entity("bob", "goal@1", {"key": "G1", "state": "open", "text": "to accept"})
+        r.commit("a store")
+        base, prev = r.store.lines(), E.head(r.store.snapshot(), r.trust, "alice")["id"]
+        two = sorted(R.line(R.record("entity", "alice", r.t + 10, {"state": "open", "statement": f"branch {k}", "serves": []},
+                                     "obligation@1", prev=prev), KEYS["alice"]) for k in range(2))
+        r.store.add_lines([two[1 - here][1]])
+        git(r.root, "branch", "stores/reviews", r.commit("the source's branch"))
+        (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+            {"name": "reviews", "ref": "refs/heads/stores/reviews", "actors": ["alice"]}]}))
+        r.store.write_lines(base + [two[here][1]])
+        cfg, repo = cfg_of(r, "alice"), RP.Repo(r.root)
+        shown = ok(api.call(cfg, "act", {"workspace": "w", "act": "accept", "target": target}))
+        done = ok(api.call(cfg, "act", {"workspace": "w", "act": "accept", "records": shown.get("records")}))
+        got.append((shown.get("joined"), len(done.get("filed", ())), len(CH.forks(repo.view())["open"]), CH.loose(repo.view(), "alice")))
+    check("RD40 an act takes in the branch of its signer's chain that only a source holds, whichever branch is the head of "
+          "both read together", got == [(1, 2, 0, [])] * 2, got)
 
 
 def repeated_reading_cases():
