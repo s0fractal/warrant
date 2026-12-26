@@ -1,0 +1,25 @@
+{
+ "verdict": "refuse",
+ "findings": [
+  {
+   "severity": "P2",
+   "where": [
+    "warrant/roadmap.py:138",
+    "warrant/roadmap.py:254"
+   ],
+   "statement": "For an obligation whose effective state is `released`, `roadmap reconcile` takes statement and reason from the leaf, so a later `done` version that nobody has accepted replaces the accepted release reason in the newly printed DEFERRED line, which P07 says an unaccepted leaf never does (`view` shows the accepted one).",
+   "test": "review_1_test",
+   "case": "F1"
+  },
+  {
+   "severity": "P2",
+   "where": [
+    "warrant/roadmap.py:254",
+    "AGENTS.md:82"
+   ],
+   "statement": "`roadmap reconcile` silently cuts the release reason at 120 characters, so the reopen trigger that the new AGENTS.md rule 8 requires, and has sweeps review with this very command, is lost when it follows an ordinary explanation.",
+   "test": "review_2_test",
+   "case": "F2"
+  }
+ ]
+}
