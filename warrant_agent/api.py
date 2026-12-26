@@ -610,12 +610,11 @@ def _says(r):
     return C.canon({k: v for k, v in r.items() if k not in ("prev", "at")})
 
 
-def _not_rechained(snap, r, new):
-    """Why `r`, prepared on an earlier head, may not be filed as `new` on the present one, or None: only its place in the
-    signer's chain moved, and nothing the signer filed since says it again or takes its place."""
+def _not_rechained(r, since):
+    """Why `r`, prepared on an earlier head, may not be filed on the present one, or None: only its place in the signer's
+    chain moved, and nothing the signer filed `since` (_chain_since) says it again or takes its place."""
     if "seen" in r["body"]:
         return "it says what its signer had seen, and that was before the records filed since"
-    since = _chain_since(snap, new, r["prev"])
     if since is None:
         return "its prev is not in the signer's chain"
     says = _says(r)
@@ -655,7 +654,7 @@ def commit(cfg, req):
         nonlocal signed
         signed = recs[0]
         if signed["prev"] != r["prev"]:      # only when asked to: without `rechain` append has refused it by now
-            moved = _not_rechained(now, r, signed)
+            moved = _not_rechained(r, _chain_since(now, signed, r["prev"]))
             if moved:
                 raise Refused(f"CHAIN_MOVED: the head of {actor} is {signed['prev']}, and the record is not chained on it: {moved}")
         if now.digest == snap.digest and signed == r:      # the very bytes assessed above, sources and all: the same operands, the same answer

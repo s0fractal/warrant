@@ -591,6 +591,61 @@ def many_hands_cases():
     check("MH7 rechain is a boolean", err(flag) == "BAD_REQUEST", flag)
 
 
+def act_hands_cases():
+    """WAR-12: sessions of one actor over one checkout act side by side: `act` with `rechain` goes on from the head as it is, by commit's rule for each record."""
+    repo = Repo(git_init=True)
+    goal = repo.entity("alice", "goal@1", {"key": "G1", "state": "open", "text": "t"})
+    repo.commit("a checkout")
+    bob = Config({"agent_api": "warrant-agent/3", "workspaces": {"w": {"repo": str(repo.root), "signer": {"actor": "bob", "key": str(repo.seed("bob"))}}}})
+
+    def act(**req):
+        return api.call(bob, "act", dict(req, workspace="w"))
+
+    def preview(**req):
+        x = act(**req)
+        return x["ok"]["records"] if "ok" in x else [x]
+
+    def refused(word, records, name="review-open"):
+        before = repo.store.file.read_bytes()
+        x = act(act=name, records=records, rechain=True)
+        return err(x) == "CHAIN_MOVED" and word in x["message"] and repo.store.file.read_bytes() == before or x
+    hands = [preview(act="review-open", pr=n, title=f"pull {n}") for n in range(1, 7)]
+    with ThreadPoolExecutor(6) as pool:
+        out = list(pool.map(lambda rs: act(act="review-open", records=rs, rechain=True), hands))
+    recs = {i: e[0]["record"] for i, e in repo.store.snapshot().lines.items()}
+    mine = [r for r in recs.values() if r["actor"] == "bob"]
+    told = [x["ok"].get("rechained") for x in out if "ok" in x]
+    check("HA1 six acts of one actor previewed on one head all file with `rechain`: one chain, no fork, and each one moved says from which id to which",
+          len(told) == 6 and told.count(None) == 1 and len(mine) == 6 == len({r["prev"] for r in mine}) and not repo.report()["chains"]["forks"]
+          and all(t is None or t == [{"prepared": R.rid(h[0]), "id": x["ok"]["filed"][0], "prev": recs[x["ok"]["filed"][0]]["prev"], "at": recs[x["ok"]["filed"][0]]["at"]}]
+                  for x, h, t in zip(out, hands, told)), [err(x) or x["ok"].get("rechained") for x in out])
+    duty = repo.entity("bob", "obligation@1", {"state": "open", "statement": "a duty", "serves": []})
+    late, again, twin = preview(act="review-open", pr=8, title="eight"), preview(act="review-open", pr=9, title="nine"), preview(act="review-open", pr=9, title="nine, in other words")
+    accept = preview(act="accept", target=goal)
+    done = [preview(act="close", obligation=duty, evidence=[goal], established=[x]) for x in ("it is", "it is so")]
+    nine = ok(act(act="review-open", records=again)).get("filed")
+    was = repo.store.file.read_bytes()
+    plain = act(act="review-open", records=late)
+    kept = repo.store.file.read_bytes() == was
+    check("HA2 without `rechain` such an act is CHAIN_MOVED and nothing is written; with it, it is filed", err(plain) == "CHAIN_MOVED" and kept
+          and "ok" in act(act="review-open", records=late, rechain=True), plain)
+    twice = (refused("filed already", again), refused("opened the review of #9", twin))
+    check("HA3 the same act twice files nothing twice, and a second review of a pull request the signer opened since is refused",
+          bool(nine) and twice == (True, True), (nine, twice))
+    check("HA4 an acceptance, which names what its signer had seen, is not moved by an act either", "seen" in accept[-1]["body"] and refused("had seen", accept, "accept") is True, accept)
+    closed = ok(act(act="close", records=done[0], rechain=True)).get("filed")
+    fork = refused("would fork it", done[1], "close")
+    check("HA5 of two closures of one obligation from two sessions the second is refused", bool(closed) and fork is True, (closed, fork))
+    first = preview(act="review-open", pr=11, title="eleven")[0]
+    second = dict(first, prev=R.rid(first), body=dict(first["body"], pr=12, serves=[R.rid(first)]), refs=[R.rid(first)])
+    other = dict(first, prev=R.rid(first), body=dict(first["body"], pr=12))
+    ok(act(act="review-open", records=preview(act="review-open", pr=13, title="between")))
+    named, apart = refused("whose id would change", [first, second]), act(act="review-open", records=[first, other], rechain=True)
+    check("HA6 records of one act that name one another are not moved, for the first's id would change; two that do not go on in one chain, or neither does",
+          named is True and len(ok(apart).get("filed", [])) == 2 and [x["prev"] for x in ok(apart).get("rechained", [])][1:] == ok(apart).get("filed", [])[:1] and not repo.report()["chains"]["forks"], (named, apart))
+    check("HA7 rechain is a boolean, and goes with the records of a preview", (err(act(act="review-open", records=late, rechain=1)), err(act(act="review-open", pr=14, title="x", rechain=True))) == ("BAD_REQUEST",) * 2, None)
+
+
 def reading_cases():
     """One write reads each line once (WAR-6): 3747 records were parsed seven times and 16 123 signatures checked for one."""
     from collections import Counter
@@ -4401,7 +4456,7 @@ if __name__ == "__main__":
         admission_cases,
         reading_cases,
         shared_view_cases,
-        many_hands_cases,
+        many_hands_cases, act_hands_cases,
         init_cases,
         memory_cases,
         roadmap_parity_cases,

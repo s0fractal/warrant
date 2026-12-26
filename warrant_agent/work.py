@@ -30,6 +30,7 @@ from types import SimpleNamespace
 from warrant import chains as CH
 from warrant import engine as E
 from warrant import graph as G
+from warrant import jcs as C
 from warrant import keys as K
 from warrant import records as R
 from warrant import review as RV
@@ -269,7 +270,10 @@ def _refusals_all(snap, view, trust, profile, records):
 
 def act(api, cfg, req):
     api._closed(req, ("workspace", "act"), ("records", "pr", "title", "serves", "commit", "answers", "awaits", "awaits_family", "obligation",
-                                            "evidence", "established", "residual", "refs", "requires", "target"))
+                                            "evidence", "established", "residual", "refs", "requires", "target", "rechain"))
+    rechain = req.get("rechain", False)
+    need(isinstance(rechain, bool), "BAD_REQUEST", "rechain is a boolean")
+    need(not rechain or req.get("records") is not None, "BAD_REQUEST", "rechain goes with the records a preview returned: a preview is made on the head as it is")
     need(req["act"] in ACTS, "BAD_REQUEST", f"act is one of {list(ACTS)}")
     ws = cfg.workspace(req["workspace"])
     ws.permit("prepare")
@@ -280,7 +284,7 @@ def act(api, cfg, req):
     own = ws.open().snapshot()                      # the signer's chain is this store's (Repo.file)
     snap, view, _, _ = api._assess(ws, known=own)
     if req.get("records") is not None:
-        return _file(api, ws, own, snap, view, trust, profile, actor, req["records"])
+        return _file(api, ws, own, snap, view, trust, profile, actor, req["records"], rechain)
     rep = repo.report(snap)
     loose, built = CH.join_records(view, actor), _built(api, ws, repo, rep, view, snap, actor, req)
     # as the CLI does (warrant.review run): none with a head; of many, the oldest that one act can file with the rest
@@ -293,7 +297,25 @@ def act(api, cfg, req):
             "next": "act again with these records, unchanged, to sign and file them all at once"}
 
 
-def _file(api, ws, own, snap, view, trust, profile, actor, records):
+def _not_moved(api, now, records, new):
+    """Why the records of a preview, whose signer's head moved since, may not be filed as `new` on the head as it is, or None: each may
+    be alone (api._not_rechained), none opens what the signer opened since, and none names another by the id it would lose."""
+    since = api._chain_since(now, new[0], records[0]["prev"])
+    lost = [R.rid(r) for r in records]
+    for k, r in enumerate(records):
+        why = api._not_rechained(r, since)
+        if why:
+            return why
+        for i, x in since:
+            if r["lineage"] is None and x["lineage"] is None and x["schema"] == r["schema"] == RV.PR_HEAD and [x["body"].get(m) for m in ("repository", "pr")] == [r["body"].get(m) for m in ("repository", "pr")]:
+                return f"{i} opened the review of #{r['body'].get('pr')} already"
+        said = C.canon(dict(r, prev=None)).decode()
+        if any(i in said for i in lost[:k]):
+            return "it names a record filed with it, whose id would change"
+    return None
+
+
+def _file(api, ws, own, snap, view, trust, profile, actor, records, rechain=False):
     ws.permit("commit")
     need(isinstance(records, list) and 1 <= len(records) <= MAX_ACT, "BAD_REQUEST", "records is the list a preview returned")
     for r in records:
@@ -313,15 +335,24 @@ def _file(api, ws, own, snap, view, trust, profile, actor, records):
     need(E.may_sign(trust, actor, key.public), "SIGNER_NOT_TRUSTED",
          f"the signer's key {key.id[:12]} is not one this workspace's trust binds to {actor!r}")
 
+    signed = records
+
     def admit(now, recs):         # under the writers' lock, as commit does
-        if now.digest == snap.digest:      # the very bytes assessed above: the same answer
+        nonlocal signed
+        signed = recs
+        if recs[0]["prev"] != records[0]["prev"]:         # only when asked to: without `rechain` extend has refused it by now
+            moved = _not_moved(api, now, records, recs)
+            if moved:
+                raise Refused(f"CHAIN_MOVED: the head of {actor} is {recs[0]['prev']}, and the records are not chained on it: {moved}")
+        if now.digest == snap.digest and signed == records:      # the very bytes assessed above: the same answer
             return []
         try:
             return _refusals_all(now, now.reading.view(now, trust, profile), trust, profile, recs)
         except (Refused, R.Invalid) as e:
             return [f"the store cannot be assessed: {e}"]
     try:
-        ids = ws.open().extend(records, key, trust, expect_head=records[0]["prev"] or "", admit=admit, known=snap, profile=profile)
+        ids = ws.open().extend(records, key, trust, expect_head=None if rechain else records[0]["prev"] or "", admit=admit, known=snap,
+                               no_earlier=rechain, profile=profile)
     except Inadmissible as e:
         raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
     except Refused as e:
@@ -329,4 +360,5 @@ def _file(api, ws, own, snap, view, trust, profile, actor, records):
     _, view2, _, _ = api._assess(ws, known=snap)
     rep = api._report(ws, view2)      # the filed records' lineages as context reads them (Codex 9b2f3e1f)
     nodes, _, _ = G.index(rep)
-    return {"filed": ids, "records": [G.describe(rep, nodes, i) for i in ids]}
+    out = {"filed": ids, "records": [G.describe(rep, nodes, i) for i in ids]}
+    return out if signed == records else dict(out, rechained=[{"prepared": R.rid(a), "id": i, "prev": b["prev"], "at": b["at"]} for a, b, i in zip(records, signed, ids)])
