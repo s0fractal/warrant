@@ -65,6 +65,10 @@ MUTANTS = [
     ('DL18M', "warrant/verify.py", """        no.append(f"execution: the engine lists""", """        str(f"execution: the engine lists""", VERIFY, ['VA19']),
     ('DL19M', "warrant/verify.py", '        sys.stdout.write(line.decode("utf-8"))\n', '        pass\n', VERIFY, ['VA19']),
     ('DL20M', "warrant/records.py", '    check(r)\n    return r\n', '    return r\n', CORE, ['DL12']),
+    ('DL21M', "warrant/sources.py", '        seen.add(x["name"])\n', '', CORE, ['DL13']),
+    ('DL22M', "warrant/sources.py", '        seen.add((*at, s.get("identity")))\n', '', CORE, ['DL14']),
+    ('DL23M', "warrant/sources.py", '(at in plain or (*at, s.get("identity")) in seen):\n            continue\n', '(at in plain or (*at, s.get("identity")) in seen):\n            pass\n', CORE, ['DL14']),
+    ('DL24M', "warrant/merkle.py", '                todo += named[n]\n', '', CORE, ['DL15']),
     ('DL8M', "warrant/graph.py", '    except ValueError:\n        file = None\n', '    except ValueError:\n        pass\n', CORE, ['DL8']),
     ('DL5M', "warrant/graph.py", '                            "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})\n                break\n', '                            "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})\n', CORE, ['DL5']),
     # SIG-4: a key the trust has ended (docs/V3.md §10)

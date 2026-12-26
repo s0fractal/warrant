@@ -1753,6 +1753,31 @@ def deleted_line_cases():
     except R.Invalid as e:
         made = str(e)
     check("DL12 a record is made well formed or not at all", made == "at is a non-negative integer", made)
+    from warrant import merkle as M
+    from warrant import sources as SRC
+    one = {"name": "x", "ref": "refs/heads/a", "actors": ["alice"]}
+
+    def declared(*xs):
+        try:
+            return [x["ref"] for x in SRC.declared({"warrant": SRC.FORMAT, "sources": list(xs)})]
+        except ValueError as e:
+            return str(e).split(",")[2]
+    got = declared(one, dict(one, name="y", ref="refs/heads/b")), declared(one, dict(one, ref="refs/heads/b"))
+    check("DL13 two sources of one name are refused, whatever each reads", got == (["refs/heads/a", "refs/heads/b"], " actors} with a unique name"), got)
+    sub = dict(one, ref="refs/heads/s", identity="ab" * 32)
+    got = [(s["ref"], s.get("identity")) for s in SRC._merge_sources([one], [
+        sub, dict(sub, name="again"), dict(sub, name="else", identity="cd" * 32), dict(one, name="z", identity="ab" * 32)])]
+    check("DL14 a store named twice is read once, one the repository's own file names is not read again, and two identities at one ref both stand",
+          got == [("refs/heads/a", None), ("refs/heads/s", "ab" * 32), ("refs/heads/s", "cd" * 32)], got)
+    body = lambda name: dict(B.SCHEMAS[0], name=name)                                                # noqa: E731
+    first = R.record("schema", "alice", 1, body("a@1"))
+    renamed = R.record("schema", "alice", 2, body("b@1"), lineage=R.rid(first))
+    rival, apart = R.record("schema", "eve", 3, body("b@1")), R.record("schema", "eve", 4, body("c@1"))
+    use = R.record("entity", "bob", 5, {}, "a@1")
+    recs = {R.rid(r): r for r in (first, renamed, rival, apart, use)}
+    got = M.schemas_under(recs, [R.rid(use)])
+    check("DL15 what a schema's name means is decided also by whoever claims the name it was changed to",
+          got == ({"a@1", "b@1"}, {R.rid(r) for r in (first, renamed, rival)}), got)
     check("DL9 a file is on the disk whole before it has its name", done == [("synced", 7), ("named", 7)], done)
     check("DL10 a refused append says every reason, in its text too", said == ("the first reason; the second", ["the first reason", "the second"], []), said)
     a, b = Snapshot(iter(lines), {}), Snapshot(lines, {})
