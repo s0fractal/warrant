@@ -24,6 +24,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   looks like an option (`--title="--trust="`) is a value. The empty string is taken where it says something: `--expect-head ""`, the actor has no signed record yet, and
   `--gate-var ""`, no hold is set, as the merge workflow passes it. A file a tool cannot read or write is `REFUSED IO`, not a traceback.
 
+- **`act` takes `rechain`, as `commit` does.** Sessions that sign as one actor over one checkout can open reviews, file head versions and
+  close obligations side by side: with `rechain: true` beside the previewed `records`, the act is signed on the signer's head as it is
+  under the writers' lock, all of it or none, and `rechained` names each record's old and new id. Still `CHAIN_MOVED`: an acceptance
+  (it says what its signer had seen), the same act twice, a second successor of one version, a second review of one pull request, and a
+  record that names another of the same act.
 - **[protocol] At most 256 arrays and objects inside one another, an empty innermost one counted.** `jcs.canon` (and the
   JavaScript port) refused a value 257 levels down but let an empty array or object stand there, so a record of 257 containers had
   canonical bytes and an id. The domain now ends at 256 containers, the outermost counted, as acceptance-v1 section 1 states it; a
