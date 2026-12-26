@@ -85,6 +85,11 @@ MUTANTS = [
     ("KE43M", "warrant/ended.py", "or not any(E.may_sign(trust, a, again.public) for a in actors)", "or False", TOOLS, ["EN13"]),
     ("KE44M", "warrant/ended.py", "for i in Store(dot_of(root)).snapshot().lines if", "for i in snap.lines if", TOOLS, ["EN14"]),
     ("KE45M", "warrant/ended.py", "        Store(dot).add_lines(lines) ", "        pass ", TOOLS, ["EN12"]),
+    # what strangers took the ended key's words to say (experiments/strangers-read/ended), where the rule lives outside impl-js
+    ("KE46M", "site/reader.mjs", "of Object.entries(t.ended ?? {})) if (taken", "of [...taken].map((x) => [x, (t.ended ?? {})[x] ?? []])) if (taken", IMPL_JS, ["J45"]),
+    ("KE47M", "warrant_agent/overlay.py", 'for k, ids in t.get("ended", {}).items():', 'for k, ids in {x: t.get("ended", {}).get(x, []) for x in taken}.items():', IMPL_JS, ["J45"]),
+    ("KE48M", "site/reader.mjs", "held.includes(rec(i).actor)), last);", "held.includes(rec(i).actor)));", IMPL_JS, ["J29"]),
+    ("KE49M", "warrant/graph.py", "any(_signed_under(last, i, env) for env in vs[i])", "any(_signed_under(last, i, env) and _self_signed(i, env) for env in vs[i])", IMPL_JS, ["J29"]),
     ("KE26M", "warrant/store.py", 'if key.public in trust.get("ended", {}):', "if False:", CORE, ["EK9"]),
     ("KE27M", "warrant/gate.py", "if i not in ended or i not in known}", "if i not in ended}", GATE, ["KG2"]),
     ("KE28M", "warrant/gate.py", "if i not in ended or i not in known}", "if True}", GATE, ["KG1"]),

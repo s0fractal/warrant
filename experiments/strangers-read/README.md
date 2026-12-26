@@ -74,6 +74,25 @@ stands, turned round to say what must hold, and as a control that gives the refe
   taken for all. New worlds (`unseen_cases` of tests/core_test.py) leave 41, which by reading change no answer, or stand at the size limits
   or in the signature code, whose vectors are others. The Python engine answered every new world as docs/V3.md says.
 
+## A rule read before it was merged, 2026-12-26 (`ended/`)
+
+The ended key (docs/V3.md §10, pull request #893) was read by ten models before its words were merged; they were then changed, and the ten and five more
+read the new ones. Both plans were committed before they were asked. By truth value, of the readers who passed the control:
+
+| question | the ten, first words | the ten, new words | the five, first words | the five, new words |
+| --- | --- | --- | --- | --- |
+| 11 does a record signed by an ended key count | 2 of 6 | 2 | 3 of 5 | 5 |
+| 12 a key taken from two sources | 2 of 8 | 2 | 1 of 5 | 3 |
+| 13 which version of the rules is one | 0 of 7 | 3 | 1 of 5 | 3 |
+
+- **The new words are in docs/V3.md**, by the plan's bar: more of the five who had read neither read them rightly. Nine pairs of reader and question turned right and none
+  wrong. The five also met the first words in the same run, each question alone.
+- **What the first words never said** was found by reading the programs: the dates were said not to bound the list, and four readers let them bound the second key's line;
+  nothing said what holds when no source ended the key, nor that the version before must bind the key at all.
+- **A departure from the plan and an error in it:** for 13 no two readers wrote one wrong program, so by the first plan its words would have stayed; the second plan says why they did
+  not. It counts 5 and 7 readers where compare.py counts 7 and 8 past the controls of 13 and 12; the table is right.
+- **The mistakes are held by tests:** three as misreadings of impl-js (`11 …` of tests/misreadings.py; the vectors already refused all three), four where the rule lives elsewhere (mutants KE46M to KE49M).
+
 ## Limits
 
 One author wrote the questions, the references and the new words. The same models answered both times, once each, so a difference of one or
