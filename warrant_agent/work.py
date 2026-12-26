@@ -353,7 +353,7 @@ def _file(api, ws, own, snap, view, trust, profile, actor, records, rechain=Fals
             return [f"the store cannot be assessed: {e}"]
     try:
         ids = ws.open().extend(records, key, trust, expect_head=None if rechain else records[0]["prev"] or "", admit=admit, known=snap,
-                               no_earlier=rechain, profile=profile, joined=SRC.joined(ws.repo, trust, profile) if ws.repo is not None else None)
+                               no_earlier=rechain, profile=profile, joined=SRC.joined(ws.repo) if ws.repo is not None else None)
     except Inadmissible as e:
         raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
     except Refused as e:

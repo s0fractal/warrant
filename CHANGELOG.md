@@ -18,7 +18,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   versions, or a record beyond the size a store may have makes every reader refuse the whole store (docs/V3.md §8). `warrant put` filed such a
   record without a word, and after it `status`, `check` and `assess` read nothing. The writer now asks what a reader would say of the store with
   the new lines in it, before it writes them, for every command that files; it asks the reader's own code, under the store's own trust and
-  profile, and of the sources a reader reads beside the store: a chain at its limit in a source took one more link here (a finding of Codex on #885). (A walk of its own, in the first form of this change, disagreed with the reader three times: findings of antigravity on #885.)
+  profile, and of the sources a reader reads beside the store: a chain at its limit in a source took one more link here (a finding of Codex on #885).
+  A writer that goes by a trust of its own (`put --trust FILE`) is held to the store's rules as well: under a trust that knows fewer actors a chain is
+  shorter, and the store's own readers refused what it let through (Codex on #898). (A walk of its own, in the first form of this change, disagreed with the reader three times: findings of antigravity on #885.)
 
 - **`--trust ""` is refused, not read as left out.** `warrant assess --trust "$MINE"` with `MINE` unset assessed a store under the store's own
   trust and said ELIGIBLE. The same held of `--profile`, of `--key` (the act was signed with `WARRANT_KEY`), of `--declared`, `--ots` and `--out`,
@@ -38,7 +40,7 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   else it signs, whatever date it writes; such a record is `KEY_ENDED`. Until now the only way to stop a lost key was to take its binding away, and every record
   it ever signed went with it. `warrant end PUBLIC [--except ID]` writes the list from the store, and with
   `--sign-again SEED` (a list the store's `rules@1` record could not hold, some 200 ids, is refused) another key of the actor signs those records once more, so a key of any number of records can end. An older reader refuses a trust with this member.
-  `--except ID` leaves out what came after `ID` in the actor's chain, also past a record another of its keys signed; signing again is refused where the store
+  `--except ID` leaves out what came after `ID` in the actor's chain, also past a record another of its keys signed and one a source moved to its archive (Codex on #898), and the answer names what goes on after a record that is nowhere here (`after_a_gap`); signing again is refused where the store
   would grow past what a reader takes (Codex 726e018a9371, abf79755921c).
   A line brought under an ended key hides nothing: against a witness it is missing where a key that has not ended could have signed the record, and in a pull
   request it is refused unless the base's store read the record as `KEY_ENDED` already (findings of antigravity on #893).

@@ -667,7 +667,7 @@ def commit(cfg, req):
             return [f"the store cannot be assessed: {e}"]
     try:
         i = ws.open().append(r, key, trust, expect_head=None if rechain else r["prev"] or "", admit=admit, known=snap,
-                             no_earlier=rechain, profile=profile, joined=SRC.joined(ws.repo, trust, profile) if ws.repo is not None else None)
+                             no_earlier=rechain, profile=profile, joined=SRC.joined(ws.repo) if ws.repo is not None else None)
     except Inadmissible as e:
         raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
     except Refused as e:

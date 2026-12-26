@@ -73,7 +73,7 @@ def _regular(mode):
     return mode in (b"100644", b"100755")
 
 
-def _archived(root, commit, actors=None):
+def archive_at(root, commit, actors=None):
     """The raw lines of every archive in the tree of `commit`, regular files alone: moved there as they were signed. `actors`:
     whose lines a source may hold; another's in it is a copy that speaks for nobody (warrant/sources.py)."""
     held = set().union(*_files(root, commit, ARCHIVE, lambda p: p.endswith(b"/records.jsonl")))
@@ -113,10 +113,10 @@ def losses(root):
         order = {r[0]: k for k, r in enumerate(rows)}
         return {"hits": sorted(found, key=lambda h: (order[h[0]], h[1])), "shallow": shallow}      # newest first
     except (OSError, subprocess.CalledProcessError) as e:
-        return {"unread": _why(e)}
+        return {"unread": why(e)}
 
 
-def _why(e):
+def why(e):
     said = getattr(e, "stderr", None) or str(e).encode(errors="replace")
     return "git: " + (said.decode(errors="replace").strip().splitlines() or ["failed"])[-1][:200]
 
@@ -136,10 +136,10 @@ def removed(root, found, snap, lines, trust, sources=()):
         for commit, parent in found["hits"]:
             gone += [(raw, commit) for raw in sorted(_lines(root, parent) - _lines(root, commit))]
         if gone:
-            shelved = _archived(root, "HEAD")
-            elsewhere = set().union(*(_archived(root, c, actors) for c, actors in sources))
+            shelved = archive_at(root, "HEAD")
+            elsewhere = set().union(*(archive_at(root, c, actors) for c, actors in sources))
     except (OSError, subprocess.CalledProcessError) as e:
-        return {"unread": _why(e)}
+        return {"unread": why(e)}
     out, archived = {}, set()
     if gone:
         held = {i for i, b in E._authentic(snap, trust, None)[1].items() if b == "SIGNED"}
@@ -175,13 +175,13 @@ def lost(root, rows, snap, trust, sources=(), shelf=()):
            "refused": [{"line": g["at"], "record": g["record"], "problem": g["problem"]} for g in rows if g["problem"]]}
     if away:
         try:
-            own = {_signed(snap, trust, x) for x in (shelf if root is None else _archived(root, "HEAD"))}
+            own = {_signed(snap, trust, x) for x in (shelf if root is None else archive_at(root, "HEAD"))}
             for commit, actors in sources:
-                away = {i: g for i, g in away.items() if i not in {_signed(snap, trust, x) for x in _archived(root, commit, actors)}}
+                away = {i: g for i, g in away.items() if i not in {_signed(snap, trust, x) for x in archive_at(root, commit, actors)}}
             out["archived"] = len(set(away) & own)
             away = {i: g for i, g in away.items() if i not in own}
         except (OSError, subprocess.CalledProcessError) as e:
-            return {"unread": _why(e)}
+            return {"unread": why(e)}
     for i in sorted(away):
         r = away[i]["env"]["record"]
         out["lost"].append({"id": i, "kind": r["kind"], "actor": r["actor"], "at": r["at"], "log": away[i]["log"], "index": away[i]["index"],

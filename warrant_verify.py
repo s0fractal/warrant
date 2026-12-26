@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "fd59514a8ad50a126008af0fb890d13e9ad993102caa95b38b7b47f7625afd9c",
-    "warrant/store.py": "52cede471898f932b815e150cf8d3922a2aa31ac75497da3374f22cffbb5a20e",
+    "warrant/store.py": "e70f1b6fb3fa1d49e785429801a306bc73262d1d1af355db7e147eeaea9a04ad",
     "warrant/engine.py": "72adbb582ecf421866d386e30fb72fdd32e8d4e881d14d8db8da854a01ab405f",
     "warrant/tlog.py": "6757f68f11db187f7b963dc921149b27784b9d05df1a898d19165eee3bf48d8e",
     "warrant/verify.py": "6c0b304e3d31d9576a6d7e8be8a1b1a9f0e2086a5952ca1710d07ed131b32d84",
@@ -2263,6 +2263,29 @@ def shelved(dot):
     return [x + b"\n" for f in sorted(Path(dot).glob("archive/**/records.jsonl")) for x in read_inside(f, dot).split(b"\n") if x]
 
 
+def _own_terms(dot):
+    """(trust, profile) as the store's own v3.json has them, or None where it has none a reader could go by."""
+    from .engine import profile_problem, trust_problem
+    if not os.path.lexists(dot / "v3.json"):
+        return None
+    try:
+        doc = json.loads(read_inside(dot / "v3.json", dot))
+        trust, profile = doc["trust"], doc["profile"]
+        return None if trust_problem(trust) or profile_problem(profile) else (trust, profile)
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+
+
+def _weigh(dot, snap, data, trust, profile, joined=None, beside=None):
+    """_read_back under the terms the writer goes by and, where they are not the store's own (`--trust FILE`), under the store's own too: whoever
+    opens the store reads it by those, and a chain too short to count under the writer's may stand at its limit there (Codex on #898).
+    Not for the store of a source (`beside`): it is read by the terms of the repository it stands beside."""
+    _read_back(snap, data, trust, profile, joined, beside)
+    own = _own_terms(dot) if beside is None else None
+    if own not in (None, (trust, profile)):
+        _read_back(snap, data, *own, joined)
+
+
 def _read_back(snap, data, trust, profile, joined=None, beside=None):
     """Refused where a reader would not read the store `snap` with the lines `data` in it: a line it rejects, or a limit that refuses the whole."""
     from .engine import readable
@@ -2271,7 +2294,7 @@ def _read_back(snap, data, trust, profile, joined=None, beside=None):
     if refused:
         raise Refused(f"no reader would read the record back: {refused[0]}")
     try:
-        readable(joined(after) if joined else after, trust, profile)
+        readable(joined(after, trust, profile) if joined else after, trust, profile)
     except ValueError as e:              # R.Invalid, Refused, or a sources.json that is none
         raise Refused(f"no reader would read the store with this record in it: {e}") from None
 
@@ -2333,7 +2356,7 @@ class Store:
         actor's head, a chain that began there going on here, and for what a reader of the two would say. `known`: a snapshot the
         caller took before (Reading); the store is read again under the lock all the same. `no_earlier`: a record dated before
         the head is dated as the head is, not refused. `profile`: the store's own, for the limit only an assessment can
-        weigh (engine.readable). `joined(snapshot)`: what a reader of the repository reads for this store, the sources it names
+        weigh (engine.readable). `joined(snapshot, trust, profile)`: what a reader of the repository reads for this store, the sources it names
         beside it (sources.joined): the limits are weighed on that (Codex 7e0ee9c85251)."""
         from .engine import head
         if key.public in trust.get("ended", {}):
@@ -2363,7 +2386,7 @@ class Store:
             why = admit(snap, chained) if admit else []
             if why:
                 raise Inadmissible(why)
-            _read_back(snap, data, trust, profile, joined, beside)
+            _weigh(self.root, snap, data, trust, profile, joined, beside)
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out
 
@@ -2373,7 +2396,7 @@ class Store:
         lines = list(lines)                                     # once: what was weighed is what is written, of an iterator too
         with self.locked():
             if readable is not None:
-                _read_back(self.snapshot(), lines, *readable)
+                _weigh(self.root, self.snapshot(), lines, *readable)
             self.write_lines(self.lines() + lines)
 
     def write_lines(self, lines, key=_line_id):

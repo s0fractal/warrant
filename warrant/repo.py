@@ -89,7 +89,7 @@ class Repo:
         h = E.head(both, trust, actor)
         at = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records))
         return dest.extend([dict(r, actor=actor, at=at, prev=None) for r in records], key, trust, expect_head=h["id"] or "",
-                           beside=None if into is None else here, known=here, profile=profile, joined=SRC.joined(self.root, trust, profile))
+                           beside=None if into is None else here, known=here, profile=profile, joined=SRC.joined(self.root))
 
 
 def inside(path, root=None):

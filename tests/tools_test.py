@@ -5555,7 +5555,7 @@ def writer_reads_back_cases():
                 both.append(str(e) if len(Store(away).lines()) == 1 else "refused, and written")
         (r.dot / "sources.json").write_text("[1]")
         both.append(tried(r, lambda: r.store.append(make("alice", "beside sources nobody can read"), KEYS["alice"], r.trust, profile=r.profile,
-                                                    joined=SRC.joined(r.root, r.trust, r.profile))))
+                                                    joined=SRC.joined(r.root))))
         check("WB14 a record is weighed with the sources its readers read beside the store, filed here or into another source; sources no reader "
               "can read refuse it too", both[0] == both[2] == "filed" and all(no in both[n] and "5 deep" in both[n] for n in (1, 3)) and no in both[4], both)
         rng, off, told = random.Random(885), [], {"read": 0, "refused": 0}
@@ -5860,6 +5860,101 @@ def ended_mid_chain_cases():
     gone = [x["id"] for x in shown()["lost"]]
     check("LG15 an acceptance on the store's own shelf is no loss, with a cutoff or outside Git either; off the shelf it is",
           got == [{"archived": 1, "lost": []}] * 4 and gone == [i], (got, gone))
+
+
+def ended_source_shelf_cases():
+    """Codex on #898: the chain of an ended key runs through what a source's own archive holds."""
+    from warrant import ended as ENDED
+
+    def ends(shelve=(), drop=(), but=1):
+        """Bob's six attests lie in a source, those of `shelve` in its archive and those of `drop` nowhere; his key ends but for `but` and what followed."""
+        r = Repo(git_init=True)
+        goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+        own = r.store.lines()
+        ids = [r.attest("bob", goal, n=n) for n in range(6)]
+        line = {R.rid(json.loads(x)["record"]): x for x in r.store.lines()}
+        eve = R.line(R.record("attest", "alice", r.t, {"target": goal, "verdict": "accept", "n": 9}, refs=[goal]), KEYS["alice"])[1]       # a copy no source of bob's speaks for
+        (r.dot / "archive" / "a").mkdir(parents=True)
+        (r.dot / "archive" / "a" / "records.jsonl").write_bytes(b"".join([line[ids[n]] for n in shelve] + [eve]))
+        r.store.write_lines([x for i, x in line.items() if i not in {ids[n] for n in (*shelve, *drop)}])
+        git(r.root, "update-ref", "refs/heads/stores/bob", r.commit("bob's store"))
+        shutil.rmtree(r.dot / "archive")
+        r.store.write_lines(own)
+        (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "bob", "actors": ["bob"], "ref": "refs/heads/stores/bob"}]}))
+        code, out = cli(r.root, "end", KEYS["bob"].public, "--except", ids[but])
+        said, at = json.loads(out or "{}"), {i: n for n, i in enumerate(ids)}
+        counts = json.loads((r.dot / "v3.json").read_text())["trust"].get("ended", {}).get(KEYS["bob"].public)
+        return code, counts and sorted(at.get(i, i) for i in counts), sorted(at.get(i, i) for i in said.get("after_a_gap", ["none"]))
+    got = [ends(), ends(shelve=(2,)), ends(shelve=(0, 2)), ends(shelve=(0, 1, 2))]
+    check("EN21 --except follows the chain through a link that a source moved to its archive, and what the key signed there counts on", got == [(0, [0], [])] * 4, got)
+    r = Repo(git_init=True)
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    own = r.store.lines()
+    mine = r.attest("bob", goal)
+    line = next(x for x in r.store.lines() if R.rid(json.loads(x)["record"]) == mine)
+    (r.dot / "archive" / "a").mkdir(parents=True)
+    (r.dot / "archive" / "a" / "records.jsonl").write_bytes(line)
+    r.store.write_lines(own)
+    tip = r.commit("the archive of a source that speaks for carol holds a copy of bob's")
+    shutil.rmtree(r.dot / "archive")
+    doc = json.loads((r.dot / "v3.json").read_text())
+    counts = {w: ENDED.end(r.root, r.store.snapshot(), doc, KEYS["bob"].public, (), None, [(tip, {w})])[1]["counts"] for w in ("carol", "bob")}
+    check("EN24 what a source's archive holds of an actor it does not speak for counts for nobody", counts == {"carol": 0, "bob": 1}, counts)
+    got = ends(drop=(2,))
+    check("EN22 a chain with a link that is nowhere here is not followed past it, and the answer names where it goes on", got == (0, [0, 3, 4, 5], [3]), got)
+    r = Repo(git_init=True)
+    r.attest("bob", r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"}))
+    tip = r.commit("a store")
+    lost = r.store.snapshot()
+    try:
+        ENDED.end(r.root, lost, json.loads((r.dot / "v3.json").read_text()), KEYS["bob"].public, (), None, [(tip, {"bob"}), ("0" * 40, {"bob"})])
+        why = "ended"
+    except Exception as e:                               # NOSONAR S112: a crash is what the case is about
+        why = str(e)[:33] if isinstance(e, CLI.Refused) else type(e).__name__
+    check("EN23 a source whose archive cannot be read stops the end", why == "a source's archive cannot be read", why)
+
+
+def writers_terms_cases():
+    """Codex on #898: a writer goes by a trust of its own, and the store is read by its own v3.json."""
+    from warrant.store import LIMITS
+    r, last = Repo(), []
+    for n in range(LIMITS["requires"]):
+        last.append(r.entity("bob", "goal@1", {"state": "open", "key": "G", "text": str(n)}, guard=R.guard(requires=last[-1:])))
+    (r.root / "alice.json").write_text(json.dumps({"warrant": "trust/3", "keys": {"alice": r.trust["keys"]["alice"]}}))
+    (r.root / "key").write_text(r.seed("alice").read_text())
+    profile = json.loads((r.dot / "v3.json").read_text())["profile"]
+    (r.root / "profile.json").write_text(json.dumps(profile))
+
+    def put(dep, *more):                                  # to the store `r` is by then
+        before = r.store.file.read_bytes()
+        code, _ = cli(r.root, "put", "--actor", "alice", "--key", "key", "--at", str(r.t + 1), "--trust", "alice.json", "--kind", "entity", "--schema", "goal@1",
+                      "--guard", json.dumps(R.guard(requires=[dep])), *more, json.dumps({"state": "open", "key": "G2", "text": "last"}))
+        return code, r.store.file.read_bytes() == before, cli(r.root, "status", "--json")[0]
+    got = [put(last[-1]), put(last[-1], "--profile", "profile.json"), put(last[-2])]
+    check("WB16 a record is weighed by the store's own rules too, whatever trust its writer goes by: one its reader would refuse the store for is not written",
+          got == [(2, True, 0), (2, True, 0), (0, False, 0)], got)
+    said = {}
+    for n, text in enumerate(("[" * 200000, "{", "[]", "{}", '{"trust": {}, "profile": {}}')):
+        (r.dot / "v3.json").write_text(text)
+        line = R.line(R.record("attest", "bob", r.t + 2 + n, {"target": last[0], "verdict": "accept"}, refs=[last[0]]), KEYS["bob"])[1]
+        try:
+            r.store.add_lines([line], readable=(r.trust, profile, None))
+            said[text[:9]] = line in r.store.lines()
+        except Exception as e:                           # NOSONAR S112: whatever stops it is the finding
+            said[text[:9]] = type(e).__name__
+    check("WB17 rules beside a store that nobody could go by stop no writer that has its own", set(said.values()) == {True}, said)
+
+    r, chain = Repo(git_init=True), []
+    own = r.store.lines()
+    for n in range(LIMITS["requires"]):
+        chain.append(r.entity("bob", "goal@1", {"state": "open", "key": "G", "text": str(n)}, guard=R.guard(requires=chain[-1:])))
+    git(r.root, "update-ref", "refs/heads/stores/bob", r.commit("a chain at its limit, in a source"))
+    r.store.write_lines(own)
+    (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "bob", "actors": ["bob"], "ref": "refs/heads/stores/bob"}]}))
+    (r.root / "alice.json").write_text(json.dumps({"warrant": "trust/3", "keys": {"alice": r.trust["keys"]["alice"]}}))
+    (r.root / "key").write_text(r.seed("alice").read_text())
+    got = [put(chain[-1]), put(chain[-2])]
+    check("WB18 and with the sources the store's own readers read beside it", got == [(2, True, 0), (0, False, 0)], got)
 
 
 def _refusal(f, *a):
@@ -7402,7 +7497,7 @@ if __name__ == "__main__":
         random_history_cases,
         roadmap_clause_cases,
         writer_reads_back_cases,
-        ended_mid_chain_cases,
+        ended_mid_chain_cases, ended_source_shelf_cases, writers_terms_cases,
         roadmap_view_cases,
         sources_cases,
         source_blobs_cases,

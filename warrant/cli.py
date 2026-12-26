@@ -124,7 +124,7 @@ def join(a):
     h = CH.tips(view, a.actor)[-1][1]
     at = a.at if a.at is not None else max(int(time.time()), recs[0]["at"])
     return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h, profile=profile,
-                    joined=lambda snap: _sourced(store, snap, trust, profile)[0])
+                    joined=lambda *terms: _sourced(store, *terms)[0])
 
 
 def seen_body(a, body):
@@ -174,7 +174,7 @@ def put(a, kind, body, schema=None, lineage=None, refs=(), guard=None):
     except Refused:                                  # --trust alone, and no rules beside the store
         profile = None
     return Store(store_dir(a)).append(r, key, trust, expect_head=a.expect_head, profile=profile,
-                                      joined=lambda snap: _sourced(store_dir(a), snap, trust, profile)[0])
+                                      joined=lambda *terms: _sourced(store_dir(a), *terms)[0])
 
 
 LOOP_HELP = {
@@ -478,7 +478,7 @@ def _end(a):
     if away:
         raise Refused(f"a source that may hold what the key signed is not read here: {'; '.join(away)}. What it holds would no longer count")
     doc, said, lines = ended.end(root, snap, json.loads(read_inside(Path(store) / RECEIVER, store)),
-                                 a.key, a.but, again)
+                                 a.key, a.but, again, SRC.places(root, own, rows, trust, profile))
     ended.write(root, doc, lines)
     return said
 
@@ -545,8 +545,7 @@ def status(a):
     gone, kept = None, []
     in_git = a.shown is not None and Path(store).name == ".warrant" and RV.is_top(root)            # with --as-of too: what is archived now is not lost
     if found or in_git:
-        read = {x["name"]: x["commit"] for x in srcs if x["commit"] and not x.get("why")}
-        kept = [(read[s["name"]], set(s["actors"])) for s in SRC.all_declared(own, SRC.config_doc(root), trust, profile) if s["name"] in read]
+        kept = SRC.places(root, own, srcs, trust, profile)
     if found:
         gone = RV.removed(root, found.result(), snap, own.raw, trust, kept)
     shown = None
