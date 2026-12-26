@@ -50,6 +50,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   issue, signed or not. The bridge now reads its store as the merge gate reads its receipts: a line that is not its writer's stops the run, and nothing is filed or answered.
 - **A finding's test may write a colon after its case.** `FAIL F1: ...` was read as no result, so a proof that was there counted for nothing. No filed replay
   changes: no test that was replayed in our four stores prints one. Two readers of `experiments/refutations` printed it on the same day.
+- **A store writes only whole lines, and the lines it weighed.** `Store.write_lines`, and so `add_lines` and `fmt`, refuse a line without its end or with one
+  inside it: such lines ran into each other on disk and took readable records with them. `add_lines` reads an iterator once: with `readable` it weighed the lines
+  and then wrote none. The commands passed whole lines and lists; callers of the Python API need not (findings of Codex on #898).
 
 - **A deep record is read as it was written, however many arrays it holds.** Nesting was counted in two ways: a record that held more than 1024 arrays and
   objects was held to another bound than one that held fewer, so one that `warrant` had filed could be refused by both readers (`nested too deep`) and
