@@ -14,7 +14,7 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   versions, or a record beyond the size a store may have makes every reader refuse the whole store (docs/V3.md §8). `warrant put` filed such a
   record without a word, and after it `status`, `check` and `assess` read nothing. The writer now asks what a reader would say of the store with
   the new lines in it, before it writes them, for every command that files; it asks the reader's own code, under the store's own trust and
-  profile. (A walk of its own, in the first form of this change, disagreed with the reader three times: findings of antigravity on #885.)
+  profile, and of the sources a reader reads beside the store: a chain at its limit in a source took one more link here (a finding of Codex on #885). (A walk of its own, in the first form of this change, disagreed with the reader three times: findings of antigravity on #885.)
 
 - **`--trust ""` is refused, not read as left out.** `warrant assess --trust "$MINE"` with `MINE` unset assessed a store under the store's own
   trust and said ELIGIBLE. The same held of `--profile`, of `--key` (the act was signed with `WARRANT_KEY`), of `--declared`, `--ots` and `--out`,

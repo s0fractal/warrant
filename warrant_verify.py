@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "5f4904b4e7c44baf1fad8fa3f9a2e95c85bd308097926c48e6d5ed68c94815bc",
-    "warrant/store.py": "da47274a0656cbf77b0412190a65d7fca5ae72d5e5ccfbae2a6747beeeeb790a",
+    "warrant/store.py": "be7c717c4686ec69bea3cf3ecd35e2bf9eebd50708b39127497294470a7acdbe",
     "warrant/engine.py": "6b5035f0f0ca00d2f2b1e0b9bdf8601a09970eb8b78f52dc331f55224b52d753",
     "warrant/verify.py": "22d9bf433d9c9993d5d8df72bff6d990a398322a38ff5119006a0ee3c39cb715",
 }
@@ -2294,14 +2294,15 @@ class Store:
         raw = self.file.read_bytes() if self.file.exists() else b""
         return [x + b"\n" for x in raw.split(b"\n") if x]
 
-    def append(self, r, key, trust, expect_head=None, admit=None, known=None, no_earlier=False, profile=None):
+    def append(self, r, key, trust, expect_head=None, admit=None, known=None, no_earlier=False, profile=None, joined=None):
         """File `r` signed by `key` as the next record of its actor's chain (§7): prev is the actor's
         head under the writers' lock; with expect_head, refused unless the head is that id ("": the actor
         has no signed record yet). The file is rewritten in canonical order."""
-        return self.extend([r], key, trust, expect_head, admit, known=known, no_earlier=no_earlier, profile=profile)[0]
+        return self.extend([r], key, trust, expect_head, admit, known=known, no_earlier=no_earlier, profile=profile,
+                           joined=joined)[0]
 
     def extend(self, records, key, trust, expect_head=None, admit=None, beside=None, known=None, no_earlier=False,
-               profile=None):
+               profile=None, joined=None):
         """append() for several records of one actor, chained in order, under one lock and one write. `admit(snapshot,
         records)`, called under the lock on the store as it is then, returns why the records may not be filed
         (Inadmissible), so no other writer changes the store between that decision and the write. `beside`, a
@@ -2309,7 +2310,8 @@ class Store:
         actor's head, a chain that began there going on here, and for what a reader of the two would say. `known`: a snapshot the
         caller took before (Reading); the store is read again under the lock all the same. `no_earlier`: a record dated before
         the head is dated as the head is, not refused. `profile`: the store's own, for the limit only an assessment can
-        weigh (engine.readable)."""
+        weigh (engine.readable). `joined(snapshot)`: what a reader of the repository reads for this store, the sources it names
+        beside it (sources.joined): the limits are weighed on that (Codex 7e0ee9c85251)."""
         from .engine import head, readable
         out, data, chained = [], [], []
         with self.locked():
@@ -2342,8 +2344,8 @@ class Store:
             if refused:
                 raise Refused(f"no reader would read the record back: {refused[0]}")
             try:
-                readable(after, trust, profile)
-            except R.Invalid as e:
+                readable(joined(after) if joined else after, trust, profile)
+            except ValueError as e:              # R.Invalid, Refused, or a sources.json that is none
                 raise Refused(f"no reader would read the store with this record in it: {e}") from None
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out

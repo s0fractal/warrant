@@ -265,14 +265,15 @@ class Store:
         raw = self.file.read_bytes() if self.file.exists() else b""
         return [x + b"\n" for x in raw.split(b"\n") if x]
 
-    def append(self, r, key, trust, expect_head=None, admit=None, known=None, no_earlier=False, profile=None):
+    def append(self, r, key, trust, expect_head=None, admit=None, known=None, no_earlier=False, profile=None, joined=None):
         """File `r` signed by `key` as the next record of its actor's chain (§7): prev is the actor's
         head under the writers' lock; with expect_head, refused unless the head is that id ("": the actor
         has no signed record yet). The file is rewritten in canonical order."""
-        return self.extend([r], key, trust, expect_head, admit, known=known, no_earlier=no_earlier, profile=profile)[0]
+        return self.extend([r], key, trust, expect_head, admit, known=known, no_earlier=no_earlier, profile=profile,
+                           joined=joined)[0]
 
     def extend(self, records, key, trust, expect_head=None, admit=None, beside=None, known=None, no_earlier=False,
-               profile=None):
+               profile=None, joined=None):
         """append() for several records of one actor, chained in order, under one lock and one write. `admit(snapshot,
         records)`, called under the lock on the store as it is then, returns why the records may not be filed
         (Inadmissible), so no other writer changes the store between that decision and the write. `beside`, a
@@ -280,7 +281,8 @@ class Store:
         actor's head, a chain that began there going on here, and for what a reader of the two would say. `known`: a snapshot the
         caller took before (Reading); the store is read again under the lock all the same. `no_earlier`: a record dated before
         the head is dated as the head is, not refused. `profile`: the store's own, for the limit only an assessment can
-        weigh (engine.readable)."""
+        weigh (engine.readable). `joined(snapshot)`: what a reader of the repository reads for this store, the sources it names
+        beside it (sources.joined): the limits are weighed on that (Codex 7e0ee9c85251)."""
         from .engine import head, readable
         out, data, chained = [], [], []
         with self.locked():
@@ -313,8 +315,8 @@ class Store:
             if refused:
                 raise Refused(f"no reader would read the record back: {refused[0]}")
             try:
-                readable(after, trust, profile)
-            except R.Invalid as e:
+                readable(joined(after) if joined else after, trust, profile)
+            except ValueError as e:              # R.Invalid, Refused, or a sources.json that is none
                 raise Refused(f"no reader would read the store with this record in it: {e}") from None
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out
