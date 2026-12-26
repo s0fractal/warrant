@@ -6862,6 +6862,8 @@ def native_envelope_cases():
     check("IT27 the store counts that acceptance as any other; acceptance-v1, which names the other form alone, is not written for it, and "
           "export --all still writes the others", rep["basis"].get("SIGNED", 0) > 0 and not rep["rejected"] and left == 2 and (code, wrote) == (0, [old]),
           (left, rep["rejected"], code, wrote, old))
+    can = I.acceptances(r.store.snapshot(), trust)
+    check("DL22 and how many it cannot write is counted", can == ([old], 1), can)
 
 
 def intoto_cases():
