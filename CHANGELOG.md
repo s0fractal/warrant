@@ -6,6 +6,46 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A store writes only whole lines, and the lines it weighed.** `Store.write_lines`, and so `add_lines` and `fmt`, refuse a line without its end or with one
+  inside it: such lines ran into each other on disk and took readable records with them. `add_lines` reads an iterator once: with `readable` it weighed the lines
+  and then wrote none. The commands passed whole lines and lists; callers of the Python API need not (findings of Codex on #898).
+
+- **A deep record is read as it was written, however many arrays it holds.** Nesting was counted in two ways: a record that held more than 1024 arrays and
+  objects was held to another bound than one that held fewer, so one that `warrant` had filed could be refused by both readers (`nested too deep`) and
+  make the store `NOT canonical`. There is one count now, that of the next entry's 256. Found beside a finding of antigravity on #862.
+
+- **A record that would stop every reader is not written.** A chain of lineages requiring lineages longer than 128, a lineage longer than 4096
+  versions, or a record beyond the size a store may have makes every reader refuse the whole store (docs/V3.md §8). `warrant put` filed such a
+  record without a word, and after it `status`, `check` and `assess` read nothing. The writer now asks what a reader would say of the store with
+  the new lines in it, before it writes them, for every command that files; it asks the reader's own code, under the store's own trust and
+  profile, and of the sources a reader reads beside the store: a chain at its limit in a source took one more link here (a finding of Codex on #885).
+  A writer that goes by a trust of its own (`put --trust FILE`) is held to the store's rules as well: under a trust that knows fewer actors a chain is
+  shorter, and the store's own readers refused what it let through (Codex on #898). (A walk of its own, in the first form of this change, disagreed with the reader three times: findings of antigravity on #885.)
+
+- **`--trust ""` is refused, not read as left out.** `warrant assess --trust "$MINE"` with `MINE` unset assessed a store under the store's own
+  trust and said ELIGIBLE. The same held of `--profile`, of `--key` (the act was signed with `WARRANT_KEY`), of `--declared`, `--ots` and `--out`,
+  and `fmt --store ""` made an empty `records.jsonl` in the current directory. An option given as an empty string was given. Every command of
+  `warrant`, `warrant-agent`, the MCP server and the tools now refuses one (exit 2) before it reads, asks or files anything. The `--root` that stands before the
+  command of `warrant review` and eight others, read ahead of their parser, is refused the same way. It is the parser that asks, so a value that
+  looks like an option (`--title="--trust="`) is a value. The empty string is taken where it says something: `--expect-head ""`, the actor has no signed record yet, and
+  `--gate-var ""`, no hold is set, as the merge workflow passes it. A file a tool cannot read or write is `REFUSED IO`, not a traceback.
+- **A record shown to a transparency log** (docs/TLOG.md). `python -m warrant_agent.tlog show` gives Rekor 2 the digest of a record's in-toto statement, signed by a key made for the entry,
+  and keeps the log's answer; `warrant verify --shown PROOFS --logs LOGS` and `warrant status --shown PROOFS --logs LOGS` read those answers offline. `status` then names a record that was cut and whose
+  removal the Git history no longer shows; `verify` names a challenge or a later version that the sender left out. A proof never makes a record count, and with none every answer is as before.
+  An acceptance on the store's own shelf is no loss, with `--as-of` or outside Git either, and a record signed again by another key is shown by its new line
+  with the answer the log gave before (Codex e502d7caead1, 5ba3cf03bf72).
+  A log that is not on this machine is asked only with `--irrevocable`. Nothing of this repository was shown to a public log.
+
+- **[protocol] A key can end** (docs/V3.md §10). A trust may hold `"ended": {public hex: [record ids]}`: what the key signed and the list names still counts, and nothing
+  else it signs, whatever date it writes; such a record is `KEY_ENDED`. Until now the only way to stop a lost key was to take its binding away, and every record
+  it ever signed went with it. `warrant end PUBLIC [--except ID]` writes the list from the store, and with
+  `--sign-again SEED` (a list the store's `rules@1` record could not hold, some 200 ids, is refused) another key of the actor signs those records once more, so a key of any number of records can end. An older reader refuses a trust with this member.
+  `--except ID` leaves out what came after `ID` in the actor's chain, also past a record another of its keys signed and one a source moved to its archive (Codex on #898), and the answer names what goes on after a record that is nowhere here (`after_a_gap`); signing again is refused where the store
+  would grow past what a reader takes (Codex 726e018a9371, abf79755921c).
+  A line brought under an ended key hides nothing: against a witness it is missing where a key that has not ended could have signed the record, and in a pull
+  request it is refused unless the base's store read the record as `KEY_ENDED` already (findings of antigravity on #893).
+- **The words of §4 (when a schema counts) and §6 (what a weaker guard is) say what the inputs that change nothing do.** The rules are the same; strangers misread the
+  old words and read these rightly (`experiments/strangers-read/plain`).
 - **`act` takes `rechain`, as `commit` does.** Sessions that sign as one actor over one checkout can open reviews, file head versions and
   close obligations side by side: with `rechain: true` beside the previewed `records`, the act is signed on the signer's head as it is
   under the writers' lock, all of it or none, and `rechained` names each record's old and new id. Still `CHAIN_MOVED`: an acceptance
@@ -19,6 +59,7 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   canonical bytes and an id. The domain now ends at 256 containers, the outermost counted, as acceptance-v1 section 1 states it; a
   string, a number, `true`, `false` or `null` may still stand 256 levels down. No record of this repository's store is affected (0
   lines rejected under the new rule). Found by antigravity on #862 (finding fd97d83f).
+
 - **[protocol] A second form of signature: the record as an in-toto statement** (docs/V3.md §2, docs/INTOTO.md `record-v1`). A line's `sig` may be `{"key", "dsse"}`: the
   actor's Ed25519 signature over the DSSE encoding of the statement the record makes, so the line is an in-toto attestation as it stands and `warrant intoto records`
   writes its envelope with no key. All readers here take both forms (the package, `warrant_verify.py`, `impl-js`, the browser's reader), record ids are the same, and no old line

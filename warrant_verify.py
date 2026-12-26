@@ -30,19 +30,20 @@ import types
 
 # Built by tools/build_verify.py from the files below, each byte for byte; edit those and build again.
 DIGESTS = {
-    "warrant/jcs.py": "f576bc99d4e47f5f8a952b5176378f43c03e095e70600c2f327605477b2856cb",
+    "warrant/jcs.py": "4d2fbc4e4212065c6251134e2546993f85a174c8f429f620e693559161aad0f3",
     "warrant/shapes.py": "290685204b8457314661d2055ab973115a4c1356f6e03ed8b5cae2ad6f0a4761",
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "c8ebbcb9cacacf4a4b7d712e17daaacac469d8fe161db76ad158c5d4415e8130",
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
-    "warrant/graph.py": "5f4904b4e7c44baf1fad8fa3f9a2e95c85bd308097926c48e6d5ed68c94815bc",
-    "warrant/store.py": "3e4decd6a06eece8263faf0d026c089132a8841891ae48a8490fe8b83ee63b70",
-    "warrant/engine.py": "9f3ac48e3020139950d0d87f1c35c21deab42735c9914fa71e03d0f0ce087992",
-    "warrant/verify.py": "c3eb7c00c449882df1ea51ce2944758d06a2bd7251ca8a3bd7125e13ab7c551e",
+    "warrant/graph.py": "fd59514a8ad50a126008af0fb890d13e9ad993102caa95b38b7b47f7625afd9c",
+    "warrant/store.py": "e70f1b6fb3fa1d49e785429801a306bc73262d1d1af355db7e147eeaea9a04ad",
+    "warrant/engine.py": "72adbb582ecf421866d386e30fb72fdd32e8d4e881d14d8db8da854a01ab405f",
+    "warrant/tlog.py": "6757f68f11db187f7b963dc921149b27784b9d05df1a898d19165eee3bf48d8e",
+    "warrant/verify.py": "6c0b304e3d31d9576a6d7e8be8a1b1a9f0e2086a5952ca1710d07ed131b32d84",
 }
-ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'verify')
+ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'tlog', 'verify')
 SOURCES = {}
 
 SOURCES["jcs"] = r'''"""Canonical JSON (SPEC §2): RFC 8785 over integers, strings, booleans, null,
@@ -200,6 +201,7 @@ def decoded(raw, end=b""):
                 why.append(e)
                 return plain(x)
         return hook
+    # as canon counts, the outermost and an empty innermost one among them
     if raw.count(b"[") + raw.count(b"{") > MAX_DEPTH * 4 and _depth(raw) > MAX_DEPTH:
         why.append(NotCanonical("nested too deep"))
     try:
@@ -1793,14 +1795,18 @@ def identity(rep, snap):
 
 def _self_signed(i, env, verifies=None, body=None):
     """Whether envelope `env` of record `i` is signed by a key that `body`, the record's own unless given, binds to its actor
-    (a rules body's trust.keys). The signature is of the record as it is, whoever's body names the key."""
+    (a rules body's trust.keys) and does not end: what `body` says still counts of an ended key cannot name a record that names `body`,
+    whose id it would have to hold. The signature is of the record as it is, whoever's body names the key."""
     rec, sig = env.get("record") or {}, env.get("sig")
     trust = ((rec.get("body") if body is None else body) or {}).get("trust")
     keys = trust.get("keys") if isinstance(trust, dict) else None
     keys = keys.get(rec.get("actor")) if isinstance(keys, dict) else None
     if not isinstance(sig, dict) or not isinstance(keys, list):
         return False
-    return any(isinstance(k, str) and _verifies(rec, i, sig, k, verifies) for k in keys)
+    ended = trust.get("ended", {})             # any JSON value: the body is read before anything says it is a trust
+    if not isinstance(ended, dict):
+        return False
+    return any(isinstance(k, str) and k not in ended and _verifies(rec, i, sig, k, verifies) for k in keys)
 
 
 def _verifies(r, i, sig, public, verifies):
@@ -2028,6 +2034,7 @@ def _signed_under(body, i, env):
 
 SOURCES["store"] = r'''"""The store (docs/V3.md §8): `records.jsonl`, one canonical line per record, and `blobs/<sha256>`.
 Read in any order with duplicates (union merge); written in canonical order (distinct lines by id)."""
+import argparse
 import contextlib
 import fcntl
 import copy
@@ -2068,6 +2075,18 @@ def confined(path, base):
     if p != b and not p.startswith(b + os.sep):
         raise Refused(f"{path}: outside {b}")
     return p
+
+
+class Args(argparse.ArgumentParser):
+    """The parser of every command here, subcommands included. An option given as "" (`--trust "$MINE"` with MINE unset) is refused:
+    it was given, and read as left out it puts another key, store or file in the place of the one the caller meant. "" is taken
+    where it says something: by an option whose default it is, and by one marked `.empty = True`. Asked while parsing, since only the parser
+    knows an option's name from a value that looks like one (`--title "--trust="`)."""
+
+    def _get_value(self, action, arg_string):
+        if arg_string == "" and action.option_strings and action.default != "" and not getattr(action, "empty", False):
+            self.exit(2, f"REFUSED {max(action.option_strings, key=len)} is given as an empty string: an unset variable?\n")
+        return super()._get_value(action, arg_string)
 
 
 def dot_of(root):
@@ -2239,6 +2258,47 @@ def replace_file(path, data, beside, prefix):
         raise
 
 
+def shelved(dot):
+    """The raw lines of every archive that lies in the store `dot` now."""
+    return [x + b"\n" for f in sorted(Path(dot).glob("archive/**/records.jsonl")) for x in read_inside(f, dot).split(b"\n") if x]
+
+
+def _own_terms(dot):
+    """(trust, profile) as the store's own v3.json has them, or None where it has none a reader could go by."""
+    from .engine import profile_problem, trust_problem
+    if not os.path.lexists(dot / "v3.json"):
+        return None
+    try:
+        doc = json.loads(read_inside(dot / "v3.json", dot))
+        trust, profile = doc["trust"], doc["profile"]
+        return None if trust_problem(trust) or profile_problem(profile) else (trust, profile)
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+
+
+def _weigh(dot, snap, data, trust, profile, joined=None, beside=None):
+    """_read_back under the terms the writer goes by and, where they are not the store's own (`--trust FILE`), under the store's own too: whoever
+    opens the store reads it by those, and a chain too short to count under the writer's may stand at its limit there (Codex on #898).
+    Not for the store of a source (`beside`): it is read by the terms of the repository it stands beside."""
+    _read_back(snap, data, trust, profile, joined, beside)
+    own = _own_terms(dot) if beside is None else None
+    if own not in (None, (trust, profile)):
+        _read_back(snap, data, *own, joined)
+
+
+def _read_back(snap, data, trust, profile, joined=None, beside=None):
+    """Refused where a reader would not read the store `snap` with the lines `data` in it: a line it rejects, or a limit that refuses the whole."""
+    from .engine import readable
+    after = Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
+    refused = [after.rejected[h] for h in (hashlib.sha256(x).hexdigest() for x in data) if h in after.rejected]
+    if refused:
+        raise Refused(f"no reader would read the record back: {refused[0]}")
+    try:
+        readable(joined(after, trust, profile) if joined else after, trust, profile)
+    except ValueError as e:              # R.Invalid, Refused, or a sources.json that is none
+        raise Refused(f"no reader would read the store with this record in it: {e}") from None
+
+
 class Store:
     def __init__(self, root):
         self.root = Path(root)
@@ -2280,21 +2340,27 @@ class Store:
         raw = self.file.read_bytes() if self.file.exists() else b""
         return [x + b"\n" for x in raw.split(b"\n") if x]
 
-    def append(self, r, key, trust, expect_head=None, admit=None, known=None, no_earlier=False):
+    def append(self, r, key, trust, expect_head=None, admit=None, known=None, no_earlier=False, profile=None, joined=None):
         """File `r` signed by `key` as the next record of its actor's chain (§7): prev is the actor's
         head under the writers' lock; with expect_head, refused unless the head is that id ("": the actor
         has no signed record yet). The file is rewritten in canonical order."""
-        return self.extend([r], key, trust, expect_head, admit, known=known, no_earlier=no_earlier)[0]
+        return self.extend([r], key, trust, expect_head, admit, known=known, no_earlier=no_earlier, profile=profile,
+                           joined=joined)[0]
 
-    def extend(self, records, key, trust, expect_head=None, admit=None, beside=None, known=None, no_earlier=False):
+    def extend(self, records, key, trust, expect_head=None, admit=None, beside=None, known=None, no_earlier=False,
+               profile=None, joined=None):
         """append() for several records of one actor, chained in order, under one lock and one write. `admit(snapshot,
         records)`, called under the lock on the store as it is then, returns why the records may not be filed
         (Inadmissible), so no other writer changes the store between that decision and the write. `beside`, a
         snapshot read with this store (a repository whose source this store is, warrant/sources.py), joins it for the
-        actor's head only: a chain that began there goes on here, one chain across the two. `known`: a snapshot the
+        actor's head, a chain that began there going on here, and for what a reader of the two would say. `known`: a snapshot the
         caller took before (Reading); the store is read again under the lock all the same. `no_earlier`: a record dated before
-        the head is dated as the head is, not refused."""
+        the head is dated as the head is, not refused. `profile`: the store's own, for the limit only an assessment can
+        weigh (engine.readable). `joined(snapshot, trust, profile)`: what a reader of the repository reads for this store, the sources it names
+        beside it (sources.joined): the limits are weighed on that (Codex 7e0ee9c85251)."""
         from .engine import head
+        if key.public in trust.get("ended", {}):
+            raise Refused("KEY_ENDED: the trust has ended this key, and nothing it signs now counts")
         out, data, chained = [], [], []
         with self.locked():
             snap = self.snapshot(known)
@@ -2320,17 +2386,26 @@ class Store:
             why = admit(snap, chained) if admit else []
             if why:
                 raise Inadmissible(why)
+            _weigh(self.root, snap, data, trust, profile, joined, beside)
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out
 
-    def add_lines(self, lines):
-        """Add lines as they are (an import, a union): under the writers' lock, in canonical order."""
+    def add_lines(self, lines, readable=None):
+        """Add lines as they are (an import, a union): under the writers' lock, in canonical order. `readable`, (trust, profile, joined) as
+        extend takes them: refused, and nothing written, where a reader under them would not read the store with the lines in it."""
+        lines = list(lines)                                     # once: what was weighed is what is written, of an iterator too
         with self.locked():
-            self.write_lines(self.lines() + list(lines))
+            if readable is not None:
+                _weigh(self.root, self.snapshot(), lines, *readable)
+            self.write_lines(self.lines() + lines)
 
     def write_lines(self, lines, key=_line_id):
-        """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably."""
-        out = b"".join(sorted(set(lines), key=key))
+        """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably. Refused, and nothing written, where one is
+        not one whole line: without its end it would run into the next, and a reader would find neither."""
+        lines = set(lines)
+        if any(not x[:-1] or b"\n" in x[:-1] or x[-1:] != b"\n" for x in lines):
+            raise Refused("a line to be written is not one line with its end")
+        out = b"".join(sorted(lines, key=key))
         replace_file(self.file, out, self.root, ".records.")
 '''
 
@@ -2338,6 +2413,7 @@ SOURCES["engine"] = r'''"""Assessment (docs/V3.md §§3-7, 10): one pure pass ov
 profile. Authentication, actor chains, schemas, lineages with FORK, guards, challenges, reliance
 and the graph come out of the same View."""
 import json
+import bisect
 import hashlib
 import unicodedata
 from pathlib import Path
@@ -2377,9 +2453,33 @@ def code_identity():
 
 
 def trust_problem(t):
-    ok = isinstance(t, dict) and set(t) == {"warrant", "keys"} and t["warrant"] == "trust/3" and isinstance(t["keys"], dict) \
-        and all(S.is_actor(a) and R.is_list(ks, S.hex64, True) for a, ks in t["keys"].items())
-    return None if ok else "trust is {warrant: trust/3, keys: {actor: [sorted public hex]}}"
+    ok = isinstance(t, dict) and {"warrant", "keys"} <= set(t) <= {"warrant", "keys", "ended"} and t["warrant"] == "trust/3" and isinstance(t["keys"], dict) \
+        and all(S.is_actor(a) and R.is_list(ks, S.hex64, True) for a, ks in t["keys"].items()) \
+        and isinstance(t.get("ended", {}), dict) and all(S.hex64(k) and R.is_list(ids, S.hex64, True) for k, ids in t.get("ended", {}).items())
+    return None if ok else "trust is {warrant: trust/3, keys: {actor: [sorted public hex]}, ended?: {public hex: [sorted record ids]}}"
+
+
+def bound(trust, r):
+    """The keys whose signature `trust` takes for the actor of record `r`: the ones it binds to that name, and the one a challenge names itself by."""
+    return trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
+
+
+def counts(trust, public, i):
+    """Whether a signature by `public` still counts under the record whose id is `i`: one by a key the trust ended counts under the records the
+    trust names there and no other. The bound is that list and no time: a record's `at` is the word of whoever holds the key."""
+    ids = trust.get("ended", {}).get(public)
+    n = 0 if ids is None else bisect.bisect_left(ids, i)
+    return ids is None or ids[n:n + 1] == [i]
+
+
+def signers(trust, r, i):
+    """Those of `bound` whose signature counts under record `r`, whose id is `i`."""
+    return [k for k in bound(trust, r) if counts(trust, k, i)]
+
+
+def may_sign(trust, actor, public):
+    """Whether a new record signed by `public` counts for `actor`: the trust binds the key and has not ended it."""
+    return public in trust["keys"].get(actor, []) and public not in trust.get("ended", {})
 
 
 def profile_problem(p):
@@ -2402,11 +2502,13 @@ def _authentic(snap, trust, as_of, only=None):
             later += 1
             continue
         sigs = [e["sig"] for e in envs if e["sig"] is not None]
-        keys = trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
+        keys = signers(trust, r, i)
         if any(snap.reading.verifies(r, i, s, k) for s in sigs for k in keys):
             recs[i], basis[i] = r, "SIGNED"
         elif any(e["sig"] is None for e in envs):          # a bad signature beside it never revokes the unsigned line's basis
             recs[i], basis[i] = r, "UNSIGNED"
+        elif any(snap.reading.verifies(r, i, s, k) for s in sigs for k in bound(trust, r)):
+            bad[i] = "KEY_ENDED: signed by a key the trust has ended, and not among the records of it that still count"
         else:
             bad[i] = "BAD_SIGNATURE: no signature verifies under a key the trust binds to the actor, or a challenge's own"
     return recs, basis, bad, later
@@ -2423,6 +2525,58 @@ def head(snap, trust, actor):
     return {"id": tips[-1][1], "at": tips[-1][0]} if tips else {"id": None, "at": None}
 
 
+def _within_requires(deps):
+    """R.Invalid when a chain of `deps` ({lineage: the lineages it requires}) is longer than LIMITS["requires"]."""
+    depth = {}
+    for start in sorted(deps):
+        if start in depth:
+            continue
+        stack, on = [(start, iter(deps[start]))], {start}
+        while stack:
+            node, it = stack[-1]
+            nxt = next(it, None)
+            if nxt is None:
+                stack.pop()
+                on.discard(node)
+                depth[node] = 1 + max((depth[c] for c in deps[node] if c in depth), default=0)
+            elif nxt not in depth and nxt not in on:
+                on.add(nxt)
+                stack.append((nxt, iter(deps[nxt])))
+    if max(depth.values(), default=0) > LIMITS["requires"]:
+        raise R.Invalid(f"store beyond limits: lineages require lineages {max(depth.values())} deep, "
+                        f"more than {LIMITS['requires']}")
+
+
+def _lineage_depth(recs):
+    """Refuse the store (§8) when a lineage of `recs` is longer than LIMITS["depth"] links, before anything is assessed, so no
+    verdict depends on where a bounded walk would have stopped (the order of record ids). Without recursion; a
+    `lineage` naming no record of the view ends the walk, and ids make the links acyclic."""
+    depth = {}
+    for i in sorted(recs):
+        path, cur = [], i
+        while cur in recs and cur not in depth and recs[cur]["lineage"] is not None:
+            path.append(cur)
+            cur = recs[cur]["lineage"]
+        d = depth.get(cur, 0)
+        for x in reversed(path):
+            d += 1
+            depth[x] = d
+        if d > LIMITS["depth"]:
+            raise R.Invalid(f"store beyond limits: a lineage {d} links deep, more than {LIMITS['depth']}")
+
+
+def readable(snap, trust, profile=None):
+    """R.Invalid when a reader under `trust` and `profile` would refuse the whole of `snap` for a limit of §8. A writer asks this
+    of the store as its record would leave it, and gets the reader's own answer, by the reader's own code: a check apart, which only
+    looked upward from the new record, was wrong three times (antigravity on warrant#885). Few stores have as many records with
+    `requires` as the shortest chain past the limit needs; only those are assessed whole here. Without a profile the chains of
+    `requires` are not weighed: which records count in them is the profile's to say."""
+    recs = _authentic(snap, trust, None)[0]
+    _lineage_depth(recs)
+    if profile is not None and sum(bool((r["guard"] or {}).get("requires")) for r in recs.values()) >= LIMITS["requires"]:
+        View(snap, trust, profile)
+
+
 class View:
     def __init__(self, snap, trust, profile, as_of=None):
         for why in (trust_problem(trust), profile_problem(profile)):
@@ -2432,7 +2586,7 @@ class View:
         self.as_of = as_of if as_of is not None else max((e[0]["record"]["at"] for e in snap.lines.values()), default=0)
         self.recs, self.basis, self.bad, self.later = _authentic(snap, trust, self.as_of)
         self.problems = []
-        self._lineage_depth()
+        _lineage_depth(self.recs)
         self._vouch()
         self._chains()
         self._index_attests()
@@ -2624,23 +2778,6 @@ class View:
 
     # -- guards (§6)
 
-    def _lineage_depth(self):
-        """Refuse the store (§8) when a lineage is longer than LIMITS["depth"] links, before anything is assessed, so no
-        verdict depends on where a bounded walk would have stopped (the order of record ids). Without recursion; a
-        `lineage` naming no record of the view ends the walk, and ids make the links acyclic."""
-        depth = {}
-        for i in sorted(self.recs):
-            path, cur = [], i
-            while cur in self.recs and cur not in depth and self.recs[cur]["lineage"] is not None:
-                path.append(cur)
-                cur = self.recs[cur]["lineage"]
-            d = depth.get(cur, 0)
-            for x in reversed(path):
-                d += 1
-                depth[x] = d
-            if d > LIMITS["depth"]:
-                raise R.Invalid(f"store beyond limits: a lineage {d} links deep, more than {LIMITS['depth']}")
-
     def _requires_depth(self):
         """Refuse the store (§8) when a chain of lineages requiring lineages is longer than LIMITS["requires"]: a
         bound on the input, as the other limits are (guards are resolved without recursion, _resolve). The depth is
@@ -2648,24 +2785,7 @@ class View:
         versions are evaluated. Computed without recursion."""
         deps = {L: sorted({x for v in lin["versions"] for x in (self.recs[v]["guard"] or {}).get("requires", [])
                            if x in self.lineages}) for L, lin in self.lineages.items()}
-        depth = {}
-        for start in sorted(deps):
-            if start in depth:
-                continue
-            stack, on = [(start, iter(deps[start]))], {start}
-            while stack:
-                node, it = stack[-1]
-                nxt = next(it, None)
-                if nxt is None:
-                    stack.pop()
-                    on.discard(node)
-                    depth[node] = 1 + max((depth[c] for c in deps[node] if c in depth), default=0)
-                elif nxt not in depth and nxt not in on:
-                    on.add(nxt)
-                    stack.append((nxt, iter(deps[nxt])))
-        if max(depth.values(), default=0) > LIMITS["requires"]:
-            raise R.Invalid(f"store beyond limits: lineages require lineages {max(depth.values())} deep, "
-                            f"more than {LIMITS['requires']}")
+        _within_requires(deps)
 
     def schema_of(self, i):
         return self.schemas[self.recs[i]["schema"]]
@@ -2912,6 +3032,217 @@ def assess(snap, trust, profile, as_of=None):
     return View(snap, trust, profile, as_of).report()
 '''
 
+SOURCES["tlog"] = r'''"""Proofs that a record was shown to a transparency log (SIG-3, goal G21; docs/TLOG.md): read offline, against the logs a receiver
+names.
+
+A store says nothing of what was taken out of it. A log run by somebody else does: it only grows, it signs its size and root, and
+whoever keeps the log's answer can show later that a record had been there. The log is Rekor 2 (sigstore/rekor-tiles). It
+takes no envelope and no plain Ed25519 signature, only a digest signed by some key (`hashedrekord` 0.0.2), so what it is given is the
+SHA-256 of what a DSSE signature of the record signs: the pre-authentication encoding of the statement the record is (`record-v1`,
+docs/INTOTO.md), which anyone computes from the record alone. Whose key signed the digest for the log says nothing here and is not read.
+
+A file of proofs holds one JSON object to a line, {"entry", "line"}: the log's own answer as it gave it, and the stored line it is
+about, whole, so that a record the store lost is still at hand. `read` says of each line which record it is and why its proof does not hold:
+
+    LINE         the line is not {entry, line} with a signed Warrant line in it
+    ENTRY        the entry is not one this reader knows (hashedrekord 0.0.2 over a SHA-256)
+    DIGEST       the entry is of something else than this record
+    LOG          its checkpoint names no log the receiver names, or none of that name with this key
+    CHECKPOINT   the log's signature is not over this checkpoint, or the checkpoint does not read
+    INCLUSION    the entry is not in the tree the checkpoint signs, at the index it claims
+
+What a proof does not show: when (Rekor 2 gives no time: a time is an anchor's, docs/V3.md §16); that the log shows everybody the same tree
+(its witnesses' cosignatures are not read here); that the record counts, or is true."""
+import base64
+import binascii
+import hashlib
+import json
+import math
+import re
+
+from . import engine as E
+from . import jcs as C
+from . import keys as K
+from . import merkle as M
+from . import records as R
+from . import shapes as S
+from .store import Snapshot
+
+LOGS = "logs/1"
+KIND = ("hashedrekord", "0.0.2")
+_NAME = re.compile(r"[^\s+\ud800-\udfff]{1,200}\Z")          # a signed note's key name: UTF-8, no space, no plus (C2SP signed-note)
+_SIZE = re.compile(r"(0|[1-9][0-9]{0,15})\Z", re.ASCII)
+_SIGNED = "\u2014 "                                          # what a signature's line of a note begins with
+
+
+class Bad(ValueError):
+    """Why a proof does not hold: `code` is one of the words above."""
+
+    def __init__(self, code, detail=""):
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = code
+
+
+def need(ok, code, detail=""):
+    if not ok:
+        raise Bad(code, detail)
+
+
+def logs_problem(doc):
+    """Why `doc` is not a receiver's logs/1 {"warrant": "logs/1", "logs": {name: Ed25519 public key in hex}}, or None."""
+    if not (isinstance(doc, dict) and set(doc) == {"warrant", "logs"} and doc["warrant"] == LOGS and isinstance(doc["logs"], dict)):
+        return "not a logs/1 document {warrant, logs}"
+    for name, key in doc["logs"].items():
+        if not _NAME.match(name):
+            return f"{name!r} is not the name of a log"
+        if not S.hex64(key) or K.weak_public_key(bytes.fromhex(key)):
+            return f"the key of {name} is not an Ed25519 public key"
+    return None
+
+
+def logs_of(raw):
+    """{name: key} of the bytes of a receiver's logs/1 file; Bad where they are none."""
+    doc = the_object(raw, "LOGS", "the file")
+    need(logs_problem(doc) is None, "LOGS", logs_problem(doc))
+    return doc["logs"]
+
+
+def number(text):
+    """The number `text` writes in decimal, or None: also for one past what an answer here can say (jcs.MAX_INT)."""
+    return int(text) if isinstance(text, str) and _SIZE.match(text) and int(text) <= C.MAX_INT else None
+
+
+def digest(r):
+    """What is shown to a log for record `r`: the SHA-256 of what a DSSE signature of it signs."""
+    return hashlib.sha256(message(r)).digest()
+
+
+def message(r):
+    return R.pae(R.PAYLOAD_TYPE, R.statement(r, R.rid(r)))
+
+
+def _b64(text, code, what):
+    try:
+        raw = base64.b64decode(text, validate=True) if isinstance(text, str) else None
+    except (binascii.Error, ValueError):
+        raw = None
+    need(raw is not None and base64.b64encode(raw).decode() == text, code, f"{what} is not base64")
+    return raw
+
+
+def the_object(raw, code, what):
+    """The object in `raw`: no member of it named twice, two readers would take two values; no half of a surrogate pair, which has no
+    bytes; and no number that JSON does not have."""
+    def one(pairs):
+        d = dict(pairs)
+        need(len(d) == len(pairs), code, f"{what} names a member twice")
+        return d
+
+    def none(text):
+        raise ValueError(text)
+
+    def real(text):
+        return none(text) if math.isinf(float(text)) else float(text)
+    try:
+        v = json.loads(raw.decode("utf-8"), object_pairs_hook=one, parse_constant=none, parse_float=real)
+        if b"\\u" in raw:
+            json.dumps(v, ensure_ascii=False).encode()
+    except Bad:
+        raise
+    except (ValueError, RecursionError):
+        v = None
+    need(isinstance(v, dict), code, f"{what} is not a JSON object")
+    return v
+
+
+def _at(doc, *path):
+    """The member at `path` of nested objects, None where there is none."""
+    for name in path:
+        doc = doc.get(name) if isinstance(doc, dict) else None
+    return doc
+
+
+def _checkpoint(note, logs):
+    """(name, size, root in hex) of a checkpoint (C2SP tlog-checkpoint) that a log of `logs` signed. Lines of other signers, its witnesses
+    among them, are passed over."""
+    need(isinstance(note, str) and "\n\n" in note and note.endswith("\n"), "CHECKPOINT", "not a signed note")
+    text, _, sigs = note.rpartition("\n\n")
+    lines = text.split("\n")
+    need(len(lines) >= 3 and number(lines[1]) is not None, "CHECKPOINT", "no name, size and root")
+    name, root = lines[0], _b64(lines[2], "CHECKPOINT", "the root")
+    need(len(root) == 32, "CHECKPOINT", "the root is not 32 bytes")
+    need(name in logs, "LOG", f"{name[:80]!r} is no log the receiver names")
+    public = bytes.fromhex(logs[name])
+    hint = hashlib.sha256(name.encode() + b"\n\x01" + public).digest()[:4]
+    mine = []
+    for row in sigs[:-1].split("\n"):
+        need(row.startswith(_SIGNED) and row.count(" ") == 2, "CHECKPOINT", "a signature line does not read")
+        who, sig = row[len(_SIGNED):].split(" ")
+        raw = _b64(sig, "CHECKPOINT", "a signature")
+        if who == name and raw[:4] == hint:
+            mine.append(raw[4:])
+    need(mine, "LOG", f"no signature by the key the receiver has for {name}")
+    need(any(K.verify(logs[name], s.hex(), text.encode() + b"\n") for s in mine), "CHECKPOINT", f"the signature is not {name}'s of this checkpoint")
+    return name, number(lines[1]), root.hex()
+
+
+def check(entry, wanted, logs):
+    """{"log", "index", "size", "root"} of a log's answer `entry` about the digest `wanted` (32 bytes); Bad otherwise. Of the answer, only what is
+    in the tree or signed is believed: the entry's own bytes and the checkpoint. The index is believed since the path leads from it."""
+    body = _b64(_at(entry, "canonicalizedBody"), "ENTRY", "the entry's body")
+    doc = the_object(body, "ENTRY", "the entry's body")
+    data = _at(doc, "spec", "hashedRekordV002", "data")
+    need((doc.get("kind"), doc.get("apiVersion")) == KIND and _at(data, "algorithm") == "SHA2_256", "ENTRY", "not a hashedrekord 0.0.2 over a SHA-256")
+    need(_b64(_at(data, "digest"), "ENTRY", "the digest") == wanted, "DIGEST", "the entry is of something else")
+    name, size, root = _checkpoint(_at(entry, "inclusionProof", "checkpoint", "envelope"), logs)
+    index, path = _at(entry, "logIndex"), _at(entry, "inclusionProof", "hashes")
+    index = number("0" if index is None else index)          # protobuf's JSON may leave a zero out
+    need(index is not None, "INCLUSION", "the index does not read")
+    need(path is None or isinstance(path, list), "INCLUSION", "the path does not read")
+    audit = [_b64(h, "INCLUSION", "a hash of the path").hex() for h in path or []]
+    need(M.included(root, size, index, body, audit), "INCLUSION", f"not entry {index} of the {size} the checkpoint signs")
+    return {"log": name, "index": index, "size": size, "root": root}
+
+
+def row(entry, raw):
+    """A line of a file of proofs: the log's answer and the stored line `raw` it is about."""
+    return json.dumps({"entry": entry, "line": json.loads(raw)}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+
+
+def read(raw, logs):
+    """[{"at", "record", "raw", "env", "problem", and what check says}] of a file of proofs, in its order; `at` is the line's number in the file,
+    blank ones counted; `record`, `raw` and `env` are None where the line holds no record. `logs`: {name: key}."""
+    out = []
+    for at, text in enumerate(raw.split(b"\n"), 1):
+        if not text.strip():
+            continue
+        got = {"at": at, "record": None, "raw": None, "env": None, "problem": None}
+        try:
+            doc = the_object(text, "LINE", "the line")
+            need(set(doc) == {"entry", "line"}, "LINE", "not {entry, line}")
+            try:
+                stored = C.canon(doc["line"]) + b"\n"
+            except C.NotCanonical as e:
+                raise Bad("LINE", str(e)) from None
+            snap = Snapshot([stored], {})
+            need(not snap.rejected and doc["line"]["sig"] is not None, "LINE", "no signed Warrant line")
+            got.update(record=next(iter(snap.lines)), raw=stored, env=doc["line"])
+            got.update(check(doc["entry"], digest(doc["line"]["record"]), logs))
+        except Bad as e:
+            got["problem"] = str(e)
+        out.append(got)
+    return out
+
+
+def signed(got, trust):
+    """Whether the line of a read proof is signed by a key whose signature `trust` counts under its record (engine.signers): bound to its
+    actor, or the one a challenge names itself by, and not ended without naming the record."""
+    if got["record"] is None:
+        return False
+    r = got["env"]["record"]
+    return any(R.verifies(r, got["record"], got["env"]["sig"], k) for k in E.signers(trust, r, got["record"]))
+'''
+
 SOURCES["verify"] = r'''"""`warrant verify PACKAGE`: may this receiver rely on what it was handed? (docs/VERIFY.md)
 
 One party hands another a `package/3` (the agent interface's `handoff export`, docs/V3.md §13): the records a result
@@ -2919,7 +3250,7 @@ rests on and the verdicts on them. This assesses the package alone, under the re
 no store, no workspace and no agent configuration, and writes nothing.
 
     warrant verify PACKAGE (--trust T --profile P | --config V3JSON) [--as-of N] [--checkout DIR]
-                           [--require ROOT ...] [--max-bytes N]
+                           [--require ROOT ...] [--max-bytes N] [--shown PROOFS --logs LOGS]
 
 The answer is one line of canonical JSON on standard output, and the exit status is the gate:
 
@@ -2938,6 +3269,10 @@ says what was not in that root, never that it is nowhere. A package that leaves 
 not relied on. With --extends HELD (a snapshot id the receiver accepted before), the snapshot used must descend from
 it in the witness's lineage: an older one, or one on another branch, is a rollback, refused.
 
+With --shown FILE --logs FILE (warrant/tlog.py, docs/TLOG.md), the answer has `shown`: which records of the package a transparency
+log the receiver names has been shown, and what was shown and the package leaves out about what it holds. A proof never makes anything
+count; one that does not hold, and a verdict, a challenge or a later version left out, make `rely` false.
+
 A root is a record id. It is relied on when it is the effective version of its lineage (docs/V3.md §3: a lineage
 that forks has none, and a version whose guard waits is not it), no counted challenge in the package stands against
 it, and, with --checkout, the files its acceptances name are still those bytes in that checkout's HEAD (warrant.pins;
@@ -2952,7 +3287,6 @@ built from what this run found.
 The agent interface's `handoff` reads a package through `unpack`, `snapshot` and `describe` here, so there is one
 reader of the format. warrant_verify.py at the repository's root is this module and the ones it imports as one
 standard-library file (tools/build_verify.py)."""
-import argparse
 import base64
 import re
 import hashlib
@@ -2968,7 +3302,8 @@ from . import ots as O
 from . import pins as P
 from . import records as R
 from . import shapes as S
-from .store import Refused, Snapshot
+from . import tlog as T
+from .store import Args, Refused, Snapshot
 
 PACKAGE = "package/3"
 PUBLIC_ANCHOR, ANCHOR, ANCHOR_BUNDLE = "public-anchor@1", "anchor@1", "anchor/1"
@@ -3088,7 +3423,7 @@ def _assess_package(raw, receiver, asked, trust, profile, as_of, limit):
         return None, None, None, _refused(Refusal("LIMITS", str(e)), receiver, asked)
 
 
-def _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witness, extends, anchors, operators=None):
+def _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witness, extends, anchors, operators=None, shown=None):
     if witness is not None:
         ans["absence"] = absence(witness, snap, rep, asked["roots"], trust, profile, extends)
         ans["rely"] = ans["rely"] and ans["absence"]["holds"]
@@ -3100,20 +3435,25 @@ def _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witnes
         anc = _check_anchors(anchors, snap, view, rep, trust, profile, limit)
         ans["anchors"] = anc
         ans["rely"] = ans["rely"] and anc["holds"]
+    if shown is not None:
+        ans["shown"] = _shown(shown, snap, view, trust)
+        ans["rely"] = ans["rely"] and ans["shown"]["holds"]
     if operators is not None:
         ans["receiver"]["operators"] = C.doc_id(operators)
         for i, r in ans["roots"].items():
             r["behind"] = G.behind(rep, i, operators, trust["keys"]) if i in rep["versions"] else None
-    if witness is not None or pa is not None or anchors or operators is not None:
+    if witness is not None or pa is not None or anchors or operators is not None or shown is not None:
         ans["established"], ans["not_established"] = _sentences(ans)
 
 
 def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX_BYTES, witness=None, extends=None, anchors=(),
-           operators=None):
+           operators=None, shown=None):
     """The answer (a JSON object, module docstring) for the bytes of a package file. `require`: the roots the receiver
     asks about (none: the package's own); `checkout`: what read_checkout gave, or None; `operators`: the receiver's
-    operators/1 (graph.operators_problem), by which each root's `behind` is counted."""
-    for why in (E.trust_problem(trust), E.profile_problem(profile), None if operators is None else G.operators_problem(operators)):
+    operators/1 (graph.operators_problem), by which each root's `behind` is counted; `shown`: (the bytes of a file of proofs, the
+    receiver's logs/1)."""
+    for why in (E.trust_problem(trust), E.profile_problem(profile), None if operators is None else G.operators_problem(operators),
+                None if shown is None else T.logs_problem(shown[1])):
         if why:
             raise Usage(why)
     try:
@@ -3128,8 +3468,46 @@ def verify(raw, trust, profile, as_of=None, require=(), checkout=None, limit=MAX
         asked["roots"] = sorted(set(pkg["roots"]))
     rep = view.report()
     ans = _answer(snap, view, rep, dict(receiver, as_of=view.as_of), asked, checkout)
-    _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witness, extends, anchors, operators)
+    _apply_extensions(ans, snap, view, rep, asked, trust, profile, limit, witness, extends, anchors, operators, shown and (*shown, as_of))
     return ans
+
+
+def _speaks_of(r):
+    """The id a record is about: the target of a verdict or a challenge, the version a later one follows; None for a first one."""
+    return r["body"]["target"] if r["kind"] in ("attest", "challenge") else r["lineage"]
+
+
+def _shown(shown, snap, view, trust):
+    """What the proofs of `shown` say of this package: `records`, those of its records a log was shown; `refused`, the proofs that do not hold;
+    `left_out`, records a log was shown, signed under the receiver's trust and not admitted here, that speak of one here: a verdict or a
+    challenge on it, or a later version of it, also by way of others not admitted. `why` says what became of one whose line the package does bring: with
+    its signature changed, or its schema left out, it weighs nothing, and the package must not be read as if it had been weighed. Others are counted: a
+    package is a part of a store. The time that leaves a record
+    out is the one the receiver named, never the package's own latest: what came after it is what a package hides."""
+    rows = T.read(shown[0], shown[1]["logs"])
+    good = [g for g in rows if g["problem"] is None]
+    held = {i for i, b in view.basis.items() if b == "SIGNED"}
+    mine = [g for g in good if g["record"] not in view.recs and T.signed(g, trust) and (shown[2] is None or g["env"]["record"]["at"] <= shown[2])]
+    # an id is its content's hash, so what a record speaks of is known from any copy, whatever became of its signature; a challenge may name its own key
+    known = {i: envs[0]["record"] for i, envs in snap.lines.items() if envs[0]["record"]["actor"] in trust["keys"] or R.named_key(envs[0]["record"])}
+    known.update((g["record"], g["env"]["record"]) for g in mine)
+    out, more = {}, set()
+    for g in mine:
+        r = g["env"]["record"]
+        of = at = _speaks_of(r)
+        while at in known and at not in view.recs:
+            at = _speaks_of(known[at])
+        if at in view.recs:
+            out[g["record"]] = {"record": g["record"], "kind": r["kind"], "actor": r["actor"], "of": of, "log": g["log"], "index": g["index"],
+                                "why": view.bad.get(g["record"], "its line does not read") if g["record"] in snap.lines else None}
+        else:
+            more.add(g["record"])
+    refused = [{"line": g["at"], "record": g["record"], "problem": g["problem"]} for g in rows if g["problem"] is not None]
+    return {"holds": not refused and not out,
+            "records": [{k: g[k] for k in ("record", "log", "index", "size")} for g in good if g["record"] in held],
+            "refused": refused, "left_out": [out[i] for i in sorted(out)], "elsewhere": len(more),
+            "does_not_establish": ("A log's proof says that the record was shown to that log before it signed the checkpoint: not when, not that "
+                                   "every reader is shown the same tree, and not that the record counts.")}
 
 
 def _public_anchors(snap, view, rep, absence=None):
@@ -3313,7 +3691,7 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     r = use["record"]
     actor, b = r["actor"], r["body"]
     signed = lambda ln: bool(ln["sig"]) and any(R.verifies(ln["record"], R.rid(ln["record"]), ln["sig"], k)
-                                                for k in trust.get("keys", {}).get(ln["record"]["actor"], []))
+                                                for k in E.signers(trust, ln["record"], R.rid(ln["record"])))
     if not (r["kind"] == "entity" and r["schema"] == SNAPSHOT and signed(use)):
         return dict(out, why=f"{doc['use'][:12]} is no snapshot@1 signed with a key this receiver binds to {actor!r}")
     if actor not in (profile.get("roles", {}).get(WITNESS_ROLE) or []):
@@ -3381,10 +3759,11 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     # left out by the engine, and counted here as missing (the analysis session on #393: a challenge kept in the
     # package with its signature spoiled read as present). A line signed under a key this receiver's trust does not bind
     # is in the package and counted for nothing here: `uncounted`, said, never folded into either answer.
-    # The split is by the actor: one this receiver binds keys to (or a challenge's own named key), whose line it did not
-    # admit, is missing: its signature was not delivered, and a line signed again under another key is no less missing.
-    # A line of an actor it binds no key to is uncounted: present, and a signature this receiver cannot check (a line
-    # names its key by id, not the key). One the witnessed store held unsigned has no such excuse, whatever signature the
+    # The split is by the keys: where a signature of one this receiver goes by for the record (bound to its actor and not ended, or
+    # a challenge's own named key) would count, the line it did not admit is missing: that signature may be what the witnessed store
+    # holds, was not delivered, and a line signed again under another key, an ended one too, is no less missing: the witness's index
+    # says which records there are and not whose key signed them (antigravity's finding on #893). Where no key would count, the actor
+    # bound to none or only to keys this receiver ended, it is uncounted: present, and nothing its sender could have left out. One the witnessed store held unsigned has no such excuse, whatever signature the
     # package brings it with: a migration vouches for it there, and not admitted here it came without that migration, or
     # with its line changed, so it is missing; unless this receiver lets nobody migrate, and it would count nowhere.
     migrates = bool(profile.get("roles", {}).get("migrator"))
@@ -3392,7 +3771,7 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
         envs = snap.lines.get(x, [])
         if not envs or (migrates and mark):
             return False
-        return envs[0]["record"]["actor"] not in trust.get("keys", {}) and not R.named_key(envs[0]["record"])
+        return not E.signers(trust, envs[0]["record"], x)
     # A later version left out changes the verdict in the roots' own lineages and in those they require closed, there and
     # further: it is missing. In a lineage the frame only names, it changes none here: it is said (`later`).
     for i in ids:
@@ -3645,7 +4024,7 @@ def _sentences(ans):
     if ab and ab["uncounted"]:
         no.append(f"absence: {_n(len(ab['uncounted']), 'record')} the witness saw against the frame "
                   f"{'is' if len(ab['uncounted']) == 1 else 'are'} in the package, of an actor your trust binds no key "
-                  "to: their signatures cannot be checked here and you count them for nothing; they are not hidden from you")
+                  "to but one it ended: you count them for nothing; they are not hidden from you")
     _anchor_sentences(ans, yes, no)
     if co["unavailable"]:
         no.append(f"completeness: {_n(len(co['unavailable']), 'record or blob', 'records or blobs')} that the roots rest "
@@ -3668,6 +4047,15 @@ def _sentences(ans):
 
 
 def _anchor_sentences(ans, yes, no):
+    sh = ans.get("shown")
+    if sh:
+        if sh["records"]:
+            yes.append(f"shown: {_n(len({r['record'] for r in sh['records']}), 'record')} of the package in the log of {', '.join(sorted({r['log'] for r in sh['records']}))}")
+        if sh["refused"]:
+            no.append("shown: proofs that do not hold: " + "; ".join(f"line {r['line']} ({r['problem']})" for r in sh["refused"]))
+        if sh["left_out"]:
+            no.append("shown: a log holds what the package leaves out: " + "; ".join(f"{r['kind']} {r['record'][:12]} by {r['actor']} on {r['of'][:12]}"
+                                                                                       + (f" (brought, and not admitted: {r['why']})" if r["why"] else "") for r in sh["left_out"]))
     pa = ans.get("public_anchors")
     if pa:
         if pa["holds"]:
@@ -3757,13 +4145,18 @@ def read_checkout(d):
         return {"root": d, "commit": None, "tree": None, "head": None, "where": None}
 
 
+def _bytes(path, flag):
+    try:
+        with open(path, "rb") as f:  # NOSONAR S8707: a file of the receiver's own that its command line names, read as data
+            return f.read()
+    except OSError as e:
+        raise Usage(f"{flag} {path}: {type(e).__name__}") from None
+
+
 def _own(path, flag):
     """A JSON file of the receiver's own."""
     try:
-        with open(path, "rb") as f:  # NOSONAR S8707: a file of the receiver's own that its command line names, read as data
-            return read_json(f.read())
-    except OSError as e:
-        raise Usage(f"{flag} {path}: {type(e).__name__}") from None
+        return read_json(_bytes(path, flag))
     except Refusal:
         raise Usage(f"{flag} {path}: not JSON that reads one way") from None
 
@@ -3782,7 +4175,7 @@ def _receiver(a):
 
 
 def _run(argv, prog):
-    ap = argparse.ArgumentParser(prog=prog, allow_abbrev=False, description="May this receiver rely on what it was "
+    ap = Args(prog=prog, allow_abbrev=False, description="May this receiver rely on what it was "
                                  "handed? Exit 0: yes, every root asked for. 1: no. 2: a wrong command line. 3: an "
                                  "error of the verifier.")
     ap.add_argument("package", help="a package/3 file (handoff export)")
@@ -3800,7 +4193,11 @@ def _run(argv, prog):
                     help="an anchor/1 or package/3 file holding anchor@1 lineages of this store (repeatable)")
     ap.add_argument("--operators", help="your operators/1 file: whose account each actor is and its model family; each root is "
                                      "then answered with the operators and families behind it")
+    ap.add_argument("--shown", metavar="PROOFS", help="a file of a transparency log's answers about records (warrant/tlog.py), with --logs")
+    ap.add_argument("--logs", help="your logs/1 file: the logs you hold a public key of")
     a = ap.parse_args(argv)
+    if (a.shown is None) != (a.logs is None):
+        raise Usage("--shown and --logs go together: the proofs, and whose logs you believe")
     if a.extends is not None and (a.witness is None or not S.hex64(a.extends)):
         raise Usage("--extends names a snapshot id (64 lowercase hex digits), with --witness")
     if a.max_bytes < 1 or (a.as_of is not None and a.as_of < 0):
@@ -3816,7 +4213,8 @@ def _run(argv, prog):
     wit = None if a.witness is None else _own(a.witness, "--witness")
     anc = [_own(p, "--anchor") for p in a.anchor]
     ans = verify(raw, trust, profile, a.as_of, a.require, None if a.checkout is None else read_checkout(a.checkout), a.max_bytes,
-                 wit, a.extends, anc, None if a.operators is None else _own(a.operators, "--operators"))
+                 wit, a.extends, anc, None if a.operators is None else _own(a.operators, "--operators"),
+                 None if a.shown is None else (_bytes(a.shown, "--shown"), _own(a.logs, "--logs")))
     line = C.canon(ans) + b"\n"
     out = getattr(sys.stdout, "buffer", None)            # the bytes, whatever encoding the terminal has
     if out is None:

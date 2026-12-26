@@ -19,7 +19,6 @@ query), as `across` does. Each store's `identities` entry is the root of its one
 (warrant.graph.identity), or None: a store's `repository` string is one it gives itself, and another can copy it.
 
     python -m warrant.resolve [ID ...] [--json]     # every cited id not PRESENT in its citing store, or these ids"""
-import argparse
 import hashlib
 import json
 import os
@@ -33,7 +32,7 @@ from . import jcs as C
 from . import records as R
 from . import shapes as S
 from .pins import git
-from .store import Store
+from .store import Args, Store
 
 FORMAT = "resolve/1"
 STATES = ("PRESENT", "RESOLVED", "LOCATED", "DROPPED", "MISSING")
@@ -306,7 +305,7 @@ def answer(doc, ids=None, store_root=None):
 
 
 def run(argv=None):
-    ap = argparse.ArgumentParser(prog="warrant resolve", description=__doc__.split("\n\n")[0])
+    ap = Args(prog="warrant resolve", description=__doc__.split("\n\n")[0])
     ap.add_argument("ids", nargs="*")
     ap.add_argument("--store", help="the reader's own repository holding signed store@1 subscriptions")
     ap.add_argument("--json", action="store_true")

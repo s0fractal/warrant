@@ -2,6 +2,7 @@
 profile. Authentication, actor chains, schemas, lineages with FORK, guards, challenges, reliance
 and the graph come out of the same View."""
 import json
+import bisect
 import hashlib
 import unicodedata
 from pathlib import Path
@@ -41,9 +42,33 @@ def code_identity():
 
 
 def trust_problem(t):
-    ok = isinstance(t, dict) and set(t) == {"warrant", "keys"} and t["warrant"] == "trust/3" and isinstance(t["keys"], dict) \
-        and all(S.is_actor(a) and R.is_list(ks, S.hex64, True) for a, ks in t["keys"].items())
-    return None if ok else "trust is {warrant: trust/3, keys: {actor: [sorted public hex]}}"
+    ok = isinstance(t, dict) and {"warrant", "keys"} <= set(t) <= {"warrant", "keys", "ended"} and t["warrant"] == "trust/3" and isinstance(t["keys"], dict) \
+        and all(S.is_actor(a) and R.is_list(ks, S.hex64, True) for a, ks in t["keys"].items()) \
+        and isinstance(t.get("ended", {}), dict) and all(S.hex64(k) and R.is_list(ids, S.hex64, True) for k, ids in t.get("ended", {}).items())
+    return None if ok else "trust is {warrant: trust/3, keys: {actor: [sorted public hex]}, ended?: {public hex: [sorted record ids]}}"
+
+
+def bound(trust, r):
+    """The keys whose signature `trust` takes for the actor of record `r`: the ones it binds to that name, and the one a challenge names itself by."""
+    return trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
+
+
+def counts(trust, public, i):
+    """Whether a signature by `public` still counts under the record whose id is `i`: one by a key the trust ended counts under the records the
+    trust names there and no other. The bound is that list and no time: a record's `at` is the word of whoever holds the key."""
+    ids = trust.get("ended", {}).get(public)
+    n = 0 if ids is None else bisect.bisect_left(ids, i)
+    return ids is None or ids[n:n + 1] == [i]
+
+
+def signers(trust, r, i):
+    """Those of `bound` whose signature counts under record `r`, whose id is `i`."""
+    return [k for k in bound(trust, r) if counts(trust, k, i)]
+
+
+def may_sign(trust, actor, public):
+    """Whether a new record signed by `public` counts for `actor`: the trust binds the key and has not ended it."""
+    return public in trust["keys"].get(actor, []) and public not in trust.get("ended", {})
 
 
 def profile_problem(p):
@@ -66,11 +91,13 @@ def _authentic(snap, trust, as_of, only=None):
             later += 1
             continue
         sigs = [e["sig"] for e in envs if e["sig"] is not None]
-        keys = trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
+        keys = signers(trust, r, i)
         if any(snap.reading.verifies(r, i, s, k) for s in sigs for k in keys):
             recs[i], basis[i] = r, "SIGNED"
         elif any(e["sig"] is None for e in envs):          # a bad signature beside it never revokes the unsigned line's basis
             recs[i], basis[i] = r, "UNSIGNED"
+        elif any(snap.reading.verifies(r, i, s, k) for s in sigs for k in bound(trust, r)):
+            bad[i] = "KEY_ENDED: signed by a key the trust has ended, and not among the records of it that still count"
         else:
             bad[i] = "BAD_SIGNATURE: no signature verifies under a key the trust binds to the actor, or a challenge's own"
     return recs, basis, bad, later
@@ -87,6 +114,58 @@ def head(snap, trust, actor):
     return {"id": tips[-1][1], "at": tips[-1][0]} if tips else {"id": None, "at": None}
 
 
+def _within_requires(deps):
+    """R.Invalid when a chain of `deps` ({lineage: the lineages it requires}) is longer than LIMITS["requires"]."""
+    depth = {}
+    for start in sorted(deps):
+        if start in depth:
+            continue
+        stack, on = [(start, iter(deps[start]))], {start}
+        while stack:
+            node, it = stack[-1]
+            nxt = next(it, None)
+            if nxt is None:
+                stack.pop()
+                on.discard(node)
+                depth[node] = 1 + max((depth[c] for c in deps[node] if c in depth), default=0)
+            elif nxt not in depth and nxt not in on:
+                on.add(nxt)
+                stack.append((nxt, iter(deps[nxt])))
+    if max(depth.values(), default=0) > LIMITS["requires"]:
+        raise R.Invalid(f"store beyond limits: lineages require lineages {max(depth.values())} deep, "
+                        f"more than {LIMITS['requires']}")
+
+
+def _lineage_depth(recs):
+    """Refuse the store (§8) when a lineage of `recs` is longer than LIMITS["depth"] links, before anything is assessed, so no
+    verdict depends on where a bounded walk would have stopped (the order of record ids). Without recursion; a
+    `lineage` naming no record of the view ends the walk, and ids make the links acyclic."""
+    depth = {}
+    for i in sorted(recs):
+        path, cur = [], i
+        while cur in recs and cur not in depth and recs[cur]["lineage"] is not None:
+            path.append(cur)
+            cur = recs[cur]["lineage"]
+        d = depth.get(cur, 0)
+        for x in reversed(path):
+            d += 1
+            depth[x] = d
+        if d > LIMITS["depth"]:
+            raise R.Invalid(f"store beyond limits: a lineage {d} links deep, more than {LIMITS['depth']}")
+
+
+def readable(snap, trust, profile=None):
+    """R.Invalid when a reader under `trust` and `profile` would refuse the whole of `snap` for a limit of §8. A writer asks this
+    of the store as its record would leave it, and gets the reader's own answer, by the reader's own code: a check apart, which only
+    looked upward from the new record, was wrong three times (antigravity on warrant#885). Few stores have as many records with
+    `requires` as the shortest chain past the limit needs; only those are assessed whole here. Without a profile the chains of
+    `requires` are not weighed: which records count in them is the profile's to say."""
+    recs = _authentic(snap, trust, None)[0]
+    _lineage_depth(recs)
+    if profile is not None and sum(bool((r["guard"] or {}).get("requires")) for r in recs.values()) >= LIMITS["requires"]:
+        View(snap, trust, profile)
+
+
 class View:
     def __init__(self, snap, trust, profile, as_of=None):
         for why in (trust_problem(trust), profile_problem(profile)):
@@ -96,7 +175,7 @@ class View:
         self.as_of = as_of if as_of is not None else max((e[0]["record"]["at"] for e in snap.lines.values()), default=0)
         self.recs, self.basis, self.bad, self.later = _authentic(snap, trust, self.as_of)
         self.problems = []
-        self._lineage_depth()
+        _lineage_depth(self.recs)
         self._vouch()
         self._chains()
         self._index_attests()
@@ -288,23 +367,6 @@ class View:
 
     # -- guards (§6)
 
-    def _lineage_depth(self):
-        """Refuse the store (§8) when a lineage is longer than LIMITS["depth"] links, before anything is assessed, so no
-        verdict depends on where a bounded walk would have stopped (the order of record ids). Without recursion; a
-        `lineage` naming no record of the view ends the walk, and ids make the links acyclic."""
-        depth = {}
-        for i in sorted(self.recs):
-            path, cur = [], i
-            while cur in self.recs and cur not in depth and self.recs[cur]["lineage"] is not None:
-                path.append(cur)
-                cur = self.recs[cur]["lineage"]
-            d = depth.get(cur, 0)
-            for x in reversed(path):
-                d += 1
-                depth[x] = d
-            if d > LIMITS["depth"]:
-                raise R.Invalid(f"store beyond limits: a lineage {d} links deep, more than {LIMITS['depth']}")
-
     def _requires_depth(self):
         """Refuse the store (§8) when a chain of lineages requiring lineages is longer than LIMITS["requires"]: a
         bound on the input, as the other limits are (guards are resolved without recursion, _resolve). The depth is
@@ -312,24 +374,7 @@ class View:
         versions are evaluated. Computed without recursion."""
         deps = {L: sorted({x for v in lin["versions"] for x in (self.recs[v]["guard"] or {}).get("requires", [])
                            if x in self.lineages}) for L, lin in self.lineages.items()}
-        depth = {}
-        for start in sorted(deps):
-            if start in depth:
-                continue
-            stack, on = [(start, iter(deps[start]))], {start}
-            while stack:
-                node, it = stack[-1]
-                nxt = next(it, None)
-                if nxt is None:
-                    stack.pop()
-                    on.discard(node)
-                    depth[node] = 1 + max((depth[c] for c in deps[node] if c in depth), default=0)
-                elif nxt not in depth and nxt not in on:
-                    on.add(nxt)
-                    stack.append((nxt, iter(deps[nxt])))
-        if max(depth.values(), default=0) > LIMITS["requires"]:
-            raise R.Invalid(f"store beyond limits: lineages require lineages {max(depth.values())} deep, "
-                            f"more than {LIMITS['requires']}")
+        _within_requires(deps)
 
     def schema_of(self, i):
         return self.schemas[self.recs[i]["schema"]]

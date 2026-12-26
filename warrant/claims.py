@@ -42,7 +42,6 @@ heading line (`#`), must lie entirely inside the span of some live claim's
 sentence in that source, whatever the claim's state; one that does not is UNCLAIMED_KEYWORD. A sentence that
 states no rule (the RFC 2119 boilerplate, a scope remark) is filed as an `informative` claim with its reason: the
 exemption is a record, not a list in the configuration."""
-import argparse
 import contextlib
 import hashlib
 import json
@@ -62,7 +61,7 @@ from . import jcs as C
 from . import records as R
 from . import pins as P
 from .pins import blobs
-from .store import Snapshot, Store, _line_id
+from .store import Args, Snapshot, Store, _line_id
 from .repo import Failed, Repo, checker_code, checker_problem, code_tree, dump, emit, env_root, git, identity, inside, load_key, main, tree_id
 
 CONFIG = "claims/1"
@@ -197,7 +196,7 @@ def store_problems(rep):
     out = []
     if not rep["canonical"]:
         out.append(("NOT_CANONICAL", "records.jsonl is not in canonical order: `python3 -m warrant fmt`"))
-    out += [("REJECTED", f"{i[:12]} {w[:120]}") for i, w in rep["rejected"].items()]
+    out += [("REJECTED", f"{i[:12]} {w[:120]}") for i, w in rep["rejected"].items() if not w.startswith("KEY_ENDED")]      # of an ended key: held, and no fault of the store's
     out += [(c, f"{str(i)[:12]} {d[:120]}") for c, i, d in rep["problems"]]
     return out          # a schema awaiting backers (schemas_pending) is a proposal, not a problem: no claim rests on it
 
@@ -592,7 +591,7 @@ def replay(repo, key, into=None):
     root = repo.root
     me = identity(root)
     trust, _, _ = repo.config()
-    if key.public not in trust["keys"].get(CHECKER, []):
+    if not E.may_sign(trust, CHECKER, key.public):
         raise Failed("SIGNER", f"the seed's key is not one .warrant/v3.json binds to {CHECKER}")
     commit, tree = tree_id(root)
     rep, problems = check(repo)
@@ -742,7 +741,7 @@ def _closures_cmd(repo, root):
 
 
 def _parser():
-    ap = argparse.ArgumentParser(prog="warrant.claims")
+    ap = Args(prog="warrant.claims")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check")
     v = sub.add_parser("view")

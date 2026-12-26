@@ -16,7 +16,6 @@ To pay it, read the lines as they stand (`git blame`, or the merge) and accept t
 file a finding on it. Either counts after the merge as before it, and the next run leaves it out.
 
 Not seen: what a person merged by hand, a squash or a rebase, and the merges of a store with no pull request records."""
-import argparse
 import json
 import subprocess
 import sys
@@ -27,6 +26,7 @@ from . import gate as GT
 from . import roadmap as RM
 from . import review as RV
 from .repo import Failed, Repo, dump, env_root, main
+from .store import Args
 
 RECORDS = ".warrant/"
 
@@ -95,7 +95,7 @@ def weigh(root, rows, lines):
 
 def run(argv=None):
     root, argv = env_root(list(sys.argv[1:] if argv is None else argv))
-    ap = argparse.ArgumentParser(prog="warrant unread")
+    ap = Args(prog="warrant unread")
     ap.add_argument("--path", action="append", default=[], help="only files whose path starts with this (repeat)")
     ap.add_argument("--limit", type=int, default=20, help="how many merges to print, the most lines first (default 20)")
     ap.add_argument("--json", action="store_true")

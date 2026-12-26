@@ -648,7 +648,7 @@ def commit(cfg, req):
         key = K.Key.from_seed_hex(ws.signer[1].read_text())
     except (OSError, ValueError) as e:
         raise AgentError("NO_SIGNER", f"the signer's seed cannot be read: {type(e).__name__}") from None
-    need(key.public in trust["keys"].get(actor, []), "SIGNER_NOT_TRUSTED",
+    need(E.may_sign(trust, actor, key.public), "SIGNER_NOT_TRUSTED",
          f"the signer's key {key.id[:12]} is not one this workspace's trust binds to {actor!r}")
     signed = r
 
@@ -667,7 +667,7 @@ def commit(cfg, req):
             return [f"the store cannot be assessed: {e}"]
     try:
         i = ws.open().append(r, key, trust, expect_head=None if rechain else r["prev"] or "", admit=admit, known=snap,
-                             no_earlier=rechain)
+                             no_earlier=rechain, profile=profile, joined=SRC.joined(ws.repo) if ws.repo is not None else None)
     except Inadmissible as e:
         raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
     except Refused as e:

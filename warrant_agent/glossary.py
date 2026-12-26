@@ -36,6 +36,8 @@ TERMS = {
     "UNSIGNED": ("A record with no signature that no accepted migration lists: rejected.", "Not credited."),
     "BAD_SIGNATURE": ("No signature of the record verifies under a key the trust binds to its actor: rejected.",
                       "It does not establish intent; another receiver's trust may bind another key."),
+    "KEY_ENDED": ("Signed by a key this receiver's trust has ended, and not among the records of it that still count: rejected.",
+                  "It does not say who signed it: its owner late, or whoever took the key."),
     "UNATTESTED": ("Completeness of the source: nothing shows that the view holds every record that exists.",
                    "A result never says nothing else was filed."),
     # problems (§§3-4, 9)

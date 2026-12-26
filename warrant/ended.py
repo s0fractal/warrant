@@ -1,0 +1,113 @@
+"""Ending a key (docs/V3.md §10): the trust names, for a key it no longer takes, the records signed by it that still count.
+
+    warrant end PUBLIC [--except ID ...] [--sign-again SEED]          # in the repository's .warrant/v3.json
+
+The list is every record this store, its sources and their archives hold signed by the key, but those `--except` names and
+each later one of the same key whose chain runs through them, by whatever key the links between were signed: whoever took the key went on from
+there. What a thief signed beside the chain, or after a link that is not here, has to be named by itself: no reader can tell it from its owner's
+(`after_a_gap` in the answer names what still counts and follows a record that is nowhere here). Ending a key again takes away and never gives back.
+A source that names one of the key's actors and cannot be read here stops the command: its records would leave the list unseen, and for good.
+
+`--sign-again SEED`, another key of the same actor, signs those records of this store that still count once more, and the list need not name them:
+a record is authentic by any of its lines (docs/V3.md §8), so a key of any number of records can end."""
+import json
+import subprocess
+from pathlib import Path
+
+from . import engine as E
+from . import jcs as C
+from . import records as R
+from . import shapes as S
+from . import removed as RV
+from . import sources as SRC
+from .graph import RULES
+from .store import Refused, Store, dot_of, replace_file, shelved
+
+
+def read_lines(snap, archived=()):
+    """[(id, envelope)] of every line of `snap` and of the raw lines `archived`, whoever signed it."""
+    lines = [(i, e) for i, envs in snap.lines.items() for e in envs]
+    for raw in archived:
+        env, key, _ = snap.reading.line(raw)
+        if env is not None:
+            lines.append((key[0], env))
+    return lines
+
+
+def signed_by(snap, trust, public, archived=()):
+    """{id: record} of the records whose line `public` signed, in `snap` and among the raw lines `archived`."""
+    found = {}
+    for i, e in read_lines(snap, archived):
+        r = e["record"]
+        if e["sig"] is not None and public in E.bound(trust, r) and snap.reading.verifies(r, i, e["sig"], public):
+            found[i] = r
+    return found
+
+
+def after(recs, ids):
+    """`ids` and every record of `recs` whose chain of `prev` runs through one of them. A link is an id, so it holds whoever signed the record that names it."""
+    following = {}
+    for i, r in recs.items():
+        following.setdefault(r["prev"], []).append(i)
+    out, todo = set(), list(ids)
+    while todo:
+        i = todo.pop()
+        if i not in out:
+            out.add(i)
+            todo += following.get(i, [])
+    return out
+
+
+def unread(snap, doc, trust, profile, public, rows):
+    """Of the sources `rows` (sources.with_sources) says were not read, those that may hold a record signed by `public`; `snap`: the store's own."""
+    mine = {s["name"] for s in SRC.all_declared(snap, doc, trust, profile) if any(public in trust["keys"].get(a, []) for a in s["actors"])}
+    return SRC.unread([x for x in rows if x["name"] in mine])
+
+
+def end(root, snap, doc, public, but=(), again=None, sources=()):
+    """(v3.json's document with `public` ended, {"key", "actors", "counts", "signed_again", "left_out", "after_a_gap", "keys_left"}, the lines to add);
+    `snap` is the store as it is read, sources included, and `sources` where those lie (sources.places), for their archives. The lines: what still counts of this store's own, signed by `again`, a key that counts for the same actor."""
+    trust = doc["trust"]
+    actors = sorted(a for a, ks in trust["keys"].items() if public in ks)
+    if not S.hex64(public) or not actors:
+        raise Refused(f"the trust binds no key {public[:64]!r}: name the public key, 64 hex digits, as v3.json does")
+    archived = shelved(dot_of(root))
+    try:
+        archived += sorted(set().union(*(RV.archive_at(root, commit, whose) for commit, whose in sources)))
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise Refused(f"a source's archive cannot be read ({RV.why(e)}): what it holds would no longer count") from None
+    recs = signed_by(snap, trust, public, archived)
+    named = set(trust.get("ended", {}).get(public, ()))
+    away = named - set(recs) - set(but)                      # counted when the list was written, and not here now
+    strange = sorted(i for i in but if i not in recs and i not in named)
+    if strange:
+        raise Refused(f"the key signed no record {strange[0][:64]} here")
+    if away and but:
+        raise Refused(f"the list names {len(away)} record(s) that are not here ({min(away)[:12]}): whether the key signed them after what --except names cannot "
+                      "be said. Bring them back, or name them too")
+    here = {i: e["record"] for i, e in read_lines(snap, archived)}
+    gone = after(here, but) if but else set()
+    kept = set(recs) - gone
+    if public in trust.get("ended", {}):
+        kept = kept & named | away
+    if again is not None and (again.public == public or not any(E.may_sign(trust, a, again.public) for a in actors)):
+        raise Refused(f"the key to sign again with is not another key the trust binds to {', '.join(actors)} and has not ended")
+    twice = set() if again is None else {i for i in Store(dot_of(root)).snapshot().lines if i in kept and E.may_sign(trust, recs[i]["actor"], again.public)}
+    ended = dict(trust.get("ended", {}), **{public: sorted(kept - twice)})
+    size = len(C.canon(dict(doc, trust=dict(trust, ended=ended), state="in force")))     # the body of the version of the rules that has to say this
+    if size > R.BODY_MAX and any(e["record"]["schema"] == RULES for envs in snap.lines.values() for e in envs):
+        raise Refused(f"TOO_LONG: {len(kept - twice)} records count by this key alone, and with their ids the rules are {size} bytes: more than the body of the {RULES} "
+                      f"record that has to hold them may be ({R.BODY_MAX}), so no version of the rules could name it. --sign-again SEED, another key of "
+                      "the actor, signs them once more, and the list need not name them")
+    left = {a: [k for k in trust["keys"][a] if k not in ended] for a in actors}
+    return dict(doc, trust=dict(trust, ended=ended)), {"key": public, "actors": actors, "counts": len(kept), "signed_again": len(twice),
+                                                       "left_out": sorted(set(recs) - kept),
+                                                       "after_a_gap": sorted(i for i in kept & set(recs) if recs[i]["prev"] and recs[i]["prev"] not in here), "keys_left": left}, [R.line(recs[i], again)[1] for i in sorted(twice)]
+
+
+def write(root, doc, lines=()):
+    dot = dot_of(Path(root))
+    if lines:
+        trust, profile = doc["trust"], doc["profile"]
+        Store(dot).add_lines(lines, readable=(trust, profile, SRC.joined(Path(root))))          # before the key ends: stopped between the two, the store holds a second line that harms nothing
+    replace_file(dot / "v3.json", (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode(), dot, ".v3.")

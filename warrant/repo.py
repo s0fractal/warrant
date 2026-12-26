@@ -78,8 +78,8 @@ class Repo:
         `actor`, each dated now, or at the actor's head or the latest date they bring (chains.join_records) when
         that is later; the ids. `into`: the .warrant directory of another store (a
         checkout of a source's ref, warrant/sources.py) to file there instead, the actor's chain read across both."""
-        trust, _, _ = self.config()
-        if key.public not in trust["keys"].get(actor, []):
+        trust, profile, _ = self.config()
+        if not E.may_sign(trust, actor, key.public):
             raise Failed("SIGNER", f"the key {key.id[:12]} is not one .warrant/v3.json binds to {actor!r}")
         if not records:
             return []
@@ -89,7 +89,7 @@ class Repo:
         h = E.head(both, trust, actor)
         at = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records))
         return dest.extend([dict(r, actor=actor, at=at, prev=None) for r in records], key, trust, expect_head=h["id"] or "",
-                           beside=None if into is None else here, known=here)
+                           beside=None if into is None else here, known=here, profile=profile, joined=SRC.joined(self.root))
 
 
 def inside(path, root=None):
@@ -214,6 +214,9 @@ def main(run, argv=None):
     except (Refused, R.Invalid) as e:
         print(f"REFUSED STORE {e}", file=sys.stderr)
         return 2
+    except OSError as e:                         # a file named on the command line that cannot be read or written
+        print(f"REFUSED IO {e}", file=sys.stderr)
+        return 2
 
 
 def dump(obj):
@@ -231,9 +234,13 @@ def emit(text, out, root):
 
 
 def env_root(argv):
-    """--root DIR before the command (the waker runs a base tree's tool on another tree)."""
-    if argv[:1] and argv[0].startswith("--root"):
-        if "=" in argv[0]:
-            return Path(argv[0].split("=", 1)[1]), argv[1:]
-        return Path(argv[1]), argv[2:]
-    return default_root(), argv
+    """--root DIR before the command (the waker runs a base tree's tool on another tree). It is read here, before the tool's parser
+    (store.Args), so an empty one is refused here too: `Path("")` is the current directory, another store than the caller meant."""
+    if argv[:1] != ["--root"] and not (argv and argv[0].startswith("--root=")):
+        return default_root(), argv
+    if argv == ["--root"]:
+        raise Failed("USAGE", "--root names a directory")
+    root, rest = (argv[1], argv[2:]) if argv[0] == "--root" else (argv[0][len("--root="):], argv[1:])
+    if root == "":
+        raise Failed("--root", "is given as an empty string: an unset variable?")
+    return Path(root), rest

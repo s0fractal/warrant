@@ -358,11 +358,15 @@ def operations():
           {L[:12]: (shown[L], vec["expect"][L]) for L in vec["expect"]})
     deep = Repo()
     prev = None
-    for n in range(LIMITS["requires"] + 20):
+    for n in range(LIMITS["requires"]):
         prev = deep.entity("alice", "obligation@1", {"state": "done", "statement": f"o{n}", "serves": []},
                            requires=[prev] if prev else [])
-    check("A16 requires nested beyond the engine's limit: RESOURCE_LIMIT, never a crash",
-          err(api.call(cfg_of(deep), "context", {"workspace": "w"})) == "RESOURCE_LIMIT")
+    at_limit = err(api.call(cfg_of(deep), "context", {"workspace": "w"}))
+    top = json.loads(next(x for x in deep.store.lines() if R.rid(json.loads(x)["record"]) == prev))["record"]
+    guard = dict(top["guard"], requires=[prev])          # one more, past the writer, which refuses it: a merge of two branches could bring it
+    deep.store.add_lines([R.line(dict(top, at=top["at"] + 1, prev=prev, guard=guard), KEYS["alice"])[1]])
+    check("A16 requires nested beyond the engine's limit: RESOURCE_LIMIT, never a crash; at the limit the store is read",
+          at_limit is None and err(api.call(cfg_of(deep), "context", {"workspace": "w"})) == "RESOURCE_LIMIT")
 
 
 def refusal_cases():
@@ -488,7 +492,8 @@ def admission_cases():
     lines = repo.store.snapshot().lines
     check("A24 commit admits a record on the store as it is under the writers' lock: another actor's append between "
           "prepare and commit cannot leave the store refused (Codex 01cb8aa7c0de on 94021033: both filed, every later "
-          "operation RESOURCE_LIMIT)", "ok" in after and not thread.is_alive() and not (R.rid(a) in lines and R.rid(b) in lines),
+          "operation RESOURCE_LIMIT); the admission says so, before the writer's own look", sorted(err(x) or "ok" for x in results.values()) == ["INVALID_RECORD", "ok"]
+          and "ok" in after and not thread.is_alive() and not (R.rid(a) in lines and R.rid(b) in lines),
           {"alice": err(results.get("alice", {})) or "ok", "bob": err(results.get("bob", {})) or "ok", "workspace": err(after) or "ok"})
 
     def exercise(rejected):

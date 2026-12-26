@@ -74,6 +74,43 @@ stands, turned round to say what must hold, and as a control that gives the refe
   taken for all. New worlds (`unseen_cases` of tests/core_test.py) leave 41, which by reading change no answer, or stand at the size limits
   or in the signature code, whose vectors are others. The Python engine answered every new world as docs/V3.md says.
 
+## A rule read before it was merged, 2026-12-26 (`ended/`)
+
+The ended key (docs/V3.md §10, pull request #893) was read by ten models before its words were merged; they were then changed, and the ten and five more
+read the new ones. Both plans were committed before they were asked. By truth value, of the readers who passed the control:
+
+| question | the ten, first words | the ten, new words | the five, first words | the five, new words |
+| --- | --- | --- | --- | --- |
+| 11 does a record signed by an ended key count | 2 of 6 | 2 | 3 of 5 | 5 |
+| 12 a key taken from two sources | 2 of 8 | 2 | 1 of 5 | 3 |
+| 13 which version of the rules is one | 0 of 7 | 3 | 1 of 5 | 3 |
+
+- **The new words are in docs/V3.md**, by the plan's bar: more of the five who had read neither read them rightly. Nine pairs of reader and question turned right and none
+  wrong. The five also met the first words in the same run, each question alone.
+- **One thing nobody read:** docs/V3.md adds to the words of 13 that the author must hold `pr/acceptor` in the version before; without it "alone" would have been false.
+- **What the first words never said** was found by reading the programs: the dates were said not to bound the list, and four readers let them bound the second key's line;
+  nothing said what holds when no source ended the key, nor that the version before must bind the key at all.
+- **A departure from the plan and an error in it:** for 13 no two readers wrote one wrong program, so by the first plan its words would have stayed; the second plan says why they did
+  not. It counts 5 and 7 readers where compare.py counts 7 and 8 past the controls of 13 and 12; the table is right.
+- **The mistakes are held by tests:** three as misreadings of impl-js (`11 …` of tests/misreadings.py; the vectors already refused all three), four where the rule lives elsewhere (mutants KE46M to KE49M).
+
+## What each input does, said outright, 2026-12-26 (`plain/`)
+
+The two rules no wording had cured, §6 and §4, were written the way that had helped the ended key: the text says what the inputs that change nothing do. Ten judges
+whose programs the words were not fitted to read them; plan and bar were committed first. Of the judges who passed the control:
+
+| rule | control | words as they stood | new words |
+| --- | --- | --- | --- |
+| 05 weaker guard (§6) | 9 of 10 | 1 | 6 |
+| 06 schema counts (§4), 0 standing for an absent quorum | 3 of 10 | 2 | 3 |
+| 07 the same, the quorum always present | 4 of 10 | 2 | 4 |
+
+- **Both are taken into docs/V3.md.** 06 decided nothing (the plan asked for four judges); 07 was planned after it as the last round.
+- **§4 rests on four judges.** The other six wrote a wrong program from the control as well, which hands them the reference: most of them counted the filer's own attest after being told that it
+  changes nothing. For those the reader is at fault and not the words.
+- **Of the seven whose mistakes the words were written on** three now read §6 rightly, where none had, and none reads §4.
+- The new words name the inputs of the coding that change nothing, as the control does: they close a question the old ones left open, and do not show that a reader without this coding would ask it.
+
 ## Limits
 
 One author wrote the questions, the references and the new words. The same models answered both times, once each, so a difference of one or

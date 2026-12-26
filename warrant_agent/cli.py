@@ -12,6 +12,8 @@ on a result, 2 on a typed refusal."""
 import argparse
 import json
 import sys
+
+from warrant.store import Args
 from pathlib import Path
 
 from . import api, init
@@ -41,7 +43,7 @@ def main(argv=None):
     if args[:1] == ["rely"]:                  # needs no workspace: an address and a question (warrant_agent/rely.py)
         from . import rely
         return rely.main(args[1:])
-    ap = argparse.ArgumentParser(prog="warrant-agent", description=__doc__, allow_abbrev=False,
+    ap = Args(prog="warrant-agent", description=__doc__, allow_abbrev=False,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     init.add_arguments(ap)
     ap.add_argument("operation", choices=sorted(api.OPERATIONS_))

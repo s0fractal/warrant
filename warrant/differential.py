@@ -24,7 +24,6 @@ Silence is not acceptance: the closure stays PENDING, a reviewer is still asked 
 `release.silent`. What it needs is in `silent`. A stable release waits for the acceptance.
 
 Prints the verdict as JSON; exit 0 SAME or DECLARED, 1 REFUSED, 2 when a report could not be made."""
-import argparse
 import json
 import os
 import re
@@ -39,7 +38,7 @@ from . import jcs as C
 from . import records as R
 from . import sources
 from .gate import PRERELEASE
-from .store import Refused, Store, dot_of, read_inside
+from .store import Args, Refused, Store, dot_of, read_inside
 
 FORMAT = "differential/1"
 IDENTITY = ("assessment", "code")            # what names the engine, not what it found
@@ -300,14 +299,14 @@ def admit(python, root, version, out):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m warrant.differential", description=__doc__.split("\n\n")[0])
+    ap = Args(prog="python -m warrant.differential", description=__doc__.split("\n\n")[0])
     ap.add_argument("--python", required=True, help="a Python with the published warrant-graph n installed")
     ap.add_argument("--root", default=".", help="the repository whose .warrant/ both releases assess")
     ap.add_argument("--declared", help=f"a {FORMAT} declaration of the members that differ")
     ap.add_argument("--release", help="also require a release duty of this version accepted, as n assesses it")
     a = ap.parse_args(argv)
     try:
-        declared = declaration(a.declared) if a.declared else None
+        declared = declaration(a.declared) if a.declared is not None else None
         out = compare(published_report(a.python, a.root), head_report(a.root), declared)
         if a.release is not None:
             out = admit(a.python, a.root, a.release, out)

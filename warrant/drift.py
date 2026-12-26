@@ -45,7 +45,6 @@ not read named, and the answer's root and lens binding every store read (across.
 those already stale at BASE are listed apart, and the changed files that no acceptance names are listed too: a file
 no witness reads and no mutant mutates is in no acceptance, so this answer cannot see what rests on it. It reads Git
 objects and the store only, and its envelope binds the checkout it read, as `graph` does."""
-import argparse
 import os
 import subprocess
 import sys
@@ -57,6 +56,7 @@ from .pins import FRESH, RULES, blobs, compare, paths_of, resolve_files, still, 
 from .pins import verdict as _verdict
 from . import shapes as S
 from .repo import Failed, Repo, dump, env_root, git, main
+from .store import Args
 
 STALE = "STALE"
 PINS_NOT_CHECKED = "PINS_NOT_CHECKED"   # reliance with no checkout beside the store (docs/V3.md §10)
@@ -452,7 +452,7 @@ def impact_lines(m, res=None):
 
 def run(argv=None):
     root, argv = env_root(list(sys.argv[1:] if argv is None else argv))
-    ap = argparse.ArgumentParser(prog="warrant drift")
+    ap = Args(prog="warrant drift")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--impact", nargs="?", const="HEAD", metavar="[BASE..]HEAD")
     ap.add_argument("--across", action="store_true", help="with --impact: Home's other stores too")

@@ -11,7 +11,6 @@ it is set; `init` creates it in the current directory). The trust and the profil
 else that store's `v3.json` (docs/REPOSITORY.md): a repository is assessed under its own receiver configuration
 with no flag. A seed is read from --key FILE (in the current directory or the operator's home, never through a
 path that leaves both) or from WARRANT_KEY; every other file named is inside the current directory."""
-import argparse
 import json
 import os
 import re
@@ -34,19 +33,25 @@ from . import home as H
 from . import jcs as C
 from . import records as R
 from . import rules as RU
-from .store import Refused, Store, confined, read_inside
+from . import tlog as T
+from .store import Args, Refused, Store, confined, read_inside, shelved
 
 LOOP = ("review", "gate", "claims", "roadmap", "drift", "snapshot", "anchor", "unread")       # the review loop's commands, each its own module's parser
 RECEIVER = "v3.json"                                 # a repository's trust and profile, in its store directory
 
 
 def here(p):
-    """A store, trust, profile or blob file: inside the current directory."""
+    """A store, trust, profile or blob file: inside the current directory. "" names none, though the system reads it as the
+    directory itself."""
+    if p == "":
+        raise Refused("an empty string names no file: an unset variable?")
     return confined(p, os.getcwd())
 
 
 def home(p):
     """A seed: inside the current directory or the operator's home, never named by a path that leaves both."""
+    if p == "":
+        raise Refused("an empty string names no seed: an unset variable?")
     p = os.path.expanduser(p)
     try:
         return confined(p, os.getcwd())
@@ -61,7 +66,7 @@ def store_dir(a):
     leading out of its repository is refused, never followed into another store (Codex finding 24b91d75f065)."""
     if a.store is not None:
         return here(a.store)
-    if getattr(a, "repo", None):
+    if getattr(a, "repo", None) is not None:
         return H.store_of(H.load(), a.repo)
     if os.environ.get("WARRANT_REPO_ROOT"):
         root = Path(os.environ["WARRANT_REPO_ROOT"])
@@ -76,17 +81,18 @@ def store_dir(a):
 
 def receiver(a, store):
     """(trust, profile, repository name or None): each of --trust and --profile when given, else the store's
-    v3.json; refused when neither names it."""
+    v3.json; refused when neither names it. An option given as "" (a shell's unset variable) was given: read as left out,
+    the store would be assessed under its own word in place of the reader's."""
     doc = None
-    if not (getattr(a, "trust", None) and getattr(a, "profile", None)):
+    if getattr(a, "trust", None) is None or getattr(a, "profile", None) is None:
         f = Path(store) / RECEIVER
         if not os.path.lexists(f):
             raise Refused(f"no --trust/--profile and no {RECEIVER} in the store {store}")
         doc = json.loads(read_inside(f, store))
         if not (isinstance(doc, dict) and isinstance(doc.get("trust"), dict) and isinstance(doc.get("profile"), dict)):
             raise Refused(f"{f} is not a receiver configuration {{repository, trust, profile}}")
-    trust = json.loads(Path(here(a.trust)).read_text()) if getattr(a, "trust", None) else doc["trust"]
-    profile = json.loads(Path(here(a.profile)).read_text()) if getattr(a, "profile", None) else doc["profile"]
+    trust = json.loads(Path(here(a.trust)).read_text()) if getattr(a, "trust", None) is not None else doc["trust"]
+    profile = json.loads(Path(here(a.profile)).read_text()) if getattr(a, "profile", None) is not None else doc["profile"]
     for why in (E.trust_problem(trust), E.profile_problem(profile)):
         if why:
             raise Refused(why)
@@ -94,12 +100,12 @@ def receiver(a, store):
 
 
 def signer(a, kind=None):
-    seed = Path(home(a.key)).read_text() if a.key else os.environ.get("WARRANT_KEY")
+    seed = Path(home(a.key)).read_text() if a.key is not None else os.environ.get("WARRANT_KEY")
     if not seed:
         raise Refused("a signing seed is needed: --key FILE or WARRANT_KEY")
     key = K.Key.from_seed_hex(seed)
-    trust = json.loads(Path(here(a.trust)).read_text()) if a.trust else receiver(a, store_dir(a))[0]
-    if key.public not in trust["keys"].get(a.actor, []) and not (kind == "challenge" and a.actor == f"key:{key.public}"):
+    trust = json.loads(Path(here(a.trust)).read_text()) if a.trust is not None else receiver(a, store_dir(a))[0]
+    if not E.may_sign(trust, a.actor, key.public) and not (kind == "challenge" and a.actor == f"key:{key.public}"):
         raise Refused(f"the trust does not bind this key to {a.actor!r}")
     return key, trust
 
@@ -110,13 +116,15 @@ def join(a):
     store = store_dir(a)
     key, trust = signer(a, "attest")
     s = Store(store)
-    view = E.View(s.snapshot(), trust, receiver(a, store)[1])
+    profile = receiver(a, store)[1]
+    view = E.View(s.snapshot(), trust, profile)
     recs = CH.join_records(view, a.actor)
     if not recs:
         return []
     h = CH.tips(view, a.actor)[-1][1]
     at = a.at if a.at is not None else max(int(time.time()), recs[0]["at"])
-    return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h)
+    return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h, profile=profile,
+                    joined=lambda *terms: _sourced(store, *terms)[0])
 
 
 def seen_body(a, body):
@@ -161,7 +169,12 @@ def put(a, kind, body, schema=None, lineage=None, refs=(), guard=None):
     key, trust = signer(a, kind)
     at = a.at if a.at is not None else int(time.time())
     r = R.record(kind, a.actor, at, body, schema=schema, lineage=lineage, refs=refs, guard=guard)
-    return Store(store_dir(a)).append(r, key, trust, expect_head=a.expect_head)
+    try:
+        profile = receiver(a, store_dir(a))[1]
+    except Refused:                                  # --trust alone, and no rules beside the store
+        profile = None
+    return Store(store_dir(a)).append(r, key, trust, expect_head=a.expect_head, profile=profile,
+                                      joined=lambda *terms: _sourced(store_dir(a), *terms)[0])
 
 
 LOOP_HELP = {
@@ -178,6 +191,7 @@ HELP = {
     "init": "make a store here (.warrant/, with AGENTS.md and the MCP server for agents), or --store DIR",
     "key": "make a signing key (an Ed25519 seed) at --out",
     "trust": "write a trust file binding each key to its actor (--bind ACTOR=SEED)",
+    "end": "end a key in the store's v3.json: what it signed until now still counts, but --except ID and what followed it; nothing it signs later",
     "bootstrap": "file the five schemas (claim, goal, obligation, pull request head, finding) as --actor",
     "put": "file one record (--kind entity|schema|attest|challenge); the schema's guard for its state by default",
     "attest": "file an attest on a record, an acceptance by default (--body '{\"verdict\": ...}')",
@@ -322,7 +336,7 @@ def _unread_text(x):
 
 
 def _parser():
-    p = argparse.ArgumentParser(prog="warrant", description=(
+    p = Args(prog="warrant", description=(
         "Warrant keeps work as signed records: what a thing is, who accepted it, who objected. Each reader judges "
         "the same bytes under its own trust and profile and gets one answer: what may be relied on now, and what "
         "still waits, for whom. May I rely on a record of someone else's store? `warrant-agent rely ADDRESS ID`. "
@@ -374,10 +388,15 @@ def _parser():
         c.add_argument("--trust")
         c.add_argument("--at", type=int)
         if n != "join":                 # join swaps on the head it read the tips under
-            c.add_argument("--expect-head")
+            c.add_argument("--expect-head").empty = True     # "": the actor has no signed record yet
     cmds["key"].add_argument("--out", required=True)
     cmds["trust"].add_argument("--trust", required=True)
     cmds["trust"].add_argument("--bind", action="append", required=True, metavar="ACTOR=SEED")
+    cmds["end"].add_argument("key", metavar="PUBLIC", help="the public key, as v3.json names it")
+    cmds["end"].add_argument("--except", action="append", default=[], dest="but", metavar="ID",
+                             help="a record its owner did not sign (repeatable): neither it nor what the key signed after it in the chain counts")
+    cmds["end"].add_argument("--sign-again", dest="again", metavar="SEED",
+                             help="the seed file of another key of the same actor: it signs once more what still counts here, and the list need not name it")
     c = cmds["put"]
     c.add_argument("--kind", required=True, choices=R.KINDS)
     c.add_argument("--schema")
@@ -423,6 +442,8 @@ def _parser():
     c.add_argument("--operators", help="your operators/1 file: whose account each actor is and its model family")
     cmds["status"].add_argument("--actor", help="also what waits for this actor")
     cmds["status"].add_argument("--json", action="store_true")
+    cmds["status"].add_argument("--shown", metavar="PROOFS", help="a file of a transparency log's answers (docs/TLOG.md), with --logs: also what a log was shown and this store lacks")
+    cmds["status"].add_argument("--logs", help="a logs/1 file: the logs you hold a public key of")
     return p
 
 
@@ -441,6 +462,25 @@ def _trust(a):
         raise Refused("--trust names a file of the current directory")
     Path(os.getcwd(), name).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
     return doc
+
+
+def _end(a):
+    from . import ended
+    store = store_dir(a)
+    if Path(store).name != ".warrant":
+        raise Refused("a key is ended in a repository's .warrant/v3.json")
+    trust, profile, _ = receiver(a, store)
+    root = Path(store).resolve().parent
+    again = None if a.again is None else K.Key.from_seed_hex(Path(home(a.again)).read_text())
+    own = Store(store).snapshot()
+    snap, rows, _ = _sourced(store, own, trust, profile)
+    away = ended.unread(own, SRC.config_doc(root), trust, profile, a.key, rows)
+    if away:
+        raise Refused(f"a source that may hold what the key signed is not read here: {'; '.join(away)}. What it holds would no longer count")
+    doc, said, lines = ended.end(root, snap, json.loads(read_inside(Path(store) / RECEIVER, store)),
+                                 a.key, a.but, again, SRC.places(root, own, rows, trust, profile))
+    ended.write(root, doc, lines)
+    return said
 
 
 def _assess(a):
@@ -479,6 +519,8 @@ def _assess(a):
 def status(a):
     """A reader's summary of one store under its receiver: the snapshot, the schemas, lineages by schema and
     state, reliance, what is wrong, and (with --actor) what waits for that actor (warrant.graph.frontier)."""
+    if (a.shown is None) != (a.logs is None):
+        raise Refused("--shown and --logs go together: the proofs, and whose logs you believe")
     store = store_dir(a)
     trust, profile, name = receiver(a, store)
     own = Store(store).snapshot()
@@ -500,11 +542,20 @@ def status(a):
         rep["_recs"], rep["_basis"] = view.recs, view.basis
         D.not_checked(rep)
     brakes = open_brakes(root) if a.as_of is None and Path(store).name == ".warrant" else None
-    gone = None
+    gone, kept = None, []
+    in_git = a.shown is not None and Path(store).name == ".warrant" and RV.is_top(root)            # with --as-of too: what is archived now is not lost
+    if found or in_git:
+        kept = SRC.places(root, own, srcs, trust, profile)
     if found:
-        read = {x["name"]: x["commit"] for x in srcs if x["commit"] and not x.get("why")}
-        gone = RV.removed(root, found.result(), snap, own.raw, trust, [(read[s["name"]], set(s["actors"])) for s in
-                                                                       SRC.all_declared(own, SRC.config_doc(root), trust, profile) if s["name"] in read])
+        gone = RV.removed(root, found.result(), snap, own.raw, trust, kept)
+    shown = None
+    if a.shown is not None:
+        try:
+            logs = T.logs_of(Path(here(a.logs)).read_bytes())
+        except T.Bad as e:
+            raise Refused(f"--logs {a.logs}: {e}") from None
+        shown = RV.lost(root if in_git else None, T.read(Path(here(a.shown)).read_bytes(), logs), snap, trust,
+                        *((kept, ()) if in_git else ((), shelved(store))))
     lineages, reliance = {}, {}
     for lin in rep["lineages"].values():
         by, state = lineages.setdefault(lin["schema"], {}), lin["state"] or "none"     # none: no effective version yet
@@ -519,7 +570,7 @@ def status(a):
             "schemas_pending": sorted(rep["schemas_pending"]), "problems": rep["problems"],
             "lineages": {k: dict(sorted(v.items())) for k, v in sorted(lineages.items())},
             "reliance": dict(sorted(reliance.items())),
-            "frontier": G.frontier(rep, profile, a.actor, view.recs) if a.actor else None, "brakes": brakes, "removed": gone,
+            "frontier": G.frontier(rep, profile, a.actor, view.recs) if a.actor else None, "brakes": brakes, "removed": gone, "shown": shown,
             "sources": srcs}
 
 
@@ -578,6 +629,7 @@ def render(st):
         rows.append(("source", f"{x['name']} at {x['ref'] or 'no ref'}: {what}"))
     from . import removed as RV
     rows += RV.rows(st.get("removed"))
+    rows += RV.lost_rows(st["shown"]) if st.get("shown") else []
     if st.get("brakes") is not None:
         rows.append(("brakes", f"{len(st['brakes'])} open (the owner may veto; the gate reverts a vetoed merge)" if st["brakes"] else "none open"))
         rows += [("", f"#{b['pr']} merged as {b['merge'][:12]}, until {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(b['until']))}"
@@ -649,7 +701,7 @@ def say(argv):
     warrant/commons.py), filed under the agent's own key `key:<public>` in the store of voices around the current
     directory (or DIR), made with `warrant init --voices` or on first use. A store that trusts anyone is refused."""
     from . import commons as CM
-    ap = argparse.ArgumentParser(prog="warrant say")
+    ap = Args(prog="warrant say")
     ap.add_argument("target")
     ap.add_argument("statement")
     ap.add_argument("--as", dest="name", default="commons")
@@ -739,6 +791,8 @@ def main(argv=None):
             out = {"public": k.public}
         elif a.cmd == "trust":
             out = _trust(a)
+        elif a.cmd == "end":
+            out = _end(a)
         elif a.cmd == "bootstrap":
             out = {"schemas": [put(a, "schema", s) for s in B.SCHEMAS]}
         elif a.cmd == "put":

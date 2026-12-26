@@ -42,6 +42,7 @@ from warrant import records as R
 from warrant import roadmap as RM
 from warrant import shapes as S
 from warrant.repo import Failed, Repo, dump, load_key, main as run_main
+from warrant.store import Args
 
 from .questions import _full, _space, _text, instant
 
@@ -241,7 +242,7 @@ def text(reports, got):
 
 
 def run(argv):
-    ap = argparse.ArgumentParser(prog="warrant-agent", description=__doc__, allow_abbrev=False,
+    ap = Args(prog="warrant-agent", description=__doc__, allow_abbrev=False,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p, q = (sub.add_parser(x, allow_abbrev=False) for x in ("lean", "leans"))

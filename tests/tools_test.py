@@ -4,11 +4,15 @@ replay checker (warrant/review.py), the roadmap (warrant/roadmap.py) and what a 
 
     python3 tests/tools_test.py
 """
+import argparse
+import base64
 import contextlib
 import hashlib
+import http.server
 import io
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -19,7 +23,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from world import KEYS, ROLES, ROOT, Repo, check, git, run_sections
+from world import KEYS, LOG, LOG_KEY, ROLES, ROOT, Repo, check, entry_of, git, logged, run_sections
 
 from warrant import across as A
 from warrant import chains as CH
@@ -37,7 +41,8 @@ from warrant import records as R
 from warrant import repo as RP
 from warrant import review as RV
 from warrant import roadmap as RM
-from warrant.store import Snapshot, Store
+from warrant import tlog as TL
+from warrant.store import Args, Snapshot, Store
 
 SPEC = "## 3. Lineage\n\nA record whose `lineage` is L **succeeds** L.\n\nFORK is a core verdict.\n"
 TEST = '''def check(name, ok):
@@ -1955,6 +1960,16 @@ def review_cases():
     except RP.Failed as e:
         refused = e.code == "IDENTITY"
     check("R06 a checker identity is refused when a module loaded from the repository is not hashed", refused)
+    link, codes = Path(tempfile.mkdtemp()) / "link", []
+    link.symlink_to(ROOT)
+    for named in (".", link):
+        with contextlib.chdir(ROOT):
+            try:
+                codes.append(RP.identity(named)["code"])
+            except RP.Failed as e:
+                codes.append(e.code)
+    check("DL19 so it is when the repository is named from where one stands, or by a link to it", codes == ["IDENTITY"] * 2, codes)
+    shutil.rmtree(link.parent, ignore_errors=True)
 
 
 def carrier_cases(r):
@@ -2710,6 +2725,104 @@ def chain_join_cases():
     check("CJ5 one join takes in every branch when the branches and the clock share one second, and the next files "
           "nothing: `warrant join`, `warrant review join` and an agent's act",
           got == {w: [4, 0, 0] for w in ways}, got)
+
+
+def empty_option_cases():
+    """An option given as "" (`--trust "$MINE"` with MINE unset) was given: read as left out, it put the store's own word, another
+    key or another store in the place of the one the caller meant, and said nothing (found beside antigravity's 974cd18d)."""
+    r = Repo(git_init=True)
+    g = r.entity("alice", "goal@1", {"state": "open", "text": "t", "key": "G1"})
+    r.commit("a store")
+    (r.root / "seed").write_text(r.seed("carol").read_text())
+    forms = [("assess", "--trust"), ("assess", "--profile"), ("status", "--trust"), ("status", "--profile"), ("assess", "--store"), ("fmt", "--store"),
+             ("show", g, "--trust"), ("show", g, "--profile"), ("envelope", g, "--trust"),
+             ("attest", g, "--actor", "bob", "--key"), ("attest", g, "--actor", "carol", "--key", "seed", "--trust")]
+    old = os.environ.get("WARRANT_KEY")
+    os.environ["WARRANT_KEY"] = r.seed("bob").read_text()        # the key an empty --key fell back to
+    try:
+        left_out = [cli(r.root, *f[:-1])[0] for f in forms]
+        before = (r.dot / "records.jsonl").read_bytes()
+        given = [cli(r.root, *f, "")[0] for f in forms]
+    finally:
+        os.environ.pop("WARRANT_KEY") if old is None else os.environ.update(WARRANT_KEY=old)
+    tools = [("warrant.anchor", "export", "--out"), ("warrant.public_anchor", "check", "--ots"), ("warrant.roadmap", "view", "--out"), ("warrant.claims", "verify", "--done"),
+             ("warrant.verify", "p.json", "--config", "v.json", "--trust"), ("warrant_agent.public_anchor", "stamp", "--actor", "carol", "--key", "seed", "--ots"),
+             ("warrant_agent.rely", ".", "x", "--identity"), ("warrant_agent.serve", "--key"), ("warrant_agent.contract", "--feed", "--reader"), ("warrant_agent.commons", "--store"),
+             ("warrant_agent.cli", "--config"), ("warrant_agent.mcp_server", "init", "--actor", "a", "--seed", "s", "--config", "c", "--workspace"), ("warrant_agent.mcp_server", "--config"),
+             ("warrant.resolve", "--store"), ("warrant.intoto", "blob", g, "--store"), ("warrant.differential", "--python", sys.executable, "--release", "1", "--root"),
+             ("warrant.gate", "gate", "--base", "HEAD", "--summary"), ("warrant.gate", "gate", "--base", "HEAD", "--receipt"), ("warrant.bridge", "file", "--event", "e", "--store"),
+             ("warrant.receipt", "file", "--merge", "m", "--pull"), ("warrant.review", "gate", "--base", "HEAD", "--base")]
+    env = dict(os.environ, PYTHONPATH=str(ROOT), WARRANT_REPO_ROOT=str(r.root))
+    def ended(*argv):
+        try:
+            p = subprocess.run([sys.executable, "-P", "-m", *argv], cwd=r.root, env=env, capture_output=True, text=True, check=False, timeout=20)
+            return p.returncode, p.stderr[-200:]
+        except subprocess.TimeoutExpired:        # a server that took the empty name and began to serve
+            return None, "still running"
+    ran = {(*m[:-1], *last): (m[-1], ended(*m[:-1], *last)) for m in tools for last in [(m[-1], ""), (m[-1] + "=",)]}
+    bad = {" ".join(k): got for k, (name, got) in ran.items() if got[0] != 2 or f"REFUSED {name} is given as an empty string" not in got[1]}
+    check("K17 so is an option of every other command: refused before anything is asked, read or filed", not bad and (r.dot / "records.jsonl").read_bytes() == before, bad)
+    bare = [f"{f.parent.name}/{f.name}" for d in ("warrant", "warrant_agent") for f in sorted((ROOT / d).glob("*.py"))
+            if "argparse.ArgumentParser(" in f.read_text().replace("class Args(argparse.ArgumentParser):", "")]
+    check("K20 every command here reads its line with the parser that refuses one (store.Args)", bare == [], bare)
+    early = [f"{d}.{f.stem}" for d in ("warrant", "warrant_agent") for f in sorted((ROOT / d).glob("*.py")) if "= env_root(" in f.read_text()]
+    early += ["warrant.cli " + c for c in CLI.LOOP if f"warrant.{c}" in early] + ["warrant_agent.cli anchor"]
+    took = {(m, *form): ended(*m.split(), *form) for m in early for form in (("--root", ""), ("--root=",), ("--root", "", "--help"), ("--root",), ("--root", str(r.root), "--help"), ("--root=" + str(r.root), "--help"))}
+    odd = {k: v for k, v in took.items() if (v[0] != 0 if str(r.root) in "".join(k[1:]) else v[0] != 2 or
+           ("USAGE --root names a directory" if k[1:] == ("--root",) else "REFUSED --root is given as an empty string") not in v[1])}
+    check("K22 `--root` before the command, which nine tools read ahead of their parser, is refused when empty, by the tool and by `warrant` that "
+          "runs it, and one with no value is a refusal, not a traceback (antigravity 275436ff846f)", len(early) >= 17 and odd == {}, (early, odd))
+    meant = [ended("warrant.gate", "gate", "--base", "HEAD", "--gate-var", ""), ended("warrant.review", "gate", "--base", "HEAD", "--gate-var", ""),
+             ended("warrant.review", "open", "--pr", "1", "--actor", "a", "--key", "k", "--title", "--trust="), ended("warrant.review", "open", "--pr", "1", "--actor", "a", "--key", "k", "--title=--trust=")]
+    (r.root / "seed").write_text(r.seed("dave").read_text())
+    first = cli(r.root, "attest", g, "--actor", "dave", "--key", "seed", "--expect-head", "")
+    try:
+        left = vars(CLI._parser().parse_args(["show", ""]))
+    except (SystemExit, ValueError) as e:
+        left = {"refused": repr(e)}
+    check("K21 the empty string that says something is taken: the gate's variable when no hold is set (the merge workflow passes it so), the head of an actor with no record yet, a "
+          "value that looks like an option, and what is no option", not [x for x in meant if "empty string" in x[1]] and first[0] == 0 and "" in left.values(), (meant, first, left))
+    before = (r.dot / "records.jsonl").read_bytes()
+    lost = subprocess.run([sys.executable, "-P", "-m", "warrant.anchor", "export", "--out", "."], cwd=r.root, env=env, capture_output=True, text=True, check=False)
+    check("K18 a file a tool cannot write is a refusal, not a traceback", lost.returncode == 2 and "REFUSED IO" in lost.stderr, lost.stderr[-300:])
+    def inner(f, *argv):                         # past the parser: whoever calls the function is told too
+        a = CLI._parser().parse_args([*argv[:-1], "x"])
+        setattr(a, argv[-2][2:], argv[-1])
+        with contextlib.chdir(r.root), mock.patch.dict(os.environ, WARRANT_KEY=r.seed("bob").read_text()):
+            try:
+                f(a)
+                return "taken"
+            except CLI.Refused as e:
+                return "empty string" in str(e)
+            except OSError as e:                 # read as the name of a file after all
+                return repr(e)
+    told = [inner(lambda a: CLI.receiver(a, CLI.store_dir(a)), "assess", "--trust", ""), inner(lambda a: CLI.receiver(a, CLI.store_dir(a)), "assess", "--profile", ""),
+            inner(CLI.signer, "attest", g, "--actor", "bob", "--key", "")]
+    check("K19 the functions that read the options refuse one too, and take neither the store's own rules nor the environment's key", told == [True] * 3, told)
+    check("K15 an option of `warrant` that names a file, given as an empty string, is refused (exit 2) and nothing is filed: the "
+          "answer was the store's own trust's, or the act signed with the environment's key", left_out == [0] * len(forms) and given == [2] * len(forms)
+          and (r.dot / "records.jsonl").read_bytes() == before, (left_out, list(zip([f[0] + f[-1] for f in forms], given))))
+
+
+def whole_line_cases():
+    """What a store writes: whole lines, and the ones it weighed (Codex's findings on #898)."""
+    w = Repo()
+    target = w.entity("alice", "goal@1", {"state": "open", "key": "G", "text": "t"})
+    first = R.record("attest", "bob", w.t + 1, {"target": target, "verdict": "accept"}, refs=[target])
+    two = [R.line(r, KEYS["bob"])[1] for r in (first, dict(first, at=first["at"] + 1, prev=R.rid(first)))]
+    read, was, said = (w.trust, w.profile, None), w.store.file.read_bytes(), []
+    for lines in ([x[:-1] for x in two], [two[0], two[1][:-1]], [two[0] + two[1]], [b""], [b"\n"]):
+        for again in (read, None):
+            try:
+                w.store.add_lines(lines, readable=again)
+                said.append("written")
+            except CLI.Refused:
+                said.append(w.store.file.read_bytes() == was)
+    check("LW1 lines that are not one whole line each are refused by every writer, and the store stays as it was", said == [True] * 10, said)
+    w.store.add_lines(iter(two), readable=read)
+    now = w.store.snapshot()
+    check("LW2 the lines weighed are the lines written, of an iterator too", now.canonical and {R.rid(first), R.rid(dict(first, at=first["at"] + 1, prev=R.rid(first)))} <= set(now.lines),
+          len(now.lines))
 
 
 def cli_cases():
@@ -4620,6 +4733,65 @@ def review_snapshot_view_cases():
           "#7: pinned\nState head, reliance PINS_NOT_CHECKED" in reviews and shown == "PINS_NOT_CHECKED",
           (reviews[-400:], shown))
     shutil.rmtree(alone.parent, ignore_errors=True)
+    said_by_commands(r, p, SN)
+
+
+def read_beside_cases():
+    """Lines of the sources' and the frame's readers that no case missed when they were deleted. They are here, not with the kernel's:
+    these modules would widen what a claim core_test witnesses rests on (CF6)."""
+    from warrant import bootstrap as B
+    from warrant import merkle as M
+    from warrant import sources as SRC
+    one = {"name": "x", "ref": "refs/heads/a", "actors": ["alice"]}
+
+    def declared(*xs):
+        try:
+            return [x["ref"] for x in SRC.declared({"warrant": SRC.FORMAT, "sources": list(xs)})]
+        except ValueError as e:
+            return str(e).split(",")[2]
+    got = declared(one, dict(one, name="y", ref="refs/heads/b")), declared(one, dict(one, ref="refs/heads/b"))
+    check("DL13 two sources of one name are refused, whatever each reads", got == (["refs/heads/a", "refs/heads/b"], " actors} with a unique name"), got)
+    sub = dict(one, ref="refs/heads/s", identity="ab" * 32)
+    got = [(s["ref"], s.get("identity")) for s in SRC._merge_sources([one], [
+        sub, dict(sub, name="again"), dict(sub, name="else", identity="cd" * 32), dict(one, name="z", identity="ab" * 32)])]
+    check("DL14 a store named twice is read once, one the repository's own file names is not read again, and two identities at one ref both stand",
+          got == [("refs/heads/a", None), ("refs/heads/s", "ab" * 32), ("refs/heads/s", "cd" * 32)], got)
+    body = lambda name: dict(B.SCHEMAS[0], name=name)                                                # noqa: E731
+    first = R.record("schema", "alice", 1, body("a@1"))
+    renamed = R.record("schema", "alice", 2, body("b@1"), lineage=R.rid(first))
+    rival, apart = R.record("schema", "eve", 3, body("b@1")), R.record("schema", "eve", 4, body("c@1"))
+    use = R.record("entity", "bob", 5, {}, "a@1")
+    recs = {R.rid(r): r for r in (first, renamed, rival, apart, use)}
+    got = M.schemas_under(recs, [R.rid(use)])
+    check("DL15 what a schema's name means is decided also by whoever claims the name it was changed to",
+          got == ({"a@1", "b@1"}, {R.rid(r) for r in (first, renamed, rival)}), got)
+
+
+def said_by_commands(r, root, SN):
+    """What a person or a script reads of a command is its output: one that did its work and said nothing passed every case."""
+    def say(main, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.chdir(r.root), mock.patch.dict(os.environ, WARRANT_REPO_ROOT=str(r.root)):
+            code = main([*args])
+        return code, out.getvalue()
+    seed = Path(tempfile.mkdtemp()) / "carol.seed"
+    seed.write_text(KEYS["carol"].seed_hex())
+    did = say(SN.run, "witness", "--actor", "carol", "--key", str(seed))
+    r.commit("a second snapshot")
+    new = json.loads(did[1] or "{}").get("snapshot")
+    held = say(SN.run, "check", new) if new else (None, "")
+    given = say(SN.run, "prove", "--use", new, "--roots", root) if new else (None, "")
+    want = json.loads(json.dumps(SN.prove(RP.Repo(r.root), new, [root]))) if new else None
+    check("DL17 `warrant snapshot` says what it filed, whether a snapshot holds, and the proof it made",
+          did[0] == 0 and new in r.store.snapshot().lines and (held[0], json.loads(held[1] or "null")) == (0, {"snapshot": new, "holds": True, "differs": []})
+          and want is not None and (given[0], json.loads(given[1] or "null")) == (0, want), (did, held, given[1][-300:]))
+    shutil.rmtree(seed.parent, ignore_errors=True)
+    shown = say(RM.run, "view")
+    kept = say(RM.run, "view", "--out", "new/deep/R.md")
+    there = r.root / "new/deep/R.md"
+    check("DL18 a view goes whole to the file named for it, in a folder that is made where none is",
+          shown[0] == kept[0] == 0 and kept[1] == "" and there.is_file() and there.read_text() == shown[1] != "", (kept, there.is_file()))
+    shutil.rmtree(r.root / "new", ignore_errors=True)
 
 
 # The block the adoption experiment measured (experiments/adoption/entry/AGENTS.block.md at 9bcf1f3386ec, branch
@@ -5245,6 +5417,554 @@ def status_brakes_cases():
           and [(b["pr"], b["revertable"]) for b in second] == [(7, False)] and "x.txt" in second[0].get("why", ""), (first, second))
 
 
+def writer_reads_back_cases():
+    """What a writer files, every reader reads: a record that would make them all refuse the store (§8) is refused before it is
+    written. The limits are lowered for the cases."""
+    from warrant import sources as SRC
+    from warrant import store as S
+    keep, no = dict(S.LIMITS), "no reader would read the store"
+
+    def tried(r, f):
+        held = (r.dot / "records.jsonl").read_bytes()
+        try:
+            f()
+            return "filed"
+        except S.Refused as e:
+            return str(e) if (r.dot / "records.jsonl").read_bytes() == held else "refused, and written"
+        except Exception as e:               # a crash is no refusal
+            return repr(e)
+
+    def goal(r, n, *requires, of=None, actor="alice"):
+        return r.entity(actor, "goal@1", {"state": "open", "key": "G1", "text": str(n)}, lineage=of,
+                        guard={"quorum": 0, "roles": [], "match": {}, "requires": sorted(requires)})
+    S.LIMITS.update(depth=4, requires=4)
+    try:
+        r = Repo()
+        alone, links = goal(r, "alone"), []
+        for n in range(4):
+            links.append(goal(r, n, *links[-1:]))
+        top = tried(r, lambda: goal(r, "over", links[-1]))
+        under = tried(r, lambda: goal(r, "one more beneath them all", alone, of=links[0]))
+        beside = tried(r, lambda: goal(r, "as deep as the deepest", links[-2]))
+        check("WB1 a chain of requires past its limit is refused where it is written, at its top or beneath it, and one at the limit is filed",
+              no in top and "5 deep" in top and no in under and "5 deep" in under and beside == "filed" and r.report()["canonical"], (top, under, beside))
+        r = Repo()                           # a record may be required before it is filed: its id is known before
+        awaited = R.record("entity", "bob", r.t + 9, {"state": "open", "key": "G1", "text": "awaited"}, "goal@1")
+        links = [R.rid(awaited)]
+        for n in range(4):
+            links.append(goal(r, n, links[-1]))
+        late = tried(r, lambda: r.store.append(awaited, KEYS["bob"], r.trust, profile=r.profile))
+        check("WB6 so is the record a chain at its limit already waits for, which requires nothing itself", no in late and "5 deep" in late, late)
+        r, cur = Repo(), None
+        for n in range(5):
+            cur = goal(r, n, of=cur)
+        over = tried(r, lambda: goal(r, "over", of=cur))
+        check("WB2 so is the version that makes a lineage longer than its limit", no in over and "5 links deep" in over
+              and r.report()["canonical"], over)
+        r = Repo()
+        mine = goal(r, "mine")
+        stray, out = dict(r.trust, keys=dict(r.trust["keys"], mallory=[KEYS["bob"].public])), [mine]
+        for n in range(3):                   # by someone this receiver binds no key to
+            rec = R.record("entity", "mallory", r.t + 1, {"state": "open", "key": "G1", "text": str(n)}, "goal@1",
+                           guard={"quorum": 0, "roles": [], "match": {}, "requires": [out[-1]]})
+            out.append(r.store.append(rec, KEYS["bob"], stray))
+        r.known, first = None, goal(r, "root")
+        said = tried(r, lambda: goal(r, "a version that requires", first, of=mine))
+        check("WB3 the records of an actor this receiver does not trust keep nobody from writing", said == "filed", said)
+        ask = lambda *req: {"quorum": 0, "roles": [], "match": {}, "requires": sorted(req)}               # noqa: E731
+        make = lambda who, n, of=None, req=(): R.record("entity", who, r.t + 50, {"state": "open", "key": "G1", "text": n}, "goal@1", of, guard=ask(*req))  # noqa: E731
+        r = Repo()
+        cur = "ab" * 32                      # a lineage whose first version no store here holds: the reader counts the link to it too
+        for n in range(4):
+            cur = goal(r, n, of=cur)
+        far = tried(r, lambda: goal(r, "over", of=cur))
+        check("WB8 the link to an earlier version the store lacks counts, as the reader counts it", no in far and "5 links deep" in far, far)
+        r = Repo()                           # a record that joins what already names it to what it names
+        low = [goal(r, "a1")]
+        low.append(goal(r, "a2", of=low[0]))
+        bridge = make("bob", "the bridge", low[-1])
+        up = goal(r, "b1", of=R.rid(bridge))
+        for n in ("b2", "b3"):
+            up = goal(r, n, of=up)
+        long = tried(r, lambda: r.store.append(bridge, KEYS["bob"], r.trust, profile=r.profile))
+        r, links = Repo(), []
+        for n in range(4):
+            links.append(goal(r, n, *links[-1:]))
+        base = goal(r, "the root")
+        r.known = None
+        bridge = R.record("entity", "alice", r.t + 9, {"state": "open", "key": "G1", "text": "the bridge"}, "goal@1", base, guard=ask(),
+                          prev=E.head(r.store.snapshot(), r.trust, "alice")["id"])
+        above = R.record("entity", "alice", 5, {"state": "open", "key": "G1", "text": "above it"}, "goal@1", R.rid(bridge), guard=ask(links[-1]))
+        r.store.add_lines([R.line(above, KEYS["alice"])[1]])
+        r.known = None
+        before = r.report()["canonical"]
+        deep = tried(r, lambda: r.store.append(bridge, KEYS["alice"], r.trust, profile=r.profile))
+        check("WB9 a record filed after those that name it is weighed with them: it joins two lineages into one too long, or puts a version that "
+              "requires under a lineage others require", no in long and "5 links deep" in long and before and no in deep and "5 deep" in deep, (long, deep))
+        r = Repo()
+        mine, out = goal(r, "mine"), []
+        for n in range(4):                   # lines with no signature, vouched for by nobody: a reader drops them
+            out.append(R.line(make("alice", f"u{n}", None, [R.rid(json.loads(out[-1])["record"])] if out else [mine]), None)[1])
+        r.store.add_lines(out)
+        r.known = None
+        said = tried(r, lambda: goal(r, "on top of them", R.rid(json.loads(out[-1])["record"])))
+        check("WB10 unsigned lines that no migration vouches for keep nobody from writing", said == "filed" and r.report()["canonical"], said)
+        r = Repo(roles=dict(ROLES, migrator=["carol"]))
+        out, links = [], []                  # a chain at its limit, whose lines only a migration vouches for, its map a blob of the store beside
+        for n in range(4):
+            out.append(R.line(make("alice", f"m{n}", None, links[-1:]), None)[1])
+            links.append(R.rid(json.loads(out[-1])["record"]))
+        r.store.add_lines(out)
+        held = r.store.put_blob(JCS.canon({"map": sorted([i, [], []] for i in links)}))
+        r.known = None
+        vouch = R.record("attest", "carol", r.t + 60, {"target": held, "verdict": "migrated"}, R.MIGRATION, refs=[held])
+        r.store.append(vouch, KEYS["carol"], r.trust, profile=r.profile)
+        away = Path(tempfile.mkdtemp()) / "source" / ".warrant"
+        away.mkdir(parents=True)
+        dest = Store(away)
+        dest.write_lines([])
+        said = []
+        for n, req in ((links[-2], "at the limit"), (links[-1], "over")):
+            was = dest.lines()
+            try:
+                RP.Repo(r.root).file("bob", KEYS["bob"], [make("bob", req, None, [n])], into=str(away))
+                said.append(E.View(Snapshot([*r.store.lines(), *dest.lines()], r.store.snapshot().blobs, sort=True), r.trust, r.profile).recs != {})
+            except (S.Refused, R.Invalid) as e:
+                said.append((str(e), dest.lines() == was))
+        check("WB13 a record filed into a source is weighed with what the blobs of the store beside it vouch for", len(E.View(r.store.snapshot(), r.trust, r.profile).recs) >= 4
+              and said[0] is True and said[1][1] and no in said[1][0] and "5 deep" in said[1][0], said)
+        r = Repo(git_init=True)
+        links, both, own = [], [], r.store.lines()
+        for n in range(4):
+            links.append(goal(r, f"source {n}", *links[-1:], actor="bob"))
+        git(r.root, "update-ref", "refs/heads/stores/bob", r.commit("the source"))
+        r.store.write_lines(own)
+        (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "bob", "ref": "refs/heads/stores/bob", "actors": ["bob"]}]}))
+        r.known = None
+        here = lambda name, dep, **into: RP.Repo(r.root).file("carol", KEYS["carol"], [make("carol", name, None, [dep])], **into)   # noqa: E731
+        both.append(tried(r, lambda: here("at the limit", links[-2])))
+        both.append(tried(r, lambda: here("over", links[-1])))
+        away = Path(tempfile.mkdtemp()) / "other" / ".warrant"
+        away.mkdir(parents=True)
+        Store(away).write_lines([])
+        for req in links[-2:]:               # and into the checkout of another source, by a repository that reads both
+            try:
+                here("elsewhere", req, into=str(away))
+                both.append("filed")
+            except S.Refused as e:
+                both.append(str(e) if len(Store(away).lines()) == 1 else "refused, and written")
+        (r.dot / "sources.json").write_text("[1]")
+        both.append(tried(r, lambda: r.store.append(make("alice", "beside sources nobody can read"), KEYS["alice"], r.trust, profile=r.profile,
+                                                    joined=SRC.joined(r.root))))
+        check("WB14 a record is weighed with the sources its readers read beside the store, filed here or into another source; sources no reader "
+              "can read refuse it too", both[0] == both[2] == "filed" and all(no in both[n] and "5 deep" in both[n] for n in (1, 3)) and no in both[4], both)
+        rng, off, told = random.Random(885), [], {"read": 0, "refused": 0}
+        r = Repo()
+        for world in range(60):              # the writer's question and the reader's answer, over stores nobody would write by hand
+            plan = []
+            for n in range(16):              # by one actor, so that each may succeed another; some unsigned, some by a key nobody binds
+                ids = [R.rid(x) for x in plan]
+                plan.append(R.record("entity", "bob", n, {"state": "open", "key": "G1", "text": f"{world}/{n}"}, "goal@1", rng.choice([None, None, None, *ids[-1:]] if world % 2 else ["ab" * 32, *ids[-1:] * 6, *ids[-4:]]),
+                                     guard=ask(*rng.sample(ids, min(len(ids), rng.choice([0, 1, 2, 3]))))))
+            made = [R.line(x, rng.choice([KEYS["bob"]] * 16 + [None, KEYS["eve"]]))[1] for x in plan]
+            rng.shuffle(made)
+            for n in range(1, len(made) + 1):
+                snap = S.Snapshot([*r.store.lines(), *made[:n]], {}, sort=True)
+                said = []
+                for f in (E.View, E.readable):
+                    try:
+                        f(snap, r.trust, r.profile)
+                        said.append("read")
+                    except R.Invalid as e:
+                        said.append(str(e))
+                told["read" if said[0] == "read" else "refused"] += 1
+                if said[0] != said[1]:
+                    off.append((world, n, said))
+        check("WB11 over 960 stores made at random, the writer's question has the reader's answer, word for word", not off and min(told.values()) > 40, (off[:3], told))
+        calls = [f"{f.parent.name}/{f.name}: {f.read_text()[m.start():][:400].split(chr(10) + chr(10))[0]}" for d in ("warrant", "warrant_agent")
+                 for f in sorted((ROOT / d).glob("*.py")) for m in re.finditer(r"\.(?:append|extend)\([^\n]*\bkey, (?:trust|\w+\[.trust.\]),", f.read_text())]
+        silent = [x[:90] for x in calls if "profile=" not in x]
+        check("WB12 every command that files a record gives the store the profile it reads it by", silent == [], silent)
+        # the bridge, the commons and the receipts write a store of their own, which one actor fills and no source stands beside
+        apart = [x for x in calls if "joined=" not in x and x.split("/")[1].split(".")[0] not in ("bridge", "commons", "receipt")]
+        check("WB15 and what its readers read beside the store", len(calls) >= 7 and apart == [], apart)
+        parse, S._parse = S._parse, lambda raw: (None, ("", raw), "a reader that differs from its writer", None) if b"differs" in raw else parse(raw)
+        try:
+            r.known = None
+            odd = tried(r, lambda: goal(r, "differs"))
+        finally:
+            S._parse = parse
+        check("WB5 a line the reader does not take for a record is not written, whatever made the two differ", "no reader would read the record back" in odd, odd)
+        r.known = None
+        S.LIMITS.update(keep, records=len(r.store.snapshot().lines))
+        full = tried(r, lambda: goal(r, "one record too many"))
+        check("WB4 so is a record beyond the number a store may hold", "beyond limits" in full, full)
+    finally:
+        S.LIMITS.update(keep)
+def end_key_cases():
+    """`warrant end` (warrant/ended.py): the list of what an ended key signed that still counts, and what every writer and reader does with it."""
+    from warrant import intoto as I
+    from warrant import claims as CL
+    from warrant import ended as ENDED
+    from warrant import repo as RP
+    from warrant.store import Refused, Snapshot
+    r = Repo(git_init=True)
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    ids = [r.attest("bob", goal, n=n) for n in range(4)]
+    old, new = KEYS["bob"].public, K.Key.from_seed_hex("0d" * 32)
+    r.trust["keys"]["bob"] = sorted([old, new.public])
+    r.write_config()
+    beside = R.record("attest", "bob", r.t + 50, {"target": goal, "verdict": "accept", "beside": 1}, refs=[goal])    # chained to nothing: `except` names it by itself
+    r.store.add_lines([R.line(beside, KEYS["bob"])[1]])
+    shelf = r.dot / "archive" / "old"
+    shelf.mkdir(parents=True)
+    was = r.store.lines()
+    line = {R.rid(json.loads(x)["record"]): x for x in was}
+    (shelf / "records.jsonl").write_bytes(line[ids[0]])
+    r.store.write_lines([x for i, x in line.items() if i != ids[0]])
+    config = lambda: json.loads((r.dot / "v3.json").read_text())                                                # noqa: E731
+    first = config()
+    bad = [cli(r.root, "end", *x)[0] for x in ((KEYS["eve"].seed_hex(),), ("bob",), (old, "--except", goal), (old, "--except", "ab" * 32))]
+    same = config() == first
+    code, out = cli(r.root, "end", old, "--except", ids[2], "--except", R.rid(beside))
+    said, doc = json.loads(out or "{}"), config()
+    check("EN1 `warrant end KEY --except ID` leaves the key what it signed here and on the shelf, but the record named and what followed it in the chain, and touches nothing else in v3.json",
+          code == 0 and said.get("counts") == 2 and set(said.get("left_out", [])) == {ids[2], ids[3], R.rid(beside)} and doc["trust"]["ended"] == {old: sorted(ids[:2])}
+          and said["keys_left"] == {"bob": [new.public]} and dict(doc, trust={k: v for k, v in doc["trust"].items() if k != "ended"}) == first, (said, doc["trust"].get("ended")))
+    check("EN2 a key the trust binds to nobody, and an exception the key did not sign, are refused, and nothing is written", bad == [2] * 4 and same, bad)
+    code, out = cli(r.root, "end", old)
+    check("EN3 ended again, a key gets nothing back; and what is taken is taken from what was left", code == 0 and config()["trust"]["ended"] == {old: sorted(ids[:2])}
+          and cli(r.root, "end", old, "--except", ids[1])[0] == 0 and config()["trust"]["ended"] == {old: [ids[0]]}, out)
+    r.trust = config()["trust"]
+    held = r.store.lines()
+    with mock.patch.object(CLI, "home", str):                                    # a seed under the test's own directory
+        with mock.patch.object(CLI, "put", lambda a, *_x, **_y: CLI.signer(a) and "past the signer"):      # the command's own check, not the store's behind it
+            code, said_by = cli(r.root, "attest", goal, "--actor", "bob", "--key", str(r.seed("bob")))
+        fresh = r.home / "fresh.seed"
+        fresh.write_text(new.seed_hex())
+        code_new, _ = cli(r.root, "attest", goal, "--actor", "bob", "--key", str(fresh))
+        r.store.write_lines(held)
+    try:
+        RP.Repo(r.root).file("bob", KEYS["bob"], [R.record("attest", "bob", r.t + 60, {"target": goal, "verdict": "accept"}, refs=[goal])])
+        why = "filed"
+    except (RP.Failed, Refused) as e:                          # Refused: the store's own check, had this one let the key through
+        why = getattr(e, "code", None) or str(e)
+    check("EN4 no writer files a record under an ended key: no reader would count it, and one under the key beside it is filed", (code, code_new) == (2, 0) and why == "SIGNER" and r.store.lines() == held, (code, said_by, why))
+    env = I.native(json.loads(line[ids[0]])) if "dsse" in json.loads(line[ids[0]])["sig"] else None
+    trust = r.trust
+    say = lambda e, signers=(), t=trust: _refusal(I.verify_record, e, signers, t)                                  # noqa: E731
+    dsse = {i: json.loads(R.line(json.loads(line[i])["record"], KEYS["bob"], "dsse")[1]) for i in ids}
+    got = [say(I.native(dsse[ids[0]])), say(I.native(dsse[ids[1]])), say(I.native(dsse[ids[1]]), [old]), say(I.native(dsse[ids[1]]), [old], None)]
+    check("EN5 the in-toto reader of records goes by it too", env is None and got == ["VERIFIED", "ENDED", "ENDED", "VERIFIED"], got)
+    snap = Snapshot(was, {})
+    boxes = {i: I.export(snap, [i], KEYS["carol"], dict(trust, ended={}), "s0fractal/warrant")[0] for i in ids[:2]}
+    by = dict(trust, ended=dict(trust["ended"], **{KEYS["carol"].public: []}))
+    got = [_refusal(I.verify, boxes[i], s, t) for i, s, t in ((ids[0], (), trust), (ids[1], (), trust), (ids[0], (), by), (ids[0], (KEYS["carol"].public,), None))]
+    from warrant.keys import key_id as KID
+    two = {i: [{"keyid": KID(k.public), "sig": base64.b64encode(bytes.fromhex(k.sign(I.pae(I.PAYLOAD_TYPE, R.statement(json.loads(line[i])["record"], i))))).decode()}
+               for k in (KEYS["bob"], new)] for i in ids[:2]}
+    rec = lambda i, sigs: say(dict(I.native(dsse[i]), signatures=sigs))                                         # noqa: E731
+    waste = [{"keyid": "", "sig": "not base64!"}]
+    dave = KEYS["dave"]
+    wrapped = {i: [I.export(snap, [i], k, dict(trust, ended={}, keys=dict(trust["keys"], dave=[dave.public])), "s0fractal/warrant")[0] for k in (KEYS["carol"], dave)] for i in ids[:1]}
+    box = dict(wrapped[ids[0]][0], signatures=[x["signatures"][0] for x in wrapped[ids[0]]])
+    both_end = dict(trust, keys=dict(trust["keys"], dave=[dave.public]))
+    ends = lambda **k: dict(both_end, ended=dict(trust["ended"], **{KEYS[a].public: x for a, x in k.items()}))    # noqa: E731
+    seen = {"record, the ended key first": rec(ids[1], two[ids[1]]), "record, the ended key alone": rec(ids[1], two[ids[1]][:1]),
+            "record, what follows is no signature": rec(ids[1], two[ids[1]][:1] + waste), "record, waste before": rec(ids[1], waste + two[ids[1]]),
+            "wrapped, the first ended": _refusal(I.verify, box, (), ends(carol=[])), "wrapped, both ended, the second names it": _refusal(I.verify, box, (), ends(carol=[], dave=[ids[0]])),
+            "wrapped, signers given": _refusal(I.verify, box, (KEYS["carol"].public, dave.public), ends(carol=[])), "wrapped, both ended": _refusal(I.verify, box, (), ends(carol=[], dave=[]))}
+    check("EN15 an envelope of several signatures is refused as ENDED only when every key it verifies under is ended and does not name the record: a signature by the next "
+          "key stands wherever it is, and what follows the first that verifies refuses nothing", seen == {
+              "record, the ended key first": "VERIFIED", "record, the ended key alone": "ENDED", "record, what follows is no signature": "ENDED", "record, waste before": "ENVELOPE",
+              "wrapped, the first ended": "VERIFIED", "wrapped, both ended, the second names it": "VERIFIED", "wrapped, signers given": "VERIFIED", "wrapped, both ended": "ENDED"}, seen)
+    check("EN11 an acceptance the ended key signed and the trust does not name is not exported", _refusal(lambda: {"verdict": len(I.export(snap, [ids[0]], KEYS["carol"], trust, "s0fractal/warrant"))}) == 1
+          and _refusal(lambda: {"verdict": len(I.export(snap, [ids[1]], KEYS["carol"], trust, "s0fractal/warrant"))}) not in (0, 1), None)
+    check("EN6 and the reader of acceptances: by the key of the acceptance, and by the key of whoever wrapped it", got == ["VERIFIED", "ENDED", "ENDED", "VERIFIED"], got)
+    r.store.write_lines([x for x in was if R.rid(json.loads(x)["record"]) != ids[0]] + [line[ids[0]]])
+    (shelf / "records.jsonl").unlink()
+    r.commit("all of it in one place")
+    r.store.write_lines([x for i, x in line.items() if i not in ids[:2]])
+    with contextlib.chdir(r.root):
+        lost = [x["id"] for x in CLI.status(CLI._parser().parse_args(["status"]))["removed"]["records"]]
+    check("EN9 the claims check finds no fault in a store for what an ended key signed", not [x for x in CL.store_problems(r.report()) if x[0] == "REJECTED"] and r.report()["rejected"], CL.store_problems(r.report()))
+    many = Snapshot([R.line(R.record("attest", "bob", n, {"target": goal, "verdict": "accept"}, refs=[goal]), KEYS["bob"])[1] for n in range(1000)], {})
+    plain = dict(first, trust=dict(first["trust"]))
+    with_rules = Snapshot(many.raw + [R.line(R.record("entity", "alice", 1, {"state": "in force"}, "rules@1"), KEYS["alice"])[1]], {})
+    def size(snap):
+        try:
+            return ENDED.end(r.root, snap, plain, old)[1]["counts"]
+        except Refused as e:
+            return str(e)[:8]
+    check("EN10 a list the store's own rules record could not hold is refused, and one no such record has to hold is written", size(many) == 1000 and size(with_rules) == "TOO_LONG", (size(many), size(with_rules)))
+    def body(n):
+        """Whether the rules with `n` ids in the list are refused here, and whether a record can hold them."""
+        some = Snapshot([*many.raw[:n], with_rules.raw[-1]] if with_rules.raw[-1] not in many.raw else many.raw, {})
+        got = size(some)
+        doc = dict(plain, trust=dict(plain["trust"], ended={old: sorted(ENDED.signed_by(some, plain["trust"], old))}), state="in force")
+        try:
+            R.record("entity", "alice", 1, doc, "rules@1")
+        except R.Invalid:
+            return got, False
+        return got, True
+    asked = {n: body(n) for n in range(150, 260)}
+    check("EN16 the limit is that of the record that holds the rules, to the id: what is written can be filed, and what is refused could not be",
+          all((got == n) is fits and (fits or got == "TOO_LONG") for n, (got, fits) in asked.items()) and len({fits for _, fits in asked.values()}) == 2, asked)
+    s = Repo(git_init=True)
+    goal2 = s.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    own, ref = s.store.lines(), "refs/heads/stores/bob"
+    there = [s.attest("bob", goal2, n=n) for n in range(3)]
+    tip = s.commit("a source with three attests")
+    s.store.write_lines(own)
+    git(s.root, "update-ref", ref, tip)
+    def names(*who):
+        (s.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "it", "actors": list(who), "ref": ref}]}))
+    ended = lambda: json.loads((s.dot / "v3.json").read_text())["trust"].get("ended", {}).get(old)               # noqa: E731
+    end = lambda *x: (cli(s.root, "end", old, *x)[0], ended())                                                    # noqa: E731
+    names("bob")
+    git(s.root, "update-ref", "-d", ref)
+    blind = end()
+    git(s.root, "update-ref", ref, tip)
+    got = [blind, end()]
+    git(s.root, "update-ref", "-d", ref)
+    got.append(end())
+    check("EN17 a source that may hold what the key signed and cannot be read stops the end, the first and a later one: nothing is written",
+          got == [(2, None), (0, sorted(there)), (2, sorted(there))], got)
+    names("carol")
+    got = [end(), end("--except", there[1])]
+    all_named = end(*(x for i in there[1:] for x in ("--except", i)))
+    named_all = end(*(x for i in there for x in ("--except", i)))
+    check("EN18 a source of other actors stops nothing; an id whose record is not here stays in the list, and an exception is taken only where what it takes away can be told",
+          got == [(0, sorted(there)), (2, sorted(there))] and all_named == (2, sorted(there)) and named_all == (0, []), (got, all_named, named_all))
+    s = Repo(git_init=True)
+    goal2 = s.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    s.trust["keys"]["bob"] = sorted([old, new.public])
+    s.write_config()
+    s.store.add_lines(with_rules.raw)
+    mine_ids = [R.rid(json.loads(x)["record"]) for x in many.raw]
+    seeds = {n: s.home / f"{n}.again" for n in ("new", "old", "eve")}
+    for n, k in (("new", new), ("old", KEYS["bob"]), ("eve", KEYS["eve"])):
+        seeds[n].write_text(k.seed_hex())
+    was_file, was_lines = (s.dot / "v3.json").read_text(), s.store.lines()
+    with mock.patch.object(CLI, "home", str):
+        bad = [cli(s.root, "end", old, *x)[0] for x in ((), ("--sign-again", str(seeds["old"])), ("--sign-again", str(seeds["eve"])))]
+    untouched = (s.dot / "v3.json").read_text() == was_file and s.store.lines() == was_lines
+    with mock.patch.object(CLI, "home", str):
+        code, out = cli(s.root, "end", old, "--except", mine_ids[7], "--sign-again", str(seeds["new"]))
+    said, rep = json.loads(out or "{}"), RP.Repo(s.root).report()
+    check("EN12 a key of more records than a list can hold ends once another key of its actor signed them again: they count, the excepted one is not signed and does not, "
+          "nothing was taken from the store", code == 0 and (said.get("counts"), said.get("signed_again"), said.get("left_out")) == (999, 999, [mine_ids[7]])
+          and json.loads((s.dot / "v3.json").read_text())["trust"]["ended"] == {old: []} and set(was_lines) < set(s.store.lines()) and len(s.store.lines()) == len(was_lines) + 999
+          and sorted(set(rep["rejected"]) & set(mine_ids)) == [mine_ids[7]] and goal2, (code, out[:300], said.get("counts"), list(rep["rejected"].items())[:3]))
+    short = []
+    for k in (KEYS["bob"], KEYS["eve"]):                                            # where the list would fit, and the key alone is the reason
+        try:
+            short.append(ENDED.end(r.root, r.store.snapshot(), plain, old, (), k)[1]["counts"])
+        except Refused as e:
+            short.append(str(e)[:21])
+    check("EN13 the key that ends, and a key of someone else, sign nothing again, and a list too long is still refused without one: nothing is written",
+          bad == [2] * 3 and untouched and short == ["the key to sign again"] * 2, (bad, short))
+    doc3, said3, more = ENDED.end(r.root, Snapshot(r.store.lines() + many.raw, {}), dict(first, trust=dict(first["trust"])), old, (), new)
+    check("EN14 what a source or the shelf holds is not this store's to sign again: the list names it", said3["signed_again"] == len(more)
+          and {R.rid(json.loads(x)["record"]) for x in more} == set(r.store.snapshot().lines) & set(ENDED.signed_by(r.store.snapshot(), first["trust"], old))
+          and set(mine_ids) <= set(doc3["trust"]["ended"][old]), said3["signed_again"])
+    check("EN8 a record that went is a loss only when its signature counts: one of an ended key that the trust names, and none it does not", lost == [ids[0]], lost)
+    from warrant_agent import overlay as OV
+    mine = {"warrant": "trust/3", "keys": {"alice": [KEYS["alice"].public]}}
+    theirs = {"a": trust, "b": dict(trust, ended={old: sorted(ids[:2])}), "c": {k: v for k, v in trust.items() if k != "ended"}}
+    joined, _, _ = OV.receiver(mine, {"roles": {}}, theirs)
+    own = OV.receiver(dict(mine, keys=dict(mine["keys"], bob=[old])), {"roles": {}}, theirs)[0]
+    check("EN7 a reader that takes a key from stores that ended it takes the end with it, by what all of them still count; its own binding is its own word",
+          joined.get("ended") == {old: [ids[0]]} and "ended" not in own, (joined.get("ended"), own.get("ended")))
+
+
+def ended_mid_chain_cases():
+    """Codex on #898: a key that ends while its actor went on with another, and what a log was shown before and is asked about after."""
+    from warrant.store import LIMITS, Refused
+    from warrant_agent import tlog as SHOW
+    old, new = KEYS["bob"], K.Key.from_seed_hex("0d" * 32)
+    config = lambda r: json.loads((r.dot / "v3.json").read_text())                               # noqa: E731
+
+    def two_keys():
+        r = Repo(git_init=True)
+        r.trust["keys"]["bob"] = sorted([old.public, new.public])
+        r.write_config()
+        (r.home / "next.seed").write_text(new.seed_hex())
+        (r.root / "logs.json").write_text(json.dumps({"warrant": "logs/1", "logs": {LOG: LOG_KEY.public}}))
+        return r, r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+
+    got = []
+    for shelve in (False, True):
+        r, goal = two_keys()
+        ids = [r.attest("bob", goal), r.attest("bob", goal)]
+        r.t += 1
+        ids.append(r.append(R.record("attest", "bob", r.t, {"target": goal, "verdict": "accept"}, refs=[goal]), new))
+        ids.append(r.attest("bob", goal))
+        if shelve:                                       # the link between them lies on the shelf
+            link = [x for x in r.store.lines() if R.rid(json.loads(x)["record"]) == ids[2]]
+            (r.dot / "archive" / "a").mkdir(parents=True)
+            (r.dot / "archive" / "a" / "records.jsonl").write_bytes(b"".join(link))
+            r.store.write_lines([x for x in r.store.lines() if x not in link])
+        code, out = cli(r.root, "end", old.public, "--except", ids[1])
+        got.append((code, config(r)["trust"].get("ended") == {old.public: [ids[0]]}, json.loads(out or "{}").get("left_out") == sorted([ids[1], ids[3]])))
+    check("EN19 --except takes what followed in the actor's chain, also past a link its other key signed, in the store or on the shelf", got == [(0, True, True)] * 2, got)
+
+    r, goal = two_keys()
+    i = r.attest("bob", goal)
+    files = lambda: [(r.dot / n).read_bytes() for n in ("records.jsonl", "v3.json")]             # noqa: E731
+    before = files()
+    with mock.patch.object(CLI, "home", str), mock.patch.dict(LIMITS, bytes=len(before[0])):
+        code, _ = cli(r.root, "end", old.public, "--sign-again", str(r.home / "next.seed"))
+        try:
+            whole = r.store.snapshot().canonical
+        except Refused:
+            whole = False
+    check("EN20 signing again what would make the store too large for its reader is refused before anything is written", code == 2 and files() == before and whole, code)
+
+    entry = logged([entry_of(TL.digest(r.store.snapshot().lines[i][0]["record"]))], 0)
+    args = ["--root", str(r.root), "show", i, "--log", "http://localhost", "--name", LOG, "--logs", "logs.json", "--out", "proofs"]
+    held, said = [], []
+
+    def ask():
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = SHOW.main(args)
+        said.append((code, [x["index"] for x in json.loads(out.getvalue())["shown"]]))
+        held.append(json.loads(cli(r.root, "status", "--shown", "proofs", "--logs", "logs.json", "--json")[1])["shown"]["held"])
+    with contextlib.chdir(r.root), mock.patch.object(SHOW, "show", return_value=(entry, {"index": 0})) as log, mock.patch.object(CLI, "home", str):
+        ask()
+        ended = cli(r.root, "end", old.public, "--sign-again", str(r.home / "next.seed"))[0]
+        ask()
+        ask()
+    check("LG14 a record signed again after a log took it is shown by its new line with the answer the file has: the log is not asked twice, nor the line written twice",
+          ended == 0 and said == [(0, [0]), (0, [0]), (0, [])] and held == [1, 1, 1] and log.call_count == 1
+          and len((r.root / "proofs").read_bytes().splitlines()) == 2, (ended, said, held, log.call_count))
+
+    r, goal = two_keys()
+    i = r.attest("bob", goal)
+    r.commit("accepted")
+    raw = next(x for x in r.store.lines() if R.rid(json.loads(x)["record"]) == i)
+    (r.dot / "archive" / "a").mkdir(parents=True)
+    (r.dot / "archive" / "a" / "records.jsonl").write_bytes(raw)
+    r.store.write_lines([x for x in r.store.lines() if x != raw])
+    r.commit("shelved")
+    (r.root / "proofs").write_bytes(TL.row(logged([entry_of(TL.digest(json.loads(raw)["record"]))], 0), raw))
+    shown = lambda *x: {k: json.loads(cli(r.root, "status", "--shown", "proofs", "--logs", "logs.json", "--json", *x)[1])["shown"][k] for k in ("archived", "lost")}  # noqa: E731
+    got = [shown(), shown("--as-of", str(r.t + 100))]
+    (r.dot / "archive").rename(r.home / "off")           # HEAD's archive counts, whatever lies in the working tree
+    got.append(shown("--as-of", str(r.t + 100)))
+    (r.home / "off").rename(r.dot / "archive")
+    shutil.rmtree(r.root / ".git")
+    got.append(shown())                                  # no checkout: the shelf as it lies
+    shutil.rmtree(r.dot / "archive")
+    gone = [x["id"] for x in shown()["lost"]]
+    check("LG15 an acceptance on the store's own shelf is no loss, with a cutoff or outside Git either; off the shelf it is",
+          got == [{"archived": 1, "lost": []}] * 4 and gone == [i], (got, gone))
+
+
+def ended_source_shelf_cases():
+    """Codex on #898: the chain of an ended key runs through what a source's own archive holds."""
+    from warrant import ended as ENDED
+
+    def ends(shelve=(), drop=(), but=1):
+        """Bob's six attests lie in a source, those of `shelve` in its archive and those of `drop` nowhere; his key ends but for `but` and what followed."""
+        r = Repo(git_init=True)
+        goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+        own = r.store.lines()
+        ids = [r.attest("bob", goal, n=n) for n in range(6)]
+        line = {R.rid(json.loads(x)["record"]): x for x in r.store.lines()}
+        eve = R.line(R.record("attest", "alice", r.t, {"target": goal, "verdict": "accept", "n": 9}, refs=[goal]), KEYS["alice"])[1]       # a copy no source of bob's speaks for
+        (r.dot / "archive" / "a").mkdir(parents=True)
+        (r.dot / "archive" / "a" / "records.jsonl").write_bytes(b"".join([line[ids[n]] for n in shelve] + [eve]))
+        r.store.write_lines([x for i, x in line.items() if i not in {ids[n] for n in (*shelve, *drop)}])
+        git(r.root, "update-ref", "refs/heads/stores/bob", r.commit("bob's store"))
+        shutil.rmtree(r.dot / "archive")
+        r.store.write_lines(own)
+        (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "bob", "actors": ["bob"], "ref": "refs/heads/stores/bob"}]}))
+        code, out = cli(r.root, "end", KEYS["bob"].public, "--except", ids[but])
+        said, at = json.loads(out or "{}"), {i: n for n, i in enumerate(ids)}
+        counts = json.loads((r.dot / "v3.json").read_text())["trust"].get("ended", {}).get(KEYS["bob"].public)
+        return code, counts and sorted(at.get(i, i) for i in counts), sorted(at.get(i, i) for i in said.get("after_a_gap", ["none"]))
+    got = [ends(), ends(shelve=(2,)), ends(shelve=(0, 2)), ends(shelve=(0, 1, 2))]
+    check("EN21 --except follows the chain through a link that a source moved to its archive, and what the key signed there counts on", got == [(0, [0], [])] * 4, got)
+    r = Repo(git_init=True)
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    own = r.store.lines()
+    mine = r.attest("bob", goal)
+    line = next(x for x in r.store.lines() if R.rid(json.loads(x)["record"]) == mine)
+    (r.dot / "archive" / "a").mkdir(parents=True)
+    (r.dot / "archive" / "a" / "records.jsonl").write_bytes(line)
+    r.store.write_lines(own)
+    tip = r.commit("the archive of a source that speaks for carol holds a copy of bob's")
+    shutil.rmtree(r.dot / "archive")
+    doc = json.loads((r.dot / "v3.json").read_text())
+    counts = {w: ENDED.end(r.root, r.store.snapshot(), doc, KEYS["bob"].public, (), None, [(tip, {w})])[1]["counts"] for w in ("carol", "bob")}
+    check("EN24 what a source's archive holds of an actor it does not speak for counts for nobody", counts == {"carol": 0, "bob": 1}, counts)
+    got = ends(drop=(2,))
+    check("EN22 a chain with a link that is nowhere here is not followed past it, and the answer names where it goes on", got == (0, [0, 3, 4, 5], [3]), got)
+    r = Repo(git_init=True)
+    r.attest("bob", r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"}))
+    tip = r.commit("a store")
+    lost = r.store.snapshot()
+    try:
+        ENDED.end(r.root, lost, json.loads((r.dot / "v3.json").read_text()), KEYS["bob"].public, (), None, [(tip, {"bob"}), ("0" * 40, {"bob"})])
+        why = "ended"
+    except Exception as e:                               # NOSONAR S112: a crash is what the case is about
+        why = str(e)[:33] if isinstance(e, CLI.Refused) else type(e).__name__
+    check("EN23 a source whose archive cannot be read stops the end", why == "a source's archive cannot be read", why)
+
+
+def writers_terms_cases():
+    """Codex on #898: a writer goes by a trust of its own, and the store is read by its own v3.json."""
+    from warrant.store import LIMITS
+    r, last = Repo(), []
+    for n in range(LIMITS["requires"]):
+        last.append(r.entity("bob", "goal@1", {"state": "open", "key": "G", "text": str(n)}, guard=R.guard(requires=last[-1:])))
+    (r.root / "alice.json").write_text(json.dumps({"warrant": "trust/3", "keys": {"alice": r.trust["keys"]["alice"]}}))
+    (r.root / "key").write_text(r.seed("alice").read_text())
+    profile = json.loads((r.dot / "v3.json").read_text())["profile"]
+    (r.root / "profile.json").write_text(json.dumps(profile))
+
+    def put(dep, *more):                                  # to the store `r` is by then
+        before = r.store.file.read_bytes()
+        code, _ = cli(r.root, "put", "--actor", "alice", "--key", "key", "--at", str(r.t + 1), "--trust", "alice.json", "--kind", "entity", "--schema", "goal@1",
+                      "--guard", json.dumps(R.guard(requires=[dep])), *more, json.dumps({"state": "open", "key": "G2", "text": "last"}))
+        return code, r.store.file.read_bytes() == before, cli(r.root, "status", "--json")[0]
+    got = [put(last[-1]), put(last[-1], "--profile", "profile.json"), put(last[-2])]
+    check("WB16 a record is weighed by the store's own rules too, whatever trust its writer goes by: one its reader would refuse the store for is not written",
+          got == [(2, True, 0), (2, True, 0), (0, False, 0)], got)
+    said = {}
+    for n, text in enumerate(("[" * 200000, "{", "[]", "{}", '{"trust": {}, "profile": {}}')):
+        (r.dot / "v3.json").write_text(text)
+        line = R.line(R.record("attest", "bob", r.t + 2 + n, {"target": last[0], "verdict": "accept"}, refs=[last[0]]), KEYS["bob"])[1]
+        try:
+            r.store.add_lines([line], readable=(r.trust, profile, None))
+            said[text[:9]] = line in r.store.lines()
+        except Exception as e:                           # NOSONAR S112: whatever stops it is the finding
+            said[text[:9]] = type(e).__name__
+    check("WB17 rules beside a store that nobody could go by stop no writer that has its own", set(said.values()) == {True}, said)
+
+    r, chain = Repo(git_init=True), []
+    own = r.store.lines()
+    for n in range(LIMITS["requires"]):
+        chain.append(r.entity("bob", "goal@1", {"state": "open", "key": "G", "text": str(n)}, guard=R.guard(requires=chain[-1:])))
+    git(r.root, "update-ref", "refs/heads/stores/bob", r.commit("a chain at its limit, in a source"))
+    r.store.write_lines(own)
+    (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "bob", "actors": ["bob"], "ref": "refs/heads/stores/bob"}]}))
+    (r.root / "alice.json").write_text(json.dumps({"warrant": "trust/3", "keys": {"alice": r.trust["keys"]["alice"]}}))
+    (r.root / "key").write_text(r.seed("alice").read_text())
+    got = [put(chain[-1]), put(chain[-2])]
+    check("WB18 and with the sources the store's own readers read beside it", got == [(2, True, 0), (0, False, 0)], got)
+
+
+def _refusal(f, *a):
+    from warrant import intoto
+    try:
+        return f(*a)["verdict"]
+    except intoto.Refused as e:
+        return e.code
+
+
 def removed_records_cases():
     """`warrant status` names a signed record that this checkout's history held and no store read here holds (SIG-5). Observed
     2026-12-25: an acceptance cut from the middle of its writer's chain reopened an obligation, and status said nothing."""
@@ -5333,6 +6053,204 @@ def removed_records_cases():
         {"name": "shelf", "ref": "refs/heads/stores/shelf", "actors": ["bob"]}]}))
     check("RM6 one that moved to the archive of a declared source is not missing, and is when no source is declared",
           gone == [two] and st()[0]["records"] == [], (gone, st()))
+    from warrant import removed as RMV
+    shown = lambda: [{"problem": None, "at": 1, "log": "l", "index": 0, "record": two, "env": json.loads(lost[two])}]       # noqa: E731
+    at = git(r.root, "rev-parse", "refs/heads/stores/shelf").strip()
+    got = [[x["id"] for x in RMV.lost(r.root, shown(), r.store.snapshot(), r.trust, s)["lost"]] for s in ((), [(at, ["alice"])], [(at, ["bob"])])]
+    check("DL24 a record a log was shown is not lost while a source's archive holds it, if that source may speak for its actor", got == [[two], [two], []], got)
+    each = [{"id": f"{n:064x}", "kind": "attest", "actor": "bob", "at": n, "commit": None, "log": "l", "index": n} for n in range(21)]
+    told = [[a for _, a in RMV.lost_rows({"held": 3, "archived": 0, "lost": each[:n], "refused": []})] for n in (1, 20, 21)]
+    gone = [[a for _, a in RMV.rows({"records": each[:n], "archived": 0, "shallow": False})] for n in (1, 20, 21)]
+    check("DL28 of what was lost the reader is told how many, the first twenty by name, and how many more there are",
+          [(x[1], len(x)) for x in told] == [(f"{n} signed record(s) a log was shown are in no store read here:", k) for n, k in ((1, 3), (20, 22), (21, 23))]
+          and [len(x) for x in gone] == [2, 21, 22] and told[2][-1] == gone[2][-1] == "and 1 more: --json lists them"
+          and all(e["id"][:12] in a for x, k in ((told[2], 2), (gone[2], 1)) for e, a in zip(each[:20], x[k:], strict=False)), (told[2], gone[2]))
+    new = Path(tempfile.mkdtemp())
+    git(new, "init", "-q")
+    check("DL25 a checkout with no commit yet has no history to read, which is no failure to read it", RMV.losses(new) is None, RMV.losses(new))
+    shutil.rmtree(new, ignore_errors=True)
+
+
+class _Log:
+    """A transparency log on loopback with rekor-tiles' one write address, whose tree lies in this process. `bend(answer, n)` changes what it answers."""
+
+    def __init__(self):
+        self.bodies, self.asked, self.bend = [], [], lambda a, n: a
+        log = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                with log.lock:
+                    n = len(log.asked)
+                    log.asked.append((self.path, asked))
+                    a = log.bend(log.take(asked), n)
+                code, a = a if isinstance(a, tuple) else (201, a)
+                self.send_response(code)
+                if code == 302:
+                    self.send_header("Location", f"http://127.0.0.1:{self.server.server_address[1]}/elsewhere")
+                self.end_headers()
+                self.wfile.write(a if isinstance(a, bytes) else json.dumps(a).encode())
+
+            def do_GET(self):
+                log.asked.append((self.path, None))
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        self.lock = threading.Lock()
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def take(self, asked):
+        hr = asked["hashedRekordRequestV002"]
+        self.bodies.append(entry_of(base64.b64decode(hr["digest"])))
+        return logged(self.bodies, len(self.bodies) - 1)
+
+
+def shown_store_cases():
+    """What a log was shown, held against the store (warrant.removed.lost), and the command that shows (warrant_agent/tlog.py)."""
+    from warrant_agent import tlog as SHOW
+    r = Repo(git_init=True)
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g", "horizon": "h"})
+    one, two = r.attest("bob", goal), r.attest("bob", goal, statement="again")
+    r.commit("a goal, accepted twice")
+    log = _Log()
+    (r.root / "logs.json").write_text(json.dumps({"warrant": "logs/1", "logs": {LOG: LOG_KEY.public}}))
+    f = r.dot / "records.jsonl"
+
+    def show(*more, out="shown.jsonl", url=None, name=LOG, root=r.root):
+        said, err = io.StringIO(), io.StringIO()
+        with contextlib.chdir(root), contextlib.redirect_stdout(said), contextlib.redirect_stderr(err):
+            try:
+                code = SHOW.main(["--root", str(root), "show", *more, "--log", url or log.url, *(["--name", name] if name else []), "--logs", "logs.json", "--out", out])
+            except Exception as e:                       # NOSONAR: a traceback is no refusal
+                return repr(e), None, ""
+        return code, json.loads(said.getvalue() or "null"), err.getvalue()
+
+    def st(root=r.root, shown="shown.jsonl", *more):
+        with contextlib.chdir(root):
+            got = CLI.status(CLI._parser().parse_args(["status", *(["--shown", shown, "--logs", "logs.json"] if shown else []), *more]))
+        return got["shown"], CLI.render(got)
+
+    def cut(root, *ids):
+        g = root / ".warrant" / "records.jsonl"
+        g.write_bytes(b"".join(x + b"\n" for x in g.read_bytes().split(b"\n") if x and R.rid(json.loads(x)["record"]) not in ids))
+    try:
+        code, said, _ = show("--accepts")
+        rows = TL.read((r.root / "shown.jsonl").read_bytes(), {LOG: LOG_KEY.public})
+        wire = json.dumps(log.asked)
+        check("LG1 every acceptance of the store is shown and the log's answers kept, each beside its line; the log is told the digest and a key made for the entry, "
+              "and neither text, actor nor key of the record",
+              code == 0 and {x["record"] for x in said["shown"]} == {one, two} == {g["record"] for g in rows} and all(g["problem"] is None for g in rows)
+              and [p for p, _ in log.asked] == ["/api/v2/log/entries"] * 2 and not any(x in wire for x in (one, two, goal, "bob", KEYS["bob"].public, KEYS["bob"].id))
+              and len({a["hashedRekordRequestV002"]["signature"]["verifier"]["publicKey"]["rawBytes"] for _, a in log.asked}) == 2, (code, said))
+        again = show("--accepts")
+        other = show(goal)
+        check("LG2 what the file has from that log is not shown again, and more is appended", again[0] == 0 and again[1]["shown"] == [] and len(log.asked) == 3
+              and other[1]["shown"][0]["record"] == goal and len((r.root / "shown.jsonl").read_bytes().splitlines()) == 3, (again, other))
+        whole = st()
+        check("LG3 a store that holds all a log was shown says so, and one asked about no log says nothing of it",
+              whole[0] == {"held": 3, "archived": 0, "lost": [], "refused": []} and "none a log was shown is missing" in whole[1] and st(shown=None)[0] is None
+              and "shown" not in st(shown=None)[1], whole[0])
+        was = f.read_bytes()
+        away = Path(tempfile.mkdtemp()) / "rewritten"
+        git(r.root, "clone", "-q", str(r.root), str(away))
+        for n in ("logs.json", "shown.jsonl"):
+            shutil.copy(r.root / n, away / n)
+        cut(away, two)
+        git(away, "checkout", "-q", "--orphan", "alone")
+        git(away, "add", ".warrant")
+        git(away, "-c", "user.name=t", "-c", "user.email=t@t.invalid", "commit", "-q", "-m", "as if it had never been")
+        with contextlib.chdir(away):
+            blind = CLI.status(CLI._parser().parse_args(["status"]))["removed"]
+        got = st(away)
+        check("LG4 an acceptance cut at the head of its chain, from a history rewritten to match, which Git calls whole, is named by the log's proof",
+              blind["records"] == [] and [(x["id"], x["actor"], x["target"], x["log"]) for x in got[0]["lost"]] == [(two, "bob", goal, LOG)] and got[0]["held"] == 2
+              and f"{two[:12]}  accept of {goal[:12]} by bob, entry" in got[1], (blind, got[0]))
+        shelf = r.dot / "archive" / "old"
+        shelf.mkdir(parents=True)
+        (shelf / "records.jsonl").write_bytes(b"".join(x + b"\n" for x in was.split(b"\n") if x and R.rid(json.loads(x)["record"]) == two))
+        cut(r.root, two)
+        r.commit("one shelved")
+        shelved = st()[0]
+        check("LG5 one that lies in this store's own archive is counted apart, not lost", shelved["archived"] == 1 and shelved["lost"] == [] and shelved["held"] == 2, shelved)
+        f.write_bytes(was)
+        shutil.rmtree(r.dot / "archive")
+        r.commit("back from the shelf")
+        f.write_bytes(b"".join((JCS.canon(dict(json.loads(x), sig=None)) if R.rid(json.loads(x)["record"]) == two else x) + b"\n" for x in was.split(b"\n") if x))
+        bare = st()[0]
+        check("LG11 so is one whose signature was taken off where it lies", [x["id"] for x in bare["lost"]] == [two] and bare["held"] == 2, bare)
+        f.write_bytes(was)
+        line = json.loads(R.line(dict(json.loads(was.split(b"\n")[0])["record"], actor="alice", at=1), KEYS["eve"])[1])
+        log.take({"hashedRekordRequestV002": {"digest": base64.b64encode(TL.digest(line["record"])).decode()}})
+        (r.root / "bad.jsonl").write_bytes(TL.row(logged(log.bodies, len(log.bodies) - 1), JCS.canon(line)) + b"\n{}\n")
+        bad = st(shown="bad.jsonl")
+        check("LG6 a line no trusted key signed is no loss, and a proof that does not hold is said by its line in the file, blank ones counted",
+              bad[0]["lost"] == [] and [x["line"] for x in bad[0]["refused"]] == [1, 3] and "line 3 of the proofs does not hold: LINE" in bad[1], bad[0])
+        asked = len(log.asked)
+        no = [show(goal, url=u, out="x.jsonl", name=n) for u, n in (("https://log.example", LOG), ("http://log.example", LOG), ("ftp://127.0.0.1", LOG), ("https://u@log.example", LOG), ("https://:secret@log.example", LOG),
+                                                                     (log.url, "log.other"), (log.url, None))] \
+            + [show(out="x.jsonl"), show("ab" * 32, out="x.jsonl"), show(goal, "--accepts", out="x.jsonl"), show("--irrevocable", goal, url="http://log.example", out="x.jsonl")]
+        check("LG7 nothing leaves this machine unasked: a log elsewhere needs https and --irrevocable, and one whose key the file lacks, or a record the store lacks, is asked nothing",
+              [c for c, *_ in no] == [2] * 11 and "--irrevocable" in no[0][2] and "https alone" in no[1][2] and "https alone" in no[10][2] and all("is not the address" in no[k][2] for k in (3, 4)) and "could not be checked" in no[5][2] and len(log.asked) == asked
+              and not (r.root / "x.jsonl").exists() and SHOW.endpoint("https://log.example/", True) == "https://log.example/api/v2/log/entries", no)
+        bends = [lambda a, n: dict(a, logIndex="0"), lambda a, n: (409, b"already here"), lambda a, n: b"[" * 9, lambda a, n: (302, b""), lambda a, n: logged(log.bodies, 0),
+                 lambda a, n: json.dumps(a).encode() + b" " * SHOW.ANSWER_MAX, lambda a, n: logged(log.bodies, len(log.bodies) - 1, key=KEYS["eve"]),
+                 lambda a, n: dict(a, x="\ud800")]
+        got = []
+        for log.bend in bends:
+            got.append(show(goal, out="x.jsonl"))
+        check("LG8 an answer that does not hold, a refusal or a redirect is a failure that says why, and is not kept",
+              [c for c, *_ in got] == [1] * 8 and (r.root / "x.jsonl").read_bytes() == b"" and "409" in str(got[1][1]) and not any(p == "/elsewhere" for p, _ in log.asked)
+              and all("answer does not hold" in str(got[k][1]) for k in (0, 4, 6, 7)), got)
+        log.bend = lambda a, n: (500, b"down") if n % 2 else a
+        half = show(one, two, out="y.jsonl")
+        log.bend = lambda a, n: a
+        rest = show(one, two, out="y.jsonl")
+        check("LG9 what the log took is kept when a record beside it fails, and only the rest is shown the next time",
+              half[0] == 1 and len(half[1]["shown"]) == len(half[1]["failed"]) == 1 and rest[0] == 0 and [x["record"] for x in rest[1]["shown"]] == [x["record"] for x in half[1]["failed"]], (half, rest))
+        nxt, v3 = K.Key.from_seed_hex("0e" * 32), json.loads((r.dot / "v3.json").read_text())
+        ends = dict(v3, trust=dict(v3["trust"], keys=dict(v3["trust"]["keys"], bob=sorted([KEYS["bob"].public, nxt.public])), ended={KEYS["bob"].public: [two]}))
+        plain, had = (r.dot / "v3.json").read_text(), f.read_bytes()
+        (r.dot / "v3.json").write_text(json.dumps(ends))
+        r.store.add_lines([R.line(json.loads(x)["record"], nxt)[1] for x in had.split(b"\n") if x and R.rid(json.loads(x)["record"]) == one])
+        by_next = show(one, out="next.jsonl")
+        signers = [g["env"]["sig"]["key"] for g in TL.read((r.root / "next.jsonl").read_bytes(), {LOG: LOG_KEY.public})]
+        f.write_bytes(b"".join(x + b"\n" for x in had.split(b"\n") if x and R.rid(json.loads(x)["record"]) not in (one, two)))
+        gone = [sorted(x["id"] for x in st(shown=p)[0]["lost"]) for p in ("shown.jsonl", "next.jsonl")]
+        check("LG12 a record signed again after its key ended is shown by the line that counts, and its loss is told by that line; by the ended key's own only where the trust names it",
+              by_next[0] == 0 and signers == [nxt.id] and gone == [[two], [one]], (by_next, signers, gone))
+        (r.dot / "v3.json").write_text(plain)
+        f.write_bytes(had)
+        y, got = r.root / "open.jsonl", []
+        for cut_off in (1, 9):                           # the file's last newline gone, and a last line a crash left half written
+            show(one, out="open.jsonl")
+            y.write_bytes(y.read_bytes().split(b"\n")[0] + b"\n")
+            first = TL.read(y.read_bytes(), {LOG: LOG_KEY.public})[0]["record"]
+            y.write_bytes(y.read_bytes()[:-cut_off])
+            ended = show(one, two, out="open.jsonl")
+            got.append((ended[0], first == one, {g["record"] for g in TL.read(y.read_bytes(), {LOG: LOG_KEY.public}) if g["problem"] is None} == {one, two}))
+            y.unlink()
+        check("LG13 a proof is a line of its own whatever the file ends with: the proofs before it stay readable, and one a crash cut in half is asked for again",
+              got == [(0, True, True)] * 2, got)
+        with contextlib.chdir(r.root):
+            def code(*x):
+                try:
+                    return CLI.main(["status", *x])
+                except Exception as e:                   # NOSONAR
+                    return repr(e)
+            twice = (r.root / "logs.json").read_text().replace('"logs": {', f'"logs": {{"{LOG}": "{KEYS["eve"].public}", ')
+            (r.root / "twice.json").write_text(twice)
+            alone = [code(*x) for x in (["--shown", "shown.jsonl"], ["--logs", "logs.json"], *(["--shown", "shown.jsonl", "--logs", x] for x in (".warrant/v3.json", "twice.json")))]
+            asked = len(log.asked)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                alone.append(SHOW.main(["--root", str(r.root), "show", goal, "--log", log.url, "--name", LOG, "--logs", "twice.json", "--out", "z.jsonl"]))
+        check("LG10 `status` takes the proofs and the logs together, and a file that is no logs/1, or names a log twice, is refused by whoever reads it", alone == [2] * 5 and len(log.asked) == asked, alone)
+    finally:
+        log.srv.shutdown()
 
 
 def removed_records_review_cases():
@@ -6111,6 +7029,9 @@ def native_envelope_cases():
           "actor's own", code == 0 and len(rows) == 1 and stmt.get("predicate") == rec and stmt["predicateType"] == R.PREDICATE
           and base64.b64decode(env["signatures"][0]["sig"]).hex() == json.loads(line)["sig"]["dsse"], (code, out[:300]))
     one, wrote = cli(r.root, "intoto", "records", i, "--store", ".warrant", "--out", "one.jsonl")
+    told = [I.natives(r.store.snapshot(), x)[1] for x in ([i], [i, old], [old, t], None)]
+    check("DL21 how many of the records asked for have no such envelope is counted: whoever names one of each is told of the one passed over",
+          told == [0, 1, 2, len(r.store.snapshot().lines) - 1], told)
     none = [cli(r.root, "intoto", "records", x, "--store", ".warrant")[0] for x in (old, "f" * 64)]
     check("IT22 records ID writes that record's envelope to a file; an id signed in the other form alone, or not held, is refused",
           one == 0 and json.loads((r.root / "one.jsonl").read_text()) == env and none == [2, 2], (one, wrote, none))
@@ -6157,6 +7078,8 @@ def native_envelope_cases():
     check("IT27 the store counts that acceptance as any other; acceptance-v1, which names the other form alone, is not written for it, and "
           "export --all still writes the others", rep["basis"].get("SIGNED", 0) > 0 and not rep["rejected"] and left == 2 and (code, wrote) == (0, [old]),
           (left, rep["rejected"], code, wrote, old))
+    can = I.acceptances(r.store.snapshot(), trust)
+    check("DL22 and how many it cannot write is counted", can == ([old], 1), can)
 
 
 def intoto_cases():
@@ -6232,6 +7155,38 @@ def intoto_cases():
           code == 0 and len(envs) == 1 and envs[0]["payloadType"] == I.PAYLOAD_TYPE and code2 == 0
           and [(x["verdict"], x["acceptance"], x["actor"], x["first_person"], x["actor_key_bound"]) for x in rep]
           == [("VERIFIED", a, "bob", True, True)], (code, code2, out2))
+    snap, said = r.store.snapshot(), []
+    line, other, bob = snap.lines[a][0], snap.lines[o][0]["record"], KEYS["bob"].public
+    for ask in (lambda: I.export(snap, ["f" * 64], KEYS["bob"], r.trust, "o/r"), lambda: I.statement(line, bob, other, "o/r"),
+                lambda: I.statement(dict(line, sig=None), bob, snap.lines[t][0]["record"], "o/r"),
+                lambda: I.native(line), lambda: I.natives(snap, ["f" * 64])):
+        try:
+            ask()
+            said.append("made")
+        except I.Refused as e:
+            said.append((e.code, str(e)))
+        except Exception as e:                          # NOSONAR: a crash is no answer
+            said.append(repr(e))
+    check("DL20 no statement is made of a record the store lacks, of an acceptance beside another record than its target, or of one nobody signed, nor is a line signed in the other form given as an envelope; and the refusal says why",
+          said[:1] == [("RECORD", "f" * 64 + ": no such record in the store")] and [x[0] for x in said[1:]] == ["TARGET", "ACTOR_SIG", "ACTOR_SIG", "RECORD"]
+          and all(isinstance(x[1], str) and " " in x[1] for x in said), said)
+    empty = Repo()
+    empty.entity("alice", "goal@1", {"state": "open", "text": "t", "key": "G1"})
+    key = ("--key", str(empty.seed("bob")), "--store", ".warrant")
+    got = []
+    for ask in (("blob", "f" * 64, *key[2:]), ("export", "--all", *key, "--out", "none.jsonl"), ("export", *key), ("records", *key[2:])):
+        err = io.StringIO()
+        with contextlib.chdir(empty.root), contextlib.redirect_stderr(err), mock.patch.dict(os.environ):
+            os.environ.pop("WARRANT_REPO_ROOT", None)
+            got.append((I.main([*ask]), err.getvalue().strip()))
+    check("DL26 a command given nothing to write says so and writes no file: a record the store lacks, a store with no acceptance, no record named",
+          got == [(2, f"REFUSED RECORD {'f' * 64}: no such record in the store"), (2, "REFUSED RECORD the store has no acceptance to export"),
+                  (2, "REFUSED RECORD name acceptances, or --all"), (2, "REFUSED RECORD name records, or --all")] and not (empty.root / "none.jsonl").exists(), got)
+    text = io.StringIO()
+    with contextlib.chdir(r.root), contextlib.redirect_stdout(text), mock.patch.dict(os.environ):
+        os.environ.pop("WARRANT_REPO_ROOT", None)
+        code = I.main(["blob", t, "--store", ".warrant"])
+    check("DL27 a record's bytes go also to an output that takes text alone", code == 0 and hashlib.sha256(text.getvalue().encode()).hexdigest() == t, text.getvalue()[:80])
     blob_out = io.BytesIO()
     old, env = os.getcwd(), os.environ.pop("WARRANT_REPO_ROOT", None)
     try:
@@ -6270,11 +7225,20 @@ def intoto_cases():
           and codes == ["PATH", "PATH"], (code3, out3, code4, code8, code9, codes))
     git(r.root, "init", "-q")                            # so that a --store left out has a store to fall back to
     fallback = cli(r.root, "intoto", "blob", t)[0]
-    bare = [cli(r.root, "intoto", *x)[0] for x in (
+    def direct(*argv):                                   # past `warrant`'s own dispatch
+        with contextlib.chdir(r.root), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                return I.main(list(argv))
+            except SystemExit as e:
+                return e.code
+    unset = (
         ("verify", "env.jsonl", "--signer", KEYS["bob"].public, "--receiver", ""), ("export", "--all", "--key", str(seed), "--store", ""),
-        ("export", "--all", "--key", str(seed), "--store", ".warrant", "--out", ""), ("blob", t, "--store", ""))]
+        ("export", "--all", "--key", str(seed), "--store", ".warrant", "--out", ""), ("blob", t, "--store", ""))
+    bare = [direct(*x) for x in unset]
+    with mock.patch.object(Args, "_get_value", argparse.ArgumentParser._get_value):       # and the code behind the parser takes none either
+        behind = [direct(*x) for x in unset]
     check("IT13 an option given as an empty string (an unset variable of a shell) is refused, never taken for one left out: with no "
-          "receiver the actor's key would go unbound", fallback == 0 and bare == [2, 2, 2, 2], (fallback, bare))
+          "receiver the actor's key would go unbound", fallback == 0 and bare == behind == [2, 2, 2, 2], (fallback, bare, behind))
     # the third round (308e41ed, dacd1d7f, fd97d83f, 57eaba26). No vector holds a lone surrogate in a trust: some languages could not read the file
     odd = {"warrant": "trust/3", "keys": {"\ud800": [], "bob": [KEYS["bob"].public]}}
     text = json.dumps({"trust": r.trust, "x": "\u2241"}, ensure_ascii=False)
@@ -6372,6 +7336,12 @@ def intoto_cases():
     check("IT12 verify refuses, one by one and with exit 1, an envelope that names a member twice (a first-wins reader "
           "sees another payload) or holds NaN, a value that is no object, and JSON nested past any reader's depth",
           all(c == 1 and o.startswith("REFUSED ENVELOPE") for c, o in res.values()), res)
+    got = {}
+    for n in (511, 512):                                 # beside what is signed, in a member nobody reads
+        (r.root / "beside.json").write_text(json.dumps(dict(env0, x=IV.nest(n))))
+        got[n] = cli(r.root, "intoto", "verify", "beside.json", "--signer", KEYS["bob"].public)
+    check("DL23 the depth an envelope may have is the one the document names, also where nothing signed is that deep",
+          got[511][0] == 0 and got[512][0] == 1 and "nested more than 512 deep" in got[512][1], got)
 
 
 def envelope_cases():
@@ -6519,11 +7489,15 @@ if __name__ == "__main__":
         roadmap_cases,
         schemas_due_cases,
         status_brakes_cases,
+        shown_store_cases,
+        end_key_cases,
         removed_records_cases,
         removed_records_review_cases,
         odd_names_cases,
         random_history_cases,
         roadmap_clause_cases,
+        writer_reads_back_cases,
+        ended_mid_chain_cases, ended_source_shelf_cases, writers_terms_cases,
         roadmap_view_cases,
         sources_cases,
         source_blobs_cases,
@@ -6531,7 +7505,8 @@ if __name__ == "__main__":
         serve_source_cases,
         first_contact_cases,
         across_checkout_cases,
-        cli_cases,
+        empty_option_cases,
+        whole_line_cases, cli_cases,
         chain_join_cases,
         home_cases,
         impact_cases,
@@ -6551,6 +7526,7 @@ if __name__ == "__main__":
         roadmap_render_stale_cases,
         roadmap_reader_cases,
         review_snapshot_view_cases,
+        read_beside_cases,
         across_metadata_cases,
         replace_refs_cases,
         lens_as_of_cases,

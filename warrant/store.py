@@ -1,5 +1,6 @@
 """The store (docs/V3.md §8): `records.jsonl`, one canonical line per record, and `blobs/<sha256>`.
 Read in any order with duplicates (union merge); written in canonical order (distinct lines by id)."""
+import argparse
 import contextlib
 import fcntl
 import copy
@@ -40,6 +41,18 @@ def confined(path, base):
     if p != b and not p.startswith(b + os.sep):
         raise Refused(f"{path}: outside {b}")
     return p
+
+
+class Args(argparse.ArgumentParser):
+    """The parser of every command here, subcommands included. An option given as "" (`--trust "$MINE"` with MINE unset) is refused:
+    it was given, and read as left out it puts another key, store or file in the place of the one the caller meant. "" is taken
+    where it says something: by an option whose default it is, and by one marked `.empty = True`. Asked while parsing, since only the parser
+    knows an option's name from a value that looks like one (`--title "--trust="`)."""
+
+    def _get_value(self, action, arg_string):
+        if arg_string == "" and action.option_strings and action.default != "" and not getattr(action, "empty", False):
+            self.exit(2, f"REFUSED {max(action.option_strings, key=len)} is given as an empty string: an unset variable?\n")
+        return super()._get_value(action, arg_string)
 
 
 def dot_of(root):
@@ -211,6 +224,47 @@ def replace_file(path, data, beside, prefix):
         raise
 
 
+def shelved(dot):
+    """The raw lines of every archive that lies in the store `dot` now."""
+    return [x + b"\n" for f in sorted(Path(dot).glob("archive/**/records.jsonl")) for x in read_inside(f, dot).split(b"\n") if x]
+
+
+def _own_terms(dot):
+    """(trust, profile) as the store's own v3.json has them, or None where it has none a reader could go by."""
+    from .engine import profile_problem, trust_problem
+    if not os.path.lexists(dot / "v3.json"):
+        return None
+    try:
+        doc = json.loads(read_inside(dot / "v3.json", dot))
+        trust, profile = doc["trust"], doc["profile"]
+        return None if trust_problem(trust) or profile_problem(profile) else (trust, profile)
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+
+
+def _weigh(dot, snap, data, trust, profile, joined=None, beside=None):
+    """_read_back under the terms the writer goes by and, where they are not the store's own (`--trust FILE`), under the store's own too: whoever
+    opens the store reads it by those, and a chain too short to count under the writer's may stand at its limit there (Codex on #898).
+    Not for the store of a source (`beside`): it is read by the terms of the repository it stands beside."""
+    _read_back(snap, data, trust, profile, joined, beside)
+    own = _own_terms(dot) if beside is None else None
+    if own not in (None, (trust, profile)):
+        _read_back(snap, data, *own, joined)
+
+
+def _read_back(snap, data, trust, profile, joined=None, beside=None):
+    """Refused where a reader would not read the store `snap` with the lines `data` in it: a line it rejects, or a limit that refuses the whole."""
+    from .engine import readable
+    after = Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
+    refused = [after.rejected[h] for h in (hashlib.sha256(x).hexdigest() for x in data) if h in after.rejected]
+    if refused:
+        raise Refused(f"no reader would read the record back: {refused[0]}")
+    try:
+        readable(joined(after, trust, profile) if joined else after, trust, profile)
+    except ValueError as e:              # R.Invalid, Refused, or a sources.json that is none
+        raise Refused(f"no reader would read the store with this record in it: {e}") from None
+
+
 class Store:
     def __init__(self, root):
         self.root = Path(root)
@@ -252,21 +306,27 @@ class Store:
         raw = self.file.read_bytes() if self.file.exists() else b""
         return [x + b"\n" for x in raw.split(b"\n") if x]
 
-    def append(self, r, key, trust, expect_head=None, admit=None, known=None, no_earlier=False):
+    def append(self, r, key, trust, expect_head=None, admit=None, known=None, no_earlier=False, profile=None, joined=None):
         """File `r` signed by `key` as the next record of its actor's chain (§7): prev is the actor's
         head under the writers' lock; with expect_head, refused unless the head is that id ("": the actor
         has no signed record yet). The file is rewritten in canonical order."""
-        return self.extend([r], key, trust, expect_head, admit, known=known, no_earlier=no_earlier)[0]
+        return self.extend([r], key, trust, expect_head, admit, known=known, no_earlier=no_earlier, profile=profile,
+                           joined=joined)[0]
 
-    def extend(self, records, key, trust, expect_head=None, admit=None, beside=None, known=None, no_earlier=False):
+    def extend(self, records, key, trust, expect_head=None, admit=None, beside=None, known=None, no_earlier=False,
+               profile=None, joined=None):
         """append() for several records of one actor, chained in order, under one lock and one write. `admit(snapshot,
         records)`, called under the lock on the store as it is then, returns why the records may not be filed
         (Inadmissible), so no other writer changes the store between that decision and the write. `beside`, a
         snapshot read with this store (a repository whose source this store is, warrant/sources.py), joins it for the
-        actor's head only: a chain that began there goes on here, one chain across the two. `known`: a snapshot the
+        actor's head, a chain that began there going on here, and for what a reader of the two would say. `known`: a snapshot the
         caller took before (Reading); the store is read again under the lock all the same. `no_earlier`: a record dated before
-        the head is dated as the head is, not refused."""
+        the head is dated as the head is, not refused. `profile`: the store's own, for the limit only an assessment can
+        weigh (engine.readable). `joined(snapshot, trust, profile)`: what a reader of the repository reads for this store, the sources it names
+        beside it (sources.joined): the limits are weighed on that (Codex 7e0ee9c85251)."""
         from .engine import head
+        if key.public in trust.get("ended", {}):
+            raise Refused("KEY_ENDED: the trust has ended this key, and nothing it signs now counts")
         out, data, chained = [], [], []
         with self.locked():
             snap = self.snapshot(known)
@@ -292,15 +352,24 @@ class Store:
             why = admit(snap, chained) if admit else []
             if why:
                 raise Inadmissible(why)
+            _weigh(self.root, snap, data, trust, profile, joined, beside)
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out
 
-    def add_lines(self, lines):
-        """Add lines as they are (an import, a union): under the writers' lock, in canonical order."""
+    def add_lines(self, lines, readable=None):
+        """Add lines as they are (an import, a union): under the writers' lock, in canonical order. `readable`, (trust, profile, joined) as
+        extend takes them: refused, and nothing written, where a reader under them would not read the store with the lines in it."""
+        lines = list(lines)                                     # once: what was weighed is what is written, of an iterator too
         with self.locked():
-            self.write_lines(self.lines() + list(lines))
+            if readable is not None:
+                _weigh(self.root, self.snapshot(), lines, *readable)
+            self.write_lines(self.lines() + lines)
 
     def write_lines(self, lines, key=_line_id):
-        """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably."""
-        out = b"".join(sorted(set(lines), key=key))
+        """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably. Refused, and nothing written, where one is
+        not one whole line: without its end it would run into the next, and a reader would find neither."""
+        lines = set(lines)
+        if any(not x[:-1] or b"\n" in x[:-1] or x[-1:] != b"\n" for x in lines):
+            raise Refused("a line to be written is not one line with its end")
+        out = b"".join(sorted(lines, key=key))
         replace_file(self.file, out, self.root, ".records.")

@@ -25,7 +25,7 @@ from collections import namedtuple
 from pathlib import Path
 from unittest import mock
 
-from world import KEYS, ROLES, ROOT, Repo, check, git, run_sections
+from world import KEYS, LOG, LOG_KEY, ROLES, ROOT, Repo, b64, check, entry_of, git, logged, note, run_sections
 
 from warrant import anchor as AN
 from warrant import engine as E
@@ -38,6 +38,7 @@ from warrant import repo as RP
 from warrant import records as R
 from warrant import shapes as S
 from warrant import snapshot as SN
+from warrant import tlog as TL
 from warrant import verify as V
 from warrant_agent import api
 from warrant_agent.config import Config
@@ -132,6 +133,16 @@ def base(roles=None):
     d = src.entity("alice", "obligation@1", {"state": "done", "statement": "task", "serves": [], "evidence": [h]}, lineage=o)
     a = src.attest("bob", d)
     return src, h, o, d, a
+
+
+def ended_cases():
+    """`warrant verify` under a trust that ended a key (docs/V3.md §10): the end is the receiver's, so no package can leave it out."""
+    r, _, _, d, a = base()
+    pkg, bob = export(r, d)["package"], KEYS["bob"].public
+    code = lambda ended: ask(pkg, Receiver(dict(r.trust, ended=ended), r.profile))                 # noqa: E731
+    (c1, one), (c2, two) = code({bob: [a]}), code({bob: []})
+    check("EV1 an acceptance under an ended key is relied on when the receiver's trust names it, and is KEY_ENDED when it does not",
+          (c1, c2) == (0, 1) and one["authenticity"]["rejected"] == {} and two["authenticity"]["rejected"] == {a: "KEY_ENDED"}, (c1, c2, two.get("authenticity")))
 
 
 def with_line(pkg, rid, change):
@@ -1319,6 +1330,15 @@ def witness_schema_cases():
           and nobody["rely"] and nobody["absence"]["uncounted"] == [old],
           (whole["rely"], whole["absence"], cut["rely"], cut["absence"], nobody["rely"], nobody["absence"]))
 
+    ended_key = K.Key.from_seed_hex("5a" * 32)
+    pkg = json.dumps({"warrant": "package/3", "roots": [d], "blobs": {}, "lines": [x if R.rid(json.loads(x)["record"]) != old else R.line(json.loads(x)["record"], ended_key)[1].decode().rstrip("\n")
+                                                                                 for x in (r.dot / "records.jsonl").read_text().splitlines() if R.rid(json.loads(x)["record"]) != vouch]}).encode()
+    theirs = dict(cfg["trust"], keys=dict(cfg["trust"]["keys"], zed=[ended_key.public]), ended={ended_key.public: []})
+    snap_id = next(R.rid(e[0]["record"]) for e in reversed(list(r.store.snapshot().lines.values())) if e[0]["record"]["schema"] == "snapshot@1")
+    moved = V.verify(pkg, theirs, cfg["profile"], witness=SN.prove(RP.Repo(r.root), snap_id, [d]))
+    check("EV5 nor does a migrated, unsigned challenge become `uncounted` by a signature under a key this receiver ended, its migration left out: it is missing",
+          moved["absence"]["missing"] == [old] and moved["absence"]["uncounted"] == [] and not moved["rely"], moved["absence"])
+
     # every line and blob of such stores taken out, alone and by twos: no list of what may be hidden, only the oracle
     made = [store() for _ in range(6)]
     for k, (r, first, d, _) in enumerate(made):
@@ -1531,6 +1551,27 @@ def witness_cases():
           and not resigned["rely"] and c in unbound["absence"]["uncounted"] and c not in unbound["absence"]["missing"]
           and any(x.startswith("absence:") and "binds no key" in x for x in unbound["not_established"]),
           (spoiled["absence"], resigned["absence"], unbound["absence"]))
+    author = rep["_recs"][c]["actor"]
+    over = dict(T, ended={KEYS[author].public: sorted(i for i, x in rep["_recs"].items() if x["actor"] == author and i != c)})
+    here, gone = (V.verify(package_of(r, [d], drop=x), over, Pf, witness=w) for x in (set(), {c}))
+    check("EV2 against a witness, a record in the package signed by a key this receiver ended is `uncounted`, not missing; left out of the package it is missing",
+          here["absence"]["uncounted"] == [c] and here["absence"]["missing"] == [] and here["absence"]["holds"]
+          and gone["absence"]["missing"] == [c] and not gone["rely"], (here["absence"], gone["absence"]))
+    stolen = K.Key.from_seed_hex("5a" * 32)
+    next_key = dict(T, keys=dict(T["keys"], **{author: sorted([KEYS[author].public, stolen.public])}), ended={stolen.public: []})
+    def under_stolen(x):
+        env = json.loads(x)
+        return x if R.rid(env["record"]) != c else R.line(env["record"], stolen)[1].decode().rstrip("\n")
+    hidden, open_ = (V.verify(pkg_lines(f), next_key, Pf, witness=w) for f in (under_stolen, lambda x: x))
+    check("EV4 a challenge its actor signed with the key that counts, brought under a key of that actor this receiver ended, is missing and the package is not relied on: "
+          "the witness's index does not say whose key signed what, so the line may stand in for the one left out",
+          hidden["authenticity"]["rejected"] == {c: "KEY_ENDED"} and hidden["absence"]["missing"] == [c] and hidden["absence"]["uncounted"] == [] and not hidden["rely"]
+          and open_["absence"]["holds"], (hidden["authenticity"]["rejected"], hidden["absence"], open_["absence"]))
+    said_by = rep["_recs"][s2]["actor"]
+    theirs = sorted(i for i, x in rep["_recs"].items() if x["actor"] == said_by)
+    still, not_it = (V.verify(package_of(r, [d]), dict(T, ended={KEYS[said_by].public: ids}), Pf, witness=w)["absence"] for ids in (theirs, [i for i in theirs if i != s2]))
+    check("EV3 a witness's snapshot signed by a key this receiver ended counts when the end names it, and shows nothing when it does not",
+          still["holds"] and not not_it["holds"] and "is no snapshot@1 signed" in not_it["why"], (still, not_it))
     acc = next(i for i, x in rep["_recs"].items() if x["kind"] == "attest" and x["body"].get("target") == d and x["actor"] == "bob")
     on_acc = r.put("eve", "challenge", {"target": acc, "statement": "this acceptance is wrong"}, refs=[acc])
     r.commit("a challenge against the acceptance")
@@ -2296,6 +2337,24 @@ def verify_anchor_cases():
           and any(x.startswith("public-anchor: verification failed") for x in split["not_established"])
           and not any(x.startswith("public-anchor:") for x in split["established"]), (grew["public_anchors"], split["public_anchors"]))
 
+    # VA17: the same proof of the same root, said to be of another store
+    other = dict(pkg_ok, lines=[
+        R.line(dict(pa_env, body=dict(pa_env["body"], store="ab" * 32), refs=sorted(["ab" * 32, pa_env["body"]["proof"]])), KEYS["alice"])[1].decode().strip()
+        if json.loads(ln)["record"] == pa_env else ln for ln in pkg_ok["lines"]])
+    elsewhere = answered(json.dumps(other).encode(), r.trust, r.profile)
+    row = elsewhere["public_anchors"]["anchors"][0]
+    check("VA17 a public anchor of another store is no anchor of this one, though its proof is good and of these very records",
+          not elsewhere["public_anchors"]["holds"] and not elsewhere["rely"] and "abababababab does not match" in (row["problem"] or ""), row)
+
+    # VA18: a root that is no version, two steps from the bytes the package lacks
+    src, h, o, d, a = base()
+    c = src.put("eve", "challenge", {"target": a, "statement": "not read"}, refs=[a])
+    pkg, whole = json.loads(package_of(src, [a])), {h: base64.b64encode(b"evidence bytes").decode()}
+    held, bare = (answered(json.dumps(dict(pkg, blobs=x)).encode(), src.trust, src.profile) for x in (whole, {}))
+    said = [(x["roots"][a]["why_not"], list(x["roots"][a]["challenges"]), x["roots"][a]["unavailable"], x["completeness"]["unavailable"]) for x in (held, bare)]
+    check("VA18 a root that is an acceptance is no version, and is told all the same: the challenge against it, and the evidence that is "
+          "missing behind the version it accepts", said == [(["NOT_A_VERSION"], [c], [], []), (["NOT_A_VERSION"], [c], [h], [h])], said)
+
     # VA2: cross-store anchor/1 export + verify --anchor detects HELD vs NOT_HELD after history rewrite
     a, b = anchored_store("s0fractal/va2-a", carol=False), anchored_store("s0fractal/va2-b")
     b.put("alice", "schema", AN.SCHEMA)
@@ -2328,6 +2387,16 @@ def verify_anchor_cases():
     }
     p_drop = put("va2-pkg-drop.json", pkg_dropped)
     c_drop, ans_drop = run([p_drop, "--config", cfg_va2, "--anchor", anc_path], keep=False)
+    src, _, _, d, _ = base()
+    odd = src.put("alice", "entity", {"state": 7}, "obligation@1")
+    pkg = json.loads(package_of(src, [d]))
+    ans, plain = answered(json.dumps(pkg).encode(), src.trust, src.profile), io.StringIO()
+    with contextlib.redirect_stdout(plain):              # an output that takes text alone
+        code = V.main([put("va19.json", pkg), "--config", put("va19-recv.json", {"trust": src.trust, "profile": src.profile})])
+    check("VA19 the sentences say how many anchors held, and which problems the engine listed; an output of text alone is given the same answer",
+          any(x.startswith("anchors: all anchored records held across 1 anchor lineage ") for x in ans_held["established"])
+          and any("the engine lists 1 problem: INVALID 1" in x for x in ans["not_established"]) and odd in ans["execution"]["invalid"]
+          and code in (0, 1) and plain.getvalue().encode() == C.canon(ans) + b"\n", (ans_held["established"], ans["not_established"], code, plain.getvalue()[:200]))
     check("VA2 warrant anchor export produces anchor/1 and warrant verify --anchor enforces held vs NOT_HELD on dropped records",
           anc_bundle["warrant"] == "anchor/1" and c_held == 0 and ans_held["rely"] is True
           and ans_held["anchors"]["holds"] is True and ans_held["anchors"]["bundles"][0]["one_account"] == []
@@ -2942,6 +3011,192 @@ def forged_anchor_cases():
           (ask(good, shared)["anchors"]["bundles"], alone["anchors"]))
 
 
+def shown_cases():
+    """A log's answer about a record (warrant/tlog.py): recorded from Rekor 2, then every way one can be wrong."""
+    vec = json.loads((ROOT / "tests" / "vectors" / "tlog.json").read_text())
+    logs = vec["logs"]["logs"]
+    raw = "".join(vec["proofs"]).encode()
+    rows, public = TL.read(raw, logs), vec["public"]
+    check("TL1 what Rekor 2 answered about each of the lines of record-v1.json is read as shown, each by its own index",
+          len(rows) == 9 and all(g["problem"] is None and g["log"] == "rekor.test" for g in rows) and len({g["index"] for g in rows}) == 9, rows[:2])
+    check("TL2 a checkpoint of the public log, cosigned by witnesses, is read under the key Sigstore's trusted root gives",
+          TL._checkpoint(public["checkpoint"], public["logs"]["logs"]) == ("log2025-1.rekor.sigstore.dev", public["size"], public["root"]), None)
+    recs = [R.record("attest", "bob", n, {"target": "ab" * 32, "verdict": "accept"}, refs=["ab" * 32]) for n in range(11)]
+    bodies, mine = [entry_of(TL.digest(r)) for r in recs], {LOG: LOG_KEY.public}
+    off = [(n, i) for n in range(1, 12) for i in range(n) if TL.check(logged(bodies[:n], i), TL.digest(recs[i]), mine)["index"] != i]
+    check("TL3 each entry of a log of 1 to 11 is in the tree its checkpoint signs", off == [], off)
+    want, good, other = TL.digest(recs[4]), logged(bodies, 4), K.Key.from_seed_hex("c8" * 32)
+
+    def why(entry, digest=want, logs=mine):
+        try:
+            return TL.check(entry, digest, logs)["index"]
+        except TL.Bad as e:
+            return e.code
+        except Exception as e:                           # NOSONAR: a reader that raises has refused nothing
+            return type(e).__name__
+
+    def bent(change):
+        doc = json.loads(json.dumps(good))
+        change(doc)
+        return why(doc)
+    text = good["inclusionProof"]["checkpoint"]["envelope"]
+    at = lambda e: (lambda d: d["inclusionProof"]["checkpoint"].update(envelope=e))            # noqa: E731
+    hashes = good["inclusionProof"]["hashes"]
+    path = lambda hs: (lambda d: d["inclusionProof"].update(hashes=hs))                         # noqa: E731
+    spare = lambda t: t[:-2] + chr(ord(t[-2]) + 1) + "="        # noqa: E731  the same bytes, a bit past them set
+    body = lambda x: (lambda d: d.update(canonicalizedBody=b64(x)))                             # noqa: E731
+    check("TL4 a changed proof is refused: another index, a path with a hash changed, short of one or with one more, a size or a root the log did not sign, "
+          "an entry that is not in the tree",
+          [bent(lambda d, i=i: d.update(logIndex=i)) for i in ("3", "5", "11", "04", "-4", 4, True)] == ["INCLUSION"] * 7
+          and [bent(path(h)) for h in ([hashes[1], hashes[0], *hashes[2:]], hashes[:-1], hashes + hashes[:1], [spare(hashes[0]), *hashes[1:]], "x")]
+          == ["INCLUSION"] * 5 and [bent(at(text.replace("\n11\n", "\n12\n"))), bent(at(text.replace(text.split("\n")[2], b64(b"r" * 32))))] == ["CHECKPOINT"] * 2
+          and why(dict(good, canonicalizedBody=b64(entry_of(want, extra=1)))) == "INCLUSION" and why(good) == 4, None)
+    check("TL5 a proof of another entry is refused: of another record, though it holds, and with that entry's index and path put to this one's body",
+          why(logged(bodies, 5)) == "DIGEST" and why(dict(logged(bodies, 5), canonicalizedBody=good["canonicalizedBody"])) == "INCLUSION", None)
+    forged = logged(bodies, 4, key=other)
+    hint = base64.b64decode(text.split(" ")[-1])[:4]
+    dressed = forged["inclusionProof"]["checkpoint"]["envelope"]
+    dressed = dressed.replace(dressed.split(" ")[-1], b64(hint + base64.b64decode(dressed.split(" ")[-1])[4:]) + "\n")
+    check("TL6 a checkpoint under another log's key is refused: a log the receiver does not name, one of its name with another key, one that names the key it did not sign with",
+          [why(forged), why(good, logs={}), why(good, logs={"log.other": LOG_KEY.public}), why(logged(bodies, 4, name="log.other"))] == ["LOG"] * 4
+          and why(dict(good, inclusionProof=dict(good["inclusionProof"], checkpoint={"envelope": dressed}))) == "CHECKPOINT", None)
+    lines = text.split("\n")
+    witness = note("x\n", other, "witness.test").split("\n")[-2]
+    check("TL7 a checkpoint may say more in its text, signed with it, and carry signatures of others; one that says less, or a signature line that does not read, is no checkpoint",
+          why(logged(bodies, 4, more="more\n")) == 4 and bent(at(text + witness + "\n")) == 4
+          and [bent(at(x)) for x in (None, "", text[:-1], "\n".join(lines[:2] + lines[3:]), text.replace("\u2014 ", "- "), text.replace("\u2014 log.test ", "\u2014 log.test  "),
+                                     note(f"{LOG}\n011\n{lines[2]}\n"), note(f"{LOG}\n11\n{b64(b'short')}\n"), text + "\n", text + "\u2014 log.test\n")] == ["CHECKPOINT"] * 10, None)
+    twice = entry_of(want).replace(b'"kind":', b'"kind":"dsse","kind":')
+    odd = [twice, b"[]", b"x", b"\xff", b'{"kind":1,"kind":2}', b"[" * 100000, entry_of(want, kind="dsse"), entry_of(want, apiVersion="0.0.1"), entry_of(want, spec={}), entry_of(want, spec=7),
+           entry_of(want).replace(b"SHA2_256", b"SHA2_512"), entry_of(want).replace(b64(want).encode(), b"!")]
+    check("TL8 an entry of a kind this reader does not know is refused, whatever it is",
+          [bent(body(x)) for x in odd] == ["ENTRY"] * len(odd) and [why(x) for x in (None, [], 7, {}, {"canonicalizedBody": 7}, {"canonicalizedBody": "e30"})] == ["ENTRY"] * 6, None)
+    with mock.patch.object(TL.json, "loads", side_effect=RecursionError):       # whether 100000 brackets are too deep is the interpreter's to say
+        try:
+            deep = why(good)
+        except RecursionError:
+            deep = "RecursionError"
+    check("TL25 so is one nested deeper than this interpreter goes", deep == "ENTRY", deep)
+    odd = [bent(path(x)) for x in (7, True, {"0": hashes[0]})]
+    check("DL16 a path that is no list is a proof that does not hold, never an error of the reader's", odd == ["INCLUSION"] * 3, odd)
+    signed_line = json.loads(R.line(recs[4], KEYS["bob"])[1])
+    lines = [{"entry": good, "line": signed_line}, {"entry": good, "line": dict(signed_line, sig=None)}, {"entry": good}, {"entry": good, "line": signed_line, "x": 1}, [], 7,
+             {"entry": good, "line": {"record": 7, "sig": signed_line["sig"]}}, {"entry": good, "line": 1.5}, {"entry": 7, "line": signed_line}]
+    raw = b"\n".join(json.dumps(x).encode() for x in lines) + b'\n\n{"line":7,' + json.dumps(lines[0]).encode()[1:] + b"\nnot JSON\n"
+    try:
+        got = TL.read(raw, mine)
+    except Exception as e:                               # NOSONAR
+        got = [{"problem": repr(e), "index": None, "record": None}] * 9
+    check("TL9 a file of proofs is read line by line: what is no {entry, line} with a signed Warrant line says so, and the lines beside it are read",
+          [(g["problem"] or "").split(":")[0] for g in got] == ["", *["LINE"] * 7, "ENTRY", "LINE", "LINE"] and got[0]["index"] == 4 and got[8]["record"] == R.rid(recs[4]),
+          [g["problem"] for g in got])
+    half = [json.dumps(dict(lines[0], entry=json.loads(json.dumps(good), object_hook=lambda o: dict(o, envelope="\ud800\n" + o["envelope"]) if "envelope" in o else o))),
+            json.dumps(dict(lines[0], entry=dict(good, x="\ud800")))]
+    try:
+        cut = [g["problem"][:4] for g in TL.read("\n".join([*half, json.dumps(dict(lines[0], entry=dict(good, x="\u00e9\U0001F600")))]).encode(), mine) if g["problem"]]
+    except Exception as e:                               # NOSONAR
+        cut = repr(e)
+    check("TL20 half of a surrogate pair, which JSON can write and no bytes hold, is a line that does not hold", cut == ["LINE"] * 2, cut)
+    big = lambda size, index="4": why({"logIndex": index, "canonicalizedBody": good["canonicalizedBody"], "inclusionProof": {          # noqa: E731
+        "hashes": good["inclusionProof"]["hashes"], "checkpoint": {"envelope": note(f"{LOG}\n{size}\n{b64(bytes.fromhex(M.root(bodies)))}\n")}}})
+    sizes = [big(x) for x in (2 ** 53, 2 ** 53 - 1, 10 ** 18)] + [big(11, str(x)) for x in (2 ** 53, 2 ** 53 - 1)]
+    check("TL21 a size or an index past what an answer can say does not read, however well it is signed", sizes == ["CHECKPOINT", "INCLUSION", "CHECKPOINT", "INCLUSION", "INCLUSION"]
+          and [TL.number(str(x)) for x in (0, 2 ** 53 - 1, 2 ** 53, 10 ** 30)] == [0, 2 ** 53 - 1, None, None], sizes)
+    text = json.dumps(dict(lines[0], entry=dict(good, x=1.5)))
+    nums = [(g["problem"] or "")[:4] for g in TL.read("\n".join(text.replace("1.5", x) for x in ("1.5", "NaN", "Infinity", "-Infinity", "1e999", "-1e999")).encode(), mine)]
+    check("TL22 a number that JSON does not have, or that no reader can hold, is a line that does not hold", nums == ["", *["LINE"] * 5], nums)
+    keys = {"keys": {"bob": [KEYS["bob"].public]}}
+    eve = TL.read(json.dumps({"entry": good, "line": json.loads(R.line(recs[4], KEYS["eve"])[1])}).encode(), mine)[0]
+    check("TL10 anyone may show a log a record in another's name: whose key signed the line is asked apart",
+          TL.signed(got[0], keys) and eve["problem"] is None and not TL.signed(eve, keys) and not TL.signed(got[1], keys), None)
+    by = lambda ended, *more: {"keys": {"bob": sorted([KEYS["bob"].public, *more])}, "ended": {KEYS["bob"].public: ended}}                       # noqa: E731
+    again = TL.read(json.dumps({"entry": good, "line": json.loads(R.line(recs[4], KEYS["carol"])[1])}).encode(), mine)[0]
+    check("TL24 a line an ended key signed is the actor's only where the trust names its record; signed again with the next key it is",
+          not TL.signed(got[0], by([])) and TL.signed(got[0], by([R.rid(recs[4])])) and not TL.signed(again, by([])) and TL.signed(again, by([], KEYS["carol"].public)), None)
+    docs = [{"warrant": "logs/1", "logs": x} for x in (mine, {}, [], {"a b": LOG_KEY.public}, {"a+b": LOG_KEY.public}, {"a\n": LOG_KEY.public}, {"a\ud800": LOG_KEY.public}, {"a": "x"}, {"a": 7}, {"a": "00" * 32})] \
+        + [[], {"warrant": "logs/2", "logs": {}}, {"warrant": "logs/1"}, {"warrant": "logs/1", "logs": {}, "x": 1}]
+    check("TL11 a logs/1 document is {warrant, logs}, each name one a note may carry and each key a strong Ed25519 key",
+          [TL.logs_problem(d) is None for d in docs] == [True, True] + [False] * 12, [TL.logs_problem(d) for d in docs])
+
+
+def shown_package_cases():
+    """`warrant verify --shown --logs`: a package beside a log's answers."""
+    r, _, _, d, a = base()
+    pkg, me = export(r, d)["package"], Receiver(r.trust, r.profile)
+    env = lambda i: next(json.loads(x) for x in r.store.lines() if R.rid(json.loads(x)["record"]) == i)     # noqa: E731
+    late = r.entity("alice", "obligation@1", {"state": "open", "statement": "again", "serves": []}, lineage=d)
+    against, line = R.line(R.record("challenge", f"key:{KEYS['carol'].public}", r.t + 90, {"target": d, "statement": "it does not hold"}, refs=[d]), KEYS["carol"])
+    r.store.add_lines([line])
+    apart = r.entity("alice", "obligation@1", {"state": "open", "statement": "apart", "serves": []})
+    forged = json.loads(R.line(R.record("attest", "bob", r.t + 95, {"target": d, "verdict": "decline"}, refs=[d]), KEYS["eve"])[1])
+    envs = [env(i) for i in (d, a, late, against, apart)] + [forged]
+    bodies = [entry_of(TL.digest(e["record"])) for e in envs]
+    rows = [{"entry": logged(bodies, n), "line": e} for n, e in enumerate(envs)]
+    logs = put("logs.json", {"warrant": "logs/1", "logs": {LOG: LOG_KEY.public}})
+
+    def told(*some, more=()):
+        return ask(pkg, me, "--shown", put("shown.jsonl", b"".join(json.dumps(x).encode() + b"\n" for x in some)), "--logs", logs, *more)
+    plain = ask(pkg, me)
+    code, ans = told(rows[0], rows[1])
+    check("TL12 a package whose records a log was shown is relied on as it was, and the answer names the log and the index of each",
+          plain[0] == code == 0 and ans["shown"]["holds"] and {(x["record"], x["index"], x["size"]) for x in ans["shown"]["records"]} == {(d, 0, 6), (a, 1, 6)}
+          and "shown" not in plain[1] and any("shown: 2 records" in x for x in ans["established"]), ans.get("shown"))
+    got = [told(x) for x in (rows[2], rows[3])]
+    check("TL13 a later version, or a challenge, that a log was shown and the package leaves out is named, and the package is not relied on",
+          [c for c, _ in got] == [1, 1] and [[x["record"] for x in g["shown"]["left_out"]] for _, g in got] == [[late], [against]]
+          and all(any("leaves out" in x for x in g["not_established"]) for _, g in got), [g["shown"] for _, g in got])
+    (c1, one), (c2, two), (_, three) = told(rows[4]), told(rows[5]), told(rows[2], more=("--as-of", str(env(d)["record"]["at"])))
+    check("TL14 a record apart from the package is counted and changes nothing; one in another's name, or later than the time asked about, is not even that",
+          c1 == c2 == 0 and one["shown"]["elsewhere"] == 1 and two["shown"]["elsewhere"] == 0 and two["shown"]["left_out"] == [] and three["shown"]["left_out"] == [] and three["shown"]["elsewhere"] == 0,
+          (one["shown"], two["shown"], three["shown"]))
+    code, ans = ask(pkg, me, "--shown", put("shown.jsonl", b"\n".join(json.dumps(x).encode() for x in (rows[0], dict(rows[1], entry=rows[0]["entry"]))).replace(b"\n", b"\n \n")), "--logs", logs)
+    check("TL15 a proof that does not hold makes the answer no, and is named by its line in the file, blank ones counted", code == 1 and [(x["line"], x["problem"][:6]) for x in ans["shown"]["refused"]] == [(3, "DIGEST")]
+          and any("line 3" in x for x in ans["not_established"]), ans["shown"])
+    thin = dict(pkg, lines=[x for x in pkg["lines"] if R.rid(json.loads(x)["record"]) != a])
+    code, ans = ask(thin, me, "--shown", put("shown.jsonl", json.dumps(rows[1]).encode()), "--logs", logs)
+    check("TL16 a proof never makes an acceptance count: one the package lacks is said to be left out, and its version waits as before",
+          code == 1 and ask(thin, me)[1]["roots"] == ans["roots"] and [x["record"] for x in ans["shown"]["left_out"]] == [a], ans.get("shown"))
+    # antigravity on #892: a line the package brings and no reader counts was taken for one it holds
+    spoilt = lambda e, sig: C.canon(dict(e, sig=sig)).decode()                                  # noqa: E731
+    turned = lambda e: spoilt(e, dict(e["sig"], ed25519=("0" if e["sig"]["ed25519"][0] != "0" else "1") + e["sig"]["ed25519"][1:]))      # noqa: E731
+    schemas = {json.loads(x)["record"]["body"].get("name"): x for x in pkg["lines"] if json.loads(x)["record"]["kind"] == "schema"}
+    finding, line = R.line(R.record("challenge", "bob", r.t + 96, {"target": d, "statement": "s", "severity": "P1"}, "finding@1", refs=[d]), KEYS["bob"])
+    ways = {"no signature": (rows[2], spoilt(envs[2], None)), "a changed signature": (rows[2], turned(envs[2])), "a challenge with a changed signature": (rows[3], turned(envs[3])),
+            "a challenge under a schema the package lacks": ({"entry": logged([entry_of(TL.digest(json.loads(line)["record"]))], 0), "line": json.loads(line)}, line.decode().strip())}
+    got = {}
+    for name, (x, brought) in ways.items():
+        lines = sorted([*pkg["lines"], brought], key=lambda t: R.rid(json.loads(t)["record"]))
+        lines = lines if "schema" not in name else [t for t in lines if t != schemas.get("finding@1")]
+        c, g = ask(dict(pkg, lines=lines), me, "--shown", put("shown.jsonl", json.dumps(x).encode()), "--logs", logs)
+        blind = ask(dict(pkg, lines=lines), me)[0]
+        got[name] = blind, c, [y["record"] for y in g.get("shown", {}).get("left_out", [])] == [R.rid(x["line"]["record"])], any("brought, and not admitted" in y for y in g.get("not_established", []))
+    check("TL18 a record a log was shown, which the package brings with its signature taken off or changed, or without its schema, so that it weighs nothing, is named like "
+          "one left out", set(got.values()) == {(0, 1, True, True)}, got)
+    after = R.line(R.record("entity", "alice", r.t + 97, {"state": "open", "statement": "a third", "serves": []}, "obligation@1", late, guard=envs[2]["record"]["guard"]), KEYS["alice"])
+    on = R.line(R.record("attest", "bob", r.t + 98, {"target": after[0], "verdict": "accept"}, refs=[after[0]]), KEYS["bob"])
+    far = [json.loads(x[1]) for x in (after, on)]
+    proofs = [{"entry": logged([entry_of(TL.digest(e["record"])) for e in far], n), "line": e} for n, e in enumerate(far)]
+    alone = told(proofs[1])[1]["shown"]
+    both = told(*proofs)[1]["shown"]
+    lines = sorted([*pkg["lines"], spoilt(envs[2], None)], key=lambda t: R.rid(json.loads(t)["record"]))
+    c, g = ask(dict(pkg, lines=lines), me, "--shown", put("shown.jsonl", b"\n".join(json.dumps(x).encode() for x in proofs)), "--logs", logs)
+    check("TL19 what speaks of the package by way of a version that is not admitted is followed as far as the proofs and the lines at hand go; where a link is in neither it is counted apart",
+          alone["elsewhere"] == 1 and both["elsewhere"] == 2 and not both["left_out"] and c == 1 and {x["record"] for x in g["shown"]["left_out"]} == {after[0], on[0]}, (alone, both, g["shown"]))
+    # antigravity on #892: a stranger's challenge names its own key, which no trust lists, and a verdict on it was not followed past it
+    own, line = R.line(R.record("challenge", f"key:{KEYS['carol'].public}", r.t + 99, {"target": d, "statement": "s", "severity": "P1"}, "finding@1", refs=[d]), KEYS["carol"])
+    again = R.line(R.record("attest", "bob", r.t + 100, {"target": own, "verdict": "reproduces"}, refs=[own]), KEYS["bob"])
+    proof, stranger = {"entry": logged([entry_of(TL.digest(json.loads(again[1])["record"]))], 0), "line": json.loads(again[1])}, json.loads(line)
+    got = {}
+    for name, brought in {"no schema": line.decode().strip(), "no signature": spoilt(stranger, None), "a changed signature": turned(stranger)}.items():
+        lines = sorted([*(t for t in pkg["lines"] if t != schemas.get("finding@1") or name != "no schema"), brought], key=lambda t: R.rid(json.loads(t)["record"]))
+        c, g = ask(dict(pkg, lines=lines), me, "--shown", put("shown.jsonl", json.dumps(proof).encode()), "--logs", logs)
+        got[name] = c, [x["record"] for x in g["shown"]["left_out"]]
+    check("TL23 so is a verdict on a challenge that names its own key, when the package brings that challenge in a form that weighs nothing", set(map(str, got.values())) == {str((1, [again[0]]))}, got)
+    file = put("shown.jsonl", b"")
+    bad = [["--shown", file], ["--logs", logs], ["--shown", file, "--logs", file], ["--shown", "nowhere", "--logs", logs], ["--shown", file, "--logs", put("l.json", {"warrant": "logs/1"})]]
+    check("TL17 the proofs and the logs go together, and a file that cannot be read is a wrong command line", [ask(pkg, me, *x)[0] for x in bad] == [2] * 5, None)
+
+
 def refused_code(fn):
     try:
         fn()
@@ -2954,6 +3209,7 @@ def main():
     try:
         return run_sections([
             reliance_cases,
+            ended_cases,
             more_reliance_cases,
             pin_cases,
             refusal_cases,
@@ -2992,6 +3248,8 @@ def main():
             pins_beside_the_quorum_cases,
             pins_earlier_version_cases,
             pins_predicate_cases,
+            shown_cases,
+            shown_package_cases,
         ])
     finally:
         shutil.rmtree(TMP, ignore_errors=True)

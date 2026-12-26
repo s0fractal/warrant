@@ -404,7 +404,9 @@ async function selfSigned(env, id, backend, body = undefined) {
   const rec = env?.record ?? {}, sig = env?.sig, trust = (body ?? rec.body)?.trust;
   const keys = isPlain(trust) && isPlain(trust.keys) && Object.hasOwn(trust.keys, rec.actor) ? trust.keys[rec.actor] : null;
   if (!isPlain(sig) || !Array.isArray(keys)) return false;
-  for (const k of keys.filter((x) => typeof x === "string" && hex64(x))) {
+  const ended = Object.hasOwn(trust, "ended") ? trust.ended : {};      // a key the body ends signs nothing that follows it (graph.py _self_signed)
+  if (!isPlain(ended)) return false;
+  for (const k of keys.filter((x) => typeof x === "string" && hex64(x) && !Object.hasOwn(ended, x))) {
     if (await verifySig(backend, k, sigDigits(sig), signedBytes(rec, id, sig)) && sig.key === await backend.sha256(hexToBytes(k))) return true;
   }
   return false;
@@ -754,7 +756,14 @@ export function overlayReceiver(readerTrust, readerProfile, sources) {
     else if (distinct.size === 1) keys.set(actor, JSON.parse([...distinct][0]));
     else held.push([actor, by, "disagree"]);
   }
-  const trust = { ...readerTrust, keys: Object.fromEntries([...keys].sort((a, b) => utf16(a[0], b[0]))) };
+  // a key a source ended is no better here than there; where several ended it, only what all of them still count
+  const own = new Set(Object.values(readerTrust.keys).flat());
+  const taken = new Set([...keys].filter(([a]) => !Object.hasOwn(readerTrust.keys, a)).flatMap(([, k]) => k).filter((k) => !own.has(k)));
+  const ended = new Map(Object.entries(readerTrust.ended ?? {}));
+  for (const t of Object.values(sources)) {
+    for (const [k, ids] of Object.entries(t.ended ?? {})) if (taken.has(k)) ended.set(k, ids.filter((i) => !ended.has(k) || ended.get(k).includes(i)));
+  }
+  const trust = { ...readerTrust, keys: Object.fromEntries([...keys].sort((a, b) => utf16(a[0], b[0]))), ...(ended.size ? { ended: Object.fromEntries(ended) } : {}) };
   return { trust, profile: readerProfile, held };
 }
 
