@@ -229,7 +229,30 @@ def shelved(dot):
     return [x + b"\n" for f in sorted(Path(dot).glob("archive/**/records.jsonl")) for x in read_inside(f, dot).split(b"\n") if x]
 
 
-def read_back(snap, data, trust, profile, joined=None, beside=None):
+def _own_terms(dot):
+    """(trust, profile) as the store's own v3.json has them, or None where it has none a reader could go by."""
+    from .engine import profile_problem, trust_problem
+    if not os.path.lexists(dot / "v3.json"):
+        return None
+    try:
+        doc = json.loads(read_inside(dot / "v3.json", dot))
+        trust, profile = doc["trust"], doc["profile"]
+        return None if trust_problem(trust) or profile_problem(profile) else (trust, profile)
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+
+
+def weigh(dot, snap, data, trust, profile, joined=None, beside=None):
+    """_read_back under the terms the writer goes by and, where they are not the store's own (`--trust FILE`), under the store's own too: whoever
+    opens the store reads it by those, and a chain too short to count under the writer's may stand at its limit there (Codex on #898).
+    `dot` None: the store of a source, which is read by the terms of the repository it stands beside."""
+    _read_back(snap, data, trust, profile, joined, beside)
+    own = None if dot is None else _own_terms(dot)
+    if own not in (None, (trust, profile)):
+        _read_back(snap, data, *own, joined, beside)
+
+
+def _read_back(snap, data, trust, profile, joined=None, beside=None):
     """Refused where a reader would not read the store `snap` with the lines `data` in it: a line it rejects, or a limit that refuses the whole."""
     from .engine import readable
     after = Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
@@ -237,7 +260,7 @@ def read_back(snap, data, trust, profile, joined=None, beside=None):
     if refused:
         raise Refused(f"no reader would read the record back: {refused[0]}")
     try:
-        readable(joined(after) if joined else after, trust, profile)
+        readable(joined(after, trust, profile) if joined else after, trust, profile)
     except ValueError as e:              # R.Invalid, Refused, or a sources.json that is none
         raise Refused(f"no reader would read the store with this record in it: {e}") from None
 
@@ -299,7 +322,7 @@ class Store:
         actor's head, a chain that began there going on here, and for what a reader of the two would say. `known`: a snapshot the
         caller took before (Reading); the store is read again under the lock all the same. `no_earlier`: a record dated before
         the head is dated as the head is, not refused. `profile`: the store's own, for the limit only an assessment can
-        weigh (engine.readable). `joined(snapshot)`: what a reader of the repository reads for this store, the sources it names
+        weigh (engine.readable). `joined(snapshot, trust, profile)`: what a reader of the repository reads for this store, the sources it names
         beside it (sources.joined): the limits are weighed on that (Codex 7e0ee9c85251)."""
         from .engine import head
         if key.public in trust.get("ended", {}):
@@ -329,7 +352,7 @@ class Store:
             why = admit(snap, chained) if admit else []
             if why:
                 raise Inadmissible(why)
-            read_back(snap, data, trust, profile, joined, beside)
+            weigh(None if beside else self.root, snap, data, trust, profile, joined, beside)
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out
 
@@ -339,7 +362,7 @@ class Store:
         lines = list(lines)                                     # once: what was weighed is what is written, of an iterator too
         with self.locked():
             if readable is not None:
-                read_back(self.snapshot(), lines, *readable)
+                weigh(self.root, self.snapshot(), lines, *readable)
             self.write_lines(self.lines() + lines)
 
     def write_lines(self, lines, key=_line_id):

@@ -53,7 +53,7 @@ from warrant import rules as RU
 from warrant import shapes as S
 from warrant import sources as SRC
 from warrant import verify as V
-from warrant.store import Inadmissible, Refused, Snapshot, read_back
+from warrant.store import Inadmissible, Refused, Snapshot, weigh
 
 from . import AGENT_API, adapter_id
 from . import gate as GT
@@ -465,9 +465,9 @@ def handoff(cfg, req):
     if op == "import":
         st = ws.open()
         trust, profile = ws.receiver()
-        joined = SRC.joined(ws.repo, trust, profile) if ws.repo is not None else None
+        joined = SRC.joined(ws.repo) if ws.repo is not None else None
         try:                                    # before a blob is put: a package that would stop every reader of the store leaves it as it was
-            read_back(st.snapshot(), lines, trust, profile, joined, pkg_snap)
+            weigh(st.root, st.snapshot(), lines, trust, profile, joined, pkg_snap)
             for data in blobs.values():
                 st.put_blob(data)
             before = set(st.lines())
@@ -653,7 +653,7 @@ def _sign(ws, snap, trust, profile, actor, records, rechain, refusals, moved):
             return [f"the store cannot be assessed: {e}"]
     try:
         ids = ws.open().extend(records, key, trust, expect_head=None if rechain else records[0]["prev"] or "", admit=admit, known=snap,
-                               no_earlier=rechain, profile=profile, joined=SRC.joined(ws.repo, trust, profile) if ws.repo is not None else None)
+                               no_earlier=rechain, profile=profile, joined=SRC.joined(ws.repo) if ws.repo is not None else None)
     except Inadmissible as e:
         raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
     except Refused as e:
