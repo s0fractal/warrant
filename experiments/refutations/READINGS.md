@@ -45,6 +45,11 @@ another store held for this one). Three were in today's code and are repaired be
 and the check called it good, in a package too, which the reader had not said (VA18); one calendar that answers no HTTP kept the others from being asked, and the same
 was true of a store and a log (NH1); and `http://127.0.0.1.evil.example` passed for this machine (NH2).
 
+**bd7dd657a950b683 and dc0b3eac9fc2ba65**, a head of minds#139 and its repair, read apart. The known fault (`9aa31b97faac`: a step that changes its state in place
+is refused and has already changed it) was found, with a test that fails there and passes on the repair. Both readers found the same other one: the certificate of a
+trajectory names a flag and a length, so any two runs of one length share it. It was in minds that day (`experiments/theses/trajectory.py`) and is repaired there, with
+the certificate of a coalition's game beside it, which had the same fault and was not in what either was shown.
+
 **The judge was repaired between the reading and this result.** Both readers printed `FAIL F1: ...`, which the words of TASK.md allow, and
 `warrant.review.run_test` took `F1:` for another case: every test came out `no_result`, the outcomes `REFUSED_WITHOUT_PROOF` and `ALARM`. A colon after the case is
 now read as none (R03c). The four readings before these printed no colon and stand as they were.
