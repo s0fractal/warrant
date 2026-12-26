@@ -5479,13 +5479,13 @@ def shown_store_cases():
         rest = show(one, two, out="y.jsonl")
         check("LG9 what the log took is kept when a record beside it fails, and only the rest is shown the next time",
               half[0] == 1 and len(half[1]["shown"]) == len(half[1]["failed"]) == 1 and rest[0] == 0 and [x["record"] for x in rest[1]["shown"]] == [x["record"] for x in half[1]["failed"]], (half, rest))
-        y, got = r.root / "y.jsonl", []
+        y, got = r.root / "open.jsonl", []
         for cut_off in (1, 9):                           # the file's last newline gone, and a last line a crash left half written
-            show(one, out="y.jsonl")
+            show(one, out="open.jsonl")
             y.write_bytes(y.read_bytes().split(b"\n")[0] + b"\n")
             first = TL.read(y.read_bytes(), {LOG: LOG_KEY.public})[0]["record"]
             y.write_bytes(y.read_bytes()[:-cut_off])
-            ended = show(one, two, out="y.jsonl")
+            ended = show(one, two, out="open.jsonl")
             got.append((ended[0], first == one, {g["record"] for g in TL.read(y.read_bytes(), {LOG: LOG_KEY.public}) if g["problem"] is None} == {one, two}))
             y.unlink()
         check("LG13 a proof is a line of its own whatever the file ends with: the proofs before it stay readable, and one a crash cut in half is asked for again",
