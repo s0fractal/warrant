@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`rely` says what is known of the one who accepted.** Beside every answer that stands: how often its acceptors miss a fault is not measured, or, by your
+  own `--measured FILE` (`measured/1`), in how many trials they found it, with the model and the day, for 90 days or until the model changes (docs/VERIFY.md). No
+  verdict changes. In JSON, `sensitivity`.
+
 - **`rely --selection` counted a reader's acceptance as a check from outside.** An actor that holds `claim/verifier` or `replayer` and also accepts
   by judgement is a reader: this store's own share grounded outside its models was said to be 385 of 1111 and is 212. A claim that lost its standing is no longer called strengthened
   for listing one witness more, and at an address the publisher's `actor_families` are read as in a checkout, so two acceptors of one family are one.

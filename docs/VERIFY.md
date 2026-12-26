@@ -73,6 +73,22 @@ the trust in use binds the name to those keys and the record is signed by one, n
 trust is your own, so it is optional; `warrant-agent rely` takes the same file and reads a store by the PUBLISHER's
 v3.json, where `codex` is whatever key the publisher wrote beside it, so there an entry without `keys` names nobody.
 
+### How much does the one who accepted miss?
+
+An acceptance says that a reader found nothing. Somebody who misses much finds nothing too, so `warrant-agent rely` says beside
+each answer that stands: `how often codex misses a fault is not measured`. If you have tried a reader on changes whose
+faults you know, and on as many sound ones, say so in a file of yours:
+
+```json
+{"warrant": "measured/1", "actors": {"codex": {"keys": ["PUBLIC KEY"], "model": "MODEL-1", "at": "2026-12-26",
+                                               "faulty": 20, "caught": 9, "sound": 20, "refused": 2}}}
+```
+
+With `--measured FILE` the answer gives those counts, the model and the day. They are shown for 90 days, or to the day `until`
+on which the actor's model changed; then it reads as not measured again. As above, a name counts only under the `keys` you
+know. No verdict and no exit status changes, and what a store says of its own readers is not read. The number is about
+faults somebody did find, so what every reader misses is not in it.
+
 ### May this action rest on it?
 
 `behind` informs; a policy decides. Yours says what each action needs:

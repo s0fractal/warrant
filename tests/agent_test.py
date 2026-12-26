@@ -7,6 +7,7 @@ reads, `warrant-agent-mcp init` and its in-memory twin (--repo), and the stdio M
 import argparse
 import asyncio
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -1653,15 +1654,15 @@ def rely_cases():
     check("A59c a claim that lost its standing is not strengthened by a witness more", grow == [False, True, True, False, False], grow)
     rs.dot.joinpath("merge.json").write_text(json.dumps({"actor_families": {"bob": "anthropic", "carol": "anthropic"}}))
 
-    def by_address(get):
+    def by_address(get, *args):
         was, buf = (RL.RM._get, RL.RM._checked), io.StringIO()
         RL.RM._get, RL.RM._checked = get, lambda url, allow: url
         try:
             with contextlib.redirect_stdout(buf):
-                rc = RL.main(["https://store.example/", "--selection", "--json"])
+                rc = RL.main(["https://store.example/", *(args or ("--selection", "--json"))])
         finally:
             RL.RM._get, RL.RM._checked = was
-        return rc, json.loads(buf.getvalue())
+        return rc, json.loads(buf.getvalue()) if not args or "--json" in args else buf.getvalue()
 
     def served(url, limit, accept=None, allow=frozenset()):
         p = rs.root / url[len("https://store.example/"):]
@@ -1676,6 +1677,37 @@ def rely_cases():
     fams = [x.get("families", {}).get("multi_family") for x in (one, none)]
     check("A59d --selection at an address reads the publisher's actor_families as in a checkout; none served is none, another shape is refused",
           (rc1, rc2, rc3) == (0, 2, 0) and fams == [0, 1] and "BAD_REQUEST" in json.dumps(bad), (rc1, rc2, rc3, fams, bad))
+
+    # A60 what a reader who accepted misses stands beside its word (ACC-5), through the command
+    day = lambda n: (datetime.date.today() - datetime.timedelta(days=n)).isoformat()  # noqa: E731
+    mine = rs.root.parent / f"{rs.root.name}-measured.json"
+
+    def told(what=o2, *more, **change):
+        x = dict({"keys": rs.trust["keys"]["bob"], "model": "m-1", "at": day(90), "faulty": 20, "caught": 9, "sound": 20, "refused": 2}, **change)
+        mine.write_text(json.dumps({"warrant": "measured/1", "actors": {"bob": x}}))
+        rc, out = by_address(served, what, "--measured", str(mine), *more)
+        return [line.strip() for line in out.splitlines() if "measure" in line] if not more else (rc, out)
+    plain = [line.strip() for line in by_address(served, o2)[1].splitlines() if "measure" in line]
+    shown, none_sound = told(), told(sound=0, refused=0)
+    lapsed = {"91 days": told(at=day(91)), "another model": told(at=day(5), until=day(0)), "ahead": told(at=day(-1)),
+              "other keys": told(keys=rs.trust["keys"]["carol"])}
+    rc_j, as_json = told(o2, "--json", until=day(-9))
+    sees = as_json["answered"][0]["sensitivity"]
+    by_checker, waits = (by_address(served, w, "--json")[1]["answered"][0]["sensitivity"] for w in (c1_s, ph_open))
+    wrong = [told(o2, "--json", **c)[0] for c in ({"caught": 21}, {"faulty": 0, "caught": 0}, {"at": "2026-02-30"}, {"keys": []}, {"refused": True},
+                                                  {"note": "x"}, {"until": "soon"}, {"at": day(3) + "\n"})]
+    mine.unlink()
+    check("A60 an acceptance is told with what is measured of who gave it: nothing by default; by the reader's own file the counts, the model and the "
+          "day; and nothing again after 90 days, once the model changed, dated ahead, or under other keys",
+          plain == ["how often bob, carol miss a fault is not measured"]
+          and shown == [f"bob (m-1, measured {day(90)}) found the fault in 9 of 20 changes that held one and refused 2 of 20 sound ones",
+                        "how often carol misses a fault is not measured"]
+          and none_sound[0].endswith("; no sound change was shown to it")
+          and all(len(v) == 1 and v[0].startswith("how often bob (") and v[0].endswith("), carol miss a fault is not measured") for v in lapsed.values())
+          and len({v[0] for v in lapsed.values()}) == 4, (plain, shown, none_sound, lapsed))
+    check("A60b as JSON the same, for a checker's replay and for what does not stand nothing, and a file of another shape is refused, never read in part",
+          rc_j == 0 and [(x["actor"], (x["measured"] or {}).get("caught")) for x in sees] == [("bob", 9), ("carol", None)]
+          and by_checker == waits == [] and wrong == [2] * 8, (rc_j, sees, by_checker, waits, wrong))
 
 
 def rely_pins_cases():
