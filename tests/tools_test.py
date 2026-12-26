@@ -7103,6 +7103,12 @@ def intoto_cases():
     check("IT12 verify refuses, one by one and with exit 1, an envelope that names a member twice (a first-wins reader "
           "sees another payload) or holds NaN, a value that is no object, and JSON nested past any reader's depth",
           all(c == 1 and o.startswith("REFUSED ENVELOPE") for c, o in res.values()), res)
+    got = {}
+    for n in (511, 512):                                 # beside what is signed, in a member nobody reads
+        (r.root / "beside.json").write_text(json.dumps(dict(env0, x=IV.nest(n))))
+        got[n] = cli(r.root, "intoto", "verify", "beside.json", "--signer", KEYS["bob"].public)
+    check("DL23 the depth an envelope may have is the one the document names, also where nothing signed is that deep",
+          got[511][0] == 0 and got[512][0] == 1 and "nested more than 512 deep" in got[512][1], got)
 
 
 def envelope_cases():
