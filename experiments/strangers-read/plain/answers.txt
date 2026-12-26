@@ -298,5 +298,155 @@
     "question": "31248da44b72fc79a39a844ba83fdee84ebddc42ca9fcffaf4eff6058c8c8a66",
     "model": "qwen3.6:35b-coding",
     "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    count = 0\n    if filer_role == 1:\n        count = count + 1\n    if again == 1:\n        count = count + 1\n    count = count + accepting\n    if k == 0:\n        k = 1\n    if count >= k:\n        return 1\n    else:\n        return 0\n```"
+  },
+  {
+    "question": "1443d4931644ff522a0f393c661a7f53f91c27b73123f8558f4b90a90a9b3a6f",
+    "model": "gpt-oss:20b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    diff = filer_role + accepting - k\n    return (diff + abs(diff) + 1) // (abs(diff) + 1)\n```"
+  },
+  {
+    "question": "598cc4fdd35b8a0411a33214e30616e5b44b9027c58c0c322df654ca1e815ad4",
+    "model": "gpt-oss:20b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    return 1 if filer_role + accepting >= k else 0\n```"
+  },
+  {
+    "question": "cb310fa0b38f9f9d085830f6694a47dec9594d89c4fa59d4ad8df38a62ef8eac",
+    "model": "gpt-oss:20b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    total = filer_role + accepting\n    return 1 if total >= k else 0\n```"
+  },
+  {
+    "question": "1443d4931644ff522a0f393c661a7f53f91c27b73123f8558f4b90a90a9b3a6f",
+    "model": "granite3.3:8b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    return 1 if filer_role + accepting + again >= k else 0\n```\n```\n```\n```\n\n\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```\n```"
+  },
+  {
+    "question": "598cc4fdd35b8a0411a33214e30616e5b44b9027c58c0c322df654ca1e815ad4",
+    "model": "granite3.3:8b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    return 1 if filer_role and accepting >= k - again and without_role == 0 else 0\n```\n```\n```\n```\n```"
+  },
+  {
+    "question": "cb310fa0b38f9f9d085830f6694a47dec9594d89c4fa59d4ad8df38a62ef8eac",
+    "model": "granite3.3:8b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    return 1 if k <= accepting + again + without_role else 0\n```\n```\n```\n```\n```"
+  },
+  {
+    "question": "1443d4931644ff522a0f393c661a7f53f91c27b73123f8558f4b90a90a9b3a6f",
+    "model": "llama3.1:8b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    return 1 if filer_role + accepting + again >= k else 0\n```"
+  },
+  {
+    "question": "598cc4fdd35b8a0411a33214e30616e5b44b9027c58c0c322df654ca1e815ad4",
+    "model": "llama3.1:8b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    return 1 if filer_role + accepting + again >= k else 0\n```"
+  },
+  {
+    "question": "cb310fa0b38f9f9d085830f6694a47dec9594d89c4fa59d4ad8df38a62ef8eac",
+    "model": "llama3.1:8b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    return filer_role + accepting + again >= k\n```"
+  },
+  {
+    "question": "1443d4931644ff522a0f393c661a7f53f91c27b73123f8558f4b90a90a9b3a6f",
+    "model": "mistral-small3.2:24b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    return 1 if filer_role + accepting >= k else 0\n```"
+  },
+  {
+    "question": "598cc4fdd35b8a0411a33214e30616e5b44b9027c58c0c322df654ca1e815ad4",
+    "model": "mistral-small3.2:24b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    total = filer_role + accepting\n    return 1 if total >= k else 0\n```"
+  },
+  {
+    "question": "cb310fa0b38f9f9d085830f6694a47dec9594d89c4fa59d4ad8df38a62ef8eac",
+    "model": "mistral-small3.2:24b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    total = filer_role + accepting\n    if again == 1:\n        total += 1\n    return 1 if total >= k else 0\n```"
+  },
+  {
+    "question": "1443d4931644ff522a0f393c661a7f53f91c27b73123f8558f4b90a90a9b3a6f",
+    "model": "olmo2:13b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    return (filer_role + accepting + again) >= k\n```\n```"
+  },
+  {
+    "question": "598cc4fdd35b8a0411a33214e30616e5b44b9027c58c0c322df654ca1e815ad4",
+    "model": "olmo2:13b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    if k == 1 and filer_role == 1 and accepting == 1 and again == 0 and without_role == 0:\n        return 1\n    else:\n        return 0\n```\n```"
+  },
+  {
+    "question": "cb310fa0b38f9f9d085830f6694a47dec9594d89c4fa59d4ad8df38a62ef8eac",
+    "model": "olmo2:13b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    if k >= filer_role + accepting + (again if again else 0) + without_role:\n        return 1\n    else:\n        return 0\n```\n```"
+  },
+  {
+    "question": "1443d4931644ff522a0f393c661a7f53f91c27b73123f8558f4b90a90a9b3a6f",
+    "model": "phi4:14b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    return 1 if filer_role + accepting + again >= k else 0\n```"
+  },
+  {
+    "question": "598cc4fdd35b8a0411a33214e30616e5b44b9027c58c0c322df654ca1e815ad4",
+    "model": "phi4:14b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    return (accepting + again + filer_role) >= k\n```"
+  },
+  {
+    "question": "cb310fa0b38f9f9d085830f6694a47dec9594d89c4fa59d4ad8df38a62ef8eac",
+    "model": "phi4:14b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    distinct_actors = filer_role + accepting + again\n    return 1 if distinct_actors >= k else 0\n```"
+  },
+  {
+    "question": "1443d4931644ff522a0f393c661a7f53f91c27b73123f8558f4b90a90a9b3a6f",
+    "model": "muse-glimmer-1.5:30b-nvfp4",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    return 1 - min(1, max(0, k - filer_role - accepting))\n```"
+  },
+  {
+    "question": "598cc4fdd35b8a0411a33214e30616e5b44b9027c58c0c322df654ca1e815ad4",
+    "model": "muse-glimmer-1.5:30b-nvfp4",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    return max(0, min(1, filer_role + accepting - k + 1))\n```"
+  },
+  {
+    "question": "cb310fa0b38f9f9d085830f6694a47dec9594d89c4fa59d4ad8df38a62ef8eac",
+    "model": "muse-glimmer-1.5:30b-nvfp4",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    return 1 - min(1, max(0, k - filer_role - accepting))\n```"
+  },
+  {
+    "question": "1443d4931644ff522a0f393c661a7f53f91c27b73123f8558f4b90a90a9b3a6f",
+    "model": "gemma3:27b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    if filer_role + accepting >= k:\n        return 1\n    else:\n        return 0\n```"
+  },
+  {
+    "question": "598cc4fdd35b8a0411a33214e30616e5b44b9027c58c0c322df654ca1e815ad4",
+    "model": "gemma3:27b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    total = filer_role + accepting\n    if k == 1 and total >= 1:\n        return 1\n    if k > 1 and total >= k:\n        return 1\n    return 0\n```"
+  },
+  {
+    "question": "cb310fa0b38f9f9d085830f6694a47dec9594d89c4fa59d4ad8df38a62ef8eac",
+    "model": "gemma3:27b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    count = filer_role * (1 + again) + accepting\n    return 1 if count >= k else 0\n```"
+  },
+  {
+    "question": "1443d4931644ff522a0f393c661a7f53f91c27b73123f8558f4b90a90a9b3a6f",
+    "model": "deepseek-coder-v2:16b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    if filer_role == 1:\n        return 1 if filer_role + accepting >= k else 0\n    else:\n        return 0\n```"
+  },
+  {
+    "question": "598cc4fdd35b8a0411a33214e30616e5b44b9027c58c0c322df654ca1e815ad4",
+    "model": "deepseek-coder-v2:16b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    if filer_role == 1:\n        if accepting + again >= k:\n            return 1\n    elif accepting >= k:\n        return 1\n    return 0\n```"
+  },
+  {
+    "question": "cb310fa0b38f9f9d085830f6694a47dec9594d89c4fa59d4ad8df38a62ef8eac",
+    "model": "deepseek-coder-v2:16b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    if filer_role == 1:\n        if accepting + again >= k:\n            return 1\n    else:\n        if accepting + again >= k and without_role == 0:\n            return 1\n    return 0\n```"
+  },
+  {
+    "question": "1443d4931644ff522a0f393c661a7f53f91c27b73123f8558f4b90a90a9b3a6f",
+    "model": "qwen3.6:35b-coding",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    total = filer_role + accepting + again\n    if total >= k:\n        return 1\n    return 0\n```"
+  },
+  {
+    "question": "598cc4fdd35b8a0411a33214e30616e5b44b9027c58c0c322df654ca1e815ad4",
+    "model": "qwen3.6:35b-coding",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    total = filer_role + accepting\n    if again:\n        total += 1\n    return 1 if total >= k else 0\n```"
+  },
+  {
+    "question": "cb310fa0b38f9f9d085830f6694a47dec9594d89c4fa59d4ad8df38a62ef8eac",
+    "model": "qwen3.6:35b-coding",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    count = 0\n    if filer_role:\n        count += 1\n    count += accepting\n    if again:\n        if not filer_role:\n            count += 1\n    return 1 if count >= k else 0\n```"
   }
 ]

@@ -94,6 +94,23 @@ read the new ones. Both plans were committed before they were asked. By truth va
   not. It counts 5 and 7 readers where compare.py counts 7 and 8 past the controls of 13 and 12; the table is right.
 - **The mistakes are held by tests:** three as misreadings of impl-js (`11 …` of tests/misreadings.py; the vectors already refused all three), four where the rule lives elsewhere (mutants KE46M to KE49M).
 
+## What each input does, said outright, 2026-12-26 (`plain/`)
+
+The two rules no wording had cured, §6 and §4, were written the way that had helped the ended key: the text says what the inputs that change nothing do. Ten judges
+whose programs the words were not fitted to read them; plan and bar were committed first. Of the judges who passed the control:
+
+| rule | control | words as they stood | new words |
+| --- | --- | --- | --- |
+| 05 weaker guard (§6) | 9 of 10 | 1 | 6 |
+| 06 schema counts (§4), 0 standing for an absent quorum | 3 of 10 | 2 | 3 |
+| 07 the same, the quorum always present | 4 of 10 | 2 | 4 |
+
+- **Both are taken into docs/V3.md.** 06 decided nothing (the plan asked for four judges); 07 was planned after it as the last round.
+- **§4 rests on four judges.** The other six wrote a wrong program from the control as well, which hands them the reference: most of them counted the filer's own attest after being told that it
+  changes nothing. For those the reader is at fault and not the words.
+- **Of the seven whose mistakes the words were written on** three now read §6 rightly, where none had, and none reads §4.
+- The new words name the inputs of the coding that change nothing, as the control does: they close a question the old ones left open, and do not show that a reader without this coding would ask it.
+
 ## Limits
 
 One author wrote the questions, the references and the new words. The same models answered both times, once each, so a difference of one or
