@@ -805,9 +805,10 @@ def _shared(a, root, b, pr, checks, now=None):
     except Exception as e:                     # a store beyond limits, a malformed one: refused, never a crash
         sh.append(("STORE_PROBLEMS", f"the head's store cannot be assessed under the base's terms: {e}"))
         return
-    # what a key signed that the trust has ended since stays in the store and counts for nothing: refused only where this head brings it
+    # what a key signed that the trust has ended since stays in the store and counts for nothing: refused only where this head brings it: a
+    # record the base's store counted, or did not hold, and this head holds under that key alone (its counting line taken out) is brought by it
     ended = {i for i, w in rep["rejected"].items() if w.startswith("KEY_ENDED")}
-    known = store_at(root, b.commit)[0].lines if ended else {}
+    known = {i for i, w in assess_snapshot(b, store_at(root, b.commit)[0])["rejected"].items() if w.startswith("KEY_ENDED")} if ended else set()
     rejected = {i: w for i, w in rep["rejected"].items() if i not in ended or i not in known}
     if rejected or rep["problems"]:
         sh.append(("STORE_PROBLEMS", f"under the base's trust and profile the head's store rejects {len(rejected)} "

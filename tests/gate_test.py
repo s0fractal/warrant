@@ -115,6 +115,24 @@ def ended_key_cases():
     p.r.store.add_lines([R.line(R.record("attest", "eve", 5, {"verdict": "accept", "target": p.head_v}, refs=[p.head_v]), KEYS["eve"])[1]])
     a = p.assess(recommit=True)
     check("KG2 one that the head brings refuses both verdicts, dated before the end or not", "STORE_PROBLEMS" in codes(a) and "KEY_ENDED" in str(a.reasons) and old["i"][:12] not in str(a.reasons), a.reasons)
+    both = {}
+    def rotated(p):                              # alice's first key ended; the base's store holds her goal under the next one, or under both
+        first, after = K.Key.from_seed_hex("5a" * 32), KEYS["alice"]
+        p.r.trust["keys"]["alice"] = sorted([first.public, after.public])
+        p.r.trust["ended"] = {first.public: []}
+        p.r.write_config()
+        rec = R.record("entity", "alice", 7, {"state": "open", "text": "t", "key": "G9"}, "goal@1")
+        both.update(id=R.rid(rec), first=R.line(rec, first)[1], after=R.line(rec, after)[1])
+        p.r.store.add_lines([both["after"]] + [both["first"]] * both["dual"])
+    got = {}
+    for both["dual"] in (0, 1):
+        q = PR(before_base=rotated)
+        clean = q.assess()
+        q.r.store.write_lines([x for x in q.r.store.lines() if x != both["after"]] + [both["first"]] * (1 - both["dual"]))
+        a = q.assess(recommit=True)
+        got[both["dual"]] = (clean.eligible, "STORE_PROBLEMS" in codes(a), both["id"][:12] in str(a.reasons))
+    check("KG3 a head that takes out the line by which the base's store counts a record, and holds it under the ended key alone, brings that itself: refused",
+          got == {0: (True, True, True), 1: (True, True, True)}, got)
 
 
 def store_cases():

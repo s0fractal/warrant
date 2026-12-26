@@ -514,21 +514,19 @@ def absence(doc, snap, rep, roots, trust, profile, extends=None):
     # left out by the engine, and counted here as missing (the analysis session on #393: a challenge kept in the
     # package with its signature spoiled read as present). A line signed under a key this receiver's trust does not bind
     # is in the package and counted for nothing here: `uncounted`, said, never folded into either answer.
-    # The split is by the actor: one this receiver binds keys to (or a challenge's own named key), whose line it did not
-    # admit, is missing: its signature was not delivered, and a line signed again under another key is no less missing.
-    # A line of an actor it binds no key to is uncounted: present, and a signature this receiver cannot check (a line
-    # names its key by id, not the key). One the witnessed store held unsigned has no such excuse, whatever signature the
+    # The split is by the keys: where a signature of one this receiver goes by for the record (bound to its actor and not ended, or
+    # a challenge's own named key) would count, the line it did not admit is missing: that signature may be what the witnessed store
+    # holds, was not delivered, and a line signed again under another key, an ended one too, is no less missing: the witness's index
+    # says which records there are and not whose key signed them (antigravity's finding on #893). Where no key would count, the actor
+    # bound to none or only to keys this receiver ended, it is uncounted: present, and nothing its sender could have left out. One the witnessed store held unsigned has no such excuse, whatever signature the
     # package brings it with: a migration vouches for it there, and not admitted here it came without that migration, or
     # with its line changed, so it is missing; unless this receiver lets nobody migrate, and it would count nowhere.
-    # And one signed by a key this receiver ended is here with its signature: the end is the receiver's word, not a gap in the package.
     migrates = bool(profile.get("roles", {}).get("migrator"))
     def own_key(x, mark):
-        if rep["rejected"].get(x, "").startswith("KEY_ENDED"):
-            return True
         envs = snap.lines.get(x, [])
         if not envs or (migrates and mark):
             return False
-        return envs[0]["record"]["actor"] not in trust.get("keys", {}) and not R.named_key(envs[0]["record"])
+        return not E.signers(trust, envs[0]["record"], x)
     # A later version left out changes the verdict in the roots' own lineages and in those they require closed, there and
     # further: it is missing. In a lineage the frame only names, it changes none here: it is said (`later`).
     for i in ids:
@@ -781,7 +779,7 @@ def _sentences(ans):
     if ab and ab["uncounted"]:
         no.append(f"absence: {_n(len(ab['uncounted']), 'record')} the witness saw against the frame "
                   f"{'is' if len(ab['uncounted']) == 1 else 'are'} in the package, of an actor your trust binds no key "
-                  "to, or signed by a key it ended: you count them for nothing; they are not hidden from you")
+                  "to but one it ended: you count them for nothing; they are not hidden from you")
     _anchor_sentences(ans, yes, no)
     if co["unavailable"]:
         no.append(f"completeness: {_n(len(co['unavailable']), 'record or blob', 'records or blobs')} that the roots rest "
