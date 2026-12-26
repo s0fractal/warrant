@@ -5853,6 +5853,22 @@ def removed_records_cases():
         {"name": "shelf", "ref": "refs/heads/stores/shelf", "actors": ["bob"]}]}))
     check("RM6 one that moved to the archive of a declared source is not missing, and is when no source is declared",
           gone == [two] and st()[0]["records"] == [], (gone, st()))
+    from warrant import removed as RMV
+    shown = lambda: [{"problem": None, "at": 1, "log": "l", "index": 0, "record": two, "env": json.loads(lost[two])}]       # noqa: E731
+    at = git(r.root, "rev-parse", "refs/heads/stores/shelf").strip()
+    got = [[x["id"] for x in RMV.lost(r.root, shown(), r.store.snapshot(), r.trust, s)["lost"]] for s in ((), [(at, ["alice"])], [(at, ["bob"])])]
+    check("DL24 a record a log was shown is not lost while a source's archive holds it, if that source may speak for its actor", got == [[two], [two], []], got)
+    each = [{"id": f"{n:064x}", "kind": "attest", "actor": "bob", "at": n, "commit": None, "log": "l", "index": n} for n in range(21)]
+    told = [[a for _, a in RMV.lost_rows({"held": 3, "archived": 0, "lost": each[:n], "refused": []})] for n in (1, 20, 21)]
+    gone = [[a for _, a in RMV.rows({"records": each[:n], "archived": 0, "shallow": False})] for n in (1, 20, 21)]
+    check("DL28 of what was lost the reader is told how many, the first twenty by name, and how many more there are",
+          [(x[1], len(x)) for x in told] == [(f"{n} signed record(s) a log was shown are in no store read here:", k) for n, k in ((1, 3), (20, 22), (21, 23))]
+          and [len(x) for x in gone] == [2, 21, 22] and told[2][-1] == gone[2][-1] == "and 1 more: --json lists them"
+          and all(e["id"][:12] in a for x, k in ((told[2], 2), (gone[2], 1)) for e, a in zip(each[:20], x[k:], strict=False)), (told[2], gone[2]))
+    new = Path(tempfile.mkdtemp())
+    git(new, "init", "-q")
+    check("DL25 a checkout with no commit yet has no history to read, which is no failure to read it", RMV.losses(new) is None, RMV.losses(new))
+    shutil.rmtree(new, ignore_errors=True)
 
 
 class _Log:
@@ -6954,6 +6970,23 @@ def intoto_cases():
     check("DL20 no statement is made of a record the store lacks, of an acceptance beside another record than its target, or of one nobody signed, nor is a line signed in the other form given as an envelope; and the refusal says why",
           said[:1] == [("RECORD", "f" * 64 + ": no such record in the store")] and [x[0] for x in said[1:]] == ["TARGET", "ACTOR_SIG", "ACTOR_SIG", "RECORD"]
           and all(isinstance(x[1], str) and " " in x[1] for x in said), said)
+    empty = Repo()
+    empty.entity("alice", "goal@1", {"state": "open", "text": "t", "key": "G1"})
+    key = ("--key", str(empty.seed("bob")), "--store", ".warrant")
+    got = []
+    for ask in (("blob", "f" * 64, *key[2:]), ("export", "--all", *key, "--out", "none.jsonl"), ("export", *key), ("records", *key[2:])):
+        err = io.StringIO()
+        with contextlib.chdir(empty.root), contextlib.redirect_stderr(err), mock.patch.dict(os.environ):
+            os.environ.pop("WARRANT_REPO_ROOT", None)
+            got.append((I.main([*ask]), err.getvalue().strip()))
+    check("DL26 a command given nothing to write says so and writes no file: a record the store lacks, a store with no acceptance, no record named",
+          got == [(2, f"REFUSED RECORD {'f' * 64}: no such record in the store"), (2, "REFUSED RECORD the store has no acceptance to export"),
+                  (2, "REFUSED RECORD name acceptances, or --all"), (2, "REFUSED RECORD name records, or --all")] and not (empty.root / "none.jsonl").exists(), got)
+    text = io.StringIO()
+    with contextlib.chdir(r.root), contextlib.redirect_stdout(text), mock.patch.dict(os.environ):
+        os.environ.pop("WARRANT_REPO_ROOT", None)
+        code = I.main(["blob", t, "--store", ".warrant"])
+    check("DL27 a record's bytes go also to an output that takes text alone", code == 0 and hashlib.sha256(text.getvalue().encode()).hexdigest() == t, text.getvalue()[:80])
     blob_out = io.BytesIO()
     old, env = os.getcwd(), os.environ.pop("WARRANT_REPO_ROOT", None)
     try:
