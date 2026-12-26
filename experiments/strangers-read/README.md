@@ -87,6 +87,7 @@ read the new ones. Both plans were committed before they were asked. By truth va
 
 - **The new words are in docs/V3.md**, by the plan's bar: more of the five who had read neither read them rightly. Nine pairs of reader and question turned right and none
   wrong. The five also met the first words in the same run, each question alone.
+- **One thing nobody read:** docs/V3.md adds to the words of 13 that the author must hold `pr/acceptor` in the version before; without it "alone" would have been false.
 - **What the first words never said** was found by reading the programs: the dates were said not to bound the list, and four readers let them bound the second key's line;
   nothing said what holds when no source ended the key, nor that the version before must bind the key at all.
 - **A departure from the plan and an error in it:** for 13 no two readers wrote one wrong program, so by the first plan its words would have stayed; the second plan says why they did
