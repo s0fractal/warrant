@@ -25,9 +25,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   could name its own `prev` and leave the fork open until a second run, and `warrant join` never saw the source's branch. Both, and an agent's act, now name
   the tips their own head does not reach (Codex 9512115f6cc9).
 
-- **A challenge leaves its author's inbox by the author's own answer alone.** `inbox` took any record that names a challenge in `answers` for its
-  answer: another actor's, the challenger's own, or a stand that gives no reason. Now it is a version by the author that names it, or a stand as
-  `reconcile` reads one (`graph.stood`). WAR-11's closure had named this as left over.
+- **A challenger no longer answers its own challenge.** `inbox` took any record that names a challenge in `answers` for its answer: the challenger's own
+  version, another's stand, or a stand that gives no reason. Now it is a version by anyone but the challenger, for work is taken over, or the author's stand
+  as `reconcile` reads one (`graph.stood`). WAR-11's closure had named this as left over.
 
 - **The bridge answers with a voice it signed.** An issue whose voice was already filed was answered with the first line that named `github-bridge` and the
   issue, signed or not. The bridge now reads its store as the merge gate reads its receipts: a line that is not its writer's stops the run, and nothing is filed or answered.

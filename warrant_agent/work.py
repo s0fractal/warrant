@@ -122,7 +122,7 @@ def _waiting_items(rep, recs, f, actor, lin_of):
     items += [{"do": "answer", **show(x["version"])} for x in f["asked"]]
     items += [{"do": "back schema", "id": x["version"], "schema": "schema", "title": x["name"]} for x in f["schemas"]]
     mine = {i for i, r in recs.items() if r["actor"] == actor}
-    answered = _answered(recs, actor)
+    answered = _answered(rep, recs)
     replaced = 0
     for c, x in sorted(rep["challenges"].items()):
         if x["target"] not in mine or not x["counted"] or not x.get("stands", True) or c in answered \
@@ -142,14 +142,16 @@ def _waiting_items(rep, recs, f, actor, lin_of):
     return items, replaced
 
 
-def _answered(recs, actor):
-    """The ids the versions of `actor` say they answer: a body's `answers`, one id or a list (a pull request head's
-    --answers, an obligation answering a goal's question). Another's record that names a challenge to `actor` answers
-    nothing for them, and an attest answers one only as graph.stood reads it."""
+def _answered(rep, recs):
+    """The challenges some version says it answers: a body's `answers`, one id or a list (a pull request head's --answers).
+    Another actor's version counts, for work is taken over: the fix of one's change may land in another's. The challenger's
+    own does not, and an attest answers only as graph.stood reads it."""
     out = set()
     for r in recs.values():
-        a = (r.get("body") or {}).get("answers") if r["kind"] == "entity" and r["actor"] == actor else None
-        out.update([a] if isinstance(a, str) else [x for x in a if isinstance(x, str)] if isinstance(a, list) else [])
+        a = r["body"].get("answers") if r["kind"] == "entity" else None
+        for c in [a] if isinstance(a, str) else a if isinstance(a, list) else []:
+            if isinstance(c, str) and c in rep["challenges"] and recs[c]["actor"] != r["actor"]:
+                out.add(c)
     return out
 
 

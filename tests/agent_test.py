@@ -1194,8 +1194,14 @@ def work_cases():
     said.append(asked())
     repo.put("carol", "attest", {"target": c, "verdict": "stand", "answers": ch2, "reason": "it is done, and here is why"}, refs=[c])
     said.append(asked())
-    check("WK3b inbox: a challenge leaves the author's inbox by the author's own answer alone: not by another's record that names it, nor by "
-          "another's stand, nor by a stand that gives no reason", said == [True] * 4 + [False], said)
+    ch2 = repo.put("bob", "challenge", {"target": c, "text": "a third"}, refs=[c])
+    said.append(asked())
+    repo.entity("dave", "pr-head@1", {"state": "open", "repository": "s0fractal/warrant", "pr": 9, "title": "carol's work, taken over",
+                                      "serves": [], "answers": [ch2]})
+    said.append(asked())
+    check("WK3b inbox: a challenge leaves the author's inbox by a version that names it, also of another who took the work over, or by the author's "
+          "own stand with a reason: not by the challenger's own version, another's stand, or a stand that gives no reason",
+          said == [True] * 4 + [False, True, False], said)
     pre = ok(act(act="accept", target=o))
     stale = act(act="accept", records=pre.get("records"))
     again = act(act="accept", records=pre.get("records"))
