@@ -3003,6 +3003,12 @@ def shown_cases():
            entry_of(want).replace(b"SHA2_256", b"SHA2_512"), entry_of(want).replace(b64(want).encode(), b"!")]
     check("TL8 an entry of a kind this reader does not know is refused, whatever it is",
           [bent(body(x)) for x in odd] == ["ENTRY"] * len(odd) and [why(x) for x in (None, [], 7, {}, {"canonicalizedBody": 7}, {"canonicalizedBody": "e30"})] == ["ENTRY"] * 6, None)
+    with mock.patch.object(TL.json, "loads", side_effect=RecursionError):       # whether 100000 brackets are too deep is the interpreter's to say
+        try:
+            deep = why(good)
+        except RecursionError:
+            deep = "RecursionError"
+    check("TL25 so is one nested deeper than this interpreter goes", deep == "ENTRY", deep)
     signed_line = json.loads(R.line(recs[4], KEYS["bob"])[1])
     lines = [{"entry": good, "line": signed_line}, {"entry": good, "line": dict(signed_line, sig=None)}, {"entry": good}, {"entry": good, "line": signed_line, "x": 1}, [], 7,
              {"entry": good, "line": {"record": 7, "sig": signed_line["sig"]}}, {"entry": good, "line": 1.5}, {"entry": 7, "line": signed_line}]
@@ -3069,9 +3075,9 @@ def shown_package_cases():
     check("TL14 a record apart from the package is counted and changes nothing; one in another's name, or later than the time asked about, is not even that",
           c1 == c2 == 0 and one["shown"]["elsewhere"] == 1 and two["shown"]["elsewhere"] == 0 and two["shown"]["left_out"] == [] and three["shown"]["left_out"] == [] and three["shown"]["elsewhere"] == 0,
           (one["shown"], two["shown"], three["shown"]))
-    code, ans = told(rows[0], dict(rows[1], entry=rows[0]["entry"]))
-    check("TL15 a proof that does not hold makes the answer no, and is named by its line", code == 1 and [(x["line"], x["problem"][:6]) for x in ans["shown"]["refused"]] == [(2, "DIGEST")]
-          and any("line 2" in x for x in ans["not_established"]), ans["shown"])
+    code, ans = ask(pkg, me, "--shown", put("shown.jsonl", b"\n".join(json.dumps(x).encode() for x in (rows[0], dict(rows[1], entry=rows[0]["entry"]))).replace(b"\n", b"\n \n")), "--logs", logs)
+    check("TL15 a proof that does not hold makes the answer no, and is named by its line in the file, blank ones counted", code == 1 and [(x["line"], x["problem"][:6]) for x in ans["shown"]["refused"]] == [(3, "DIGEST")]
+          and any("line 3" in x for x in ans["not_established"]), ans["shown"])
     thin = dict(pkg, lines=[x for x in pkg["lines"] if R.rid(json.loads(x)["record"]) != a])
     code, ans = ask(thin, me, "--shown", put("shown.jsonl", json.dumps(rows[1]).encode()), "--logs", logs)
     check("TL16 a proof never makes an acceptance count: one the package lacks is said to be left out, and its version waits as before",

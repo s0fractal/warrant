@@ -106,7 +106,8 @@ def run(a):
     except T.Bad as e:
         raise Failed("LOG", f"{a.logs}: {e}") from None
     address, out = endpoint(a.log, a.irrevocable), Path(confined(a.out, os.getcwd()))
-    had = {(g["record"], g["log"]) for g in T.read(out.read_bytes(), logs) if g["problem"] is None} if out.exists() else set()
+    before = out.read_bytes() if out.exists() else b""
+    had = {(g["record"], g["log"]) for g in T.read(before, logs) if g["problem"] is None}
     todo = wanted(Repo(a.root), a.ids, a.accepts)
     name = urllib.parse.urlsplit(a.log).hostname if a.name is None else a.name
     if name not in logs:
@@ -122,6 +123,8 @@ def run(a):
         except Failed as e:
             return i, None, None, str(e)
     with ThreadPoolExecutor(AT_ONCE) as pool, open(out, "ab") as f:
+        if before and not before.endswith(b"\n"):       # a last line left open: the next proof is a line of its own
+            f.write(b"\n")
         for i, line, got, why in pool.map(one, todo.items()):
             if why is None:                              # kept as it comes: what the log has taken is not asked for twice
                 f.write(line)

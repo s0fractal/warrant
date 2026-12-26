@@ -175,13 +175,13 @@ def row(entry, raw):
 
 
 def read(raw, logs):
-    """[{"record", "raw", "env", "problem", and what check says}] of a file of proofs, in its order; `record`, `raw` and `env` are None where the
-    line holds no record. `logs`: {name: key}."""
+    """[{"at", "record", "raw", "env", "problem", and what check says}] of a file of proofs, in its order; `at` is the line's number in the file,
+    blank ones counted; `record`, `raw` and `env` are None where the line holds no record. `logs`: {name: key}."""
     out = []
-    for text in raw.split(b"\n"):
+    for at, text in enumerate(raw.split(b"\n"), 1):
         if not text.strip():
             continue
-        got = {"record": None, "raw": None, "env": None, "problem": None}
+        got = {"at": at, "record": None, "raw": None, "env": None, "problem": None}
         try:
             doc = the_object(text, "LINE", "the line")
             need(set(doc) == {"entry", "line"}, "LINE", "not {entry, line}")
