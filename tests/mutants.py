@@ -53,6 +53,10 @@ MUTANTS = [
     ('DL4M', E, '            edges += [[i, "prev", r["prev"]]] if r["prev"] else []\n', '', CORE, ['DL4']),
     ('DL6M', "warrant/graph.py", '                out.append((v, c))\n                break\n', '                out.append((v, c))\n', CORE, ['DL6']),
     ('DL7M', "warrant/graph.py", '        component = [root]\n        seen.add(root)\n', '        component = [root]\n', CORE, ['DL7']),
+    ('DL9M', "warrant/store.py", '            os.fsync(f.fileno())\n        os.replace', '        os.replace', CORE, ['DL9']),
+    ('DL12M', "warrant/store.py", '            f.flush()\n            os.fsync', '            os.fsync', CORE, ['DL9']),
+    ('DL10M', "warrant/store.py", '        super().__init__("; ".join(why))\n', '', CORE, ['DL10']),
+    ('DL11M', "warrant/store.py", '        lines = list(lines)\n        envs', '        envs', CORE, ['DL11']),
     ('DL8M', "warrant/graph.py", '    except ValueError:\n        file = None\n', '    except ValueError:\n        pass\n', CORE, ['DL8']),
     ('DL5M', "warrant/graph.py", '                            "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})\n                break\n', '                            "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})\n', CORE, ['DL5']),
     # SIG-4: a key the trust has ended (docs/V3.md §10)

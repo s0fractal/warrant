@@ -1729,6 +1729,29 @@ def deleted_line_cases():
         except Exception as e:               # a crash is no answer
             got.append(repr(e))
     check("DL8 rules served with a number that has no canonical form are other rules, said so and not a crash", got == ["CURRENT", "OTHER", "OTHER"], got)
+    from unittest import mock
+    from warrant import store as ST
+    from warrant.store import Inadmissible
+    with tempfile.TemporaryDirectory() as d:
+        dot, done = Path(d), []
+        fsync, replace = ST.os.fsync, ST.os.replace
+        with mock.patch.object(ST.os, "fsync", lambda fd: (done.append(("synced", ST.os.fstat(fd).st_size)), fsync(fd))), \
+                mock.patch.object(ST.os, "replace", lambda a, b: (done.append(("named", ST.os.path.getsize(a))), replace(a, b))):
+            ST.replace_file(dot / "x", b"seven b", dot, ".t.")
+        store = Store(dot / "s").init()
+        two = [R.record("schema", "alice", n, dict(B.SCHEMAS[0], name=f"x{n}@1")) for n in (1, 2)]
+        try:
+            store.extend(two, key, rules["trust"], admit=lambda snap, recs: ["the first reason", "the second"])
+            said = None
+        except Inadmissible as e:
+            said = str(e), e.why, store.lines()
+        store.extend(two, key, rules["trust"])
+        lines = store.lines()
+    check("DL9 a file is on the disk whole before it has its name", done == [("synced", 7), ("named", 7)], done)
+    check("DL10 a refused append says every reason, in its text too", said == ("the first reason; the second", ["the first reason", "the second"], []), said)
+    a, b = Snapshot(iter(lines), {}), Snapshot(lines, {})
+    check("DL11 lines are read the same from an iterator as from a list", len(lines) == 2 and b.canonical and (a.canonical, a.digest, a.raw) == (b.canonical, b.digest, b.raw),
+          (a.canonical, b.canonical))
 
 
 def unicode_cases():
