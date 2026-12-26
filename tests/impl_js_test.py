@@ -1062,6 +1062,37 @@ def overlay_receiver_cases():
           js == py and sum("ended" in t for t in py) > 20 and any(t.get("ended", {}).get(k["b"]) == ids[1:2] for t in py), [x for x in zip(js, py) if x[0] != x[1]][:2] or p.stderr[-300:])
 
 
+def command_line_cases():
+    """What was typed wrong is refused by both JavaScript commands, never read as "nothing asked" (2026-12-26: an empty
+    --as-of was the year 1970, a store that was not there an empty one, a mistyped option none at all)."""
+    dot, cfg = str(ROOT / ".warrant"), str(ROOT / ".warrant" / "v3.json")
+    whole = ["assess", "--store", dot, "--config", cfg]
+
+    def said(program, *args):
+        p = subprocess.run([NODE, str(program), *args], capture_output=True, check=False, timeout=600)
+        try:
+            return p.returncode, json.loads(p.stdout).get("refused")
+        except ValueError:
+            return p.returncode, "crash: " + p.stderr.decode(errors="replace")[-200:]
+    wrong = {
+        "an empty --as-of": (JS, *whole, "--as-of", ""), "an --as-of with no value": (JS, *whole, "--as-of"),
+        "an --as-of that is no integer": (JS, *whole, "--as-of", "1e3"), "an --as-of that swallows the next option": (JS, *whole, "--as-of", "--engine"),
+        "a mistyped option": (JS, *whole, "--as-off", "5"), "an option twice": (JS, *whole, "--store", dot),
+        "a word that is no option": (JS, *whole, "5"), "no --config": (JS, "assess", "--store", dot),
+        "a store that is not there": (JS, "assess", "--store", dot + "-none", "--config", cfg),
+        "a configuration that is not there": (JS, "assess", "--store", dot, "--config", cfg + "-none"),
+        "verify with no package": (JS, "verify", "--config", cfg), "read.mjs: an empty --base": (READ, "--base", ""),
+        "read.mjs: a mistyped --summary": (READ, "--base", "http://127.0.0.1:9/", "--sumary"), "read.mjs: no --base": (READ, "--summary"),
+    }
+    words = {"an empty --as-of": "empty string", "a mistyped option": "no option", "an option twice": "twice", "an --as-of with no value": "no value",
+             "an --as-of that swallows the next option": "no value", "a store that is not there": "not there", "read.mjs: a mistyped --summary": "no option"}
+    bad = {n: got for n, a in wrong.items() if not ((got := said(*a))[0] == 2 and got[1] and not got[1].startswith("crash") and words.get(n, "") in got[1])}
+    check("J46 the JavaScript commands refuse, in words and with exit 2, an option that is empty, unknown, given twice, without its value or "
+          "naming what is not there", not bad, bad)
+    code, why = said(JS, "assess", "--as-of", "-5", "--store", dot, "--config", cfg)
+    check("J46 ... and an --as-of before the epoch is an integer, read as Python reads it", (code, why) == (0, None), (code, why))
+
+
 def frame_parity_cases():
     """J19: warrant.graph.frame (the frame the verifier's `absence` proves over, stage 3) is site/reader.mjs frame(),
     one predicate: on this repository's store, for a lineage of each schema and the widest ones, the reader's --frame
@@ -1099,7 +1130,7 @@ def main():
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
     if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
-        return run_sections([overlay_receiver_cases, vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, readers_agree_cases, cards_agree_cases])
+        return run_sections([command_line_cases, overlay_receiver_cases, vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, readers_agree_cases, cards_agree_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -1128,6 +1159,7 @@ def main():
     browser_signed_sources_cases()
     frame_parity_cases()
     overlay_receiver_cases()
+    command_line_cases()
     if a.limits:
         limit_cases(tally)
     worlds = capture_core_worlds()

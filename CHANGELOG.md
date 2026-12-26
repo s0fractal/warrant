@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **The JavaScript commands refuse what was typed wrong.** `warrant.mjs assess --as-of ""` (an unset shell variable) answered as of 1970, `--as-off 5` and an
+  `--as-of` with nothing after it as if nothing had been asked, and a `--store` that is not there as an empty store, each with exit 0. Each is refused now, with
+  exit 2; `read.mjs` too. (Found while its two JSON readers were compared with Python's over 660 000 damaged texts and 73 000 receivers: those agree.)
+
 - **`rely` says what is known of the one who accepted.** Beside every answer that stands: how often its acceptors miss a fault is not measured, or, by your
   own `--measured FILE` (`measured/1`), in how many trials they found it, with the model and the day, for 90 days or until the model changes (docs/VERIFY.md). No
   verdict changes. In JSON, `sensitivity`.

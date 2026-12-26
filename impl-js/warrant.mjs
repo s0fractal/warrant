@@ -1317,30 +1317,57 @@ function receiverOf(text) {
   return doc;
 }
 
+// {option: its value, or true for a flag} of a command line; `_`: what is no option. Refused, since each was read as
+// "nothing asked" and answered over a store nobody meant: an option the command has not, one given twice, one with no
+// value after it, an empty value (an unset shell variable).
+export function options(argv, valued, flags, rest = 0) {
+  const out = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i], flag = flags.includes(a);
+    if (!a.startsWith("--")) { out._.push(a); continue; }
+    if (!flag && !valued.includes(a)) throw new Refused(`${a} is no option of this command`);
+    if (Object.hasOwn(out, a)) throw new Refused(`${a} is given twice`);
+    if (!flag && (i + 1 >= argv.length || argv[i + 1].startsWith("--"))) throw new Refused(`${a} is given no value`);
+    if (!flag && argv[i + 1] === "") throw new Refused(`${a} is given as an empty string: an unset variable?`);
+    out[a] = flag ? true : argv[++i];
+  }
+  if (out._.length !== rest) throw new Refused(`${rest} argument(s) expected beside the options, ${out._.length} given`);
+  return out;
+}
+
+const COMMANDS = { assess: [["--store", "--config", "--as-of"], ["--engine"]], verify: [["--config"], [], 1], batch: [[], [], 1], code: [[], []] };
+
 async function main(argv) {
   const fs = await import("node:fs");
   const backend = argv.includes("--webcrypto") ? webBackend() : await nodeBackend();
   argv = argv.filter((a) => a !== "--webcrypto");
   const code = await codeIdentity(new Uint8Array(fs.readFileSync(new URL(import.meta.url))), backend);
-  const opt = (name) => { const k = argv.indexOf(name); return k >= 0 ? argv[k + 1] : undefined; };
   const out = (v) => process.stdout.write(canonStr(v) + "\n");
   const [cmd] = argv;
   try {
+    const opt = Object.hasOwn(COMMANDS, cmd ?? "") ? options(argv.slice(1), ...COMMANDS[cmd]) : {};
+    const file = (name) => {
+      if (opt[name] === undefined) throw new Refused(`${name} is required`);
+      if (!fs.existsSync(opt[name])) throw new Refused(`${name}: ${opt[name]} is not there`);
+      return opt[name];
+    };
     if (cmd === "assess") {
-      const doc = receiverOf(fs.readFileSync(opt("--config"), "utf8"));
-      const asOf = opt("--as-of") === undefined ? null : Number(opt("--as-of"));
-      const st = await readStore(opt("--store"), backend);
+      const doc = receiverOf(fs.readFileSync(file("--config"), "utf8"));
+      const at = opt["--as-of"] ?? null;
+      if (at !== null && !/^-?[0-9]+$/.test(at)) throw new Refused(`--as-of: ${at} is no integer`);
+      const asOf = at === null ? null : Number(at);
+      const st = await readStore(file("--store"), backend);
       const input = { ...st, trust: doc.trust, profile: doc.profile, as_of: asOf, code };
-      out(argv.includes("--engine") ? await assess(input, backend) : await assessRead(input, backend));
+      out(opt["--engine"] ? await assess(input, backend) : await assessRead(input, backend));
     } else if (cmd === "verify") {
-      const doc = receiverOf(fs.readFileSync(opt("--config"), "utf8"));
-      const pkg = loadsLenient(fs.readFileSync(argv[1], "utf8"));
+      const doc = receiverOf(fs.readFileSync(file("--config"), "utf8"));
+      const pkg = loadsLenient(fs.readFileSync(opt._[0], "utf8"));
       try { out(await inspectAlone(pkg, doc.trust, doc.profile, backend, code)); } catch (e) {
         if (e instanceof AgentError) { out({ error: e.code, message: e.message }); return 1; }
         throw e;
       }
     } else if (cmd === "batch") {
-      const text = fs.readFileSync(argv[1], "utf8");
+      const text = fs.readFileSync(opt._[0], "utf8");
       for (const line of text.split("\n")) {
         if (!line) continue;
         let res;
