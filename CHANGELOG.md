@@ -41,6 +41,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   under the writers' lock, all of it or none, and `rechained` names each record's old and new id. Still `CHAIN_MOVED`: an acceptance
   (it says what its signer had seen), the same act twice, a second successor of one version, a second review of one pull request, and a
   record that names another of the same act.
+- **An acceptance is never moved, and the MCP server takes a value for what it is.** An `accept` of a version with more counted challenges than a body
+  can list has no `seen`, and `rechain` moved it past a challenge its own signer had filed since, in `act` and in `commit`. And over MCP `rechain: 1` or
+  `"true"` counted as `true`, where the Python API refuses them; every flag and number of every tool is now strict (findings of Codex on #894).
 - **[protocol] At most 256 arrays and objects inside one another, an empty innermost one counted.** `jcs.canon` (and the
   JavaScript port) refused a value 257 levels down but let an empty array or object stand there, so a record of 257 containers had
   canonical bytes and an id. The domain now ends at 256 containers, the outermost counted, as acceptance-v1 section 1 states it; a

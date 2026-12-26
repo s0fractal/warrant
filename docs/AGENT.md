@@ -159,7 +159,7 @@ on are effective and ELIGIBLE, `warrant.graph.grounded`) and, for a pinned linea
 compare-and-swap on the signer's head (a stale `prev` is `CHAIN_MOVED`: prepare again). Sessions that sign as one actor over one checkout pass
 `rechain: true`: a record whose `prev` fell behind is then signed on the head as it is under the lock, with
 that `prev`, dated no earlier than that head and nothing else changed, so it has another id, which `rechained` names beside
-the prepared one. It is `CHAIN_MOVED` all the same when it names what its signer had seen (`seen`), when the signer
+the prepared one. It is `CHAIN_MOVED` all the same when it names what its signer had seen (`seen`) or is an `accept` (one whose list of what was seen did not fit has no `seen`), when the signer
 filed the same record since (a repeated call files nothing twice), when a record filed since succeeds the version
 it succeeds, and when its `prev` is not in the signer's chain. `act` takes `rechain: true` beside `records` by the same rule for each of them, all or none, and
 refuses two things more: a review of a pull request the signer opened since, and a record that names another of the same act, whose id would change. So an `accept` is
