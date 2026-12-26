@@ -55,6 +55,11 @@ and its test passes on the repair. The reader of the repair accepted it, with fi
 witness which returns `(False, why)` is read as yes; that was in minds that day, there and in the guards of `trajectory.py`, and is repaired on a branch with the
 other four. The judge calls this second reading an alarm by its findings, although its verdict was accept: the two are told apart here, not in the count.
 
+**c31e874a4308d417 and 2adcec59febb727d**, a head of interdict-mesh#102 and its repair: one page of directions for agents. The known fault (a command that prints
+nothing and ends in success) was found, and its test passes on the repair. The repair was refused with four other findings, two of which the first reader also gave:
+the page names three guarded paths of many, and quorums in a file that has none. The other two: it names a command that lists no pinned contract, and tells an agent
+not to start with the document that `AGENTS.md` puts first. Of the page as it stood that day all four held, the first in part, and are corrected on a branch.
+
 **The judge was repaired between the reading and this result.** Both readers printed `FAIL F1: ...`, which the words of TASK.md allow, and
 `warrant.review.run_test` took `F1:` for another case: every test came out `no_result`, the outcomes `REFUSED_WITHOUT_PROOF` and `ALARM`. A colon after the case is
 now read as none (R03c). The four readings before these printed no colon and stand as they were.
