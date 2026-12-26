@@ -25,6 +25,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   could name its own `prev` and leave the fork open until a second run, and `warrant join` never saw the source's branch. Both, and an agent's act, now name
   the tips their own head does not reach (Codex 9512115f6cc9).
 
+- **`roadmap reconcile` tells the whole reason of a release.** Of a reason and its trigger in two entries only the last was told, and of a release whose later
+  proposal is challenged neither (Codex 6ab735b8f4f2).
+
 - **A challenger no longer answers its own challenge.** `inbox` took any record that names a challenge in `answers` for its answer: the challenger's own
   version, another's stand, or a stand that gives no reason. Now it is a version by anyone but the challenger, for work is taken over, or the author's stand
   as `reconcile` reads one (`graph.stood`). WAR-11's closure had named this as left over.

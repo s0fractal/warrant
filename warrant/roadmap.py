@@ -339,7 +339,8 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None, away=N
             stands = G.stood(rep, lin["leaf"], recs)
             held = [c for c in held if c not in stands]
         if held:                                            # whatever its state: an accepted end is challenged too
-            item("ANSWER", L, goal, text, at, challenges=held, **waits)
+            why = {"reason": _residual(b)} if b.get("state") == "released" else {}     # what stands says why, whatever waits after it
+            item("ANSWER", L, goal, text, at, challenges=held, **waits, **why)
         if lin["forks"] and L not in left:
             item("FORK", L, goal, text, at, versions=sorted(v for _, vs in lin["forks"] for v in vs))
         if held or not lin["leaf"]:
@@ -358,7 +359,7 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None, away=N
             elif max([at, *(recs[rep["lineages"][p]["leaf"] or p]["at"] for p in prs)]) < horizon:
                 item("IDLE", L, goal, text, at, **waits)
         elif b.get("state") == "released":
-            item("DEFERRED", L, goal, text, recs[lin["effective"]]["at"], reason=(b.get("residual") or [None])[-1])
+            item("DEFERRED", L, goal, text, recs[lin["effective"]]["at"], reason=_residual(b))
     for L, at in merged.items():
         refs = recs[L]["body"].get("serves") or []
         known = [r for r in refs if r in keys or (version_of.get(r) and rep["lineages"][version_of[r]]["schema"] in OBLIGATIONS)]
@@ -409,15 +410,20 @@ def view(rep, away=None):
     return "\n".join(lines) + "\n"
 
 
+def _residual(b):
+    """All that a version says is left, or why it was put off and until when: `residual` is a list."""
+    return "; ".join(r for r in (b.get("residual") or []) if isinstance(r, str) and r)
+
+
 def _obligation_view(rep, o, olin, b, away=None):
     eff = rep["_recs"][olin["effective"]]["body"] if olin.get("effective") else b
     v = rep["versions"][olin["leaf"]] if olin["leaf"] else {"guard": "FORK", "waiting": []}
     leaf_state = b.get("state")
     kind = f" {leaf_state}" if leaf_state and leaf_state != olin["state"] else ""
-    p_res = "; ".join(r for r in (b.get("residual") or []) if isinstance(r, str) and r)
+    p_res = _residual(b)
     p_note = f" [{p_res}]" if leaf_state == "released" and p_res else ""
     wait = f"; leaf{kind} {v['guard']}: {'; '.join(v['waiting'])}{p_note}" if v["guard"] == "PENDING" else ""
-    eff_res = "; ".join(r for r in (eff.get("residual") or []) if isinstance(r, str) and r)
+    eff_res = _residual(eff)
     tail = f" — {eff_res}" if olin["state"] in ("released", "done") and eff_res else ""
     against = v.get("challenged_by") or []
     stands = G.stood(rep, olin["leaf"]) if against else {}

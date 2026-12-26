@@ -2399,6 +2399,21 @@ def reconcile_cases():
     check("P06c a done obligation whose acceptance went stale is listed STALE; a wider window takes in the older merge and "
           "lets the older obligation count as recent", stale == [done] and wide == [old, unplanned], (stale, wide))
     from warrant import bootstrap as BOOT
+    # P06z (Codex 6ab735b8, 2026-12-26): of two entries only the last was told, and of a release under a challenged proposal neither
+    z = Repo()
+    z.put("alice", "schema", RM.OBLIGATION2_SCHEMA)
+    apart = {}
+    for name, said in (("two notes", ["no sponsor", "again when one signs"]), ("challenged after", ["no sponsor; again when one signs"])):
+        first = z.put("alice", "entity", dict(state="open", statement=name, serves=[]), schema="obligation@2")
+        apart[name] = dict(statement=name, serves=[], state="released", residual=said), first
+        accepted = z.put("dave", "entity", apart[name][0], schema="obligation@2", lineage=first, guard=RM.OBLIGATION2_SCHEMA["states"]["released"])
+        z.attest("bob", accepted)
+    body, first = apart["challenged after"]
+    later = z.put("dave", "entity", dict(body, residual=["a proposal"]), schema="obligation@2", lineage=accepted, guard=RM.OBLIGATION2_SCHEMA["states"]["released"])
+    z.put("bob", "challenge", dict(target=later, statement="keep the first"), refs=[later])
+    told = {x["id"]: (x["kind"], x.get("reason")) for x in json.loads(cli(z.root, "roadmap", "--root", str(z.root), "reconcile", "--json")[1])["reconcile"]}
+    check("P06z a release says all of its reason and when to take it up again, also where a later proposal is challenged",
+          told == {apart["two notes"][1]: ("DEFERRED", "no sponsor; again when one signs"), first: ("ANSWER", "no sponsor; again when one signs")}, told)
     # P06m (Codex 53abccf2, 2026-12-17): a met goal accepted at bytes since changed was not listed, the done obligation beside it was
     q = Repo(git_init=True)
     (q.root / "kept.txt").write_text("one\n")
