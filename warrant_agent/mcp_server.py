@@ -223,7 +223,7 @@ def build(cfg):
     @server.tool(name="warrant_act", annotations=local, description=(
         "A whole act in one call. Without `records`: the records the act would file, built as the CLI builds them, "
         "chained on your head and checked as this receiver would read them (nothing is written). With `records` (that "
-        "list, unchanged): all signed as your signer and appended under one lock, all or none. act=review-open {pr, title, "
+        "list, unchanged): all signed as your signer and appended under one lock, all or none; rechain=true when several sessions sign as you: they then go on from your present head, as commit's do. act=review-open {pr, title, "
         "serves?}; review-head {pr, commit?, answers?, awaits?, awaits_family?} (default commit: the checkout's HEAD); close {obligation, "
         "established, evidence? or pr (its review lineage as evidence), residual?, refs?, requires?}; accept {target}."))
     def warrant_act(workspace: Workspace, act: Literal["review-open", "review-head", "close", "accept"],
@@ -241,11 +241,12 @@ def build(cfg):
                     residual: Annotated[list[str] | None, Field(description="close: what stays open.")] = None,
                     refs: Annotated[list[str] | None, Field(description="close: files, commits, pull requests named.")] = None,
                     requires: Annotated[list[str] | None, Field(description="close: lineages that must be done first.")] = None,
-                    target: Annotated[str | None, Field(description="accept: the version.")] = None
+                    target: Annotated[str | None, Field(description="accept: the version.")] = None,
+                    rechain: Annotated[bool | None, Field(description="With records: chain them on your head as it is now.")] = None
                     ) -> dict[str, Any]:
         return run("act", _req(workspace=workspace, act=act, records=records, pr=pr, title=title, serves=serves,
                                commit=commit, answers=answers, awaits=awaits, awaits_family=awaits_family, obligation=obligation, evidence=evidence,
-                               established=established, residual=residual, refs=refs, requires=requires, target=target))
+                               established=established, residual=residual, refs=refs, requires=requires, target=target, rechain=rechain))
 
     @server.tool(name="warrant_remote", annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True), description=(
         "Another agent's store, read by its HTTPS address (the root that serves .warrant/v3.json and "
