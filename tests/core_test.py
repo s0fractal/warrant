@@ -1486,6 +1486,12 @@ def hand_made_report_cases():
     got = [planted(), planted(dict(good, canary="canary/2")), planted(dict(good, salt="short")), planted(dict(good, salt=None)), planted([good]), planted(target="gone")]
     check("GR14 a plant is read by its own opening: one of another format, with a salt that is none, or of a version this reader does not hold plants "
           "nothing; what the version cites beside the commitment hides nothing", got == [[("v", "c")]] + [[]] * 5, got)
+    two = {f"blob{n}": C.canon(json.loads(G.opening(body, "flaw", n * 64))) for n in "ab"}
+    recs = {"k": {"refs": [*two], "actor": "p"}, "v": {"body": body, "actor": "me", "refs": ["k"]},
+            "c": {"body": {"statement": "flaw"}, "actor": "p", "refs": [*two]}}
+    got = tried(G.canaries, {"challenges": {"c": {"target": "v", "replays": [("v", "reproduces", "x")]}}}, recs, two)
+    one = tried(G.canaries, {"challenges": {"c": {"target": "v", "replays": [("v", "reproduces", "x")]}}}, recs, {"bloba": two["bloba"]})
+    check("DL6 one reveal is one plant, however many openings of it the planter committed to: who accepted the version missed one", got == one == [("v", "c")], (got, one))
 
     def charged(at):
         """Whether an acceptance dated `at` of a version refuted at 5 is charged, where neither cites the other."""

@@ -51,6 +51,7 @@ MUTANTS = [
     ('DL2M', E, '            self.problem("INVALID", i, why)\n            self.drop(i, f"INVALID: {why}")\n\n    def _bodies', '            self.drop(i, f"INVALID: {why}")\n\n    def _bodies', CORE, ['DL2']),
     ('DL3M', E, '            root_of[x] = None\n            self.problem("LINEAGE_BROKEN"', '            self.problem("LINEAGE_BROKEN"', CORE, ['DL3']),
     ('DL4M', E, '            edges += [[i, "prev", r["prev"]]] if r["prev"] else []\n', '', CORE, ['DL4']),
+    ('DL6M', "warrant/graph.py", '                out.append((v, c))\n                break\n', '                out.append((v, c))\n', CORE, ['DL6']),
     ('DL5M', "warrant/graph.py", '                            "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})\n                break\n', '                            "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})\n', CORE, ['DL5']),
     # SIG-4: a key the trust has ended (docs/V3.md §10)
     ('KE1M', 'warrant/engine.py', 'return ids is None or ids[n:n + 1] == [i]', 'return True', 'tests/core_test.py', ['EK2']),
