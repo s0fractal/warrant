@@ -31,6 +31,11 @@ they were not followed up, nor judged one by one.
 documented as immutable) was not found. Both readers found the same two others: two different strings are one member of the set, and a certificate still gives the
 budget a node was born with after a fork has given it away. Both faults are in today's file (`experiments/theses/identity.py` in minds), read there by claude, the reader's own family.
 
+**8b20026ae8efa941 and 27c286844c0fa261**, a head and its repair, read apart. The known fault (`29d3dcc69d68`: a certificate of a local refutation with neither
+party in standing verifies as OK) was found, with a test that fails there and passes on the repair. Both readers found the same two others, still there after
+the repair: a witness of refusal beside a reason that is none, and a certificate of one party with itself. The module, `warrant/witness.py`, has since left the package, so
+they were not followed up.
+
 **The judge was repaired between the reading and this result.** Both readers printed `FAIL F1: ...`, which the words of TASK.md allow, and
 `warrant.review.run_test` took `F1:` for another case: every test came out `no_result`, the outcomes `REFUSED_WITHOUT_PROOF` and `ALARM`. A colon after the case is
 now read as none (R03c). The four readings before these printed no colon and stand as they were.
