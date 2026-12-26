@@ -40,8 +40,8 @@ DIGESTS = {
     "warrant/graph.py": "fd59514a8ad50a126008af0fb890d13e9ad993102caa95b38b7b47f7625afd9c",
     "warrant/store.py": "b9a6d3b7cc2c3bb904dec0f67778acb1f7afc00c64b35c248b85da5bf5abb48b",
     "warrant/engine.py": "72adbb582ecf421866d386e30fb72fdd32e8d4e881d14d8db8da854a01ab405f",
-    "warrant/tlog.py": "618d95d9d96527ae3b9023e30b00e8cd60bbd027f9c5031afd672e346cf46ed9",
-    "warrant/verify.py": "d3ba45e7b36b5c422a937ecd8c16b1f7bee806b847bbb5691bedbb333ce6cdab",
+    "warrant/tlog.py": "6757f68f11db187f7b963dc921149b27784b9d05df1a898d19165eee3bf48d8e",
+    "warrant/verify.py": "6c0b304e3d31d9576a6d7e8be8a1b1a9f0e2086a5952ca1710d07ed131b32d84",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'tlog', 'verify')
 SOURCES = {}
@@ -3169,13 +3169,13 @@ def row(entry, raw):
 
 
 def read(raw, logs):
-    """[{"record", "raw", "env", "problem", and what check says}] of a file of proofs, in its order; `record`, `raw` and `env` are None where the
-    line holds no record. `logs`: {name: key}."""
+    """[{"at", "record", "raw", "env", "problem", and what check says}] of a file of proofs, in its order; `at` is the line's number in the file,
+    blank ones counted; `record`, `raw` and `env` are None where the line holds no record. `logs`: {name: key}."""
     out = []
-    for text in raw.split(b"\n"):
+    for at, text in enumerate(raw.split(b"\n"), 1):
         if not text.strip():
             continue
-        got = {"record": None, "raw": None, "env": None, "problem": None}
+        got = {"at": at, "record": None, "raw": None, "env": None, "problem": None}
         try:
             doc = the_object(text, "LINE", "the line")
             need(set(doc) == {"entry", "line"}, "LINE", "not {entry, line}")
@@ -3461,7 +3461,7 @@ def _shown(shown, snap, view, trust):
                                 "why": view.bad.get(g["record"], "its line does not read") if g["record"] in snap.lines else None}
         else:
             more.add(g["record"])
-    refused = [{"line": n, "record": g["record"], "problem": g["problem"]} for n, g in enumerate(rows, 1) if g["problem"] is not None]
+    refused = [{"line": g["at"], "record": g["record"], "problem": g["problem"]} for g in rows if g["problem"] is not None]
     return {"holds": not refused and not out,
             "records": [{k: g[k] for k in ("record", "log", "index", "size")} for g in good if g["record"] in held],
             "refused": refused, "left_out": [out[i] for i in sorted(out)], "elsewhere": len(more),

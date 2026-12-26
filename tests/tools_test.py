@@ -5862,10 +5862,10 @@ def shown_store_cases():
         f.write_bytes(was)
         line = json.loads(R.line(dict(json.loads(was.split(b"\n")[0])["record"], actor="alice", at=1), KEYS["eve"])[1])
         log.take({"hashedRekordRequestV002": {"digest": base64.b64encode(TL.digest(line["record"])).decode()}})
-        (r.root / "bad.jsonl").write_bytes(TL.row(logged(log.bodies, len(log.bodies) - 1), JCS.canon(line)) + b"{}\n")
+        (r.root / "bad.jsonl").write_bytes(TL.row(logged(log.bodies, len(log.bodies) - 1), JCS.canon(line)) + b"\n{}\n")
         bad = st(shown="bad.jsonl")
-        check("LG6 a line no trusted key signed is no loss, and a proof that does not hold is said by its line",
-              bad[0]["lost"] == [] and [x["line"] for x in bad[0]["refused"]] == [1, 2] and "line 2 of the proofs does not hold: LINE" in bad[1], bad[0])
+        check("LG6 a line no trusted key signed is no loss, and a proof that does not hold is said by its line in the file, blank ones counted",
+              bad[0]["lost"] == [] and [x["line"] for x in bad[0]["refused"]] == [1, 3] and "line 3 of the proofs does not hold: LINE" in bad[1], bad[0])
         asked = len(log.asked)
         no = [show(goal, url=u, out="x.jsonl", name=n) for u, n in (("https://log.example", LOG), ("http://log.example", LOG), ("ftp://127.0.0.1", LOG), ("https://u@log.example", LOG), ("https://:secret@log.example", LOG),
                                                                      (log.url, "log.other"), (log.url, None))] \
@@ -5901,6 +5901,17 @@ def shown_store_cases():
               by_next[0] == 0 and signers == [nxt.id] and gone == [[two], [one]], (by_next, signers, gone))
         (r.dot / "v3.json").write_text(plain)
         f.write_bytes(had)
+        y, got = r.root / "open.jsonl", []
+        for cut_off in (1, 9):                           # the file's last newline gone, and a last line a crash left half written
+            show(one, out="open.jsonl")
+            y.write_bytes(y.read_bytes().split(b"\n")[0] + b"\n")
+            first = TL.read(y.read_bytes(), {LOG: LOG_KEY.public})[0]["record"]
+            y.write_bytes(y.read_bytes()[:-cut_off])
+            ended = show(one, two, out="open.jsonl")
+            got.append((ended[0], first == one, {g["record"] for g in TL.read(y.read_bytes(), {LOG: LOG_KEY.public}) if g["problem"] is None} == {one, two}))
+            y.unlink()
+        check("LG13 a proof is a line of its own whatever the file ends with: the proofs before it stay readable, and one a crash cut in half is asked for again",
+              got == [(0, True, True)] * 2, got)
         with contextlib.chdir(r.root):
             def code(*x):
                 try:

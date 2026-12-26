@@ -257,7 +257,7 @@ def _shown(shown, snap, view, trust):
                                 "why": view.bad.get(g["record"], "its line does not read") if g["record"] in snap.lines else None}
         else:
             more.add(g["record"])
-    refused = [{"line": n, "record": g["record"], "problem": g["problem"]} for n, g in enumerate(rows, 1) if g["problem"] is not None]
+    refused = [{"line": g["at"], "record": g["record"], "problem": g["problem"]} for g in rows if g["problem"] is not None]
     return {"holds": not refused and not out,
             "records": [{k: g[k] for k in ("record", "log", "index", "size")} for g in good if g["record"] in held],
             "refused": refused, "left_out": [out[i] for i in sorted(out)], "elsewhere": len(more),
