@@ -40,7 +40,7 @@ DIGESTS = {
     "warrant/graph.py": "6503b4f0911dc54ae41778c8159cd9dc28144c63b60143b15c1b43471a741d66",
     "warrant/store.py": "b9a6d3b7cc2c3bb904dec0f67778acb1f7afc00c64b35c248b85da5bf5abb48b",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
-    "warrant/tlog.py": "6757f68f11db187f7b963dc921149b27784b9d05df1a898d19165eee3bf48d8e",
+    "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "6c0b304e3d31d9576a6d7e8be8a1b1a9f0e2086a5952ca1710d07ed131b32d84",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'tlog', 'verify')
@@ -3028,7 +3028,6 @@ about, whole, so that a record the store lost is still at hand. `read` says of e
 What a proof does not show: when (Rekor 2 gives no time: a time is an anchor's, docs/V3.md §16); that the log shows everybody the same tree
 (its witnesses' cosignatures are not read here); that the record counts, or is true."""
 import base64
-import binascii
 import hashlib
 import json
 import math
@@ -3098,7 +3097,7 @@ def message(r):
 def _b64(text, code, what):
     try:
         raw = base64.b64decode(text, validate=True) if isinstance(text, str) else None
-    except (binascii.Error, ValueError):
+    except ValueError:
         raw = None
     need(raw is not None and base64.b64encode(raw).decode() == text, code, f"{what} is not base64")
     return raw

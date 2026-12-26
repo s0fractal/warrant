@@ -28,7 +28,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from warrant import engine as E
 from warrant import tlog as T
 from warrant.repo import Failed, Repo
-from warrant.store import Args, Refused, confined
+from warrant.store import Args, confined
 
 ANSWER_MAX = 1 << 20
 AT_ONCE = 8                 # a log answers when its next checkpoint is signed, seconds later: entries wait side by side
@@ -151,7 +151,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         out = run(a)
-    except (Failed, Refused, OSError, ValueError) as e:
+    except (Failed, OSError, ValueError) as e:
         print(f"REFUSED {e}", file=sys.stderr)
         return 2
     print(json.dumps(out, sort_keys=True))
