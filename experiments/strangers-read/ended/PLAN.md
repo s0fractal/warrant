@@ -13,3 +13,14 @@ in three questions: 11, whether a record signed by an ended key counts; 12, what
   browser's reader where the rule lives there, and some vector or case must refuse it. This is what holds another implementation.
 
 I expect 11 to be read rightly, 12 to be misread (a source that has not ended the key taken as one that names nothing), and 13 in between.
+
+## The second round, fixed after the first answers and before the second
+
+The first round, by truth value (`compare.py`): of the readers who passed each control, 11 was read rightly by 2 of 6, 12 by 2 of 7, 13 by none of 5. No two wrote one
+wrong program under 13, so by the plan its words would stay. **I depart from the plan there**, and in what the changes answer: the programs show what each text never said.
+11: four of six let the two dates decide about the second key's line. 12: nothing says what holds when no source ended the key. 13: nothing says that the version before
+must bind the key, and "takes away" is passed over. The new words say these.
+
+- **Readers:** the ten again, and five who have read neither: `mistral-small3.2:24b`, `gemma4:26b-a4b-it-q4_K_M`, `qwen4:35b-a3b`, `deepseek-coder-v2:16b`, `muse-glimmer-1.5:30b-nvfp4`. The five read
+  `control`, `now` and `new`; the ten read `new`.
+- **The new words are taken** for a question when, among those of the five who pass its control, more read `new` rightly than `now`; or as many, and more of the ten than before.

@@ -1,0 +1,302 @@
+[
+  {
+    "question": "4bda95423014a34df97c550264bef26a59dda07c1a6e44a233318d8b32dbb129",
+    "model": "glm4:9b",
+    "text": "```python\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    return 1 if signed_by_other or (signed_by_ended and named) else 0\n```"
+  },
+  {
+    "question": "f83b4d70041e8fc5a9074f78b2044ea205c4209ec51904811870a04e223fdde5",
+    "model": "glm4:9b",
+    "text": "```python\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    return 1 if (signed_by_ended and named) or (signed_by_other and at <= ended_at) else 0\n```"
+  },
+  {
+    "question": "87566a266eaa113a9b2b153c75a3bfc1a469e2646f7cb7186eb755a6f8383ff8",
+    "model": "glm4:9b",
+    "text": "```python\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    return 1 if own == 1 else 0 if a_ends == 1 and a_names == 0 else 0 if b_ends == 1 and b_names == 0 else 1\n```"
+  },
+  {
+    "question": "0f7da63c8e5aea65649a447d00b2340d34eadbb9b82d0735300bc64aa055cec5",
+    "model": "glm4:9b",
+    "text": "```python\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    return (a_ends + b_ends) == 1 and (a_names + b_names) == 1\n```"
+  },
+  {
+    "question": "736fa7c54c131830fd9c8f0cfa1c544e6f8e333cc9dc4961f2f736f34e273132",
+    "model": "glm4:9b",
+    "text": "```python\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_binds == 0:\n        return 0\n    elif before_ends == 1:\n        return 0\n    elif own_binds == 0:\n        return 1\n    elif own_ends == 1:\n        return 1\n    else:\n        return 2\n```"
+  },
+  {
+    "question": "ac6e144b6330c1aa280171df1b275694b97be3bab8a942cfabad3d99af5c3398",
+    "model": "glm4:9b",
+    "text": "```python\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_binds == 0 and before_ends == 0:\n        return 0\n    if before_binds == 0 and before_ends == 1:\n        return 1\n    if own_binds == 1 and own_ends == 0:\n        return 2\n    return 0\n```"
+  },
+  {
+    "question": "4bda95423014a34df97c550264bef26a59dda07c1a6e44a233318d8b32dbb129",
+    "model": "falcon3:10b",
+    "text": "```\n```"
+  },
+  {
+    "question": "f83b4d70041e8fc5a9074f78b2044ea205c4209ec51904811870a04e223fdde5",
+    "model": "falcon3:10b",
+    "text": "```\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    if signed_by_ended and named:\n        return 1\n    elif signed_by_ended and not named:\n        return 0\n    elif not signed_by_ended and signed_by_other:\n        return 1\n    else:\n        return 0\n```\n```"
+  },
+  {
+    "question": "87566a266eaa113a9b2b153c75a3bfc1a469e2646f7cb7186eb755a6f8383ff8",
+    "model": "falcon3:10b",
+    "text": "```\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    if own == 1:\n        return 1\n    elif a_ends == 1 and a_names == 0:\n        return 0\n    elif b_ends == 1 and b_names == 0:\n        return 0\n    else:\n        return 1\n```\n```"
+  },
+  {
+    "question": "0f7da63c8e5aea65649a447d00b2340d34eadbb9b82d0735300bc64aa055cec5",
+    "model": "falcon3:10b",
+    "text": "```\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    return (own == 0) and (a_ends + b_ends > 0) and (a_names + b_names > 0)\n```\n```"
+  },
+  {
+    "question": "736fa7c54c131830fd9c8f0cfa1c544e6f8e333cc9dc4961f2f736f34e273132",
+    "model": "falcon3:10b",
+    "text": "```\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_binds == 0:\n        return 0\n    elif before_ends == 1:\n        return 0\n    elif own_binds == 0:\n        return 1\n    elif own_ends == 1:\n        return 1\n    else:\n        return 2\n```\n```"
+  },
+  {
+    "question": "ac6e144b6330c1aa280171df1b275694b97be3bab8a942cfabad3d99af5c3398",
+    "model": "falcon3:10b",
+    "text": "```\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_ends == 1 or (before_binds == 0 and own_ends == 1):\n        return 0\n    elif before_binds == 0 and own_binds == 0:\n        return 0\n    else:\n        return 2\n```\n```"
+  },
+  {
+    "question": "4bda95423014a34df97c550264bef26a59dda07c1a6e44a233318d8b32dbb129",
+    "model": "exaone3.5:7.8b",
+    "text": "```\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    if signed_by_other == 1 or (signed_by_ended == 1 and named == 1):\n        return 1\n    else:\n        return 0\n```"
+  },
+  {
+    "question": "f83b4d70041e8fc5a9074f78b2044ea205c4209ec51904811870a04e223fdde5",
+    "model": "exaone3.5:7.8b",
+    "text": "```\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    if signed_by_ended == 1 and named == 1:\n        return 1\n    elif signed_by_other == 1 and ended_at <= at:\n        return 1\n    else:\n        return 0\n```"
+  },
+  {
+    "question": "87566a266eaa113a9b2b153c75a3bfc1a469e2646f7cb7186eb755a6f8383ff8",
+    "model": "exaone3.5:7.8b",
+    "text": "```python\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    if own == 1:\n        return 1\n    elif a_ends == 1 and a_names == 0:\n        return 0\n    elif b_ends == 1 and b_names == 0:\n        return 0\n    else:\n        return 1\n```"
+  },
+  {
+    "question": "0f7da63c8e5aea65649a447d00b2340d34eadbb9b82d0735300bc64aa055cec5",
+    "model": "exaone3.5:7.8b",
+    "text": "```\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    if own == 1 and a_ends == 1 and a_names == 1:\n        return 1\n    elif not own and (a_ends == 1 or b_ends == 1):\n        return 1 if a_ends == 1 and a_names == 1 else b_ends == 1 and b_names == 1 else 0\n    else:\n        return 0\n```"
+  },
+  {
+    "question": "736fa7c54c131830fd9c8f0cfa1c544e6f8e333cc9dc4961f2f736f34e273132",
+    "model": "exaone3.5:7.8b",
+    "text": "```\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_binds == 0:\n        return 0\n    elif before_ends == 1:\n        return 0\n    elif own_binds == 0:\n        return 1\n    elif own_ends == 1:\n        return 1\n    elif before_binds == 1 and before_ends == 0 and own_binds == 1 and own_ends == 0:\n        return 1  # Assuming this condition aligns with not being refused and being a valid version\n    else:\n        return 2\n\n```\n\n```"
+  },
+  {
+    "question": "ac6e144b6330c1aa280171df1b275694b97be3bab8a942cfabad3d99af5c3398",
+    "model": "exaone3.5:7.8b",
+    "text": "```\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_ends == 1 or own_ends == 1:\n        return 0\n    if before_binds == 0 and own_binds == 0:\n        return 0\n    if before_binds == 1 and own_binds == 1 and own_ends == 0:\n        return 2\n    return 1\n```"
+  },
+  {
+    "question": "4bda95423014a34df97c550264bef26a59dda07c1a6e44a233318d8b32dbb129",
+    "model": "command-r7b:7b",
+    "text": "```python\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    return 1 if signed_by_other == 1 or (signed_by_ended == 1 and named == 1) else 0\n```"
+  },
+  {
+    "question": "f83b4d70041e8fc5a9074f78b2044ea205c4209ec51904811870a04e223fdde5",
+    "model": "command-r7b:7b",
+    "text": "```python\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    return (signed_by_ended and named) or (signed_by_other and at != ended_at)\n```"
+  },
+  {
+    "question": "87566a266eaa113a9b2b153c75a3bfc1a469e2646f7cb7186eb755a6f8383ff8",
+    "model": "command-r7b:7b",
+    "text": "```python\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    return 1 if own else (0 if a_ends and not a_names else 0 if b_ends and not b_names else 1)\n```"
+  },
+  {
+    "question": "0f7da63c8e5aea65649a447d00b2340d34eadbb9b82d0735300bc64aa055cec5",
+    "model": "command-r7b:7b",
+    "text": "```python\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    return (own + a_ends * a_names + b_ends * b_names) % 2\n```"
+  },
+  {
+    "question": "736fa7c54c131830fd9c8f0cfa1c544e6f8e333cc9dc4961f2f736f34e273132",
+    "model": "command-r7b:7b",
+    "text": "```python\ndef version(before_binds, before_ends, own_binds, own_ends):\n    return (\n        (before_binds == 0)\n        + (before_ends == 1)\n        + (own_binds == 0)\n        + (own_ends == 1)\n    ) * 2 + (before_binds + before_ends + own_binds + own_ends)\n```"
+  },
+  {
+    "question": "ac6e144b6330c1aa280171df1b275694b97be3bab8a942cfabad3d99af5c3398",
+    "model": "command-r7b:7b",
+    "text": "```python\ndef version(before_binds, before_ends, own_binds, own_ends):\n    return (before_binds * before_ends + own_binds * own_ends) % 2\n```"
+  },
+  {
+    "question": "4bda95423014a34df97c550264bef26a59dda07c1a6e44a233318d8b32dbb129",
+    "model": "internlm2:7b",
+    "text": "```python\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    if signed_by_ended and named and not signed_by_other:\n        return 1\n    return 0\n```"
+  },
+  {
+    "question": "f83b4d70041e8fc5a9074f78b2044ea205c4209ec51904811870a04e223fdde5",
+    "model": "internlm2:7b",
+    "text": "```python\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    return (signed_by_ended and named) or (signed_by_other and at < ended_at)\n```[UNUSED_TOKEN_145]"
+  },
+  {
+    "question": "87566a266eaa113a9b2b153c75a3bfc1a469e2646f7cb7186eb755a6f8383ff8",
+    "model": "internlm2:7b",
+    "text": "```python\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    return 1 if own else (1 if a_ends and a_names else 1 if b_ends and b_names else 0)\n```"
+  },
+  {
+    "question": "0f7da63c8e5aea65649a447d00b2340d34eadbb9b82d0735300bc64aa055cec5",
+    "model": "internlm2:7b",
+    "text": "```python\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    return own + a_ends * a_names + b_ends * b_names\n```[UNUSED_TOKEN_145]"
+  },
+  {
+    "question": "736fa7c54c131830fd9c8f0cfa1c544e6f8e333cc9dc4961f2f736f34e273132",
+    "model": "internlm2:7b",
+    "text": "```python\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_binds == 0:\n        return 0\n    elif before_ends == 1:\n        return 0\n    elif own_binds == 0:\n        return 1\n    elif own_ends == 1:\n        return 1\n    else:\n        return 2\n```[UNUSED_TOKEN_145]"
+  },
+  {
+    "question": "ac6e144b6330c1aa280171df1b275694b97be3bab8a942cfabad3d99af5c3398",
+    "model": "internlm2:7b",
+    "text": "```python\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_ends or (before_binds and not own_binds):\n        return 0\n    if own_ends or (own_binds and not before_binds):\n        return 1\n    return 2\n```[UNUSED_TOKEN_145]"
+  },
+  {
+    "question": "4bda95423014a34df97c550264bef26a59dda07c1a6e44a233318d8b32dbb129",
+    "model": "phi4:14b",
+    "text": "```python\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    return signed_by_other or (signed_by_ended and named)\n```"
+  },
+  {
+    "question": "f83b4d70041e8fc5a9074f78b2044ea205c4209ec51904811870a04e223fdde5",
+    "model": "phi4:14b",
+    "text": "```python\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    return signed_by_ended * named + signed_by_other\n```"
+  },
+  {
+    "question": "87566a266eaa113a9b2b153c75a3bfc1a469e2646f7cb7186eb755a6f8383ff8",
+    "model": "phi4:14b",
+    "text": "```python\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    if own == 1:\n        return 1\n    if a_ends == 1 and a_names == 0:\n        return 0\n    if b_ends == 1 and b_names == 0:\n        return 0\n    return 1\n```"
+  },
+  {
+    "question": "0f7da63c8e5aea65649a447d00b2340d34eadbb9b82d0735300bc64aa055cec5",
+    "model": "phi4:14b",
+    "text": "```python\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    if own:\n        return 1\n    if a_ends and b_ends:\n        return a_names and b_names\n    if a_ends:\n        return a_names\n    if b_ends:\n        return b_names\n    return 1\n```"
+  },
+  {
+    "question": "736fa7c54c131830fd9c8f0cfa1c544e6f8e333cc9dc4961f2f736f34e273132",
+    "model": "phi4:14b",
+    "text": "```python\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_binds == 0:\n        return 0\n    if before_ends == 1:\n        return 0\n    if own_binds == 0:\n        return 1\n    if own_ends == 1:\n        return 1\n    return 2\n```"
+  },
+  {
+    "question": "ac6e144b6330c1aa280171df1b275694b97be3bab8a942cfabad3d99af5c3398",
+    "model": "phi4:14b",
+    "text": "```python\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_ends:\n        return 0\n    if own_ends or (before_binds and own_binds):\n        return 1\n    return 2\n```"
+  },
+  {
+    "question": "4bda95423014a34df97c550264bef26a59dda07c1a6e44a233318d8b32dbb129",
+    "model": "olmo2:13b",
+    "text": "```python\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    return 1 if signed_by_ended == 1 or (signed_by_ended == 1 and named == 1) and signed_by_other == 0 else 0\n```\n```\n```"
+  },
+  {
+    "question": "f83b4d70041e8fc5a9074f78b2044ea205c4209ec51904811870a04e223fdde5",
+    "model": "olmo2:13b",
+    "text": "```python\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    return signed_by_ended + named + signed_by_other\n```\n\n```"
+  },
+  {
+    "question": "87566a266eaa113a9b2b153c75a3bfc1a469e2646f7cb7186eb755a6f8383ff8",
+    "model": "olmo2:13b",
+    "text": "```python\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    return 1 if own == 1 else (a_ends == 1 and a_names == 0) or (b_ends == 1 and b_names == 0)\n```\n```"
+  },
+  {
+    "question": "0f7da63c8e5aea65649a447d00b2340d34eadbb9b82d0735300bc64aa055cec5",
+    "model": "olmo2:13b",
+    "text": "```python\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    return (a_ends == 1 and b_ends == 1 and a_names == 1 and b_names == 1)\n```\n```"
+  },
+  {
+    "question": "736fa7c54c131830fd9c8f0cfa1c544e6f8e333cc9dc4961f2f736f34e273132",
+    "model": "olmo2:13b",
+    "text": "```python\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if not (0 <= before_binds <= 1 and 0 <= before_ends <= 1 and 0 <= own_binds <= 1 and 0 <= own_ends <= 1):\n        return 0\n    elif before_binds == 0 and before_ends == 1:\n        return 0\n    elif before_ends == 1:\n        return 0\n    elif own_binds == 0:\n        return 1\n    elif own_ends == 1:\n        return 1\n    else:\n        return 2\n```\n```"
+  },
+  {
+    "question": "ac6e144b6330c1aa280171df1b275694b97be3bab8a942cfabad3d99af5c3398",
+    "model": "olmo2:13b",
+    "text": "```python\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_binds == 0 and before_ends == 1:\n        return 0\n    elif before_binds == 1 and before_ends == 0 and own_binds == 1 and own_ends == 0:\n        return 2\n    else:\n        return 1\n```\n```"
+  },
+  {
+    "question": "4bda95423014a34df97c550264bef26a59dda07c1a6e44a233318d8b32dbb129",
+    "model": "granite3.3:8b",
+    "text": "```python\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    return 1 if signed_by_ended == 1 and named == 1 else 0 if signed_by_other == 1 else 0\n```\n```\n```\n```\n```"
+  },
+  {
+    "question": "f83b4d70041e8fc5a9074f78b2044ea205c4209ec51904811870a04e223fdde5",
+    "model": "granite3.3:8b",
+    "text": "```python\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    return int((signed_by_ended and named) or (signed_by_ended and signed_by_other and at >= ended_at))\n```\n```\n```\n```\n```"
+  },
+  {
+    "question": "87566a266eaa113a9b2b153c75a3bfc1a469e2646f7cb7186eb755a6f8383ff8",
+    "model": "granite3.3:8b",
+    "text": "```python\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    if own == 1:\n        return 1\n    elif (a_ends == 1 and a_names == 0) or (b_ends == 1 and b_names == 0):\n        return 0\n    else:\n        return 1\n```\n```\n```\n```python\nassert counts(0, 0, 0, 0, 0) == 1\nassert counts(0, 1, 1, 1, 1) == 1\n```\n```"
+  },
+  {
+    "question": "0f7da63c8e5aea65649a447d00b2340d34eadbb9b82d0735300bc64aa055cec5",
+    "model": "granite3.3:8b",
+    "text": "```python\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    if own:\n        return 1\n    else:\n        return int(a_ends and a_names or b_ends and b_names)\n```\n```\n```\n```\n\n\n```"
+  },
+  {
+    "question": "736fa7c54c131830fd9c8f0cfa1c544e6f8e333cc9dc4961f2f736f34e273132",
+    "model": "granite3.3:8b",
+    "text": "```python\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_binds == 0:\n        return 0\n    elif before_ends == 1:\n        return 0\n    elif own_binds == 0:\n        return 1\n    elif own_ends == 1:\n        return 1\n    else:\n        return 2\n```\n```\n```\n```\n```"
+  },
+  {
+    "question": "ac6e144b6330c1aa280171df1b275694b97be3bab8a942cfabad3d99af5c3398",
+    "model": "granite3.3:8b",
+    "text": "```python\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_binds == 0 or before_ends == 1 or own_binds == 0 or own_ends == 1:\n        return 0\n    elif before_binds == 1 and before_ends == 0 and own_binds == 1 and own_ends == 0:\n        return 2\n    else:\n        return 1\n```\n```\n```\n```\n```"
+  },
+  {
+    "question": "4bda95423014a34df97c550264bef26a59dda07c1a6e44a233318d8b32dbb129",
+    "model": "llama3.1:8b",
+    "text": "```\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    if signed_by_other == 1:\n        return 1\n    elif signed_by_ended == 1 and named == 1:\n        return 1\n    else:\n        return 0\n```"
+  },
+  {
+    "question": "f83b4d70041e8fc5a9074f78b2044ea205c4209ec51904811870a04e223fdde5",
+    "model": "llama3.1:8b",
+    "text": "```\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    return (signed_by_ended and named) or (signed_by_other and at < ended_at)\n```"
+  },
+  {
+    "question": "87566a266eaa113a9b2b153c75a3bfc1a469e2646f7cb7186eb755a6f8383ff8",
+    "model": "llama3.1:8b",
+    "text": "```\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    if own == 1:\n        return 1\n    elif a_ends == 1 and a_names == 0:\n        return 0\n    elif b_ends == 1 and b_names == 0:\n        return 0\n    else:\n        return 1\n```"
+  },
+  {
+    "question": "0f7da63c8e5aea65649a447d00b2340d34eadbb9b82d0735300bc64aa055cec5",
+    "model": "llama3.1:8b",
+    "text": "```\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    return own + a_names * (1 - a_ends) + b_names * (1 - b_ends) * (a_ends + b_ends)\n```"
+  },
+  {
+    "question": "736fa7c54c131830fd9c8f0cfa1c544e6f8e333cc9dc4961f2f736f34e273132",
+    "model": "llama3.1:8b",
+    "text": "```\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_binds == 0:\n        return 0\n    elif before_ends == 1:\n        return 0\n    elif own_binds == 0:\n        return 1\n    elif own_ends == 1:\n        return 1\n    else:\n        return 2\n```"
+  },
+  {
+    "question": "ac6e144b6330c1aa280171df1b275694b97be3bab8a942cfabad3d99af5c3398",
+    "model": "llama3.1:8b",
+    "text": "```\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_binds == 0 and before_ends == 0:\n        return 0\n    if before_binds == 1 and before_ends == 1:\n        return 0\n    if own_binds == 1 and own_ends == 1:\n        return 0\n    if own_binds == 1 and own_ends == 0:\n        return 2\n    return 1\n```"
+  },
+  {
+    "question": "4bda95423014a34df97c550264bef26a59dda07c1a6e44a233318d8b32dbb129",
+    "model": "gpt-oss:20b",
+    "text": "```python\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    return min(1, signed_by_other + signed_by_ended * named)\n```"
+  },
+  {
+    "question": "f83b4d70041e8fc5a9074f78b2044ea205c4209ec51904811870a04e223fdde5",
+    "model": "gpt-oss:20b",
+    "text": "```python\ndef authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    return (signed_by_ended and named) or signed_by_other\n```"
+  },
+  {
+    "question": "87566a266eaa113a9b2b153c75a3bfc1a469e2646f7cb7186eb755a6f8383ff8",
+    "model": "gpt-oss:20b",
+    "text": "```python\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    if own == 1:\n        return 1\n    if a_ends == 1 and a_names == 0:\n        return 0\n    if b_ends == 1 and b_names == 0:\n        return 0\n    return 1\n```"
+  },
+  {
+    "question": "0f7da63c8e5aea65649a447d00b2340d34eadbb9b82d0735300bc64aa055cec5",
+    "model": "gpt-oss:20b",
+    "text": "```python\ndef counts(own, a_ends, a_names, b_ends, b_names):\n    if own:\n        return 1\n    if a_ends == 0 and b_ends == 0:\n        return 1\n    if a_ends == 1 and b_ends == 1:\n        return a_names & b_names\n    if a_ends == 1:\n        return a_names\n    return b_names\n```"
+  },
+  {
+    "question": "736fa7c54c131830fd9c8f0cfa1c544e6f8e333cc9dc4961f2f736f34e273132",
+    "model": "gpt-oss:20b",
+    "text": "```python\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_binds == 0:\n        return 0\n    if before_ends == 1:\n        return 0\n    if own_binds == 0:\n        return 1\n    if own_ends == 1:\n        return 1\n    return 2\n```"
+  },
+  {
+    "question": "ac6e144b6330c1aa280171df1b275694b97be3bab8a942cfabad3d99af5c3398",
+    "model": "gpt-oss:20b",
+    "text": "```python\ndef version(before_binds, before_ends, own_binds, own_ends):\n    if before_ends or not before_binds:\n        return 0\n    if own_ends:\n        return 1\n    return 2\n```"
+  }
+]
