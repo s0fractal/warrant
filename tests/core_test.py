@@ -1652,6 +1652,44 @@ def signature_form_cases():
           len(signed) > 2000 and all(told(f) == bare for f in (lambda n: "ed25519", lambda n: "dsse", lambda n: R.SIG_FORMS[n % 2])), len(signed))
 
 
+def deleted_line_cases():
+    """What a report says that nobody read until each line of the kernel was deleted in turn and no case failed."""
+    from warrant import graph as G
+    w = World()
+    guard = {"quorum": 1, "roles": ["claim/verifier"], "match": {"verdict": "reproduces"}, "requires": []}
+    w.put("alice", "schema", {"name": "prediction@9", "fields": {"state": "str", "closes_by": "obj?"}, "states": {"open": None, "decided": guard},
+                              "closed": ["decided"], "successors": {}, "pinned": "closes_by"})
+    root = w.put("alice", "entity", {"state": "open", "closes_by": {"code": "D"}}, "prediction@9")
+    before = w.report()
+    bare = w.put("alice", "entity", {"state": "decided"}, "prediction@9", root, guard=guard)
+    rep = w.report()
+    check("DL1 a record dropped as INVALID is no longer counted by its basis", bare in rep["rejected"] and rep["basis"] == before["basis"]
+          and sum(rep["basis"].values()) == len(w.lines) - 1, rep["basis"])
+    check("DL2 a version refused for its root's pin is among the problems, with its reason",
+          [p for p in rep["problems"] if p[1] == bare] == [["INVALID", bare, rep["rejected"][bare].split(": ", 1)[1]]], rep["problems"])
+    goal = w.put("alice", "entity", {"state": "open", "key": "G1", "text": "g"}, "goal@1")
+    strange = w.claim(lineage=goal)
+    after = [strange]
+    for text in ("y", "z"):
+        after.append(w.claim(lineage=after[-1], text=text))
+    try:
+        rep = w.report()
+        broken = [p[1] for p in rep["problems"] if p[0] == "LINEAGE_BROKEN"]
+    except KeyError as e:
+        broken = f"crash: {e!r}"
+    check("DL3 what succeeds a broken version is broken too, each said once", broken == sorted(after), broken)
+    prev = {i: r["prev"] for i, r in ((R.rid(r), r) for r in (json.loads(x)["record"] for x in w.lines)) if r["prev"] and i not in rep["rejected"]}
+    check("DL4 the graph has an edge from each counted record to the one its writer signed before it",
+          {a: b for a, rel, b in rep["graph"]["edges"] if rel == "prev"} == prev and len(prev) > 5, len(prev))
+    w = World()
+    ask = w.put("alice", "entity", {"state": "open", "statement": "s", "serves": [], "opened": {"for": "bob"}}, "obligation@1")
+    twice = [w.attest("bob", ask, verdict="decline", reason=x) for x in ("no key", "still none")]
+    rep = dict(w.report(), _recs={R.rid(r): r for r in (json.loads(x)["record"] for x in w.lines)})
+    nodes, _, into = G.index(rep)
+    got = G.declined_by(rep, nodes, into, "bob")
+    check("DL5 an ask declined twice is listed once", len(got) == 1 and got[0]["version"] == ask and got[0]["decline"] in twice, got)
+
+
 def unicode_cases():
     """minds #94 (2026-11-13): whether an actor id is in NFC, and of an allowed category, follows the interpreter's
     Unicode tables ("\U00016D67\U00016D67" is an actor under Unicode 14 and 15, not under 16 and 17), so a verdict could
@@ -1672,5 +1710,6 @@ def unicode_cases():
 
 if __name__ == "__main__":
     signature_form_cases()
+    deleted_line_cases()
     unicode_cases()
     sys.exit(main())
