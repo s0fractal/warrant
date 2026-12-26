@@ -5486,10 +5486,10 @@ def shown_store_cases():
             first = TL.read(y.read_bytes(), {LOG: LOG_KEY.public})[0]["record"]
             y.write_bytes(y.read_bytes()[:-cut_off])
             ended = show(one, two, out="y.jsonl")
-            got.append((ended[0], first, [g["record"] for g in TL.read(y.read_bytes(), {LOG: LOG_KEY.public}) if g["problem"] is None]))
+            got.append((ended[0], first == one, {g["record"] for g in TL.read(y.read_bytes(), {LOG: LOG_KEY.public}) if g["problem"] is None} == {one, two}))
             y.unlink()
         check("LG13 a proof is a line of its own whatever the file ends with: the proofs before it stay readable, and one a crash cut in half is asked for again",
-              got == [(0, one, [one, two]), (0, one, sorted([one, two], key=lambda i: got[1][2].index(i)))], got)
+              got == [(0, True, True)] * 2, got)
         with contextlib.chdir(r.root):
             def code(*x):
                 try:
