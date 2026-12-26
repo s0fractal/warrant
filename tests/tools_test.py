@@ -5330,6 +5330,7 @@ def status_brakes_cases():
 def writer_reads_back_cases():
     """What a writer files, every reader reads: a record that would make them all refuse the store (§8) is refused before it is
     written. The limits are lowered for the cases."""
+    from warrant import sources as SRC
     from warrant import store as S
     keep, no = dict(S.LIMITS), "no reader would read the store"
 
@@ -5442,6 +5443,31 @@ def writer_reads_back_cases():
                 said.append((str(e), dest.lines() == was))
         check("WB13 a record filed into a source is weighed with what the blobs of the store beside it vouch for", len(E.View(r.store.snapshot(), r.trust, r.profile).recs) >= 4
               and said[0] is True and said[1][1] and no in said[1][0] and "5 deep" in said[1][0], said)
+        r = Repo(git_init=True)
+        links, both, own = [], [], r.store.lines()
+        for n in range(4):
+            links.append(goal(r, f"source {n}", *links[-1:], actor="bob"))
+        git(r.root, "update-ref", "refs/heads/stores/bob", r.commit("the source"))
+        r.store.write_lines(own)
+        (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "bob", "ref": "refs/heads/stores/bob", "actors": ["bob"]}]}))
+        r.known = None
+        here = lambda name, dep, **into: RP.Repo(r.root).file("carol", KEYS["carol"], [make("carol", name, None, [dep])], **into)   # noqa: E731
+        both.append(tried(r, lambda: here("at the limit", links[-2])))
+        both.append(tried(r, lambda: here("over", links[-1])))
+        away = Path(tempfile.mkdtemp()) / "other" / ".warrant"
+        away.mkdir(parents=True)
+        Store(away).write_lines([])
+        for req in links[-2:]:               # and into the checkout of another source, by a repository that reads both
+            try:
+                here("elsewhere", req, into=str(away))
+                both.append("filed")
+            except S.Refused as e:
+                both.append(str(e) if len(Store(away).lines()) == 1 else "refused, and written")
+        (r.dot / "sources.json").write_text("[1]")
+        both.append(tried(r, lambda: r.store.append(make("alice", "beside sources nobody can read"), KEYS["alice"], r.trust, profile=r.profile,
+                                                    joined=SRC.joined(r.root, r.trust, r.profile))))
+        check("WB14 a record is weighed with the sources its readers read beside the store, filed here or into another source; sources no reader "
+              "can read refuse it too", both[0] == both[2] == "filed" and all(no in both[n] and "5 deep" in both[n] for n in (1, 3)) and no in both[4], both)
         rng, off, told = random.Random(885), [], {"read": 0, "refused": 0}
         r = Repo()
         for world in range(60):              # the writer's question and the reader's answer, over stores nobody would write by hand
@@ -5465,9 +5491,13 @@ def writer_reads_back_cases():
                 if said[0] != said[1]:
                     off.append((world, n, said))
         check("WB11 over 960 stores made at random, the writer's question has the reader's answer, word for word", not off and min(told.values()) > 40, (off[:3], told))
-        silent = [f"{f.parent.name}/{f.name}: {x[:70]}" for d in ("warrant", "warrant_agent") for f in sorted((ROOT / d).glob("*.py"))
-                  for x in re.findall(r"\.(?:append|extend)\([^\n]*\bkey, (?:trust|\w+\[.trust.\])(?:[^()\n]|\([^()\n]*\)|\n +)*\)", f.read_text()) if "profile=" not in x]
+        calls = [f"{f.parent.name}/{f.name}: {f.read_text()[m.start():][:400].split(chr(10) + chr(10))[0]}" for d in ("warrant", "warrant_agent")
+                 for f in sorted((ROOT / d).glob("*.py")) for m in re.finditer(r"\.(?:append|extend)\([^\n]*\bkey, (?:trust|\w+\[.trust.\]),", f.read_text())]
+        silent = [x[:90] for x in calls if "profile=" not in x]
         check("WB12 every command that files a record gives the store the profile it reads it by", silent == [], silent)
+        # the bridge, the commons and the receipts write a store of their own, which one actor fills and no source stands beside
+        apart = [x for x in calls if "joined=" not in x and x.split("/")[1].split(".")[0] not in ("bridge", "commons", "receipt")]
+        check("WB15 and what its readers read beside the store", len(calls) >= 7 and apart == [], apart)
         parse, S._parse = S._parse, lambda raw: (None, ("", raw), "a reader that differs from its writer", None) if b"differs" in raw else parse(raw)
         try:
             r.known = None

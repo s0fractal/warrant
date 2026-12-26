@@ -123,7 +123,8 @@ def join(a):
         return []
     h = CH.tips(view, a.actor)[-1][1]
     at = a.at if a.at is not None else max(int(time.time()), recs[0]["at"])
-    return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h, profile=profile)
+    return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h, profile=profile,
+                    joined=lambda snap: _sourced(store, snap, trust, profile)[0])
 
 
 def seen_body(a, body):
@@ -172,7 +173,8 @@ def put(a, kind, body, schema=None, lineage=None, refs=(), guard=None):
         profile = receiver(a, store_dir(a))[1]
     except Refused:                                  # --trust alone, and no rules beside the store
         profile = None
-    return Store(store_dir(a)).append(r, key, trust, expect_head=a.expect_head, profile=profile)
+    return Store(store_dir(a)).append(r, key, trust, expect_head=a.expect_head, profile=profile,
+                                      joined=lambda snap: _sourced(store_dir(a), snap, trust, profile)[0])
 
 
 LOOP_HELP = {

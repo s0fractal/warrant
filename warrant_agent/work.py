@@ -36,6 +36,7 @@ from warrant import records as R
 from warrant import review as RV
 from warrant import roadmap as RM
 from warrant import shapes as S
+from warrant import sources as SRC
 from warrant.repo import Failed, Repo
 from warrant.store import Inadmissible, Refused, Snapshot
 
@@ -352,7 +353,7 @@ def _file(api, ws, own, snap, view, trust, profile, actor, records, rechain=Fals
             return [f"the store cannot be assessed: {e}"]
     try:
         ids = ws.open().extend(records, key, trust, expect_head=None if rechain else records[0]["prev"] or "", admit=admit, known=snap,
-                               no_earlier=rechain, profile=profile)
+                               no_earlier=rechain, profile=profile, joined=SRC.joined(ws.repo, trust, profile) if ws.repo is not None else None)
     except Inadmissible as e:
         raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
     except Refused as e:
