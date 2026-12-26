@@ -86,6 +86,7 @@ def judge(clone, python, commit, tests):
         (at / "tests").mkdir(exist_ok=True)
         # a node's keys and a Warrant Home of whoever runs this are not the test's
         env = dict(os.environ, MYC_FED_HOME=str(home / "myc"), WARRANT_HOME=str(home / "warrant"), PYTHONPATH=str(at))
+        env.setdefault("REVIEW_WORK", str(Path(tempfile.gettempdir()) / "refutation-work"))      # one build for all cargo tests
         r = subprocess.run([sys.executable, "-B", "-c", ONE, str(ROOT), str(at), python], input=json.dumps(tests), capture_output=True,
                            text=True, env=env, cwd=at)
         try:
@@ -99,7 +100,7 @@ def places(args):
     for a in args:
         name, _, rest = a.partition("=")
         clone, _, python = rest.partition(",")
-        out[name] = (Path(clone).expanduser().resolve(), str(Path(python).expanduser()) if python else sys.executable)
+        out[name] = (Path(clone).expanduser().resolve(), os.path.abspath(os.path.expanduser(python)) if python else sys.executable)
     return out
 
 
