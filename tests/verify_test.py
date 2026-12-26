@@ -3077,6 +3077,8 @@ def shown_cases():
         except RecursionError:
             deep = "RecursionError"
     check("TL25 so is one nested deeper than this interpreter goes", deep == "ENTRY", deep)
+    odd = [bent(path(x)) for x in (7, True, {"0": hashes[0]})]
+    check("DL16 a path that is no list is a proof that does not hold, never an error of the reader's", odd == ["INCLUSION"] * 3, odd)
     signed_line = json.loads(R.line(recs[4], KEYS["bob"])[1])
     lines = [{"entry": good, "line": signed_line}, {"entry": good, "line": dict(signed_line, sig=None)}, {"entry": good}, {"entry": good, "line": signed_line, "x": 1}, [], 7,
              {"entry": good, "line": {"record": 7, "sig": signed_line["sig"]}}, {"entry": good, "line": 1.5}, {"entry": 7, "line": signed_line}]

@@ -1960,6 +1960,16 @@ def review_cases():
     except RP.Failed as e:
         refused = e.code == "IDENTITY"
     check("R06 a checker identity is refused when a module loaded from the repository is not hashed", refused)
+    link, codes = Path(tempfile.mkdtemp()) / "link", []
+    link.symlink_to(ROOT)
+    for named in (".", link):
+        with contextlib.chdir(ROOT):
+            try:
+                codes.append(RP.identity(named)["code"])
+            except RP.Failed as e:
+                codes.append(e.code)
+    check("DL19 so it is when the repository is named from where one stands, or by a link to it", codes == ["IDENTITY"] * 2, codes)
+    shutil.rmtree(link.parent, ignore_errors=True)
 
 
 def carrier_cases(r):
@@ -4702,6 +4712,65 @@ def review_snapshot_view_cases():
           "#7: pinned\nState head, reliance PINS_NOT_CHECKED" in reviews and shown == "PINS_NOT_CHECKED",
           (reviews[-400:], shown))
     shutil.rmtree(alone.parent, ignore_errors=True)
+    said_by_commands(r, p, SN)
+
+
+def read_beside_cases():
+    """Lines of the sources' and the frame's readers that no case missed when they were deleted. They are here, not with the kernel's:
+    these modules would widen what a claim core_test witnesses rests on (CF6)."""
+    from warrant import bootstrap as B
+    from warrant import merkle as M
+    from warrant import sources as SRC
+    one = {"name": "x", "ref": "refs/heads/a", "actors": ["alice"]}
+
+    def declared(*xs):
+        try:
+            return [x["ref"] for x in SRC.declared({"warrant": SRC.FORMAT, "sources": list(xs)})]
+        except ValueError as e:
+            return str(e).split(",")[2]
+    got = declared(one, dict(one, name="y", ref="refs/heads/b")), declared(one, dict(one, ref="refs/heads/b"))
+    check("DL13 two sources of one name are refused, whatever each reads", got == (["refs/heads/a", "refs/heads/b"], " actors} with a unique name"), got)
+    sub = dict(one, ref="refs/heads/s", identity="ab" * 32)
+    got = [(s["ref"], s.get("identity")) for s in SRC._merge_sources([one], [
+        sub, dict(sub, name="again"), dict(sub, name="else", identity="cd" * 32), dict(one, name="z", identity="ab" * 32)])]
+    check("DL14 a store named twice is read once, one the repository's own file names is not read again, and two identities at one ref both stand",
+          got == [("refs/heads/a", None), ("refs/heads/s", "ab" * 32), ("refs/heads/s", "cd" * 32)], got)
+    body = lambda name: dict(B.SCHEMAS[0], name=name)                                                # noqa: E731
+    first = R.record("schema", "alice", 1, body("a@1"))
+    renamed = R.record("schema", "alice", 2, body("b@1"), lineage=R.rid(first))
+    rival, apart = R.record("schema", "eve", 3, body("b@1")), R.record("schema", "eve", 4, body("c@1"))
+    use = R.record("entity", "bob", 5, {}, "a@1")
+    recs = {R.rid(r): r for r in (first, renamed, rival, apart, use)}
+    got = M.schemas_under(recs, [R.rid(use)])
+    check("DL15 what a schema's name means is decided also by whoever claims the name it was changed to",
+          got == ({"a@1", "b@1"}, {R.rid(r) for r in (first, renamed, rival)}), got)
+
+
+def said_by_commands(r, root, SN):
+    """What a person or a script reads of a command is its output: one that did its work and said nothing passed every case."""
+    def say(main, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.chdir(r.root), mock.patch.dict(os.environ, WARRANT_REPO_ROOT=str(r.root)):
+            code = main([*args])
+        return code, out.getvalue()
+    seed = Path(tempfile.mkdtemp()) / "carol.seed"
+    seed.write_text(KEYS["carol"].seed_hex())
+    did = say(SN.run, "witness", "--actor", "carol", "--key", str(seed))
+    r.commit("a second snapshot")
+    new = json.loads(did[1] or "{}").get("snapshot")
+    held = say(SN.run, "check", new) if new else (None, "")
+    given = say(SN.run, "prove", "--use", new, "--roots", root) if new else (None, "")
+    want = json.loads(json.dumps(SN.prove(RP.Repo(r.root), new, [root]))) if new else None
+    check("DL17 `warrant snapshot` says what it filed, whether a snapshot holds, and the proof it made",
+          did[0] == 0 and new in r.store.snapshot().lines and (held[0], json.loads(held[1] or "null")) == (0, {"snapshot": new, "holds": True, "differs": []})
+          and want is not None and (given[0], json.loads(given[1] or "null")) == (0, want), (did, held, given[1][-300:]))
+    shutil.rmtree(seed.parent, ignore_errors=True)
+    shown = say(RM.run, "view")
+    kept = say(RM.run, "view", "--out", "new/deep/R.md")
+    there = r.root / "new/deep/R.md"
+    check("DL18 a view goes whole to the file named for it, in a folder that is made where none is",
+          shown[0] == kept[0] == 0 and kept[1] == "" and there.is_file() and there.read_text() == shown[1] != "", (kept, there.is_file()))
+    shutil.rmtree(r.root / "new", ignore_errors=True)
 
 
 # The block the adoption experiment measured (experiments/adoption/entry/AGENTS.block.md at 9bcf1f3386ec, branch
@@ -7197,6 +7266,7 @@ if __name__ == "__main__":
         roadmap_render_stale_cases,
         roadmap_reader_cases,
         review_snapshot_view_cases,
+        read_beside_cases,
         across_metadata_cases,
         replace_refs_cases,
         lens_as_of_cases,
