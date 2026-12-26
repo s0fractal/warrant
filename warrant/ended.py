@@ -64,14 +64,14 @@ def unread(snap, doc, trust, profile, public, rows):
 def end(root, snap, doc, public, but=(), again=None):
     """(v3.json's document with `public` ended, {"key", "actors", "counts", "signed_again", "left_out", "keys_left"}, the lines to add); `snap` is the
     store as it is read, sources included. The lines: what still counts of this store's own, signed by `again`, a key that counts for the same actor."""
-    trust = doc["trust"]
+    trust, but = doc["trust"], frozenset(but)
     actors = sorted(a for a, ks in trust["keys"].items() if public in ks)
     if not S.hex64(public) or not actors:
         raise Refused(f"the trust binds no key {public[:64]!r}: name the public key, 64 hex digits, as v3.json does")
     archived = shelved(dot_of(root))
     recs = signed_by(snap, trust, public, archived)
     named = set(trust.get("ended", {}).get(public, ()))
-    away = named - set(recs) - set(but)                      # counted when the list was written, and not here now
+    away = named - set(recs) - but                      # counted when the list was written, and not here now
     strange = sorted(i for i in but if i not in recs and i not in named)
     if strange:
         raise Refused(f"the key signed no record {strange[0][:64]} here")

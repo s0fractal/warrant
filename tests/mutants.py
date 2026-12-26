@@ -145,6 +145,7 @@ MUTANTS = [
     ("SL1", "warrant/store.py", 'if any(not x[:-1] or b"\\n" in x[:-1] or x[-1:] != b"\\n" for x in lines):', "if False:", TOOLS, ["LW1"]),
     ("SL2", "warrant/store.py", ' or b"\\n" in x[:-1] or ', " or ", TOOLS, ["LW1"]),
     ("SL3", "warrant/store.py", "            self.write_lines(self.lines() + lines)", "            self.write_lines(self.lines() + ([] if readable else lines))", TOOLS, ["LW2"]),
+    ("SL5", "warrant/ended.py", 'frozenset(but)', 'frozenset(but if isinstance(but, list) else ())', TOOLS, ["LW3"]),
     ("SL4", "warrant/store.py", 'any(not x[:-1] or ', "any(", TOOLS, ["LW1"]),
     ("KE45M", "warrant/ended.py", "        Store(dot).add_lines(", "        (lambda *a, **k: None)(", TOOLS, ["EN12"]),
     # what strangers took the ended key's words to say (experiments/strangers-read/ended), where the rule lives outside impl-js

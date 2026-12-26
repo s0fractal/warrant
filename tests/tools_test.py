@@ -2860,6 +2860,7 @@ def empty_option_cases():
 
 def whole_line_cases():
     """What a store writes: whole lines, and the ones it weighed (Codex's findings on #898)."""
+    from warrant import ended as ENDED
     w = Repo()
     target = w.entity("alice", "goal@1", {"state": "open", "key": "G", "text": "t"})
     first = R.record("attest", "bob", w.t + 1, {"target": target, "verdict": "accept"}, refs=[target])
@@ -2875,6 +2876,15 @@ def whole_line_cases():
     check("LW1 lines that are not one whole line each are refused by every writer, and the store stays as it was", said == [True] * 10, said)
     w.store.add_lines(iter(two), readable=read)
     now = w.store.snapshot()
+    other, path, said = "ab" * 32, w.dot / "v3.json", []
+    for but in ([other], iter([other])):
+        try:
+            ENDED.end(w.root, w.store.snapshot(), json.loads(path.read_bytes()), KEYS["bob"].public, but)
+            said.append("ended")
+        except CLI.Refused as e:
+            said.append(str(e)[:27])
+    two_more = RP.Repo(w.root).file("bob", KEYS["bob"], (r for r in [R.record("attest", "bob", 0, {"target": target, "verdict": "accept"}, refs=[target])]))
+    check("LW3 a list of exceptions and the records to file are read once: an iterator is answered as a list is", said == ["the key signed no record ab"] * 2 and len(two_more) == 1, (said, two_more))
     check("LW2 the lines weighed are the lines written, of an iterator too", now.canonical and {R.rid(first), R.rid(dict(first, at=first["at"] + 1, prev=R.rid(first)))} <= set(now.lines),
           len(now.lines))
 

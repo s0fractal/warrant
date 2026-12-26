@@ -90,6 +90,7 @@ class Repo:
         trust, profile, _ = self.config()
         if not E.may_sign(trust, actor, key.public):
             raise Failed("SIGNER", f"the key {key.id[:12]} is not one .warrant/v3.json binds to {actor!r}")
+        records = list(records)
         if not records:
             return []
         dest = self.store if into is None else Store(Path(into))
