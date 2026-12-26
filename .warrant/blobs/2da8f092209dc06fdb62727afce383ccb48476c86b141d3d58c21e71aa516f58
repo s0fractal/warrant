@@ -1,0 +1,81 @@
+# G10 review join still needs two calls with a source branch
+
+D 428b94edcc587db9fb315e6c79d61e396ddd045efc2d5eabb6f27510fadb373f
+T fcad3f6436e49b1986b478d4e403f7bb9683d5730914e82d5b35472dd112261e
+M 7591b7ec70ac89cfd7951a8a009cdb3b0fdc93c1
+Cited fix 04c13ed13979db88588b2f976750006c327acc97
+
+The five-sibling reproducer attached to challenge 9cf2b51a32ef fails on the fix's parent a23a74e5 and passes at the fix and M. At M the first call adds four joined attests and the second adds zero. The old signed lines survive.
+
+A separate case fails at both the cited fix and M. Two signed sibling tails share a timestamp. The repository reads the higher-id tail B from a declared source branch for the same actor. A is local. Both calls exit 0 with joined=1. After the first call the fork remains open with one loose tip. Only the second call clears it. There is no intervening write or source movement. With the same signed lines both local, one call clears the fork and a second files nothing. Prior signed lines survive in both configurations.
+
+At M, warrant/review.py lines 339–342 computes the targets on Repo.view(), which reads the union (warrant/repo.py lines 62–68). The union head is B and the loose tip is A. Repo.file with into=None takes its head from the local store alone (lines 86–92). Thus the first joined attest has prev=A and target=A. Neither edge reaches B. The second invocation then has to name B. One successful join should cover both siblings and repeating it should leave the store unchanged.
+
+The full tests/tools_test.py passed at M. In isolated copies, with baselines limited to review_cases, review_join_cases and chain_join_cases, all 13 selected mutants were killed (T156–T162, T318, T414, T472–T475). These checks missed this case.
+
+## Reproduce
+
+Save the following Python outside the checkout and run it with python3 from the checkout root. It uses a disposable test repository and a public fixture key only. Each result tuple gives records filed, open forks and loose tips. The script prints FAIL for a mismatch.
+
+```python
+import sys, json, subprocess
+from pathlib import Path
+sys.path.insert(0, str(Path.cwd() / "tests"))
+from world import Repo, KEYS, K, git
+from warrant import records as R, chains as CH, repo as RP, engine as E
+actor = "codex"
+KEYS[actor] = K.Key.from_seed_hex("21"*32)  # public fixture only
+for source in (False, True):
+    x = Repo(git_init=True)
+    x.t = 1790000000
+    parent = x.entity(actor, "goal@1", {"state":"open","key":"G1","text":"common"})
+    def child(when, name):
+        body = {"state":"open","statement":name,"serves":[],"answers":parent}
+        return R.line(R.record("entity",actor,when,body,"obligation@1",refs=[parent],prev=parent),KEYS[actor])
+    (a, local), (b, side) = sorted([child(x.t+1, "one"), child(x.t+1, "two")])
+    x.commit("fixture common")
+    base = x.store.lines()
+    if source:
+        x.store.add_lines([side])
+        git(x.root, "branch", "stores/reviews", x.commit("fixture side"))
+        decl = {"warrant":"sources/1","sources":[{"name":"reviews","ref":"refs/heads/stores/reviews","actors":[actor]}]}
+        (x.dot/"sources.json").write_text(json.dumps(decl))
+        x.store.write_lines(base + [local])
+    else:
+        x.store.add_lines([local,side])
+    repo = RP.Repo(x.root)
+    def state():
+        v = repo.view()
+        assert not v.bad and not v.unanchored
+        return len(CH.forks(v)["open"]), len(CH.loose(v,actor))
+    orig = set(repo.view().snap.raw)
+    results = []
+    print("source",source,"initial",state(),"local",a[:10],"side",b[:10])
+    assert state() == (1,1)
+    assert E.head(repo.view().snap,x.trust,actor)["id"] == b
+    for n in (1,2):
+        run = subprocess.run([sys.executable,"-m","warrant.review","--root",str(x.root),"join",
+                              "--actor",actor,"--key",str(x.seed(actor))],capture_output=True,text=True,check=True)
+        d = json.loads(run.stdout)
+        recs = [repo.view().recs[i] for i in d["filed"]]
+        print(n,run.returncode,d["joined"],state(),[(r["prev"][:10],r["body"]["target"][:10]) for r in recs],
+              "prior lines preserved",orig <= set(repo.view().snap.raw))
+        assert orig <= set(repo.view().snap.raw)
+        orig = set(repo.view().snap.raw)
+        results.append((len(d["filed"]), *state()))
+    print("PASS" if results == [(1,0,0),(0,0,0)] else "FAIL single-pass join", results)
+
+```
+
+## Observed at M
+
+```text
+source False initial (1, 1) local 3e0fc35086 side cf320cc888
+1 0 1 (0, 0) [('cf320cc888', '3e0fc35086')] prior lines preserved True
+2 0 0 (0, 0) [] prior lines preserved True
+PASS [(1, 0, 0), (0, 0, 0)]
+source True initial (1, 1) local 3e0fc35086 side cf320cc888
+1 0 1 (1, 1) [('3e0fc35086', '3e0fc35086')] prior lines preserved True
+2 0 1 (0, 0) [('0ea1b28708', 'cf320cc888')] prior lines preserved True
+FAIL single-pass join [(1, 1, 1), (1, 0, 0)]
+```
