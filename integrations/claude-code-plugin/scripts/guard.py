@@ -31,7 +31,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from witness import home, log  # noqa: E402
+from witness import bare, home, log, segments  # noqa: E402
 
 STORES = {"pypi:warrant-graph": "github.com/s0fractal/warrant", "claude-plugin:warrant@s0fractal": "github.com/s0fractal/warrant"}
 MAX_COMMAND = 65536
@@ -47,36 +47,10 @@ NAMELESS = {"-r": "a file of requirements", "--requirement": "a file of requirem
 VALUES = NAMELESS.keys() | {"-c", "--constraint", "--report", "--log", "--progress-bar", "--timeout", "--retries", "--trusted-host", "-t", "--target", "-i", "--index-url", "--extra-index-url", "-f", "--find-links", "--python", "-p", "--prerelease",
                   "--prefix", "--root", "--only-binary", "--no-binary", "--platform", "--python-version", "--pip-args", "--registry",
                   "--features", "-F", "--version", "--path", "--git", "--marketplace", "--scope", "-s", "--cache-dir", "--config-settings"}
-WRAPPERS = {"sudo", "time", "env", "command", "nohup", "exec", "then", "do", "else", "!", "{", "("}
-HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2(?=\n|\Z)", re.S)
 VERSION = {"pypi": re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?(?:==([A-Za-z0-9.!+_-]+)|((?:[<>=!~]=?|===).*)|)"),
            "npm": re.compile(r"((?:@[\w.-]+/)?[\w.-]+)(?:@(\d[\w.+-]*)|(@.+)|)"),
            "claude-plugin": re.compile(r"([\w.-]+@[\w.-]+)()()")}
 OTHER = re.compile(r"([\w.@+-]+?)(?:@v?(\d[\w.+-]*)|(@.+)|)")
-
-
-def segments(command):
-    """The simple commands of a line, as words. ValueError when its quotes do not close."""
-    command = HEREDOC.sub(lambda m: " " + m[3], command.replace("\\\n", " "))
-    try:
-        return _split(command)
-    except ValueError:                                          # an apostrophe in a comment opens no quote
-        return _split(re.sub(r"(?m)(^|[ \t])#.*$", "", command))
-
-
-def _split(command):
-    lexer = shlex.shlex(command, posix=True, punctuation_chars="|;&\n")
-    lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
-    out, words, comment = [], [], False
-    for tok in lexer:
-        if tok and set(tok) <= set("|;&\n"):
-            out.append(words)
-            words, comment = [], comment and "\n" not in tok
-        elif comment or tok.startswith("#"):
-            comment = True
-        else:
-            words.append(tok)
-    return [w for w in out + [words] if w]
 
 
 def _names(words, kind, one):
@@ -109,13 +83,9 @@ def wanted(command):
     """[(kind, name, version, why it has no name)] of what `command` installs."""
     out = []
     for words in segments(command):
-        while words and (words[0] in WRAPPERS or re.match(r"[A-Za-z_]\w*=", words[0])):
-            wrapper, words = words[0] in WRAPPERS, words[1:]
-            while wrapper and words and words[0].startswith("-"):
-                words = words[1:]
+        words = bare(words)
         if not words:
             continue
-        words = [words[0].lstrip("({").rsplit("/", 1)[-1], *words[1:]]
         if words[1:3] == ["-m", "pip"]:                          # any interpreter, a variable that names one included
             words = words[2:]
         words[0] = re.sub(r"^pip[\d.]*$", "pip", words[0])

@@ -28,12 +28,15 @@ in its own environment); this repository no longer carries that implementation.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "scripts"))
 ROOT = HERE.parents[1]
 WITNESS = HERE / "scripts" / "witness.py"
 DECISIONS = HERE / "scripts" / "decisions.py"
@@ -172,7 +175,7 @@ def main():
           ex.get("toolu_push"))
     check("an unprompted failing check is witnessed as failed",
           "toolu_chk" in ex and "(check)" in ex["toolu_chk"]["reason"]
-          and "the tool failed" in ex["toolu_chk"]["reason"], ex.get("toolu_chk"))
+          and "the tool failed" in ex["toolu_chk"]["reason"] and "interrupted" not in ex["toolu_chk"]["reason"], ex.get("toolu_chk"))
     check("an unprompted ordinary command files nothing", "toolu_cat" not in ex, list(ex))
     stored = "".join(p.read_text(errors="replace") for p in (h / "store").rglob("*") if p.is_file())
     check("the witnessed output itself is never stored", secret not in stored)
@@ -188,6 +191,37 @@ def main():
                                   "cwd": "/tmp", "source": "startup"})
     check("SessionStart with nothing to recall prints nothing", r0.returncode == 0 and r0.stdout == "",
           r0.stdout)
+
+    # 4d. what is older than the days asked for is left out: of the report, of the recall, of the pending notes
+    def said(home, *argv, cli=CLI):
+        return subprocess.run([sys.executable, str(DECISIONS), *argv], capture_output=True, text=True, env=env_for(home, cli)).stdout
+    time.sleep(1.1)
+    none = json.loads(said(h, "--json", "--hours", "0"))
+    check("--hours bounds the decisions and the open asks", none["decisions"] == [] and none["open_asks"] == [], none)
+    ho = tmp / "old"
+    shutil.copytree(h, ho)
+    week = time.time() - 8 * 86400
+    for p in [*records(ho), *(ho / "pending").glob("*.json")]:
+        os.utime(p, (week, week))
+    r = hook(ho, {"hook_event_name": "SessionStart", "session_id": "o", "cwd": "/tmp", "source": "startup"})
+    hook(ho, ev("PermissionRequest", cmd="make fresh"))
+    kept = [json.loads(p.read_text())["summary"] for p in (ho / "pending").glob("*.json")]
+    check("a denial older than a week is not recalled, and a pending note as old is forgotten, a new one kept",
+          r.stdout == "" and len(kept) == 1 and "make fresh" in kept[0], (r.stdout[:200], kept))
+    text = {k: said(*a, **kw) for k, a, kw in (("ok", (h,), {}), ("none", (tmp / "nothing",), {}), ("no cli", (h,), {"cli": None}))}
+    check("the report for a person says the same: records and errors, nothing to verify, or NOT RUN, and each decision with its outcome",
+          "verify: 10 records, 0 errors" in text["ok"] and "denied" in text["ok"] and "gh pr merge 95" in text["ok"] and "no execution observed" in text["ok"]
+          and "nothing to verify" in text["none"] and "verify: NOT RUN" in text["no cli"], text)
+
+    # 4e. the store ships as evidence, so no key is made inside it
+    from warrant_approval import ApprovalError, Boundary
+    inside = tmp / "inside"
+    try:
+        Boundary(store=inside, policy_text="p", requester_key=inside / "k.key", decider_key=inside / "k.key", warrant_cli=CLI)
+        refused = ""
+    except ApprovalError as e:
+        refused = str(e)
+    check("a signing key is never made inside the store", "inside the store" in refused and not (inside / "k.key").exists(), refused)
 
     # 5. verification, then tamper
     v = rep["verify"]
@@ -221,7 +255,6 @@ def main():
           and not any(big in b for b in blobs), [s.get("tool_input") for s in subj])
 
     # 7b. the classifier, case by case (both directions)
-    sys.path.insert(0, str(HERE / "scripts"))
     from witness import classify_command
     table = {"git push origin x": "consequential", "cd a && git push": "consequential",
              "git -C ~/x push": "consequential", "gh pr merge 96 --squash": "consequential",

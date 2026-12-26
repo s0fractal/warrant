@@ -52,6 +52,8 @@ import fcntl
 import hashlib
 import json
 import os
+import re
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -85,7 +87,7 @@ Tool inputs larger than 64 KiB are bound by SHA-256 instead of inline.
 
 # Command shapes that make an execution worth a record. Matched per shell
 # segment on the first one or two words; deliberately small and legible.
-CHECKS = {("pytest",), ("cargo", "test"), ("cargo", "clippy"), ("cargo", "build"),
+CHECKS = {("pytest",), ("unittest",), ("cargo", "test"), ("cargo", "clippy"), ("cargo", "build"),
           ("go", "test"), ("go", "vet"), ("go", "build"), ("npm", "test"),
           ("npm", "run"), ("deno", "test"), ("deno", "check"), ("make", "test"),
           ("make", "check"), ("gh", "pr checks"), ("gh", "run")}
@@ -94,8 +96,11 @@ CONSEQUENTIAL = {("git", "push"), ("git", "commit"), ("git", "merge"), ("git", "
                  ("npm", "publish"), ("deno", "publish"), ("cargo", "publish"),
                  ("twine", "upload")}
 CHECK_SCRIPT_HINTS = ("test", "check", "selftest", "conformance")
-SEPARATORS = {"|", "||", ";", "&", "&&"}
-VALUE_FLAGS = {"-C", "--prefix", "--manifest-path", "--repo", "-R", "--cwd", "--git-dir"}
+WRAPPERS = {"sudo", "time", "timeout", "env", "command", "nohup", "exec", "then", "do", "else", "!"}
+OPENS = re.compile(r"(?:[A-Za-z_]\w*=\$\(|\$\(|[({])+")
+COMMENT = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.|(?<![^\s;|&(])#[^\n]*""", re.S)     # or what a # in it opens no comment in
+HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2(?=\n|\Z)", re.S)
+VALUE_FLAGS = {"-C", "-c", "--prefix", "--manifest-path", "--repo", "-R", "--cwd", "--git-dir"}
 MAX_COMMAND_CHARS = 65536
 
 ACTOR = "claude-code-witness"
@@ -191,21 +196,35 @@ def on_denied(h, event):
                 f"harness reason: {event.get('reason')!s}")
 
 
-def _segments(command):
-    import shlex
-    lexer = shlex.shlex(command, posix=True, punctuation_chars="|;&")
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    seg = []
+def segments(command):
+    """The simple commands of a command line, as words: of every line, without comments and here-documents. ValueError when its quotes
+    do not close."""
+    command = HEREDOC.sub(lambda m: " " + m[3], command.replace("\\\n", " "))
+    command = COMMENT.sub(lambda m: "" if m[0][0] == "#" else m[0], command)
+    lexer = shlex.shlex(command, posix=True, punctuation_chars="|;&\n")
+    lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
+    out = [[]]
     for tok in lexer:
-        if tok in SEPARATORS:
-            if seg:
-                yield seg
-            seg = []
+        if tok and set(tok) <= set("|;&\n"):
+            out.append([])
         else:
-            seg.append(tok)
-    if seg:
-        yield seg
+            out[-1].append(tok)
+    return [w for w in out if w]
+
+
+def bare(words):
+    """A simple command without what only runs it (`sudo`, `time`, `timeout 60`, `then`, `(`, `x=$(`) and the variables set for it; its name without a path."""
+    while words:
+        first = OPENS.sub("", words[0])
+        if first in WRAPPERS:
+            words = words[1:]
+            while words and (words[0].startswith("-") or first == "timeout" and re.fullmatch(r"[\d.]+[smhd]?", words[0])):
+                words = words[1:]
+        elif not first or re.match(r"[A-Za-z_]\w*=", first):
+            words = words[1:]
+        else:
+            return [first.rstrip(")").rsplit("/", 1)[-1], *words[1:]]
+    return []
 
 
 def _arguments(words):
@@ -223,10 +242,10 @@ def _arguments(words):
 
 def _table_kind(name, rest):
     """The kind of the first table naming the command `name` with its first arguments `rest`, or None."""
-    sub = rest.split(" ")[0] if rest else ""
+    rest = rest.replace(")", " ") + " "                             # `(git push)`; and `git merge-base` is no `git merge`
     for table, kind in ((CONSEQUENTIAL, "consequential"), (CHECKS, "check")):
         for cmd, arg in ((k[0], k[1]) for k in table if len(k) == 2):
-            if name == cmd and (rest.startswith(arg) or sub == arg):
+            if name == cmd and rest.startswith(arg + " "):
                 return kind
         if (name,) in table:
             return kind
@@ -234,10 +253,12 @@ def _table_kind(name, rest):
 
 
 def _segment_kind(seg):
-    words = [w for w in seg if "=" not in w or w.startswith("-")]   # drop VAR=x
+    words = bare(seg)
+    if words[1:2] == ["-m"] and len(words) > 2:                     # `python3 -m pytest`, whatever names the interpreter
+        words = words[2:]
     if not words:
         return None
-    name = words[0].rsplit("/", 1)[-1].lower()
+    name = words[0].lower()
     kind = _table_kind(name, " ".join(_arguments(words)[:2]).lower())
     if kind is not None:
         return kind
@@ -257,7 +278,7 @@ def classify_command(command):
     if not isinstance(command, str) or len(command) > MAX_COMMAND_CHARS:
         return None
     try:
-        kinds = {_segment_kind(seg) for seg in _segments(command)}
+        kinds = {_segment_kind(seg) for seg in segments(command)}
     except ValueError:
         return None
     for kind in ("consequential", "check"):

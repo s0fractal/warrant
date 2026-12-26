@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **Claude Code plugin: the witness sees every line of a command.** It read a command line as one line, so a `git push`, a commit, a `rm -rf` or a test on the
+  second line of a script, behind `sudo`, `time` or `timeout`, in a parenthesis, or beside a comment with an apostrophe left no record, though its policy says
+  that it does. The guard beside it read such lines rightly but took a quoted `#` for a comment; both now use one reader. `git merge-base`, which only reads, is
+  no longer recorded as a merge. The suite also holds the report's window, the week of recalled denials and that no key is made inside the store.
+
 - **A name nobody here knows is no name with nothing to do.** `roadmap due --actor Claude` for `claude` printed nothing, and `status --actor` "may attest 0":
   each now says that the actor has no key, role or record here (`due` beside its answer, on standard error, exit 0 as before). `assess --lineage` of what is no
   lineage answered `null` and `unread --path` of what is not there "0 of the 0 lines": both are refused.

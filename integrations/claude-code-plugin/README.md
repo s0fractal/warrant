@@ -144,4 +144,4 @@ Five mutations of `witness.py` were each confirmed to turn the test red: two key
 instead of one, ignoring the session, printing to stdout, dropping the size cap,
 and filing unasked calls.
 
-Status: prototype, version 0.3.0. No independent review has run.
+Status: prototype, version 0.3.1. No independent review has run.

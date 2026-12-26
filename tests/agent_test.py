@@ -1494,6 +1494,7 @@ def guard_cases():
         "npm i @a/b@1.2 c@latest; npm install": ["npm @a/b 1.2", "npm c None"],
         "pip install ./x.whl $NAME -e '.[dev]'": ["pypi: a path, an address or a variable", "pypi: a checkout"],
         "sudo -E apt-get install -y curl": ["apt curl None"], "A=1 pip3.14 install x": ["pypi x None"],
+        "grep '#1' f; pip install x\ngrep \"it's #2\" f && pip install y": ["pypi x None", "pypi y None"],
         "echo 'pip install x'": [], "pip install --dry-run x": [], "pip download x": [], "git add x": [],
     }
 
@@ -1505,6 +1506,19 @@ def guard_cases():
     got = {c: read(c) for c in table}
     check("GD2 what a command installs: the name as its index spells it, the version only when it is exact, a file, path or variable said to have no "
           "name; not a word of an option, a document written to a file, a comment, a dry run or a quoted text",
+          got == table, {c: v for c, v in got.items() if v != table[c]})
+    from witness import classify_command
+    yes, ran = "consequential", "check"
+    table = {
+        "cd a\ngit push origin x": yes, "git status\nrm -rf b": yes, "git push # it's done": yes, "(git push)": yes, "(A=1 git push)": yes, "{ git push; }": yes,
+        "sudo -E rm -rf b": yes, "env A=1 git push": yes, "if x; then git push; fi": yes, "o=$(git push 2>&1)": yes, "git -c a=b commit -m c": yes,
+        "git commit -F - <<'E'\nit's\nE\ngit push": yes, "echo 'a #1'; git push": yes, "echo \"it's #1\" && git push": yes, "time pytest": ran, "timeout -k 5 60s pytest": ran,
+        "$PY -m unittest x": ran, "python3 -m pytest": ran, "timeout 60 python3 tests/x_test.py": ran,
+        "cat <<'E' > f\ngit push\nE": None, "echo 'a\ngit push'": None, "ls # git push\nls": None, "git merge-base a b": None, "A=(git push)": None,
+        "git push 'open": None, "rm f": None, "timeout 60 ls": None, "A=1": None, "sudo": None}
+    got = {c: classify_command(c) for c in table}
+    check("WT1 the witness and the guard read a command line with one reader: a push, a commit, a delete or a test is seen on any line of it, behind "
+          "`sudo`, `time`, `timeout`, `then`, a parenthesis or a variable, and after a quoted `#`; not in a here-document, a comment or a quoted text",
           got == table, {c: v for c, v in got.items() if v != table[c]})
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)

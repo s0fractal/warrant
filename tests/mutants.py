@@ -34,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 COPY = ROOT / "build" / "mutants"
 TMP = ROOT / "build" / "mutants-tmp"          # outside the copy: fixtures' homes and seeds lie outside its repository
 GUARD = "integrations/claude-code-plugin/scripts/guard.py"
+WITNESS = "integrations/claude-code-plugin/scripts/witness.py"
 CORE, AGENT, GATE, TOOLS, WAKER = ("tests/core_test.py", "tests/agent_test.py", "tests/gate_test.py",
                                    "tests/tools_test.py", "integrations/warrant-review/test_plugin.py")
 E, S, RC = "warrant/engine.py", "warrant/store.py", "warrant/records.py"
@@ -842,8 +843,16 @@ MUTANTS = [
     ("GD2M", GUARD, '"RELY" if r.returncode == 0 else "WOULD_STOP"', '"RELY"', AGENT, ["GD1", "GD3"]),
     ("GD3M", GUARD, '        return "NO_STORE", "no store is named for it on this machine", None', '        store = "github.com/unknown/unknown"', AGENT, ["GD1"]),
     ("GD4M", GUARD, '        return got, f"no version was given', '        return "RELY", f"no version was given', AGENT, ["GD1"]),
-    ("GD5M", GUARD, 'HEREDOC.sub(lambda m: " " + m[3], command.replace("\\\\\\n", " "))', 'command.replace("\\\\\\n", " ")', AGENT, ["GD2"]),
-    ("GD6M", GUARD, '        return _split(re.sub(', '        raise ValueError(re.sub(', AGENT, ["GD2"]),
+    ("GD5M", WITNESS, 'HEREDOC.sub(lambda m: " " + m[3], command.replace("\\\\\\n", " "))', 'command.replace("\\\\\\n", " ")', AGENT, ["GD2"]),
+    ("GD6M", WITNESS, '"" if m[0][0] == "#" else m[0], command)', 'm[0], command)', AGENT, ['GD2', 'WT1']),
+    ("WTM1", WITNESS, 'lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \\t\\r"', 'lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \\t\\r\\n"', AGENT, ['WT1']),
+    ("WTM2", WITNESS, "'[^']*'|", '', AGENT, ['GD2', 'WT1']),
+    ("WTM3", WITNESS, 'first == "timeout" and re.fullmatch', 'False and re.fullmatch', AGENT, ['WT1']),
+    ("WTM4", WITNESS, 'first = OPENS.sub("", words[0])', 'first = words[0]', AGENT, ['WT1']),
+    ("WTM5", WITNESS, 'rest.startswith(arg + " ")', 'rest.startswith(arg)', AGENT, ['WT1']),
+    ("WTM6", WITNESS, '    if words[1:2] == ["-m"] and len(words) > 2:', '    if False:', AGENT, ['WT1']),
+    ("WTM7", WITNESS, 'elif not first or re.match(r"[A-Za-z_]\\w*=", first):', 'elif not first:', AGENT, ['WT1', 'GD2']),
+    ("WTM8", WITNESS, 'VALUE_FLAGS = {"-C", "-c", ', 'VALUE_FLAGS = {"-C", ', AGENT, ['WT1']),
     ("GD7M", GUARD, '    return [] if dry else out', '    return out', AGENT, ["GD2"]),
     ("GD8M", GUARD, '        if rid in known:\n            continue\n', '', AGENT, ["GD3"]),
     ("GD9M", GUARD, 'for b in uses if at >= since else []:', 'for b in uses:', AGENT, ["GD3"]),

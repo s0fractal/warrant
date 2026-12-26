@@ -301,7 +301,6 @@ def selftest():
     package installed, which is why it can be wired into tools/check.py as a
     check that actually RUNS rather than one gated on an optional dependency.
     """
-    import hashlib
     ok = True
 
     def check(label, cond):
