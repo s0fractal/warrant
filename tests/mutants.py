@@ -61,6 +61,10 @@ MUTANTS = [
     ('DL14M', "warrant/verify.py", '                seen.add(nxt)\n                todo.append(nxt)\n', '                seen.add(nxt)\n', VERIFY, ['VA18']),
     ('DL15M', "warrant/verify.py", '        root["challenges"] = _challenges(view, rep, {i})\n', '', VERIFY, ['VA18']),
     ('DL16M', "warrant/verify.py", '        root["unavailable"] = _missing(snap, view, out, {i})\n', '', VERIFY, ['VA18']),
+    ('DL17M', "warrant/verify.py", '            yes.append(f"anchors: all anchored', '            str(f"anchors: all anchored', VERIFY, ['VA19']),
+    ('DL18M', "warrant/verify.py", """        no.append(f"execution: the engine lists""", """        str(f"execution: the engine lists""", VERIFY, ['VA19']),
+    ('DL19M', "warrant/verify.py", '        sys.stdout.write(line.decode("utf-8"))\n', '        pass\n', VERIFY, ['VA19']),
+    ('DL20M', "warrant/records.py", '    check(r)\n    return r\n', '    return r\n', CORE, ['DL12']),
     ('DL8M', "warrant/graph.py", '    except ValueError:\n        file = None\n', '    except ValueError:\n        pass\n', CORE, ['DL8']),
     ('DL5M', "warrant/graph.py", '                            "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})\n                break\n', '                            "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})\n', CORE, ['DL5']),
     # SIG-4: a key the trust has ended (docs/V3.md §10)

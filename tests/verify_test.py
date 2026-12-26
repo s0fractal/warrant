@@ -2387,6 +2387,16 @@ def verify_anchor_cases():
     }
     p_drop = put("va2-pkg-drop.json", pkg_dropped)
     c_drop, ans_drop = run([p_drop, "--config", cfg_va2, "--anchor", anc_path], keep=False)
+    src, _, _, d, _ = base()
+    odd = src.put("alice", "entity", {"state": 7}, "obligation@1")
+    pkg = json.loads(package_of(src, [d]))
+    ans, plain = answered(json.dumps(pkg).encode(), src.trust, src.profile), io.StringIO()
+    with contextlib.redirect_stdout(plain):              # an output that takes text alone
+        code = V.main([put("va19.json", pkg), "--config", put("va19-recv.json", {"trust": src.trust, "profile": src.profile})])
+    check("VA19 the sentences say how many anchors held, and which problems the engine listed; an output of text alone is given the same answer",
+          any(x.startswith("anchors: all anchored records held across 1 anchor lineage ") for x in ans_held["established"])
+          and any("the engine lists 1 problem: INVALID 1" in x for x in ans["not_established"]) and odd in ans["execution"]["invalid"]
+          and code in (0, 1) and plain.getvalue().encode() == C.canon(ans) + b"\n", (ans_held["established"], ans["not_established"], code, plain.getvalue()[:200]))
     check("VA2 warrant anchor export produces anchor/1 and warrant verify --anchor enforces held vs NOT_HELD on dropped records",
           anc_bundle["warrant"] == "anchor/1" and c_held == 0 and ans_held["rely"] is True
           and ans_held["anchors"]["holds"] is True and ans_held["anchors"]["bundles"][0]["one_account"] == []

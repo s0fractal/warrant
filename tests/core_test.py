@@ -1747,6 +1747,12 @@ def deleted_line_cases():
             said = str(e), e.why, store.lines()
         store.extend(two, key, rules["trust"])
         lines = store.lines()
+    try:
+        R.record("entity", "alice", -1, {}, "x@1")
+        made = "made"
+    except R.Invalid as e:
+        made = str(e)
+    check("DL12 a record is made well formed or not at all", made == "at is a non-negative integer", made)
     check("DL9 a file is on the disk whole before it has its name", done == [("synced", 7), ("named", 7)], done)
     check("DL10 a refused append says every reason, in its text too", said == ("the first reason; the second", ["the first reason", "the second"], []), said)
     a, b = Snapshot(iter(lines), {}), Snapshot(lines, {})
