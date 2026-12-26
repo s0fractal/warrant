@@ -15,12 +15,13 @@ is counted apart: no reader assesses it there.
 
 What it does not show: a record that was never committed; a removal from a history that was rewritten, or that this clone
 does not hold (`shallow` says so); a record whose key the rules at hand no longer name; a record added and taken out on a side branch before its merge; what a source's own
-branch lost. A log outside the repository is the witness of those."""
+branch lost. A log outside the repository is the witness of those: `lost` holds a file of its proofs (warrant/tlog.py) against the store."""
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
 from . import engine as E
 from . import records as R
+from . import tlog as T
 from .pins import git
 from .store import actor_of
 
@@ -153,6 +154,54 @@ def removed(root, found, snap, lines, trust, sources=()):
     return {"records": sorted(out.values(), key=lambda x: (x["at"], x["id"])), "archived": len(archived - set(out)), "shallow": found["shallow"]}
 
 
+def lost(root, rows, snap, trust, sources=()):
+    """What a file of a log's proofs (warrant.tlog.read's `rows`) says of this store: {"held": n, "refused": [{line, record, problem}],
+    "lost": [...], "archived": n}. `lost`: records a log was shown, signed under the trust, that neither the store, a source, nor a source's
+    archive holds signed: a record cut at the head of its chain, and one a rewritten history hides, are seen here and nowhere else."""
+    held = {i for i, b in E._authentic(snap, trust, None)[1].items() if b == "SIGNED"}
+    for g in rows:
+        if g["problem"] is None and not T.signed(g, trust):
+            g["problem"] = "no key the trust binds to its actor signed the line"
+    good = [g for g in rows if g["problem"] is None]
+    away = {g["record"]: g for g in good if g["record"] not in held}
+    out = {"held": len({g["record"] for g in good} & held), "archived": 0, "lost": [],
+           "refused": [{"line": n, "record": g["record"], "problem": g["problem"]} for n, g in enumerate(rows, 1) if g["problem"]]}
+    if away and root is not None:
+        try:
+            own = {_signed(snap, trust, x) for x in _archived(root, "HEAD")}
+            for commit, actors in sources:
+                away = {i: g for i, g in away.items() if i not in {_signed(snap, trust, x) for x in _archived(root, commit, actors)}}
+            out["archived"] = len(set(away) & own)
+            away = {i: g for i, g in away.items() if i not in own}
+        except (OSError, subprocess.CalledProcessError) as e:
+            return {"unread": _why(e)}
+    for i in sorted(away):
+        r = away[i]["env"]["record"]
+        out["lost"].append({"id": i, "kind": r["kind"], "actor": r["actor"], "at": r["at"], "log": away[i]["log"], "index": away[i]["index"],
+                            **({"schema": r["schema"]} if r["schema"] else {}),
+                            **{k: r["body"][k] for k in ("verdict", "target") if isinstance(r["body"].get(k), str)}})
+    return out
+
+
+def lost_rows(got):
+    """The lines `warrant status` prints of it."""
+    if "unread" in got:
+        return [("shown", f"not read: {got['unread']}")]
+    part = f"; {got['archived']} lie(s) in this store's own archive" if got["archived"] else ""
+    out = [("shown", f"{got['held']} record(s) of this store are in a log" + part + ("" if got["lost"] else "; none a log was shown is missing"))]
+    if got["lost"]:
+        out.append(("", f"{len(got['lost'])} signed record(s) a log was shown are in no store read here:"))
+    for x in got["lost"][:20]:
+        out.append(("", f"{x['id'][:12]}  {_what(x)} by {x['actor']}, entry {x['index']} of {x['log']}"))
+    if len(got["lost"]) > 20:
+        out.append(("", f"and {len(got['lost']) - 20} more: --json lists them"))
+    return out + [("", f"line {x['line']} of the proofs does not hold: {x['problem']}") for x in got["refused"][:20]]
+
+
+def _what(x):
+    return f"{x['verdict']} of {x['target'][:12]}" if "verdict" in x and "target" in x else x.get("schema") or x["kind"]
+
+
 def _signed(snap, trust, raw):
     """The id of the record this very line holds signed, or None: an unsigned copy that came and went says nothing of when the
     record did, and one in an archive keeps nothing."""
@@ -176,8 +225,7 @@ def rows(got):
         return [("removed", f"no signed record that this branch's commits held is missing{part}")]
     out = [("removed", f"{len(got['records'])} signed record(s) this branch's commits held are in no store read here{part}")]
     for x in got["records"][:20]:
-        what = f"{x['verdict']} of {x['target'][:12]}" if "verdict" in x and "target" in x else x.get("schema") or x["kind"]
-        out.append(("", f"{x['id'][:12]}  {what} by {x['actor']}, " + (f"taken out by {x['commit'][:12]}" if x["commit"] else "taken out here, not committed")))
+        out.append(("", f"{x['id'][:12]}  {_what(x)} by {x['actor']}, " + (f"taken out by {x['commit'][:12]}" if x["commit"] else "taken out here, not committed")))
     if len(got["records"]) > 20:
         out.append(("", f"and {len(got['records']) - 20} more: --json lists them"))
     return out

@@ -22,6 +22,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   `warrant`, `warrant-agent`, the MCP server and the tools now refuses one (exit 2) before it reads, asks or files anything. It is the parser that asks, so a value that
   looks like an option (`--title="--trust="`) is a value. The empty string is taken where it says something: `--expect-head ""`, the actor has no signed record yet, and
   `--gate-var ""`, no hold is set, as the merge workflow passes it. A file a tool cannot read or write is `REFUSED IO`, not a traceback.
+- **A record shown to a transparency log** (docs/TLOG.md). `python -m warrant_agent.tlog show` gives Rekor 2 the digest of a record's in-toto statement, signed by a key made for the entry,
+  and keeps the log's answer; `warrant verify --shown PROOFS --logs LOGS` and `warrant status --shown PROOFS --logs LOGS` read those answers offline. `status` then names a record that was cut and whose
+  removal the Git history no longer shows; `verify` names a challenge or a later version that the sender left out. A proof never makes a record count, and with none every answer is as before.
+  A log that is not on this machine is asked only with `--irrevocable`. Nothing of this repository was shown to a public log.
 
 - **[protocol] At most 256 arrays and objects inside one another, an empty innermost one counted.** `jcs.canon` (and the
   JavaScript port) refused a value 257 levels down but let an empty array or object stand there, so a record of 257 containers had

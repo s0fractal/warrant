@@ -158,8 +158,8 @@ is an assessment of the whole store under a receiver (`warrant status`, docs/V3.
 
 Not done here, each a decision of its own:
 
-- **Keyless signing and Rekor.** Signing with a Fulcio certificate and uploading to Rekor would publish an account's
-  identity and the attestation in a public log: an act in the owner's name, not taken by an agent.
+- **Keyless signing.** Signing with a Fulcio certificate would publish an account's identity in a public log: an act in the owner's name, not
+  taken by an agent. What a record shown to Rekor 2 looks like, and how the answer is read offline, is docs/TLOG.md; nothing was shown to a public log.
 - **A predicate for challenges.** A counted challenge (`finding@1`) maps as naturally (subject: the record it objects
   to); it is the next predicate, `challenge-v1`, when a consumer of it exists.
 - **Reading an in-toto attestation into a store.** The other direction: an envelope from elsewhere becoming a Warrant

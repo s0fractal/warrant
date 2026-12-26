@@ -5,8 +5,10 @@ replay checker (warrant/review.py), the roadmap (warrant/roadmap.py) and what a 
     python3 tests/tools_test.py
 """
 import argparse
+import base64
 import contextlib
 import hashlib
+import http.server
 import io
 import json
 import os
@@ -21,7 +23,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from world import KEYS, ROLES, ROOT, Repo, check, git, run_sections
+from world import KEYS, LOG, LOG_KEY, ROLES, ROOT, Repo, check, entry_of, git, logged, run_sections
 
 from warrant import across as A
 from warrant import chains as CH
@@ -39,6 +41,7 @@ from warrant import records as R
 from warrant import repo as RP
 from warrant import review as RV
 from warrant import roadmap as RM
+from warrant import tlog as TL
 from warrant.store import Args, Snapshot, Store
 
 SPEC = "## 3. Lineage\n\nA record whose `lineage` is L **succeeds** L.\n\nFORK is a core verdict.\n"
@@ -5563,6 +5566,164 @@ def removed_records_cases():
           gone == [two] and st()[0]["records"] == [], (gone, st()))
 
 
+class _Log:
+    """A transparency log on loopback with rekor-tiles' one write address, whose tree lies in this process. `bend(answer, n)` changes what it answers."""
+
+    def __init__(self):
+        self.bodies, self.asked, self.bend = [], [], lambda a, n: a
+        log = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                with log.lock:
+                    n = len(log.asked)
+                    log.asked.append((self.path, asked))
+                    a = log.bend(log.take(asked), n)
+                code, a = a if isinstance(a, tuple) else (201, a)
+                self.send_response(code)
+                if code == 302:
+                    self.send_header("Location", f"http://127.0.0.1:{self.server.server_address[1]}/elsewhere")
+                self.end_headers()
+                self.wfile.write(a if isinstance(a, bytes) else json.dumps(a).encode())
+
+            def do_GET(self):
+                log.asked.append((self.path, None))
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        self.lock = threading.Lock()
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def take(self, asked):
+        hr = asked["hashedRekordRequestV002"]
+        self.bodies.append(entry_of(base64.b64decode(hr["digest"])))
+        return logged(self.bodies, len(self.bodies) - 1)
+
+
+def shown_store_cases():
+    """What a log was shown, held against the store (warrant.removed.lost), and the command that shows (warrant_agent/tlog.py)."""
+    from warrant_agent import tlog as SHOW
+    r = Repo(git_init=True)
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g", "horizon": "h"})
+    one, two = r.attest("bob", goal), r.attest("bob", goal, statement="again")
+    r.commit("a goal, accepted twice")
+    log = _Log()
+    (r.root / "logs.json").write_text(json.dumps({"warrant": "logs/1", "logs": {LOG: LOG_KEY.public}}))
+    f = r.dot / "records.jsonl"
+
+    def show(*more, out="shown.jsonl", url=None, name=LOG, root=r.root):
+        said, err = io.StringIO(), io.StringIO()
+        with contextlib.chdir(root), contextlib.redirect_stdout(said), contextlib.redirect_stderr(err):
+            try:
+                code = SHOW.main(["--root", str(root), "show", *more, "--log", url or log.url, *(["--name", name] if name else []), "--logs", "logs.json", "--out", out])
+            except Exception as e:                       # NOSONAR: a traceback is no refusal
+                return repr(e), None, ""
+        return code, json.loads(said.getvalue() or "null"), err.getvalue()
+
+    def st(root=r.root, shown="shown.jsonl", *more):
+        with contextlib.chdir(root):
+            got = CLI.status(CLI._parser().parse_args(["status", *(["--shown", shown, "--logs", "logs.json"] if shown else []), *more]))
+        return got["shown"], CLI.render(got)
+
+    def cut(root, *ids):
+        g = root / ".warrant" / "records.jsonl"
+        g.write_bytes(b"".join(x + b"\n" for x in g.read_bytes().split(b"\n") if x and R.rid(json.loads(x)["record"]) not in ids))
+    try:
+        code, said, _ = show("--accepts")
+        rows = TL.read((r.root / "shown.jsonl").read_bytes(), {LOG: LOG_KEY.public})
+        wire = json.dumps(log.asked)
+        check("LG1 every acceptance of the store is shown and the log's answers kept, each beside its line; the log is told the digest and a key made for the entry, "
+              "and neither text, actor nor key of the record",
+              code == 0 and {x["record"] for x in said["shown"]} == {one, two} == {g["record"] for g in rows} and all(g["problem"] is None for g in rows)
+              and [p for p, _ in log.asked] == ["/api/v2/log/entries"] * 2 and not any(x in wire for x in (one, two, goal, "bob", KEYS["bob"].public, KEYS["bob"].id))
+              and len({a["hashedRekordRequestV002"]["signature"]["verifier"]["publicKey"]["rawBytes"] for _, a in log.asked}) == 2, (code, said))
+        again = show("--accepts")
+        other = show(goal)
+        check("LG2 what the file has from that log is not shown again, and more is appended", again[0] == 0 and again[1]["shown"] == [] and len(log.asked) == 3
+              and other[1]["shown"][0]["record"] == goal and len((r.root / "shown.jsonl").read_bytes().splitlines()) == 3, (again, other))
+        whole = st()
+        check("LG3 a store that holds all a log was shown says so, and one asked about no log says nothing of it",
+              whole[0] == {"held": 3, "archived": 0, "lost": [], "refused": []} and "none a log was shown is missing" in whole[1] and st(shown=None)[0] is None
+              and "shown" not in st(shown=None)[1], whole[0])
+        was = f.read_bytes()
+        away = Path(tempfile.mkdtemp()) / "rewritten"
+        git(r.root, "clone", "-q", str(r.root), str(away))
+        for n in ("logs.json", "shown.jsonl"):
+            shutil.copy(r.root / n, away / n)
+        cut(away, two)
+        git(away, "checkout", "-q", "--orphan", "alone")
+        git(away, "add", ".warrant")
+        git(away, "-c", "user.name=t", "-c", "user.email=t@t.invalid", "commit", "-q", "-m", "as if it had never been")
+        with contextlib.chdir(away):
+            blind = CLI.status(CLI._parser().parse_args(["status"]))["removed"]
+        got = st(away)
+        check("LG4 an acceptance cut at the head of its chain, from a history rewritten to match, which Git calls whole, is named by the log's proof",
+              blind["records"] == [] and [(x["id"], x["actor"], x["target"], x["log"]) for x in got[0]["lost"]] == [(two, "bob", goal, LOG)] and got[0]["held"] == 2
+              and f"{two[:12]}  accept of {goal[:12]} by bob, entry" in got[1], (blind, got[0]))
+        shelf = r.dot / "archive" / "old"
+        shelf.mkdir(parents=True)
+        (shelf / "records.jsonl").write_bytes(b"".join(x + b"\n" for x in was.split(b"\n") if x and R.rid(json.loads(x)["record"]) == two))
+        cut(r.root, two)
+        r.commit("one shelved")
+        shelved = st()[0]
+        check("LG5 one that lies in this store's own archive is counted apart, not lost", shelved["archived"] == 1 and shelved["lost"] == [] and shelved["held"] == 2, shelved)
+        f.write_bytes(was)
+        shutil.rmtree(r.dot / "archive")
+        r.commit("back from the shelf")
+        f.write_bytes(b"".join((JCS.canon(dict(json.loads(x), sig=None)) if R.rid(json.loads(x)["record"]) == two else x) + b"\n" for x in was.split(b"\n") if x))
+        bare = st()[0]
+        check("LG11 so is one whose signature was taken off where it lies", [x["id"] for x in bare["lost"]] == [two] and bare["held"] == 2, bare)
+        f.write_bytes(was)
+        line = json.loads(R.line(dict(json.loads(was.split(b"\n")[0])["record"], actor="alice", at=1), KEYS["eve"])[1])
+        log.take({"hashedRekordRequestV002": {"digest": base64.b64encode(TL.digest(line["record"])).decode()}})
+        (r.root / "bad.jsonl").write_bytes(TL.row(logged(log.bodies, len(log.bodies) - 1), JCS.canon(line)) + b"{}\n")
+        bad = st(shown="bad.jsonl")
+        check("LG6 a line no trusted key signed is no loss, and a proof that does not hold is said by its line",
+              bad[0]["lost"] == [] and [x["line"] for x in bad[0]["refused"]] == [1, 2] and "line 2 of the proofs does not hold: LINE" in bad[1], bad[0])
+        asked = len(log.asked)
+        no = [show(goal, url=u, out="x.jsonl", name=n) for u, n in (("https://log.example", LOG), ("http://log.example", LOG), ("ftp://127.0.0.1", LOG), ("https://u@log.example", LOG), ("https://:secret@log.example", LOG),
+                                                                     (log.url, "log.other"), (log.url, None))] \
+            + [show(out="x.jsonl"), show("ab" * 32, out="x.jsonl"), show(goal, "--accepts", out="x.jsonl"), show("--irrevocable", goal, url="http://log.example", out="x.jsonl")]
+        check("LG7 nothing leaves this machine unasked: a log elsewhere needs https and --irrevocable, and one whose key the file lacks, or a record the store lacks, is asked nothing",
+              [c for c, *_ in no] == [2] * 11 and "--irrevocable" in no[0][2] and "https alone" in no[1][2] and "https alone" in no[10][2] and all("is not the address" in no[k][2] for k in (3, 4)) and "could not be checked" in no[5][2] and len(log.asked) == asked
+              and not (r.root / "x.jsonl").exists() and SHOW.endpoint("https://log.example/", True) == "https://log.example/api/v2/log/entries", no)
+        bends = [lambda a, n: dict(a, logIndex="0"), lambda a, n: (409, b"already here"), lambda a, n: b"[" * 9, lambda a, n: (302, b""), lambda a, n: logged(log.bodies, 0),
+                 lambda a, n: json.dumps(a).encode() + b" " * SHOW.ANSWER_MAX, lambda a, n: logged(log.bodies, len(log.bodies) - 1, key=KEYS["eve"]),
+                 lambda a, n: dict(a, x="\ud800")]
+        got = []
+        for log.bend in bends:
+            got.append(show(goal, out="x.jsonl"))
+        check("LG8 an answer that does not hold, a refusal or a redirect is a failure that says why, and is not kept",
+              [c for c, *_ in got] == [1] * 8 and (r.root / "x.jsonl").read_bytes() == b"" and "409" in str(got[1][1]) and not any(p == "/elsewhere" for p, _ in log.asked)
+              and all("answer does not hold" in str(got[k][1]) for k in (0, 4, 6, 7)), got)
+        log.bend = lambda a, n: (500, b"down") if n % 2 else a
+        half = show(one, two, out="y.jsonl")
+        log.bend = lambda a, n: a
+        rest = show(one, two, out="y.jsonl")
+        check("LG9 what the log took is kept when a record beside it fails, and only the rest is shown the next time",
+              half[0] == 1 and len(half[1]["shown"]) == len(half[1]["failed"]) == 1 and rest[0] == 0 and [x["record"] for x in rest[1]["shown"]] == [x["record"] for x in half[1]["failed"]], (half, rest))
+        with contextlib.chdir(r.root):
+            def code(*x):
+                try:
+                    return CLI.main(["status", *x])
+                except Exception as e:                   # NOSONAR
+                    return repr(e)
+            twice = (r.root / "logs.json").read_text().replace('"logs": {', f'"logs": {{"{LOG}": "{KEYS["eve"].public}", ')
+            (r.root / "twice.json").write_text(twice)
+            alone = [code(*x) for x in (["--shown", "shown.jsonl"], ["--logs", "logs.json"], *(["--shown", "shown.jsonl", "--logs", x] for x in (".warrant/v3.json", "twice.json")))]
+            asked = len(log.asked)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                alone.append(SHOW.main(["--root", str(r.root), "show", goal, "--log", log.url, "--name", LOG, "--logs", "twice.json", "--out", "z.jsonl"]))
+        check("LG10 `status` takes the proofs and the logs together, and a file that is no logs/1, or names a log twice, is refused by whoever reads it", alone == [2] * 5 and len(log.asked) == asked, alone)
+    finally:
+        log.srv.shutdown()
+
+
 def removed_records_review_cases():
     """What antigravity found on #883 (2026-12-25), and its neighbours: a removal that `warrant status` passed over."""
     def world():
@@ -6756,6 +6917,7 @@ if __name__ == "__main__":
         roadmap_cases,
         schemas_due_cases,
         status_brakes_cases,
+        shown_store_cases,
         removed_records_cases,
         removed_records_review_cases,
         odd_names_cases,
