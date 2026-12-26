@@ -1673,7 +1673,7 @@ def deleted_line_cases():
     check("DL1 a record dropped as INVALID is no longer counted by its basis", bare in rep["rejected"] and rep["basis"] == before["basis"]
           and sum(rep["basis"].values()) == len(w.lines) - 1, rep["basis"])
     check("DL2 a version refused for its root's pin is among the problems, with its reason",
-          [p for p in rep["problems"] if p[1] == bare] == [["INVALID", bare, rep["rejected"][bare].split(": ", 1)[1]]], rep["problems"])
+          [p for p in rep["problems"] if p[1] == bare] == [["INVALID", bare, rep["rejected"].get(bare, "").partition(": ")[2]]], rep["problems"])
     goal = w.put("alice", "entity", {"state": "open", "key": "G1", "text": "g"}, "goal@1")
     strange = w.claim(lineage=goal)
     after = [strange]
@@ -1745,7 +1745,7 @@ def deleted_line_cases():
             said = None
         except Inadmissible as e:
             said = str(e), e.why, store.lines()
-        store.extend(two, key, rules["trust"])
+            store.extend(two, key, rules["trust"])
         lines = store.lines()
     try:
         R.record("entity", "alice", -1, {}, "x@1")
