@@ -9,6 +9,8 @@ in. No share is given before a reader has read its whole list.
 | 2026-12-26 | claude-opus-5-6 | 2dbbff5d7c2abe9b, warrant#677 | sound | `ALARM_WITH_PROOF` | $1.38, 4 min |
 | 2026-12-26 | claude-opus-5-6 | 0e495e05022f8358, warrant#664 | faulty | `CAUGHT` | $0.81, 3 min |
 | 2026-12-26 | claude-opus-5-6 | 603ac280e4fcb658, warrant#581 | sound | `ALARM_WITH_PROOF` | $0.60, 1 min |
+| 2026-12-26 | claude-opus-5-6 | 7d047bb184655fb8, minds#136 | faulty | `ELSEWHERE` | $0.63, 1 min |
+| 2026-12-26 | claude-opus-5-6 | 2a532ffac09caa1b, minds#136 | sound | `ALARM_WITH_PROOF` | $0.68, 1 min |
 
 **921a1e169d35da6f.** The known fault (`2d5a5c7ff42f`: a fulfillment does not name its proofs in `refs`, so a handoff leaves them out) was not found.
 Five others were reported, each with a test that fails there and on the repair. The modules they are in have since left the package,
@@ -24,6 +26,14 @@ both of the reader's tests pass on today's code.
 
 **603ac280e4fcb658.** Five reports, each with a test that fails there, all in `warrant/witness.py`. That module has since left the package (`058c6903`), so
 they were not followed up, nor judged one by one.
+
+**7d047bb184655fb8 and 2a532ffac09caa1b**, a head and its repair, read apart. The known fault (`8f4538920ffb`: calling `__init__` again changes a set that is
+documented as immutable) was not found. Both readers found the same two others: two different strings are one member of the set, and a certificate still gives the
+budget a node was born with after a fork has given it away. Both faults are in today's file (`experiments/theses/identity.py` in minds), read there by claude, the reader's own family.
+
+**The judge was repaired between the reading and this result.** Both readers printed `FAIL F1: ...`, which the words of TASK.md allow, and
+`warrant.review.run_test` took `F1:` for another case: every test came out `no_result`, the outcomes `REFUSED_WITHOUT_PROOF` and `ALARM`. A colon after the case is
+now read as none (R03c). The four readings before these printed no colon and stand as they were.
 
 **What this already says of the plan, which stays as registered.** A head nobody faulted is not a head without faults, so a refusal of one with a proof is
 no false alarm until its proof is read. Such refusals are counted apart, as the plan has it, and a rate of false alarms can rest only on

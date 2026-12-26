@@ -102,10 +102,10 @@ def run_test(root, file, case, patch):
         out = ""
     finally:
         (Path(root) / "tests" / f"{file}.py").unlink(missing_ok=True)
-    lines = [x.split() for x in out.splitlines()]
-    if any(x[:2] == ["FAIL", case] for x in lines):
+    lines, named = [x.split() for x in out.splitlines()], ([case], [case + ":"])
+    if any(x[:1] == ["FAIL"] and x[1:2] in named for x in lines):
         return "reproduces"
-    if any(x[:2] == ["ok", case] for x in lines):
+    if any(x[:1] == ["ok"] and x[1:2] in named for x in lines):
         return "does_not_reproduce"
     return DENIED if JAIL_DENIED.search(out) else "no_result"
 

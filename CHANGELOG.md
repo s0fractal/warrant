@@ -19,6 +19,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 - **The bridge answers with a voice it signed.** An issue whose voice was already filed was answered with the first line that named `github-bridge` and the
   issue, signed or not. The bridge now reads its store as the merge gate reads its receipts: a line that is not its writer's stops the run, and nothing is filed or answered.
+- **A finding's test may write a colon after its case.** `FAIL F1: ...` was read as no result, so a proof that was there counted for nothing. No filed replay
+  changes: no test that was replayed in our four stores prints one. Two readers of `experiments/refutations` printed it on the same day.
 
 - **A deep record is read as it was written, however many arrays it holds.** Nesting was counted in two ways: a record that held more than 1024 arrays and
   objects was held to another bound than one that held fewer, so one that `warrant` had filed could be refused by both readers (`nested too deep`) and

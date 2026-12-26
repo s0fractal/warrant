@@ -1907,6 +1907,11 @@ def review_cases():
     check("R04 a finding's test may add one new file under tests/, nothing else",
           RV.finding_test({"test": test}) and RV.finding_test({"test": dict(test, patch=wide)}) is None
           and RV.finding_test({"test": dict(test, patch=PATCH + PATCH.replace("bug_test", "two_test"))}) is None)
+    printed = "\n".join(("+import sys", "+print('FAIL F1: it is there')", "+print('ok F3:')", "+print('FAIL F33: another')", "+print('FAILF5: no')")) + "\n"
+    colon = "--- /dev/null\n+++ b/tests/bug_test.py\n@@ -0,0 +1,5 @@\n" + printed
+    said = [RV.run_test(r.root, "bug_test", c, colon) for c in ("F1", "F3", "F33", "F5", "F")]
+    check("R03c a colon after the case is no part of its name: `FAIL F1: ...` reproduces, `ok F3:` does not; another case's name is still another's",
+          said == ["reproduces", "does_not_reproduce", "reproduces", "no_result", "no_result"], said)
     base = r.commit("before the replays")
     ran = {"commit": x2, "tree": git(r.root, "rev-parse", f"{x2}^{{tree}}"), "code": RP.checker_code(x2, r.root),
            "env": {"python": "3.11.9", "cryptography": "46.0.0"}, "test": "bug_test:F1", "window": [1, 2]}
