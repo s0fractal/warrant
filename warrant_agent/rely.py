@@ -109,10 +109,8 @@ def _is_strict_strengthening(prev_body, cur_body):
     pw, cw = set(prev_body.get("witnesses") or ()), set(cur_body.get("witnesses") or ())
     if pw - cw:
         return False
-    if len(cw) > len(pw):
-        return True
     ps, cs = prev_body.get("state"), cur_body.get("state")
-    return (ps, cs) in (("provisional", "active"), ("unbacked", "backed"), ("open", "backed"))
+    return (ps == cs and len(cw) > len(pw)) or (ps, cs) in (("provisional", "active"), ("unbacked", "backed"), ("open", "backed"))
 
 
 def _is_externally_grounded(eff, path, acc, repro_targets, ext_roles):
@@ -200,7 +198,9 @@ def selection_report(rep, profile=None, merge_cfg=None, recs=None):
     """Audit how criteria in `rep` are selected and grounded (external checks vs model-only vs owner signatures)."""
     recs = recs if recs is not None else (rep.get("_recs") or {})
     roles = (profile or {}).get("roles") or {}
-    ext_roles = set(roles.get("claim/verifier") or ()) | set(roles.get("replayer") or ())
+    # one that also accepts by judgement is a reader, not a checker, whatever other role it holds
+    judges = {a for role, who in roles.items() if role.endswith("/acceptor") for a in who or ()}
+    ext_roles = (set(roles.get("claim/verifier") or ()) | set(roles.get("replayer") or ())) - judges
     owner_roles = set(roles.get("pr/owner") or ()) | set(roles.get("contract/owner") or ())
     af_map = (merge_cfg or {}).get("actor_families") or {}
     challenges = rep.get("challenges") or {}
@@ -791,7 +791,7 @@ def main(argv=None):
             else:
                 url = RM._checked(address(a.address), set())
                 o = _open(url, anchors=a.anchor)
-                sel = selection_report(o["rep"], profile=o["ws"].doc.get("profile"), recs=o["view"].recs)
+                sel = selection_report(o["rep"], profile=o["ws"].doc.get("profile"), merge_cfg=o["ws"].merge_config(), recs=o["view"].recs)
             sys.stdout.write(json.dumps(sel, sort_keys=True, indent=1, ensure_ascii=False) + "\n" if a.json
                              else selection_text(sel))
             return 0

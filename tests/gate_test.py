@@ -2060,10 +2060,12 @@ def braked_world(until, roles=None):
 def ended_brake_cases():
     """A veto already in the base before the brake ended is enforced by a later run (a failed revert retried); one that
     reached the base only after the end is not (Codex af30dd9b)."""
-    def world(late):
+    global PRES
+
+    def world(late, at=None):
         until = 1793062800        # an hour after world.git's commit time, 2026-10-27T00:00:00Z
         r, v = braked_world(until, dict(ROLES, challenger=["dave"]))
-        r.put("dave", "challenge", {"target": v, "statement": "Veto the changed rules"}, refs=[v])
+        r.put("dave", "challenge", {"target": v, "statement": "Veto the changed rules"}, refs=[v], **({} if at is None else {"at": until + at}))
         git(r.root, "add", "-A")
         when = f"@{until + (60 if late else -60)} +0000"   # the forge's time of the commit that brought the veto
         subprocess.run(["git", "-C", str(r.root), "commit", "-q", "-m", "the owner's veto"], check=True, capture_output=True,
@@ -2094,6 +2096,16 @@ def ended_brake_cases():
           "retried; a veto that reached the base only after the end opens no revert (Codex af30dd9b)",
           len(timely) == 1 and "opened" in timely[0][1] and tardy == []
           and all(m == "GET" and p.startswith("issues?") for p, m in hub.calls), (timely, tardy, hub.calls))
+    before, PRES = PRES, dict(PRES, **{t: dict(PRES[t], fuse_hours=24) for t in ("watched", "constitutional") if t in PRES})
+    try:
+        r, b, until = world(late=False, at=-1800)
+        first, retry = (GT.enforce_brakes(r.root, b, Hub(), [], now=until + s) for s in (1, 30 * 3600))
+        r2, b2, until2 = world(late=False, at=-25 * 3600)
+        spent = GT.enforce_brakes(r2.root, b2, Hub(), [], now=until2 + 1)
+    finally:
+        PRES = before
+    check("E99b with fuse_hours the veto that stood at the brake's end is still enforced by a retry after its fuse, and one "
+          "whose fuse was spent by then is not", len(first) == len(retry) == 1 and spent == [], (first, retry, spent))
 
 
 def source_tip_cases():

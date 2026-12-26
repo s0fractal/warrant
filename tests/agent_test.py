@@ -1642,6 +1642,40 @@ def rely_cases():
           and "grounding: 1/3 external" in sel_txt
           and rc_sel == 0 and cli_sel["grounding"]["total"] == 3,
           (sel, sel_txt, rc_sel, cli_sel))
+    judge = RL.selection_report(rep_s, profile=dict(rs.profile, roles=dict(rs.profile["roles"], **{"claim/verifier": ["bob", chk_actor]})))["grounding"]
+    named = RL.selection_report(rep_s, profile=dict(rs.profile, roles=dict(rs.profile["roles"], **{"claim/verifier": ["bob"], "roadmap/acceptor": [],
+                                                                                                    "pr/acceptor": []})))["grounding"]
+    check("A59b an actor that accepts by judgement is no external anchor though it holds claim/verifier too; one that only checks is",
+          (judge["external_anchored"], judge["model_only"]) == (1, 2) and named["external_anchored"] == 3, (judge, named))
+    grow = [RL._is_strict_strengthening(dict(text="s", state=a, witnesses=["w1"]), dict(text="s", state=b, witnesses=w))
+            for a, b, w in (("backed", "unbacked", ["w1", "w2"]), ("backed", "backed", ["w1", "w2"]), ("unbacked", "backed", ["w1"]),
+                            ("backed", "backed", ["w1"]), ("unbacked", "backed", ["w2"]))]
+    check("A59c a claim that lost its standing is not strengthened by a witness more", grow == [False, True, True, False, False], grow)
+    rs.dot.joinpath("merge.json").write_text(json.dumps({"actor_families": {"bob": "anthropic", "carol": "anthropic"}}))
+
+    def by_address(get):
+        was, buf = (RL.RM._get, RL.RM._checked), io.StringIO()
+        RL.RM._get, RL.RM._checked = get, lambda url, allow: url
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = RL.main(["https://store.example/", "--selection", "--json"])
+        finally:
+            RL.RM._get, RL.RM._checked = was
+        return rc, json.loads(buf.getvalue())
+
+    def served(url, limit, accept=None, allow=frozenset()):
+        p = rs.root / url[len("https://store.example/"):]
+        if not p.is_file():
+            raise RL.AgentError("NOT_FOUND", url)
+        return p.read_bytes()
+    (rc1, one), fams = by_address(served), []
+    rs.dot.joinpath("merge.json").write_text("[]")
+    rc2, bad = by_address(served)
+    rs.dot.joinpath("merge.json").unlink()
+    rc3, none = by_address(served)
+    fams = [x.get("families", {}).get("multi_family") for x in (one, none)]
+    check("A59d --selection at an address reads the publisher's actor_families as in a checkout; none served is none, another shape is refused",
+          (rc1, rc2, rc3) == (0, 2, 0) and fams == [0, 1] and "BAD_REQUEST" in json.dumps(bad), (rc1, rc2, rc3, fams, bad))
 
 
 def rely_pins_cases():

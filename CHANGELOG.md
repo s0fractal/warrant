@@ -6,6 +6,13 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`rely --selection` counted a reader's acceptance as a check from outside.** An actor that holds `claim/verifier` or `replayer` and also accepts
+  by judgement is a reader: this store's own share grounded outside its models was said to be 385 of 1111 and is 212. A claim that lost its standing is no longer called strengthened
+  for listing one witness more, and at an address the publisher's `actor_families` are read as in a checkout, so two acceptors of one family are one.
+
+- **A failed revert is retried after the veto's fuse too.** With `fuse_hours` set, a veto that stood when its brake ended was dropped where the revert had
+  failed and the retry came after the fuse. The fuse is read at the brake's end. (These four were found by a reader of `experiments/refutations`, ACC-3.)
+
 - **A deep record is read as it was written, however many arrays it holds.** Nesting was counted in two ways: a record that held more than 1024 arrays and
   objects was held to another bound than one that held fewer, so one that `warrant` had filed could be refused by both readers (`nested too deep`) and
   make the store `NOT canonical`. There is one count now, that of the next entry's 256. Found beside a finding of antigravity on #862.

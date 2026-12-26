@@ -1890,14 +1890,16 @@ def _held(b, gh, k, now, held):
 
 
 def _ended_veto_seen(b, gh, rep, k, now, held, root=None):
-    """Whether an ended brake has a veto standing now: a veto challenge, or (recently ended) the hold label."""
-    return bool(veto_challenge(b, rep, k, now=now, root=root)) or _held(b, gh, k, now, held)
+    """Whether an ended brake has a veto standing: a veto challenge no answer took away, its fuse read at the brake's end
+    (a revert that failed is retried however late: the fuse is for a veto nobody confirms while the brake is open), or
+    (recently ended) the hold label."""
+    return bool(veto_challenge(b, rep, k, now=k["until"], root=root)) or _held(b, gh, k, now, held)
 
 
 def _timely(root, b, gh, rep, k, now, held):
     """Why an ended brake's veto stood before its end and stands now (a challenge in the base by then, or the label put
     on by then), so a failed revert is retried; None otherwise."""
-    return ((veto_challenge(b, rep, k, now=now, root=root) and timely_veto(root, b, k))
+    return ((veto_challenge(b, rep, k, now=k["until"], root=root) and timely_veto(root, b, k))
             or (_held(b, gh, k, now, held) and timely_label(b, gh, k)) or None)
 
 

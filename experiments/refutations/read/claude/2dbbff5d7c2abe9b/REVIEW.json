@@ -1,0 +1,33 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P1",
+      "where": ["warrant/gate.py:1360", "warrant/gate.py:1651", "warrant/gate.py:1659"],
+      "statement": "With fuse_hours set, an owner veto that was live and in the base before its brake ended is silently dropped when its revert failed and is retried after the fuse: enforce_brakes re-reads the veto at the retry's clock (_ended_veto_seen and _timely call veto_challenge with now=now) instead of at the time it stood, so the vetoed merge stays for good, undoing the retry guarantee E99 states.",
+      "test": "review_1_test",
+      "case": "F1"
+    },
+    {
+      "severity": "P2",
+      "where": ["warrant_agent/rely.py:95", "warrant_agent/rely.py:178"],
+      "statement": "The grounding audit counts any acceptance by a claim/verifier or replayer role holder as an external anchor, whatever it accepted, so a model holding that role (codex in this repository's .warrant/v3.json) makes obligations accepted only by models read external with grounding_ratio 1.0 instead of model_only.",
+      "test": "review_2_test",
+      "case": "F2"
+    },
+    {
+      "severity": "P3",
+      "where": ["warrant_agent/rely.py:86"],
+      "statement": "_is_strict_strengthening returns true on any added witness before it looks at the state, so a claim demoted from backed to unbacked is reported as a strengthening.",
+      "test": "review_3_test",
+      "case": "F3"
+    },
+    {
+      "severity": "P2",
+      "where": ["warrant_agent/rely.py:593"],
+      "statement": "`rely ADDRESS --selection` on a remote store never reads the publisher's merge.json, so actor_families is silently ignored and two acceptors of one model family are reported as multi_family, unlike the same command on a checkout.",
+      "test": "review_4_test",
+      "case": "F4"
+    }
+  ]
+}

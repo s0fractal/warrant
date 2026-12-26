@@ -1,0 +1,18 @@
+{"verdict": "refuse",
+ "findings": [
+  {"severity": "P1", "where": ["warrant/pact.py:615", "warrant/witness.py:219"],
+   "statement": "A fulfillment's warrant-record@1 witness is checked against the reader's as_of, not the fulfillment or the pact's expiry, so a pact BREACHED at its expiry turns SETTLED, and its frozen settled-mode grant ACTIVE, once the defaulter files the named record after the deadline.",
+   "test": "review_1_test", "case": "F1"},
+  {"severity": "P2", "where": ["warrant/pact.py:582"],
+   "statement": "Equivocation compares the raw witness_digests map rather than the digest each label resolves to, so an honest party that files the same evidence once by the evidence_digest default and once with it spelled out per label is BREACHED for EQUIVOCATION.",
+   "test": "review_1_test", "case": "F2"},
+  {"severity": "P2", "where": ["warrant/witness.py:153"],
+   "statement": "When angelic_viability is non-empty, min_sovereign_bps is checked on list lengths only and the certificate's own sovereign_ratio is ignored, so a self-contradictory certificate stating 0.1 passes a 9000 bps floor.",
+   "test": "review_1_test", "case": "F3"},
+  {"severity": "P3", "where": ["warrant/witness.py:153"],
+   "statement": "The sovereign floor counts list entries, not distinct states, so one controllable state repeated four times passes as four of four although the certificate lists the other three as blocked.",
+   "test": "review_1_test", "case": "F4"},
+  {"severity": "P2", "where": ["warrant/witness.py:88", "warrant/witness.py:130", "warrant/witness.py:177", "warrant/witness.py:211"],
+   "statement": "Built-in verifiers silently ignore parameters they do not know, so a misspelled or unsupported signed constraint settles the pact as verified although the layer is documented as fail-closed.",
+   "test": "review_1_test", "case": "F5"}
+ ]}

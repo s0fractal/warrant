@@ -298,6 +298,19 @@ class Remote:
             raise AgentError("BAD_REQUEST", f"{self.url}{FILES[0]} is no repository's receiver")
         return doc
 
+    def merge_config(self):
+        """The publisher's .warrant/merge.json, as a checkout holds it; None where the address serves none."""
+        try:
+            doc = C.parse(self._read(self.url + ".warrant/merge.json", "its merge policy", 1 << 20))
+        except AgentError as e:
+            if e.code == "NOT_FOUND":
+                return None
+            raise
+        except ValueError:
+            doc = None
+        need(isinstance(doc, dict), "BAD_REQUEST", f"{self.url}.warrant/merge.json is no merge policy")
+        return doc
+
     def _read(self, url, what, cap=None, accept=None):
         """The bytes at `url`, at most `cap` of them, taken from the budget, also when it holds more and they are dropped."""
         limit = self.budget if cap is None else min(cap, self.budget)
