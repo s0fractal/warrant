@@ -571,10 +571,12 @@ def many_hands_cases():
     check("MH3 a repeated call files nothing twice: the same record since is refused with the id it has", again is True, again)
     own = ok(commit(duty("mine"), rechain=True))["id"]
     accept = prepared(kind="attest", target=goal, body={"verdict": "accept"})
+    declines = prepared(kind="attest", target=goal, body=dict(accept["body"], verdict="decline"))
     first, second = duty("mine, once", lineage=own), duty("mine, twice", lineage=own)
     ok(commit(first))
-    seen, fork = refused(accept, "had seen"), refused(second, "would fork it")
-    check("MH4 an acceptance, which names what its signer had seen, is not moved past what was filed since", "seen" in accept["body"] and seen is True, seen)
+    seen, no = refused(accept, "had seen"), refused(declines, "it says what its signer had seen")
+    fork = refused(second, "would fork it")
+    check("MH4 an acceptance, which names what its signer had seen, is not moved past what was filed since, nor any other verdict that names it", "seen" in accept["body"] and seen is no is True, (seen, no))
     check("MH5 a second successor of one version, from another session of the same actor, is refused: only the chain kept it from forking the lineage",
           fork is True, fork)
     stray = refused(dict(duty("stray"), prev="ab" * 32), "not in the signer's chain")
