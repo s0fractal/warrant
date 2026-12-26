@@ -164,7 +164,7 @@ def lost(root, rows, snap, trust, sources=()):
     good = [g for g in rows if g["problem"] is None]
     away = {g["record"]: g for g in good if g["record"] not in held}
     out = {"held": len({g["record"] for g in good} & held), "archived": 0, "lost": [],
-           "refused": [{"line": n, "record": g["record"], "problem": g["problem"]} for n, g in enumerate(rows, 1) if g["problem"]]}
+           "refused": [{"line": g["at"], "record": g["record"], "problem": g["problem"]} for g in rows if g["problem"]]}
     if away and root is not None:
         try:
             own = {_signed(snap, trust, x) for x in _archived(root, "HEAD")}

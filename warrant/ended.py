@@ -5,6 +5,7 @@
 The list is every record this store, its sources and its own archive hold signed by the key, but those `--except` names and
 each later one of the same key whose chain runs through them: whoever took the key went on from there. What a thief signed beside the
 chain has to be named by itself: no reader can tell it from its owner's. Ending a key again takes away and never gives back.
+A source that names one of the key's actors and cannot be read here stops the command: its records would leave the list unseen, and for good.
 
 `--sign-again SEED`, another key of the same actor, signs those records of this store that still count once more, and the list need not name them:
 a record is authentic by any of its lines (docs/V3.md §8), so a key of any number of records can end."""
@@ -15,6 +16,7 @@ from . import engine as E
 from . import jcs as C
 from . import records as R
 from . import shapes as S
+from . import sources as SRC
 from .graph import RULES
 from .store import Refused, Store, dot_of, read_inside, replace_file
 
@@ -48,6 +50,12 @@ def after(recs, ids):
     return out
 
 
+def unread(snap, doc, trust, profile, public, rows):
+    """Of the sources `rows` (sources.with_sources) says were not read, those that may hold a record signed by `public`; `snap`: the store's own."""
+    mine = {s["name"] for s in SRC.all_declared(snap, doc, trust, profile) if any(public in trust["keys"].get(a, []) for a in s["actors"])}
+    return SRC.unread([x for x in rows if x["name"] in mine])
+
+
 def end(root, snap, doc, public, but=(), again=None):
     """(v3.json's document with `public` ended, {"key", "actors", "counts", "signed_again", "left_out", "keys_left"}, the lines to add); `snap` is the
     store as it is read, sources included. The lines: what still counts of this store's own, signed by `again`, a key that counts for the same actor."""
@@ -57,21 +65,26 @@ def end(root, snap, doc, public, but=(), again=None):
         raise Refused(f"the trust binds no key {public[:64]!r}: name the public key, 64 hex digits, as v3.json does")
     shelf = sorted(dot_of(root).glob("archive/**/records.jsonl"))
     recs = signed_by(snap, trust, public, [x + b"\n" for f in shelf for x in read_inside(f, dot_of(root)).split(b"\n") if x])
-    strange = sorted(i for i in but if i not in recs)
+    named = set(trust.get("ended", {}).get(public, ()))
+    away = named - set(recs) - set(but)                      # counted when the list was written, and not here now
+    strange = sorted(i for i in but if i not in recs and i not in named)
     if strange:
         raise Refused(f"the key signed no record {strange[0][:64]} here")
+    if away and but:
+        raise Refused(f"the list names {len(away)} record(s) that are not here ({min(away)[:12]}): whether the key signed them after what --except names cannot "
+                      "be said. Bring them back, or name them too")
     gone = after(recs, but)
     kept = set(recs) - gone
     if public in trust.get("ended", {}):
-        kept &= set(trust["ended"][public])
+        kept = kept & named | away
     if again is not None and (again.public == public or not any(E.may_sign(trust, a, again.public) for a in actors)):
         raise Refused(f"the key to sign again with is not another key the trust binds to {', '.join(actors)} and has not ended")
     twice = set() if again is None else {i for i in Store(dot_of(root)).snapshot().lines if i in kept and E.may_sign(trust, recs[i]["actor"], again.public)}
     ended = dict(trust.get("ended", {}), **{public: sorted(kept - twice)})
-    size = len(C.canon(dict(doc, trust=dict(trust, ended=ended))))
-    if size > R.LINE_MAX - 1024 and any(e["record"]["schema"] == RULES for envs in snap.lines.values() for e in envs):
-        raise Refused(f"TOO_LONG: {len(kept - twice)} records count by this key alone, and with their ids v3.json is {size} bytes: more than the {RULES} "
-                      f"record that has to hold it may be ({R.LINE_MAX}), so no version of the rules could name it. --sign-again SEED, another key of "
+    size = len(C.canon(dict(doc, trust=dict(trust, ended=ended), state="in force")))     # the body of the version of the rules that has to say this
+    if size > R.BODY_MAX and any(e["record"]["schema"] == RULES for envs in snap.lines.values() for e in envs):
+        raise Refused(f"TOO_LONG: {len(kept - twice)} records count by this key alone, and with their ids the rules are {size} bytes: more than the body of the {RULES} "
+                      f"record that has to hold them may be ({R.BODY_MAX}), so no version of the rules could name it. --sign-again SEED, another key of "
                       "the actor, signs them once more, and the list need not name them")
     left = {a: [k for k in trust["keys"][a] if k not in ended] for a in actors}
     return dict(doc, trust=dict(trust, ended=ended)), {"key": public, "actors": actors, "counts": len(kept), "signed_again": len(twice),

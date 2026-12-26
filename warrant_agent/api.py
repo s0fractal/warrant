@@ -615,6 +615,8 @@ def _not_rechained(r, since):
     chain moved, and nothing the signer filed `since` (_chain_since) says it again or takes its place."""
     if "seen" in r["body"]:
         return "it says what its signer had seen, and that was before the records filed since"
+    if r["kind"] == "attest" and r["body"].get("verdict") == "accept":      # its list of what was seen did not fit (graph.with_seen), or was never made
+        return "it accepts, and does not say what its signer had seen: the records filed since may bear on it"
     if since is None:
         return "its prev is not in the signer's chain"
     says = _says(r)
@@ -665,7 +667,7 @@ def commit(cfg, req):
             return [f"the store cannot be assessed: {e}"]
     try:
         i = ws.open().append(r, key, trust, expect_head=None if rechain else r["prev"] or "", admit=admit, known=snap,
-                             no_earlier=rechain, profile=profile)
+                             no_earlier=rechain, profile=profile, joined=SRC.joined(ws.repo, trust, profile) if ws.repo is not None else None)
     except Inadmissible as e:
         raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
     except Refused as e:

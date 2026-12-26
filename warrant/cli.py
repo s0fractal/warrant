@@ -123,7 +123,8 @@ def join(a):
         return []
     h = CH.tips(view, a.actor)[-1][1]
     at = a.at if a.at is not None else max(int(time.time()), recs[0]["at"])
-    return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h, profile=profile)
+    return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h, profile=profile,
+                    joined=lambda snap: _sourced(store, snap, trust, profile)[0])
 
 
 def seen_body(a, body):
@@ -172,7 +173,8 @@ def put(a, kind, body, schema=None, lineage=None, refs=(), guard=None):
         profile = receiver(a, store_dir(a))[1]
     except Refused:                                  # --trust alone, and no rules beside the store
         profile = None
-    return Store(store_dir(a)).append(r, key, trust, expect_head=a.expect_head, profile=profile)
+    return Store(store_dir(a)).append(r, key, trust, expect_head=a.expect_head, profile=profile,
+                                      joined=lambda snap: _sourced(store_dir(a), snap, trust, profile)[0])
 
 
 LOOP_HELP = {
@@ -470,7 +472,12 @@ def _end(a):
     trust, profile, _ = receiver(a, store)
     root = Path(store).resolve().parent
     again = None if a.again is None else K.Key.from_seed_hex(Path(home(a.again)).read_text())
-    doc, said, lines = ended.end(root, _sourced(store, Store(store).snapshot(), trust, profile)[0], json.loads(read_inside(Path(store) / RECEIVER, store)),
+    own = Store(store).snapshot()
+    snap, rows, _ = _sourced(store, own, trust, profile)
+    away = ended.unread(own, SRC.config_doc(root), trust, profile, a.key, rows)
+    if away:
+        raise Refused(f"a source that may hold what the key signed is not read here: {'; '.join(away)}. What it holds would no longer count")
+    doc, said, lines = ended.end(root, snap, json.loads(read_inside(Path(store) / RECEIVER, store)),
                                  a.key, a.but, again)
     ended.write(root, doc, lines)
     return said

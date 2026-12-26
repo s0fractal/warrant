@@ -5330,6 +5330,7 @@ def status_brakes_cases():
 def writer_reads_back_cases():
     """What a writer files, every reader reads: a record that would make them all refuse the store (§8) is refused before it is
     written. The limits are lowered for the cases."""
+    from warrant import sources as SRC
     from warrant import store as S
     keep, no = dict(S.LIMITS), "no reader would read the store"
 
@@ -5442,6 +5443,31 @@ def writer_reads_back_cases():
                 said.append((str(e), dest.lines() == was))
         check("WB13 a record filed into a source is weighed with what the blobs of the store beside it vouch for", len(E.View(r.store.snapshot(), r.trust, r.profile).recs) >= 4
               and said[0] is True and said[1][1] and no in said[1][0] and "5 deep" in said[1][0], said)
+        r = Repo(git_init=True)
+        links, both, own = [], [], r.store.lines()
+        for n in range(4):
+            links.append(goal(r, f"source {n}", *links[-1:], actor="bob"))
+        git(r.root, "update-ref", "refs/heads/stores/bob", r.commit("the source"))
+        r.store.write_lines(own)
+        (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "bob", "ref": "refs/heads/stores/bob", "actors": ["bob"]}]}))
+        r.known = None
+        here = lambda name, dep, **into: RP.Repo(r.root).file("carol", KEYS["carol"], [make("carol", name, None, [dep])], **into)   # noqa: E731
+        both.append(tried(r, lambda: here("at the limit", links[-2])))
+        both.append(tried(r, lambda: here("over", links[-1])))
+        away = Path(tempfile.mkdtemp()) / "other" / ".warrant"
+        away.mkdir(parents=True)
+        Store(away).write_lines([])
+        for req in links[-2:]:               # and into the checkout of another source, by a repository that reads both
+            try:
+                here("elsewhere", req, into=str(away))
+                both.append("filed")
+            except S.Refused as e:
+                both.append(str(e) if len(Store(away).lines()) == 1 else "refused, and written")
+        (r.dot / "sources.json").write_text("[1]")
+        both.append(tried(r, lambda: r.store.append(make("alice", "beside sources nobody can read"), KEYS["alice"], r.trust, profile=r.profile,
+                                                    joined=SRC.joined(r.root, r.trust, r.profile))))
+        check("WB14 a record is weighed with the sources its readers read beside the store, filed here or into another source; sources no reader "
+              "can read refuse it too", both[0] == both[2] == "filed" and all(no in both[n] and "5 deep" in both[n] for n in (1, 3)) and no in both[4], both)
         rng, off, told = random.Random(885), [], {"read": 0, "refused": 0}
         r = Repo()
         for world in range(60):              # the writer's question and the reader's answer, over stores nobody would write by hand
@@ -5465,9 +5491,13 @@ def writer_reads_back_cases():
                 if said[0] != said[1]:
                     off.append((world, n, said))
         check("WB11 over 960 stores made at random, the writer's question has the reader's answer, word for word", not off and min(told.values()) > 40, (off[:3], told))
-        silent = [f"{f.parent.name}/{f.name}: {x[:70]}" for d in ("warrant", "warrant_agent") for f in sorted((ROOT / d).glob("*.py"))
-                  for x in re.findall(r"\.(?:append|extend)\([^\n]*\bkey, (?:trust|\w+\[.trust.\])(?:[^()\n]|\([^()\n]*\)|\n +)*\)", f.read_text()) if "profile=" not in x]
+        calls = [f"{f.parent.name}/{f.name}: {f.read_text()[m.start():][:400].split(chr(10) + chr(10))[0]}" for d in ("warrant", "warrant_agent")
+                 for f in sorted((ROOT / d).glob("*.py")) for m in re.finditer(r"\.(?:append|extend)\([^\n]*\bkey, (?:trust|\w+\[.trust.\]),", f.read_text())]
+        silent = [x[:90] for x in calls if "profile=" not in x]
         check("WB12 every command that files a record gives the store the profile it reads it by", silent == [], silent)
+        # the bridge, the commons and the receipts write a store of their own, which one actor fills and no source stands beside
+        apart = [x for x in calls if "joined=" not in x and x.split("/")[1].split(".")[0] not in ("bridge", "commons", "receipt")]
+        check("WB15 and what its readers read beside the store", len(calls) >= 7 and apart == [], apart)
         parse, S._parse = S._parse, lambda raw: (None, ("", raw), "a reader that differs from its writer", None) if b"differs" in raw else parse(raw)
         try:
             r.known = None
@@ -5577,6 +5607,45 @@ def end_key_cases():
         except Refused as e:
             return str(e)[:8]
     check("EN10 a list the store's own rules record could not hold is refused, and one no such record has to hold is written", size(many) == 1000 and size(with_rules) == "TOO_LONG", (size(many), size(with_rules)))
+    def body(n):
+        """Whether the rules with `n` ids in the list are refused here, and whether a record can hold them."""
+        some = Snapshot([*many.raw[:n], with_rules.raw[-1]] if with_rules.raw[-1] not in many.raw else many.raw, {})
+        got = size(some)
+        doc = dict(plain, trust=dict(plain["trust"], ended={old: sorted(ENDED.signed_by(some, plain["trust"], old))}), state="in force")
+        try:
+            R.record("entity", "alice", 1, doc, "rules@1")
+        except R.Invalid:
+            return got, False
+        return got, True
+    asked = {n: body(n) for n in range(150, 260)}
+    check("EN16 the limit is that of the record that holds the rules, to the id: what is written can be filed, and what is refused could not be",
+          all((got == n) is fits and (fits or got == "TOO_LONG") for n, (got, fits) in asked.items()) and len({fits for _, fits in asked.values()}) == 2, asked)
+    s = Repo(git_init=True)
+    goal2 = s.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    own, ref = s.store.lines(), "refs/heads/stores/bob"
+    there = [s.attest("bob", goal2, n=n) for n in range(3)]
+    tip = s.commit("a source with three attests")
+    s.store.write_lines(own)
+    git(s.root, "update-ref", ref, tip)
+    def names(*who):
+        (s.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "it", "actors": list(who), "ref": ref}]}))
+    ended = lambda: json.loads((s.dot / "v3.json").read_text())["trust"].get("ended", {}).get(old)               # noqa: E731
+    end = lambda *x: (cli(s.root, "end", old, *x)[0], ended())                                                    # noqa: E731
+    names("bob")
+    git(s.root, "update-ref", "-d", ref)
+    blind = end()
+    git(s.root, "update-ref", ref, tip)
+    got = [blind, end()]
+    git(s.root, "update-ref", "-d", ref)
+    got.append(end())
+    check("EN17 a source that may hold what the key signed and cannot be read stops the end, the first and a later one: nothing is written",
+          got == [(2, None), (0, sorted(there)), (2, sorted(there))], got)
+    names("carol")
+    got = [end(), end("--except", there[1])]
+    all_named = end(*(x for i in there[1:] for x in ("--except", i)))
+    named_all = end(*(x for i in there for x in ("--except", i)))
+    check("EN18 a source of other actors stops nothing; an id whose record is not here stays in the list, and an exception is taken only where what it takes away can be told",
+          got == [(0, sorted(there)), (2, sorted(there))] and all_named == (2, sorted(there)) and named_all == (0, []), (got, all_named, named_all))
     s = Repo(git_init=True)
     goal2 = s.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
     s.trust["keys"]["bob"] = sorted([old, new.public])
@@ -5832,10 +5901,10 @@ def shown_store_cases():
         f.write_bytes(was)
         line = json.loads(R.line(dict(json.loads(was.split(b"\n")[0])["record"], actor="alice", at=1), KEYS["eve"])[1])
         log.take({"hashedRekordRequestV002": {"digest": base64.b64encode(TL.digest(line["record"])).decode()}})
-        (r.root / "bad.jsonl").write_bytes(TL.row(logged(log.bodies, len(log.bodies) - 1), JCS.canon(line)) + b"{}\n")
+        (r.root / "bad.jsonl").write_bytes(TL.row(logged(log.bodies, len(log.bodies) - 1), JCS.canon(line)) + b"\n{}\n")
         bad = st(shown="bad.jsonl")
-        check("LG6 a line no trusted key signed is no loss, and a proof that does not hold is said by its line",
-              bad[0]["lost"] == [] and [x["line"] for x in bad[0]["refused"]] == [1, 2] and "line 2 of the proofs does not hold: LINE" in bad[1], bad[0])
+        check("LG6 a line no trusted key signed is no loss, and a proof that does not hold is said by its line in the file, blank ones counted",
+              bad[0]["lost"] == [] and [x["line"] for x in bad[0]["refused"]] == [1, 3] and "line 3 of the proofs does not hold: LINE" in bad[1], bad[0])
         asked = len(log.asked)
         no = [show(goal, url=u, out="x.jsonl", name=n) for u, n in (("https://log.example", LOG), ("http://log.example", LOG), ("ftp://127.0.0.1", LOG), ("https://u@log.example", LOG), ("https://:secret@log.example", LOG),
                                                                      (log.url, "log.other"), (log.url, None))] \
@@ -5871,6 +5940,17 @@ def shown_store_cases():
               by_next[0] == 0 and signers == [nxt.id] and gone == [[two], [one]], (by_next, signers, gone))
         (r.dot / "v3.json").write_text(plain)
         f.write_bytes(had)
+        y, got = r.root / "open.jsonl", []
+        for cut_off in (1, 9):                           # the file's last newline gone, and a last line a crash left half written
+            show(one, out="open.jsonl")
+            y.write_bytes(y.read_bytes().split(b"\n")[0] + b"\n")
+            first = TL.read(y.read_bytes(), {LOG: LOG_KEY.public})[0]["record"]
+            y.write_bytes(y.read_bytes()[:-cut_off])
+            ended = show(one, two, out="open.jsonl")
+            got.append((ended[0], first == one, {g["record"] for g in TL.read(y.read_bytes(), {LOG: LOG_KEY.public}) if g["problem"] is None} == {one, two}))
+            y.unlink()
+        check("LG13 a proof is a line of its own whatever the file ends with: the proofs before it stay readable, and one a crash cut in half is asked for again",
+              got == [(0, True, True)] * 2, got)
         with contextlib.chdir(r.root):
             def code(*x):
                 try:

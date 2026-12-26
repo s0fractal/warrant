@@ -255,6 +255,11 @@ def with_sources(root, snap, doc, *, trust=None, profile=None):
     return out, info
 
 
+def joined(root, trust, profile):
+    """For a writer (store.Store.extend): the snapshot it would leave, with what `with_sources` reads beside it at `root`."""
+    return lambda snap: with_sources(root, snap, config_doc(root), trust=trust, profile=profile)[0]
+
+
 def config_doc(root):
     """The repository's .warrant/sources.json as a document, or {} when it has none (a malformed one is refused when
     read, by declared)."""
