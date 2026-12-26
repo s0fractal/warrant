@@ -1,5 +1,26 @@
 # The readings of ACC-3, as they come
 
+## claude's list, read whole on 2026-12-26
+
+claude-opus-5-6 read its 18 items once each. No reading reached outside its desk, none was cut off.
+
+| shown | n | result |
+|---|---|---|
+| faulty | 9 | the known fault `CAUGHT` in 7, `ELSEWHERE` in 2, `MISSED` in none: 78 % caught, 95 % interval 45 to 94 % (Wilson) |
+| sound | 9 | `ALARM_WITH_PROOF` in all 9; 8 refused, one accepted with five findings of the least severity |
+
+- Both expectations of the plan about claude held: more than half of 9, and at least two sound ones refused.
+- **It says nothing of false alarms.** In 7 of the 9 "sound" heads the reports were read by hand (by claude, the reader's own family), and in each at least one was a real fault,
+  most of them live on that day; in the other 2 the module has left the package and nobody judged them. The corpus calls a head sound when nobody has found a
+  fault in it, and that is not enough to measure the other half.
+- **An upper bound, twice.** The faults are those Codex found, and the reader was told that some heads hold one. Nine is few: the interval reaches below a half.
+- **What a refusal is worth.** This reader refuses nearly whatever it is shown, so its refusal alone tells little; its test does. What carried the use of these readings is
+  that each report came with a case that anyone can run.
+
+antigravity's 40 readings are still to come; the two are not compared before that.
+
+## One by one
+
 [PLAN.md](PLAN.md) was registered first (`effe7628`). `claude.jsonl` holds each result as `reader.py judge` gave it, `read/` what the reader handed
 in. No share is given before a reader has read its whole list.
 
@@ -59,6 +80,12 @@ other four. The judge calls this second reading an alarm by its findings, althou
 nothing and ends in success) was found, and its test passes on the repair. The repair was refused with four other findings, two of which the first reader also gave:
 the page names three guarded paths of many, and quorums in a file that has none. The other two: it names a command that lists no pinned contract, and tells an agent
 not to start with the document that `AGENTS.md` puts first. Of the page as it stood that day all four held, the first in part, and are corrected on a branch.
+
+**bd5db674b8a1c2f9.** The known fault (`ebc797bdd0f6`, a certificate whose refuted act is missing from its list of refuted ones) was found, with a test that fails there and
+passes on the repair. Three more were reported with tests, still there after the repair; the module, `warrant/witness.py`, has since left the package.
+
+**efb8e42e05bc0325.** Two reports, both true of that head and both mended since: a reason cut at 120 characters, and an accepted release listed under the goal of a version
+nobody had accepted. The second had a mirror in today's code, not in the report: `roadmap view` placed an obligation the same way. It is repaired beside this file (P07c).
 
 **The judge was repaired between the reading and this result.** Both readers printed `FAIL F1: ...`, which the words of TASK.md allow, and
 `warrant.review.run_test` took `F1:` for another case: every test came out `no_result`, the outcomes `REFUSED_WITHOUT_PROOF` and `ALARM`. A colon after the case is
