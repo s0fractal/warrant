@@ -2292,6 +2292,7 @@ MUTANTS = [
     ("P95", "integrations/warrant-review/waker/waker.py", '.replace(f"{h}/", "~/")', "", WAKER, ["W35"]),
     ("P84", "integrations/warrant-review/waker/waker.py", "    if ok and not said.strip():", "    if False:", WAKER, ["W38"]),
     ("P81", "integrations/warrant-review/waker/waker.py", 'if self.clock() >= self.resting(r["actor"])), able[0]', "), able[0]", WAKER, ["W40"]),
+    ("KE50M", "integrations/warrant-review/waker/waker.py", "dict(trust, keys={actor: keys})", '{"warrant": "trust/3", "keys": {actor: keys}}', WAKER, ["W47"]),
     ("P82", "integrations/warrant-review/waker/waker.py", "            c = dict(c, instead=instead)\n", "            pass\n", WAKER, ["W35"]),
     ("P13", "integrations/warrant-review/install.py", "    if path.exists():", "    if False:", WAKER, ["C14"]),
     # warrant verify (warrant/verify.py, docs/VERIFY.md): a package assessed alone; the one-file verifier and its build

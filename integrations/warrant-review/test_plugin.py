@@ -863,6 +863,13 @@ def carrying_answers():
           "whose body names it in opened.for) beside its verdict on the head version, or alone; an answer to a version "
           "that asks it nothing refuses the carry, and an acceptance wake (no asked_too) carries only its own verdict",
           (both, alone, off, old))
+    r.trust["ended"] = {KEYS["bob"].public: []}
+    r.write_config()
+    over = carry([verdict])
+    del r.trust["ended"]
+    r.write_config()
+    check("W47", over is not None and "KEY_ENDED" in over and carry([verdict]) is None,
+          "a verdict signed by a key the base's trust has ended is not published", over)
     w = object.__new__(WAKER.Waker)
     w.clock = lambda: 0
     memo = {"base": "a" * 40, "attempts": [{"finished": 0, "ok": False, "skipped": True, "line": "replay skipped: #4 changes the checker"}]}
