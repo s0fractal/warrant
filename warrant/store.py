@@ -336,12 +336,17 @@ class Store:
     def add_lines(self, lines, readable=None):
         """Add lines as they are (an import, a union): under the writers' lock, in canonical order. `readable`, (trust, profile, joined) as
         extend takes them: refused, and nothing written, where a reader under them would not read the store with the lines in it."""
+        lines = list(lines)                                     # once: what was weighed is what is written, of an iterator too
         with self.locked():
             if readable is not None:
-                _read_back(self.snapshot(), list(lines), *readable)
-            self.write_lines(self.lines() + list(lines))
+                _read_back(self.snapshot(), lines, *readable)
+            self.write_lines(self.lines() + lines)
 
     def write_lines(self, lines, key=_line_id):
-        """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably."""
-        out = b"".join(sorted(set(lines), key=key))
+        """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably. Refused, and nothing written, where one is
+        not one whole line: without its end it would run into the next, and a reader would find neither."""
+        lines = set(lines)
+        if any(not x[:-1] or b"\n" in x[:-1] or x[-1:] != b"\n" for x in lines):
+            raise Refused("a line to be written is not one line with its end")
+        out = b"".join(sorted(lines, key=key))
         replace_file(self.file, out, self.root, ".records.")

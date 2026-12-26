@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A store writes only whole lines, and the lines it weighed.** `Store.write_lines`, and so `add_lines` and `fmt`, refuse a line without its end or with one
+  inside it: such lines ran into each other on disk and took readable records with them. `add_lines` reads an iterator once: with `readable` it weighed the lines
+  and then wrote none. The commands passed whole lines and lists; callers of the Python API need not (findings of Codex on #898).
+
 - **A deep record is read as it was written, however many arrays it holds.** Nesting was counted in two ways: a record that held more than 1024 arrays and
   objects was held to another bound than one that held fewer, so one that `warrant` had filed could be refused by both readers (`nested too deep`) and
   make the store `NOT canonical`. There is one count now, that of the next entry's 256. Found beside a finding of antigravity on #862.

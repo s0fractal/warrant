@@ -140,6 +140,10 @@ MUTANTS = [
     ("KE42M", "warrant/ended.py", "again.public == public or not any(", "not any(", TOOLS, ["EN13"]),
     ("KE43M", "warrant/ended.py", "or not any(E.may_sign(trust, a, again.public) for a in actors)", "or False", TOOLS, ["EN13"]),
     ("KE44M", "warrant/ended.py", "for i in Store(dot_of(root)).snapshot().lines if", "for i in snap.lines if", TOOLS, ["EN14"]),
+    ("SL1", "warrant/store.py", 'if any(not x[:-1] or b"\\n" in x[:-1] or x[-1:] != b"\\n" for x in lines):', "if False:", TOOLS, ["LW1"]),
+    ("SL2", "warrant/store.py", ' or b"\\n" in x[:-1] or ', " or ", TOOLS, ["LW1"]),
+    ("SL3", "warrant/store.py", "            self.write_lines(self.lines() + lines)", "            self.write_lines(self.lines() + ([] if readable else lines))", TOOLS, ["LW2"]),
+    ("SL4", "warrant/store.py", 'any(not x[:-1] or ', "any(", TOOLS, ["LW1"]),
     ("KE45M", "warrant/ended.py", "        Store(dot).add_lines(", "        (lambda *a, **k: None)(", TOOLS, ["EN12"]),
     # what strangers took the ended key's words to say (experiments/strangers-read/ended), where the rule lives outside impl-js
     ("KE46M", "site/reader.mjs", "of Object.entries(t.ended ?? {})) if (taken", "of [...taken].map((x) => [x, (t.ended ?? {})[x] ?? []])) if (taken", IMPL_JS, ["J45"]),

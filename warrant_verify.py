@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "fd59514a8ad50a126008af0fb890d13e9ad993102caa95b38b7b47f7625afd9c",
-    "warrant/store.py": "74c3cc530dc81d9e242ddbd97854a1d171849c8101c8f95beac8c57b9012c362",
+    "warrant/store.py": "52cede471898f932b815e150cf8d3922a2aa31ac75497da3374f22cffbb5a20e",
     "warrant/engine.py": "72adbb582ecf421866d386e30fb72fdd32e8d4e881d14d8db8da854a01ab405f",
     "warrant/tlog.py": "6757f68f11db187f7b963dc921149b27784b9d05df1a898d19165eee3bf48d8e",
     "warrant/verify.py": "6c0b304e3d31d9576a6d7e8be8a1b1a9f0e2086a5952ca1710d07ed131b32d84",
@@ -2370,14 +2370,19 @@ class Store:
     def add_lines(self, lines, readable=None):
         """Add lines as they are (an import, a union): under the writers' lock, in canonical order. `readable`, (trust, profile, joined) as
         extend takes them: refused, and nothing written, where a reader under them would not read the store with the lines in it."""
+        lines = list(lines)                                     # once: what was weighed is what is written, of an iterator too
         with self.locked():
             if readable is not None:
-                _read_back(self.snapshot(), list(lines), *readable)
-            self.write_lines(self.lines() + list(lines))
+                _read_back(self.snapshot(), lines, *readable)
+            self.write_lines(self.lines() + lines)
 
     def write_lines(self, lines, key=_line_id):
-        """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably."""
-        out = b"".join(sorted(set(lines), key=key))
+        """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably. Refused, and nothing written, where one is
+        not one whole line: without its end it would run into the next, and a reader would find neither."""
+        lines = set(lines)
+        if any(not x[:-1] or b"\n" in x[:-1] or x[-1:] != b"\n" for x in lines):
+            raise Refused("a line to be written is not one line with its end")
+        out = b"".join(sorted(lines, key=key))
         replace_file(self.file, out, self.root, ".records.")
 '''
 

@@ -2804,6 +2804,27 @@ def empty_option_cases():
           and (r.dot / "records.jsonl").read_bytes() == before, (left_out, list(zip([f[0] + f[-1] for f in forms], given))))
 
 
+def whole_line_cases():
+    """What a store writes: whole lines, and the ones it weighed (Codex's findings on #898)."""
+    w = Repo()
+    target = w.entity("alice", "goal@1", {"state": "open", "key": "G", "text": "t"})
+    first = R.record("attest", "bob", w.t + 1, {"target": target, "verdict": "accept"}, refs=[target])
+    two = [R.line(r, KEYS["bob"])[1] for r in (first, dict(first, at=first["at"] + 1, prev=R.rid(first)))]
+    read, was, said = (w.trust, w.profile, None), w.store.file.read_bytes(), []
+    for lines in ([x[:-1] for x in two], [two[0], two[1][:-1]], [two[0] + two[1]], [b""], [b"\n"]):
+        for again in (read, None):
+            try:
+                w.store.add_lines(lines, readable=again)
+                said.append("written")
+            except CLI.Refused:
+                said.append(w.store.file.read_bytes() == was)
+    check("LW1 lines that are not one whole line each are refused by every writer, and the store stays as it was", said == [True] * 10, said)
+    w.store.add_lines(iter(two), readable=read)
+    now = w.store.snapshot()
+    check("LW2 the lines weighed are the lines written, of an iterator too", now.canonical and {R.rid(first), R.rid(dict(first, at=first["at"] + 1, prev=R.rid(first)))} <= set(now.lines),
+          len(now.lines))
+
+
 def cli_cases():
     s = Repo()
     lines = s.store.lines()
@@ -7390,7 +7411,7 @@ if __name__ == "__main__":
         first_contact_cases,
         across_checkout_cases,
         empty_option_cases,
-        cli_cases,
+        whole_line_cases, cli_cases,
         chain_join_cases,
         home_cases,
         impact_cases,
