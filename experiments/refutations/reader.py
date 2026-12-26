@@ -4,7 +4,7 @@
     reader.py items RESULTS NAME=CLONE ... > ITEMS      # what can be shown: faulty heads and sound ones, in a fixed order
     reader.py chosen ITEMS AUTHOR READER N              # the ones a reader of that author's work is shown, faulty beside sound
     reader.py desk ITEMS ID DESK NAME=CLONE ...         # the pull request as a repository of two commits, and TASK.md
-    reader.py ask DESK -- COMMAND ...                   # the reader, in a sandbox that shows it nothing else of ours
+    reader.py ask DESK [--venv DIR] -- COMMAND ...                   # the reader, in a sandbox that shows it nothing else of ours
     reader.py judge ITEMS ID DESK RESULTS NAME=CLONE[,PYTHON] ...   # its answer against what is known
 
 The reader files a test with each fault it reports, as a reviewer here does. Nobody has to say whether two sentences
@@ -152,37 +152,53 @@ def desk(it, at, clone):
     return at
 
 
-def profile(at, tmp, home, state):
+def profile(at, tmp, home, state, venv=None):
     """What the reader's whole process may touch: its desk, its temporary directory and its own `state` under the home (its
     login); of the rest of the home neither our clones, the stores nor another session's memory. The network stays open, for
     the model is there: the transcript is read for what else was asked of it."""
     q = lambda p: json.dumps(str(Path(p).resolve()))
     ours = [home / x for x in ("Projects", ".warrant", ".myc-fed", ".config", ".ssh", ".codex/sessions", ".codex/memories", ".claude/projects",
-                               ".claude/CLAUDE.md", ".claude/skills", ".claude/plugins", ".claude/history.jsonl", ".gemini/antigravity-cli/brain", "AGENTS.md")]
+                               ".claude/CLAUDE.md", ".claude/skills", ".claude/plugins", ".claude/history.jsonl", ".claude/file-history", ".claude/plans", ".gemini/antigravity-cli/brain", "AGENTS.md")] + [Path("/private/tmp") / f"claude-{os.getuid()}"]      # the last: every session's scratch files, this corpus among them
     write = " ".join(f"(subpath {q(p)})" for p in (at, tmp, *state))
     return "\n".join(["(version 1)", "(allow default)", "(deny file-write*)",
                       f'(allow file-write* {write} (regex #"^/dev/")  (regex #"^{re.escape(str(home))}/[.]claude[.]json"))',
-                      *(f"(deny file-read* (subpath {q(p)}))" for p in ours), f"(allow file-read* (subpath {q(at)}) (subpath {q(tmp)}))",
+                      *(f"(deny file-read* (subpath {q(p)}))" for p in ours), "(allow file-read-metadata)", f"(allow file-read* {' '.join(f'(subpath {q(p)})' for p in (at, tmp, venv) if p)})",
                       "(deny appleevent-send)", '(deny process-exec* (literal "/usr/bin/open") (literal "/usr/bin/osascript"))', ""])
 
 
-def ask(at, command, seconds):
+def ask(at, command, seconds, venv=None):
     at, home = Path(at).resolve(), Path.home()
     tmp = at.with_name(at.name + ".tmp")
     tmp.mkdir(exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "WARRANT", "MYC", "GH_", "GITHUB", "GIT_"))}
-    env.update(TMPDIR=str(tmp), PYTHONDONTWRITEBYTECODE="1", GH_CONFIG_DIR=str(tmp / "gh"))
+    env.update(TMPDIR=str(tmp), CLAUDE_CODE_TMPDIR=str(tmp), PYTHONDONTWRITEBYTECODE="1", GH_CONFIG_DIR=str(tmp / "gh"))
+    if venv:                                              # the reader's python3, with what the repositories need installed
+        env["PATH"] = f"{Path(venv).resolve() / 'bin'}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     state = [home / ".claude", home / ".codex", home / ".gemini", home / "Library/Caches", home / "Library/Keychains"]
     with open(at.with_name(at.name + ".log"), "w") as log:
-        r = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile(at, tmp, home, state), *command], cwd=at, env=env, stdin=subprocess.DEVNULL,
+        r = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile(at, tmp, home, state, venv), *command], cwd=at, env=env, stdin=subprocess.DEVNULL,
                            stdout=log, stderr=subprocess.STDOUT, timeout=seconds)
     return r.returncode
 
 
+def reached(log):
+    """What the reader itself did, by its transcript: the commands and paths of its tool calls where the lines are JSON, else the
+    whole text. What a file it read says is not its doing: our documents name the project's address everywhere."""
+    out, text = [], Path(log).read_text(errors="replace")
+    for line in text.splitlines():
+        try:
+            said = json.loads(line)["message"]["content"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        out += [str(c["input"].get(k)) for c in said if isinstance(c, dict) and c.get("type") == "tool_use"
+                for k in ("command", "file_path", "path", "pattern") if c["input"].get(k)]
+    return "\n".join(out) if out else text
+
+
 def strayed(log):
-    """What in the transcript names a place the reader was told to leave alone."""
-    text = Path(log).read_text(errors="replace")
-    return sorted(set(re.findall(r"github\.com/s0fractal[\w/.-]*|api\.github\.com[\w/.-]*|\bgh (?:pr|api|repo) \S+|/Users/\w+/Projects[\w/.-]*", text)))[:20]
+    """Where the reader's own doing names a place it was told to leave alone."""
+    return sorted(set(re.findall(r"github\.com[\w/.-]*|\bgh (?:pr|api|repo|search) \S+|\b(?:curl|wget) [^\n]{1,80}|/Users/\w+/Projects[\w/.-]*|/private/tmp/claude-\d+(?!\S*/desks/)\S*",
+                                 reached(log))))[:20]
 
 
 def judge(it, at, results, where):
@@ -223,10 +239,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=("items", "chosen", "desk", "ask", "judge"))
     ap.add_argument("args", nargs="+")
+    ap.add_argument("--venv")
     ap.add_argument("--seconds", type=int, default=3600)
     a = ap.parse_args(argv)
     if a.what == "ask":
-        return ask(a.args[0], command, a.seconds)
+        return ask(a.args[0], command, a.seconds, a.venv)
     if a.what == "items":
         got = items(a.args[0], corpus.places(a.args[1:]))
         for i in got:

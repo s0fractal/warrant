@@ -17,8 +17,14 @@ Codex is not measured here: it found nearly every fault of the corpus (RESULTS.m
 
 **What is asked.** `TASK` of `reader.py`, word for word: the reader gets the pull request as two commits, without the records of
 its reviews, and is told that some hold a known fault. It writes a test for each fault it reports. It runs in a sandbox that
-hides our clones, the stores and other sessions' memory. The network is open, for the model is there; a transcript that names
-the project's address is reported, and that reading is void.
+hides our clones, the stores, other sessions' memory and their scratch files. The network is open, for the model is there; the
+reader's own commands that name a place outside its desk are listed with the result and read, and a reading that reached for the
+project elsewhere is void.
+
+claude is asked so, with nothing of the operator's settings, plugins or memory (a wake has the review skill; this has `TASK` in its place):
+`reader.py ask DESK --venv VENV --seconds 3600 -- claude -p "Read TASK.md and do what it says." --model claude-opus-5-6 --setting-sources ""
+--strict-mcp-config --no-session-persistence --tools T --allowedTools T --output-format stream-json --verbose`, T = `Bash,Read,Write,Edit,Glob,Grep`;
+VENV is Python with `cryptography` and what minds pins. antigravity's command is added here before its first question.
 
 **How it is judged,** by `reader.py judge` and nobody's opinion. On a faulty head: `CAUGHT` when a test of the reader fails there
 and passes on a repair of what was found there; `ELSEWHERE` when it fails on all; `REFUSED_WITHOUT_PROOF`; `MISSED`. On a sound one: `LEFT_ALONE`, `ALARM`,
