@@ -628,6 +628,15 @@ def act_hands_cases():
     check("HA3 the same act twice files nothing twice, and a second review of a pull request the signer opened since is refused",
           bool(nine) and twice == (True, True), (nine, twice))
     check("HA4 an acceptance, which names what its signer had seen, is not moved by an act either", "seen" in accept[-1]["body"] and refused("had seen", accept, "accept") is True, accept)
+    many = repo.entity("alice", "goal@1", {"key": "G1", "state": "open", "text": "challenged"})
+    repo.store.extend([R.record("challenge", "alice", repo.t + 1, {"target": many, "statement": str(n)}, refs=[many]) for n in range(250)], KEYS["alice"], repo.trust)
+    repo.known = None
+    accept, one = preview(act="accept", target=many), ok(api.call(bob, "prepare", {"workspace": "w", "kind": "attest", "target": many, "body": {"verdict": "accept"}})).get("record")
+    repo.put("bob", "challenge", {"target": many, "statement": "its signer's own, since"}, refs=[many])
+    was = repo.store.file.read_bytes()
+    moved = refused("does not say what its signer had seen", accept, "accept"), api.call(bob, "commit", {"workspace": "w", "record": one, "rechain": True})
+    check("HA8 nor is one whose list of what its signer had seen did not fit, by an act or by commit", "seen" not in accept[-1]["body"] and one == accept[-1]
+          and moved[0] is True and err(moved[1]) == "CHAIN_MOVED" and repo.store.file.read_bytes() == was, moved)
     closed = ok(act(act="close", records=done[0], rechain=True)).get("filed")
     fork = refused("would fork it", done[1], "close")
     check("HA5 of two closures of one obligation from two sessions the second is refused", bool(closed) and fork is True, (closed, fork))
@@ -2497,8 +2506,20 @@ def mcp_cases():
                 found = await s.call_tool("warrant_find", {"workspace": "w", "kind": "attest", "actor": "bob"})
                 held = [await s.call_tool("warrant_graph", {"workspace": "w", "op": "envelope", "target": obl, "action": a}) for a in ("merge", "fly")]
                 held.append(await s.call_tool("warrant_remote", {"url": "https://example.invalid/", "op": "rely", "text": "x==1", "action": "fly"}))
-                return names, c, bad, pre, filed, box, found, held
-    names, c, bad, pre, filed, box, found, held = asyncio.run(run())
+                act = {"workspace": "w", "act": "review-open"}
+                old = await s.call_tool("warrant_act", dict(act, pr=7, title="seven"))
+                act["records"] = (old.structured_content or {}).get("records")
+                note = (await s.call_tool("warrant_prepare", {"workspace": "w", "kind": "attest", "target": obl, "body": {"verdict": "noted"}})).structured_content["record"]
+                repo.entity("bob", "goal@1", {"key": "G1", "state": "open", "text": "other work"})
+                was = repo.store.file.read_bytes()
+                odd = [await s.call_tool(t, a) for x in (1, "true", 1.0) for t, a in (("warrant_act", dict(act, rechain=x)), ("warrant_commit", {"workspace": "w", "record": note, "rechain": x}))]
+                odd += [await s.call_tool("warrant_act", {"workspace": "w", "act": "review-open", "pr": x, "title": "t"}) for x in (True, 7.0)]
+                odd.append(await s.call_tool("warrant_graph", {"workspace": "w", "op": "voices", "threshold": True}))
+                strict = [x.is_error for x in odd], repo.store.file.read_bytes() == was, (await s.call_tool("warrant_act", dict(act, rechain=True))).is_error
+                return names, c, bad, pre, filed, box, found, held, strict
+    names, c, bad, pre, filed, box, found, held, strict = asyncio.run(run())
+    check("M04 stdio MCP: a value of another type is refused, as the Python API refuses it, not turned into one it takes: 1 and \"true\" are not true, true is not a number; "
+          "nothing is written, and the same act with true is filed", strict == ([True] * 9, True, False), strict)
     check("M03 stdio MCP: the server's policy holds warrant_graph op=envelope, and an action it does not name is refused by "
           "both tools before anything is read", ((held[0].structured_content or {}).get("data") or {}).get("policy_gate", {}).get("action") == "merge"
           and all(x.is_error and "NOT_PERMITTED" in x.content[0].text for x in held[1:]), held)
