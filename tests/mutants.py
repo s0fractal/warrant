@@ -105,7 +105,7 @@ MUTANTS = [
     ('KE6M', 'warrant/engine.py', ' and public not in trust.get("ended", {})\n', '\n', 'tests/core_test.py', ['EK8']),
     ('KE7M', 'warrant/engine.py', 'elif any(snap.reading.verifies(r, i, s, k) for s in sigs for k in bound(trust, r)):', 'elif False:', 'tests/core_test.py', ['EK2']),
     ('KE8M', 'warrant/ended.py', 'todo += following.get(i, [])', 'pass', 'tests/tools_test.py', ['EN1']),
-    ('KE9M', 'warrant/ended.py', '    archived = shelved(dot_of(root))', '    archived = []', 'tests/tools_test.py', ['EN1']),
+    ("KE9M", "warrant/ended.py", "return shelved(dot_of(root)) + ", "return ", TOOLS, ["EN1"]),
     ('KE10M', 'warrant/ended.py', 'kept = kept & named | away', 'pass', 'tests/tools_test.py', ['EN3']),
     ('KE11M', 'warrant/ended.py', '    if strange:\n', '    if False:\n', 'tests/tools_test.py', ['EN2']),
     ('KE12M', 'warrant/ended.py', 'or not actors:', 'or False:', 'tests/tools_test.py', ['EN2']),
