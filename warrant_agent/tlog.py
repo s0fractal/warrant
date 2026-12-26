@@ -107,8 +107,11 @@ def run(a):
         raise Failed("LOG", f"{a.logs}: {e}") from None
     address, out = endpoint(a.log, a.irrevocable), Path(confined(a.out, os.getcwd()))
     before = out.read_bytes() if out.exists() else b""
-    had = {(g["record"], g["log"]) for g in T.read(before, logs) if g["problem"] is None}
-    todo = wanted(Repo(a.root), a.ids, a.accepts)
+    repo = Repo(a.root)
+    trust, texts = repo.config()[0], before.split(b"\n")
+    taken = {(g["record"], g["log"]): g for g in sorted((g for g in T.read(before, logs) if g["problem"] is None), key=lambda g: T.signed(g, trust))}
+    had = {k for k, g in taken.items() if T.signed(g, trust)}
+    todo = wanted(repo, a.ids, a.accepts)
     name = urllib.parse.urlsplit(a.log).hostname if a.name is None else a.name
     if name not in logs:
         raise Failed("LOG", f"{a.logs} names no log {name!r}: its answers could not be checked, and an entry cannot be taken back")
@@ -117,6 +120,9 @@ def run(a):
 
     def one(item):
         i, (r, raw) = item
+        g = taken.get((i, name))
+        if g is not None:                   # the log took this record, and only the key that signs it here is another: its answer holds for the new line
+            return i, T.row(json.loads(texts[g["at"] - 1])["entry"], raw), {"index": g["index"]}, None
         try:
             entry, got = show(r, address, {name: logs[name]}, a.timeout)
             return i, T.row(entry, raw), got, None

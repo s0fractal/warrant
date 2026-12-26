@@ -6,8 +6,10 @@ reads, `warrant-agent-mcp init` and its in-memory twin (--repo), and the stdio M
 """
 import argparse
 import asyncio
+import base64
 import contextlib
 import datetime
+import hashlib
 import io
 import json
 import os
@@ -279,6 +281,17 @@ def operations():
     check("A13 handoff: a package carries a lineage and the verdicts on it; inspected alone it reads as at home; import is add-only",
           ins.get("roots", {}).get(obl, {}).get("lineage", {}).get("state") == "done" and imp.get("added", 0) > 0
           and again.get("added") == 0, (ins, imp, again))
+    full, some = Repo(), base64.b64encode(b"x" * 4000).decode()
+    full.entity("alice", "obligation@1", {"state": "open", "statement": "its own", "serves": []})
+    laden = dict(exp["package"], blobs={hashlib.sha256(b"x" * 4000).hexdigest(): some})
+    files = lambda: sorted((str(p), p.read_bytes()) for p in full.dot.rglob("*") if p.is_file() and p.name != ".lock")   # noqa: E731
+    was, size = files(), sum(map(len, {*full.store.lines(), *(x.encode() + b"\n" for x in exp["package"]["lines"])}))
+    got = []
+    for pkg, limit in ((exp["package"], size - 1), (laden, size + 3999), (laden, size + 4000)):
+        with mock.patch.dict(LIMITS, bytes=limit):
+            got.append((err(api.call(cfg_of(full), "handoff", {"workspace": "w", "op": "import", "package": pkg})), files() == was))
+    check("A13b a package that would make the store too large for its reader, by its lines or by its blobs, is refused and leaves no file; one that fits is taken",
+          got == [("RESOURCE_LIMIT", True), ("RESOURCE_LIMIT", True), (None, False)], got)
     src = Repo()                  # Codex AMEND 1 on #220: a challenge counted by a replay travels with that replay
     o = src.entity("alice", "obligation@1", {"state": "open", "statement": "task", "serves": []})
     d = src.entity("alice", "obligation@1", {"state": "done", "statement": "task", "serves": []}, lineage=o)

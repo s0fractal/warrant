@@ -53,7 +53,7 @@ from warrant import rules as RU
 from warrant import shapes as S
 from warrant import sources as SRC
 from warrant import verify as V
-from warrant.store import Inadmissible, Refused, Snapshot
+from warrant.store import Inadmissible, Refused, Snapshot, read_back
 
 from . import AGENT_API, adapter_id
 from . import gate as GT
@@ -464,10 +464,16 @@ def handoff(cfg, req):
         raise _refusal(e) from None
     if op == "import":
         st = ws.open()
-        for data in blobs.values():
-            st.put_blob(data)
-        before = set(st.lines())
-        st.add_lines(lines)
+        trust, profile = ws.receiver()
+        joined = SRC.joined(ws.repo, trust, profile) if ws.repo is not None else None
+        try:                                    # before a blob is put: a package that would stop every reader of the store leaves it as it was
+            read_back(st.snapshot(), lines, trust, profile, joined, pkg_snap)
+            for data in blobs.values():
+                st.put_blob(data)
+            before = set(st.lines())
+            st.add_lines(lines, readable=(trust, profile, joined))
+        except Refused as e:
+            raise AgentError("RESOURCE_LIMIT", str(e)) from None
         return {"added": len(set(lines) - before), "blobs": len(blobs), "digest": pkg_snap.digest}
     if req.get("alone", False):
         snap = pkg_snap
