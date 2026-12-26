@@ -57,6 +57,10 @@ MUTANTS = [
     ('DL12M', "warrant/store.py", '            f.flush()\n            os.fsync', '            os.fsync', CORE, ['DL9']),
     ('DL10M', "warrant/store.py", '        super().__init__("; ".join(why))\n', '', CORE, ['DL10']),
     ('DL11M', "warrant/store.py", '        lines = list(lines)\n        envs', '        envs', CORE, ['DL11']),
+    ('DL13M', "warrant/verify.py", "        problem = f\"public-anchor@1 store {str(body.get('store'))[:12]} does not match package identity {ident[:12]}\"\n", '        pass\n', VERIFY, ['VA17']),
+    ('DL14M', "warrant/verify.py", '                seen.add(nxt)\n                todo.append(nxt)\n', '                seen.add(nxt)\n', VERIFY, ['VA18']),
+    ('DL15M', "warrant/verify.py", '        root["challenges"] = _challenges(view, rep, {i})\n', '', VERIFY, ['VA18']),
+    ('DL16M', "warrant/verify.py", '        root["unavailable"] = _missing(snap, view, out, {i})\n', '', VERIFY, ['VA18']),
     ('DL8M', "warrant/graph.py", '    except ValueError:\n        file = None\n', '    except ValueError:\n        pass\n', CORE, ['DL8']),
     ('DL5M', "warrant/graph.py", '                            "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})\n                break\n', '                            "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})\n', CORE, ['DL5']),
     # SIG-4: a key the trust has ended (docs/V3.md §10)

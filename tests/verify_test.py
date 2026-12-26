@@ -2337,6 +2337,24 @@ def verify_anchor_cases():
           and any(x.startswith("public-anchor: verification failed") for x in split["not_established"])
           and not any(x.startswith("public-anchor:") for x in split["established"]), (grew["public_anchors"], split["public_anchors"]))
 
+    # VA17: the same proof of the same root, said to be of another store
+    other = dict(pkg_ok, lines=[
+        R.line(dict(pa_env, body=dict(pa_env["body"], store="ab" * 32), refs=sorted(["ab" * 32, pa_env["body"]["proof"]])), KEYS["alice"])[1].decode().strip()
+        if json.loads(ln)["record"] == pa_env else ln for ln in pkg_ok["lines"]])
+    elsewhere = answered(json.dumps(other).encode(), r.trust, r.profile)
+    row = elsewhere["public_anchors"]["anchors"][0]
+    check("VA17 a public anchor of another store is no anchor of this one, though its proof is good and of these very records",
+          not elsewhere["public_anchors"]["holds"] and not elsewhere["rely"] and "abababababab does not match" in (row["problem"] or ""), row)
+
+    # VA18: a root that is no version, two steps from the bytes the package lacks
+    src, h, o, d, a = base()
+    c = src.put("eve", "challenge", {"target": a, "statement": "not read"}, refs=[a])
+    pkg, whole = json.loads(package_of(src, [a])), {h: base64.b64encode(b"evidence bytes").decode()}
+    held, bare = (answered(json.dumps(dict(pkg, blobs=x)).encode(), src.trust, src.profile) for x in (whole, {}))
+    said = [(x["roots"][a]["why_not"], list(x["roots"][a]["challenges"]), x["roots"][a]["unavailable"], x["completeness"]["unavailable"]) for x in (held, bare)]
+    check("VA18 a root that is an acceptance is no version, and is told all the same: the challenge against it, and the evidence that is "
+          "missing behind the version it accepts", said == [(["NOT_A_VERSION"], [c], [], []), (["NOT_A_VERSION"], [c], [h], [h])], said)
+
     # VA2: cross-store anchor/1 export + verify --anchor detects HELD vs NOT_HELD after history rewrite
     a, b = anchored_store("s0fractal/va2-a", carol=False), anchored_store("s0fractal/va2-b")
     b.put("alice", "schema", AN.SCHEMA)
