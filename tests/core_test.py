@@ -5,6 +5,7 @@
 """
 import hashlib
 import json
+import random
 import sys
 import tempfile
 from pathlib import Path
@@ -1694,6 +1695,40 @@ def deleted_line_cases():
     nodes, _, into = G.index(rep)
     got = G.declined_by(rep, nodes, into, "bob")
     check("DL5 an ask declined twice is listed once", len(got) == 1 and got[0]["version"] == ask and got[0]["decline"] in twice, got)
+
+    def on_cycles(edges):
+        """The nodes that reach themselves, one at a time: slow and plain."""
+        out = set()
+        for v in edges:
+            seen, todo = set(), list(edges[v])
+            while todo:
+                x = todo.pop()
+                if x not in seen:
+                    seen.add(x)
+                    todo += edges[x]
+            if v in seen:
+                out.add(v)
+        return out
+    rng, off, told = random.Random(8), [], [0, 0]
+    for _ in range(3000):
+        size = rng.randint(1, 6)
+        edges = {v: [w for w in range(size) if rng.random() < .3] for v in range(size)}
+        want = on_cycles(edges)
+        told[bool(want)] += 1
+        if len(off) < 3 and G._cyclic_nodes(edges) != want:
+            off.append((edges, want))
+    check("DL7 the versions on a cycle are those that reach themselves, over 3000 graphs made at random", not off and min(told) > 300, (off, told))
+    key = K.Key.from_seed_hex("08" * 32)
+    rules = {"warrant": "repository/3", "repository": "o/r", "trust": {"warrant": "trust/3", "keys": {"alice": [key.public]}},
+             "profile": {"warrant": "profile/3", "roles": {"pr/acceptor": ["alice"]}}}
+    held = Snapshot([R.line(R.record("entity", "alice", 1, dict(rules, state="in force"), "rules@1"), key)[1]], {})
+    got = []
+    for doc in (rules, dict(rules, x=1.5), dict(rules, x=2 ** 60)):
+        try:
+            got.append(G.rules(held, doc)["state"])
+        except Exception as e:               # a crash is no answer
+            got.append(repr(e))
+    check("DL8 rules served with a number that has no canonical form are other rules, said so and not a crash", got == ["CURRENT", "OTHER", "OTHER"], got)
 
 
 def unicode_cases():
