@@ -69,6 +69,21 @@ def read_inside(path, base):
     return Path(confined(path, base)).read_bytes()
 
 
+def rules_file(dot):
+    """The v3.json of the store in `dot`: a document that holds a trust and a profile. Whatever else is there is refused, never raised as the
+    accident it happens to cause in the reader; whether the two are well formed is the engine's to say (trust_problem, profile_problem)."""
+    try:
+        doc = C.parse(read_inside(Path(dot) / "v3.json", dot))
+        C.canon(doc)                                 # else no record could hold these rules, and no digest name them
+    except Refused:
+        raise
+    except ValueError as e:
+        raise Refused(f"{dot}/v3.json is no JSON a record could hold: {e}") from None
+    if not (isinstance(doc, dict) and isinstance(doc.get("trust"), dict) and isinstance(doc.get("profile"), dict)):
+        raise Refused(f"{dot}/v3.json is not a receiver configuration: it holds no trust and profile")
+    return doc
+
+
 class Reading:
     """What one call has read so far, shared by the snapshots it takes one after another (a store before a write, the
     candidate with the new record, the store after it): each distinct line parsed once, each signature checked once.
@@ -235,11 +250,11 @@ def _own_terms(dot):
     if not os.path.lexists(dot / "v3.json"):
         return None
     try:
-        doc = json.loads(read_inside(dot / "v3.json", dot))
-        trust, profile = doc["trust"], doc["profile"]
-        return None if trust_problem(trust) or profile_problem(profile) else (trust, profile)
-    except (ValueError, KeyError, TypeError, RecursionError):
+        doc = rules_file(dot)
+    except Refused:
         return None
+    trust, profile = doc["trust"], doc["profile"]
+    return None if trust_problem(trust) or profile_problem(profile) else (trust, profile)
 
 
 def weigh(dot, snap, data, trust, profile, joined=None, beside=None):

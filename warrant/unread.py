@@ -16,12 +16,12 @@ To pay it, read the lines as they stand (`git blame`, or the merge) and accept t
 file a finding on it. Either counts after the merge as before it, and the next run leaves it out.
 
 Not seen: what a person merged by hand, a squash or a rebase, and the merges of a store with no pull request records."""
-import json
 import subprocess
 import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
+from . import jcs as C
 from . import gate as GT
 from . import roadmap as RM
 from . import review as RV
@@ -34,7 +34,7 @@ RECORDS = ".warrant/"
 def families(root):
     """The gate's policy at HEAD, for its `actor_families`; {} where the repository has none."""
     try:
-        doc = json.loads(GT.git(root, "show", "HEAD:.warrant/merge.json"))
+        doc = C.parse(GT.git(root, "show", "HEAD:.warrant/merge.json"))
     except (subprocess.CalledProcessError, ValueError):
         return {}
     return doc if isinstance(doc, dict) and GT.actor_families_problem(doc.get(GT.ACTOR_FAMILIES) or {}) is None else {}

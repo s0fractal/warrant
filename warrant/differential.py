@@ -38,7 +38,7 @@ from . import jcs as C
 from . import records as R
 from . import sources
 from .gate import PRERELEASE
-from .store import Args, Refused, Store, dot_of, read_inside
+from .store import Args, Refused, Store, dot_of, read_inside, rules_file
 
 FORMAT = "differential/1"
 IDENTITY = ("assessment", "code")            # what names the engine, not what it found
@@ -111,7 +111,7 @@ class Unmade(Exception):
 
 def receiver(root):
     dot = dot_of(root)
-    return dot, json.loads(read_inside(dot / "v3.json", dot))
+    return dot, rules_file(dot)
 
 
 def head_report(root):

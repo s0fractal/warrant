@@ -35,17 +35,17 @@ def declared(doc):
     """The sources a sources/1 document names, checked; [] when it names none. A malformed declaration is refused.
     A source adds only records by keys this repository's trust already binds: who counts stays the rules' (v3.json)."""
     if doc and not (isinstance(doc, dict) and doc.get("warrant") == FORMAT and set(doc) <= {"warrant", "sources"}):
-        raise ValueError(f".warrant/sources.json is a {FORMAT} document {{warrant, sources}}")
+        raise Refused(f".warrant/sources.json is a {FORMAT} document {{warrant, sources}}")
     xs = doc.get("sources", []) if isinstance(doc, dict) else []
     if not isinstance(xs, list):
-        raise ValueError("sources is a list")
+        raise Refused("sources is a list")
     out, seen = [], set()
     for x in xs:
         ok = (isinstance(x, dict) and set(x) == {"name", "ref", "actors"} and isinstance(x["name"], str) and NAME.match(x["name"])
               and isinstance(x["ref"], str) and REF.match(x["ref"]) and ".." not in x["ref"]
               and isinstance(x["actors"], list) and x["actors"] and all(S.is_actor(a) for a in x["actors"]))
         if not ok or x["name"] in seen:
-            raise ValueError(f"a source is {{name, ref, actors}} with a unique name, a refs/heads or refs/warrant ref and actor ids: {str(x)[:120]}")
+            raise Refused(f"a source is {{name, ref, actors}} with a unique name, a refs/heads or refs/warrant ref and actor ids: {str(x)[:120]}")
         seen.add(x["name"])
         out.append(x)
     return out
@@ -275,4 +275,4 @@ def config_doc(root):
     try:
         return C.parse(read_inside(dot / "sources.json", dot))      # never through a link out of the store
     except ValueError as e:
-        raise ValueError(f".warrant/sources.json is not JSON: {e}") from None
+        raise Refused(f".warrant/sources.json is not JSON: {e}") from None

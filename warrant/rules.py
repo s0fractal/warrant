@@ -3,9 +3,10 @@
 `.warrant/v3.json` is the projection of a store's `rules@1` lineage, and nobody signs the file. `rules` says which version
 of the lineage a served file is, reading nothing under the file. warrant.graph.identity names the store; this says
 whether the file beside the records is that store's own. Data only: nothing is executed or written."""
-import json
+
 from pathlib import Path
 
+from . import jcs as C
 # `rules` itself is in graph.py, a watched path: the merge gate reads it too
 from .graph import RULES, rules  # noqa: F401
 from .store import read_inside
@@ -26,6 +27,6 @@ def of(dot, snap, void=frozenset()):
     """`rules` of the v3.json beside a store's own records (`dot` its directory, `snap` those records), or None where
     there is no such file, or none that can be read: whoever reads the store under it has said so."""
     try:
-        return rules(snap, json.loads(read_inside(Path(dot) / "v3.json", dot)), void=void)
+        return rules(snap, C.parse(read_inside(Path(dot) / "v3.json", dot)), void=void)
     except (OSError, ValueError):
         return None

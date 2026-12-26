@@ -4352,7 +4352,7 @@ def site_sources_cases():
     held = app.marks.get("dave", "w") or set()
     check("CH10 a look while a store cannot be read marks nothing of it as seen, and what was marked before stands", off == 303 and c in held and unseen not in held,
           (off, c in held, unseen in held))
-    check("CH11 a store whose rules lack a part is named with the reason, and the site shows the others", "does not hold a trust" in broken and "_error" not in space.report("me"), broken)
+    check("CH11 a store whose rules lack a part is named with the reason, and the site shows the others", "holds no trust" in broken and "_error" not in space.report("me"), broken)
 
 
 def audit_cases():

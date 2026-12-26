@@ -21,6 +21,7 @@ import os
 import sys
 from pathlib import Path
 
+from warrant import jcs as C
 from warrant import engine as E
 from warrant import home as H
 from warrant import shapes as S
@@ -107,7 +108,7 @@ def _write(real, data):
 def _own_output(config, repo, workspace):
     """Whether the existing configuration is one an init wrote for this repository and workspace."""
     try:
-        doc = json.loads(config.read_bytes())
+        doc = C.parse(config.read_bytes())
         ws = doc["workspaces"]
         if list(ws) != [workspace]:
             return False

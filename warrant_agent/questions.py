@@ -27,12 +27,12 @@ What this does not establish: that an act described will be the act done, that a
 apart differ. `moves` is the asker's word; only that the ids exist here is checked."""
 import argparse
 import calendar
-import json
 import re
 import sys
 import time
 from pathlib import Path
 
+from warrant import jcs as C
 from warrant import graph as G
 from warrant import records as R
 from warrant import roadmap as RM
@@ -332,7 +332,7 @@ def run(argv):
     repo = Repo(a.root)
     rep = repo.report()
     if a.cmd == "ask":
-        rec = asking(rep, a.actor, json.loads(Path(a.file).read_text()))    # NOSONAR S8707: the operator's argument
+        rec = asking(rep, a.actor, C.parse(Path(a.file).read_text()))    # NOSONAR S8707: the operator's argument
         if a.check:
             print("OK")
             return 0

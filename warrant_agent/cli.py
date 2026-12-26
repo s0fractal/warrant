@@ -13,6 +13,7 @@ import argparse
 import json
 import sys
 
+from warrant import jcs as C
 from warrant.store import Args
 from pathlib import Path
 
@@ -22,10 +23,10 @@ from .errors import AgentError
 
 def _request(arg):
     if arg is None or arg == "-":
-        return json.loads(sys.stdin.read() or "{}")
+        return C.parse(sys.stdin.read() or "{}")
     if arg.lstrip().startswith("{"):
-        return json.loads(arg)
-    return json.loads(Path(arg).read_text())  # NOSONAR S8707: the operator's argument; MCP requests never come here
+        return C.parse(arg)
+    return C.parse(Path(arg).read_text())  # NOSONAR S8707: the operator's argument; MCP requests never come here
 
 
 def main(argv=None):

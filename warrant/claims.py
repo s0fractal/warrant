@@ -116,7 +116,7 @@ def config(root):
             '"witnesses": [...], "mutants": ...}) or use `warrant status` / `warrant assess` without claims',
         )
     try:
-        doc = json.loads(path.read_text())
+        doc = C.parse(path.read_text())
     except (OSError, ValueError) as e:
         raise Failed("CONFIG", f".warrant/claims.json: {type(e).__name__} {e}") from None
     srcs = doc.get("source") if isinstance(doc, dict) else None
@@ -829,7 +829,7 @@ def run(argv=None):
     if a.cmd == "replay":
         dump({"filed": replay(repo, key, into=a.into and str(inside(a.into, root) / ".warrant"))})
     elif a.cmd == "file":
-        dump({"filed": file_claims(repo, a.actor, key, json.loads(inside(a.src, root).read_text()))})
+        dump({"filed": file_claims(repo, a.actor, key, C.parse(inside(a.src, root).read_text()))})
     else:
         dump({"filed": retire_v2(repo, a.actor, key)})
     return 0

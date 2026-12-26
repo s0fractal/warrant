@@ -16,15 +16,15 @@ limits; a configuration that sets them is refused, since Warrant 2's limits have
 
 With no configuration named, the operator's Home (warrant.home, docs/HOME.md) is the configuration: one workspace
 per registered repository, under its name, signing as its signer with that identity's seed."""
-import json
 import os
 import re
 from pathlib import Path
 
+from warrant import jcs as C
 from warrant import engine as E
 from warrant import home as H
 from warrant import shapes as S
-from warrant.store import Refused, Store, dot_of, read_inside
+from warrant.store import Refused, Store, dot_of, rules_file
 
 from . import AGENT_API
 from . import gate as GT
@@ -43,10 +43,10 @@ def repository_config(repo):
     """(trust, profile, name) of a repository: its `.warrant/v3.json`, checked."""
     try:
         dot = dot_of(repo)
-        doc = json.loads(read_inside(dot / "v3.json", dot))
+        doc = rules_file(dot)
     except (OSError, ValueError) as e:
         raise AgentError("BAD_REQUEST", f"repository configuration: {type(e).__name__}: {e}") from None
-    need(isinstance(doc, dict) and doc.get("warrant") == REPOSITORY and set(doc) == {"warrant", "repository", "trust", "profile"},
+    need(doc.get("warrant") == REPOSITORY and set(doc) == {"warrant", "repository", "trust", "profile"},
          "BAD_REQUEST", f".warrant/v3.json is a {REPOSITORY} document {{warrant, repository, trust, profile}}")
     for why in (E.trust_problem(doc["trust"]), E.profile_problem(doc["profile"])):
         need(why is None, "BAD_REQUEST", f".warrant/v3.json: {why}")
@@ -94,7 +94,7 @@ class Workspace:
         if self.repo is not None:
             return repository_config(self.repo)[:2]
         try:
-            trust, profile = (json.loads(p.read_bytes()) for p in (self.trust_path, self.profile_path))
+            trust, profile = (C.parse(p.read_bytes()) for p in (self.trust_path, self.profile_path))
         except (OSError, ValueError) as e:
             raise AgentError("BAD_REQUEST", f"workspace {self.name!r}: {type(e).__name__}: {e}") from None
         for why in (E.trust_problem(trust), E.profile_problem(profile)):
@@ -136,7 +136,7 @@ class Config:
         """The configuration at `path`; the operator's Home when `path` is None."""
         if path is None:
             return cls.from_home(H.load())
-        return cls(json.loads(Path(path).read_text()))  # NOSONAR S8707: the operator's --config, read before any request
+        return cls(C.parse(Path(path).read_text()))  # NOSONAR S8707: the operator's --config, read before any request
 
     @classmethod
     def from_home(cls, home):

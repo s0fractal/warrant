@@ -34,7 +34,7 @@ from . import jcs as C
 from . import records as R
 from . import rules as RU
 from . import tlog as T
-from .store import Args, Refused, Store, confined, read_inside, shelved
+from .store import Args, Refused, Store, confined, rules_file, shelved
 
 LOOP = ("review", "gate", "claims", "roadmap", "drift", "snapshot", "anchor", "unread")       # the review loop's commands, each its own module's parser
 RECEIVER = "v3.json"                                 # a repository's trust and profile, in its store directory
@@ -88,11 +88,9 @@ def receiver(a, store):
         f = Path(store) / RECEIVER
         if not os.path.lexists(f):
             raise Refused(f"no --trust/--profile and no {RECEIVER} in the store {store}")
-        doc = json.loads(read_inside(f, store))
-        if not (isinstance(doc, dict) and isinstance(doc.get("trust"), dict) and isinstance(doc.get("profile"), dict)):
-            raise Refused(f"{f} is not a receiver configuration {{repository, trust, profile}}")
-    trust = json.loads(Path(here(a.trust)).read_text()) if getattr(a, "trust", None) is not None else doc["trust"]
-    profile = json.loads(Path(here(a.profile)).read_text()) if getattr(a, "profile", None) is not None else doc["profile"]
+        doc = rules_file(store)
+    trust = C.parse(Path(here(a.trust)).read_text()) if getattr(a, "trust", None) is not None else doc["trust"]
+    profile = C.parse(Path(here(a.profile)).read_text()) if getattr(a, "profile", None) is not None else doc["profile"]
     for why in (E.trust_problem(trust), E.profile_problem(profile)):
         if why:
             raise Refused(why)
@@ -104,7 +102,7 @@ def signer(a, kind=None):
     if not seed:
         raise Refused("a signing seed is needed: --key FILE or WARRANT_KEY")
     key = K.Key.from_seed_hex(seed)
-    trust = json.loads(Path(here(a.trust)).read_text()) if a.trust is not None else receiver(a, store_dir(a))[0]
+    trust = C.parse(Path(here(a.trust)).read_text()) if a.trust is not None else receiver(a, store_dir(a))[0]
     if not E.may_sign(trust, a.actor, key.public) and not (kind == "challenge" and a.actor == f"key:{key.public}"):
         raise Refused(f"the trust does not bind this key to {a.actor!r}")
     return key, trust
@@ -474,7 +472,7 @@ def _end(a):
     away = ended.unread(own, SRC.config_doc(root), trust, profile, a.key, rows)
     if away:
         raise Refused(f"a source that may hold what the key signed is not read here: {'; '.join(away)}. What it holds would no longer count")
-    doc, said, lines = ended.end(root, snap, json.loads(read_inside(Path(store) / RECEIVER, store)),
+    doc, said, lines = ended.end(root, snap, rules_file(store),
                                  a.key, a.but, again, SRC.places(root, own, rows, trust, profile))
     ended.write(root, doc, lines)
     return said

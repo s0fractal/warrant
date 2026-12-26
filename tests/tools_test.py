@@ -6058,6 +6058,43 @@ def ended_worlds_cases():
           not off and len(told) == 6, (off[:2], told))
 
 
+def damaged_files_cases():
+    """A file of the store's own that holds something else than it should (cut, nested too deep, a part gone, a value of another kind) is
+    refused by name in every command that reads it: never a trace of the accident it causes inside."""
+    r = Repo(git_init=True)
+    r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    whole = json.loads((r.dot / "v3.json").read_text())
+    less = lambda k: {x: v for x, v in whole.items() if x != k}
+    nameless = json.dumps(less("repository")).encode()
+    rules = [nameless, b"", b"{", b"\xff", b"[" * 200_000, b"[]", b"null", *(json.dumps(x).encode() for x in (
+        less("trust"), less("profile"), dict(whole, trust=[]), dict(whole, profile="x"), dict(whole, trust={"keys": None}),
+        dict(whole, profile=dict(whole["profile"], roles={"\ud800": ["alice"]})), dict(whole, extra=1.5)))]
+    sources = [b"{", b"[" * 200_000, b'{"warrant": "sources/1", "sources": 1}', b'{"warrant": "sources/1", "sources": [{}]}', b"[1]"]
+    off = []
+    for name, damaged in (("v3.json", rules), ("sources.json", sources)):
+        for raw in damaged:
+            (r.dot / name).write_bytes(raw)
+            for command in (("status",), ("roadmap", "view"), ("roadmap", "check"), ("unread",), ("review", "view")):
+                if command == ("status",) and raw == nameless:
+                    continue                    # the core reads a store under its rules whatever the repository is called
+                try:
+                    code, _ = cli(r.root, *command)
+                except Exception as e:          # noqa: BLE001  (any: what must not leave a command)
+                    code = type(e).__name__
+                if code != 2 or not cli.err.startswith("REFUSED "):
+                    off.append((name, raw[:60], command, code))
+        (r.dot / "v3.json").write_text(json.dumps(whole))
+    (r.dot / "sources.json").unlink()
+    (r.root / "claims.json").write_bytes(b"{")
+    try:
+        code, _ = cli(r.root, "claims", "file", "--from", "claims.json", "--actor", "alice", "--key", str(r.seed("alice")))
+    except ValueError as e:
+        code = type(e).__name__
+    if code != 2 or "INPUT" not in cli.err:
+        off.append(("claims.json", code, cli.err))
+    check("DF1 a damaged v3.json or sources.json is refused by name, status 2, in each command that reads it", off == [], off[:4])
+
+
 def writers_terms_cases():
     """Codex on #898: a writer goes by a trust of its own, and the store is read by its own v3.json."""
     from warrant.store import LIMITS
@@ -7641,7 +7678,7 @@ if __name__ == "__main__":
         random_history_cases,
         roadmap_clause_cases,
         writer_reads_back_cases,
-        ended_mid_chain_cases, ended_source_shelf_cases, ended_worlds_cases, writers_terms_cases,
+        ended_mid_chain_cases, ended_source_shelf_cases, ended_worlds_cases, damaged_files_cases, writers_terms_cases,
         roadmap_view_cases,
         sources_cases,
         source_blobs_cases,

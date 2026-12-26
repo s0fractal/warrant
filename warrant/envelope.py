@@ -3,12 +3,12 @@
 Combines engine reliance, provenance tier, transitive grounding, challenge/attestation
 horizons, byte-pin drift, merge-gate timers, and actionable next steps over one report
 without mutating the store."""
-import json
 import subprocess
 import time
 from pathlib import Path
 
 from . import claims as C
+from . import jcs as J
 from . import drift as D
 from . import graph as G
 from . import records as R
@@ -49,7 +49,7 @@ def _merge_config(root):
     if not p.is_file():
         return {}
     try:
-        doc = json.loads(p.read_text())
+        doc = J.parse(p.read_text())
         return doc if isinstance(doc, dict) else {}
     except (OSError, ValueError):
         return {}

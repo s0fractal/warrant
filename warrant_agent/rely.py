@@ -75,6 +75,7 @@ import re
 import sys
 import time
 
+from warrant import jcs as C
 from . import api
 from . import gate as GT
 from . import remote as RM
@@ -868,7 +869,7 @@ def main(argv=None):
                 _, profile, _ = repo.config()
                 rep = repo.report()
                 mp = root_dir / ".warrant" / "merge.json"
-                mcfg = json.loads(mp.read_text()) if mp.is_file() else None
+                mcfg = C.parse(mp.read_text()) if mp.is_file() else None
                 sel = selection_report(rep, profile=profile, merge_cfg=mcfg)
             else:
                 url = RM._checked(address(a.address), set())

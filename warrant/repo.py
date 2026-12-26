@@ -23,7 +23,7 @@ from . import jcs as C
 from . import keys as K
 from . import records as R
 from .pins import git
-from .store import Refused, Snapshot, Store, dot_of, read_inside
+from .store import Refused, Snapshot, Store, dot_of, rules_file
 
 PACKAGE = Path(__file__).resolve().parent        # the checker's code: every module of this package
 NAME = PACKAGE.name                              # its path in a repository that carries its source
@@ -54,9 +54,9 @@ class Repo:
 
     def config(self):
         """(trust, profile, repository name) of .warrant/v3.json."""
-        doc = json.loads(read_inside(self.dot / "v3.json", self.dot))
-        if not isinstance(doc, dict) or {"trust", "profile", "repository"} - set(doc):
-            raise Failed("CONFIG", ".warrant/v3.json: it does not hold a trust, a profile and a repository")
+        doc = rules_file(self.dot)
+        if "repository" not in doc:
+            raise Failed("CONFIG", ".warrant/v3.json: it names no repository")
         for why in (E.trust_problem(doc["trust"]), E.profile_problem(doc["profile"])):
             if why:
                 raise Failed("CONFIG", f".warrant/v3.json: {why}")
@@ -228,6 +228,9 @@ def main(run, argv=None):
         return 2
     except (Refused, R.Invalid) as e:
         print(f"REFUSED STORE {e}", file=sys.stderr)
+        return 2
+    except ValueError as e:                      # what a file named on the command line, or one of the store's own, holds and cannot be read as
+        print(f"REFUSED INPUT {e}", file=sys.stderr)
         return 2
     except OSError as e:                         # a file named on the command line that cannot be read or written
         print(f"REFUSED IO {e}", file=sys.stderr)
