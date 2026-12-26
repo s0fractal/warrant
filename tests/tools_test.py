@@ -5607,6 +5607,45 @@ def end_key_cases():
         except Refused as e:
             return str(e)[:8]
     check("EN10 a list the store's own rules record could not hold is refused, and one no such record has to hold is written", size(many) == 1000 and size(with_rules) == "TOO_LONG", (size(many), size(with_rules)))
+    def body(n):
+        """Whether the rules with `n` ids in the list are refused here, and whether a record can hold them."""
+        some = Snapshot([*many.raw[:n], with_rules.raw[-1]] if with_rules.raw[-1] not in many.raw else many.raw, {})
+        got = size(some)
+        doc = dict(plain, trust=dict(plain["trust"], ended={old: sorted(ENDED.signed_by(some, plain["trust"], old))}), state="in force")
+        try:
+            R.record("entity", "alice", 1, doc, "rules@1")
+        except R.Invalid:
+            return got, False
+        return got, True
+    asked = {n: body(n) for n in range(150, 260)}
+    check("EN16 the limit is that of the record that holds the rules, to the id: what is written can be filed, and what is refused could not be",
+          all((got == n) is fits and (fits or got == "TOO_LONG") for n, (got, fits) in asked.items()) and len({fits for _, fits in asked.values()}) == 2, asked)
+    s = Repo(git_init=True)
+    goal2 = s.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    own, ref = s.store.lines(), "refs/heads/stores/bob"
+    there = [s.attest("bob", goal2, n=n) for n in range(3)]
+    tip = s.commit("a source with three attests")
+    s.store.write_lines(own)
+    git(s.root, "update-ref", ref, tip)
+    def names(*who):
+        (s.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "it", "actors": list(who), "ref": ref}]}))
+    ended = lambda: json.loads((s.dot / "v3.json").read_text())["trust"].get("ended", {}).get(old)               # noqa: E731
+    end = lambda *x: (cli(s.root, "end", old, *x)[0], ended())                                                    # noqa: E731
+    names("bob")
+    git(s.root, "update-ref", "-d", ref)
+    blind = end()
+    git(s.root, "update-ref", ref, tip)
+    got = [blind, end()]
+    git(s.root, "update-ref", "-d", ref)
+    got.append(end())
+    check("EN17 a source that may hold what the key signed and cannot be read stops the end, the first and a later one: nothing is written",
+          got == [(2, None), (0, sorted(there)), (2, sorted(there))], got)
+    names("carol")
+    got = [end(), end("--except", there[1])]
+    all_named = end(*(x for i in there[1:] for x in ("--except", i)))
+    named_all = end(*(x for i in there for x in ("--except", i)))
+    check("EN18 a source of other actors stops nothing; an id whose record is not here stays in the list, and an exception is taken only where what it takes away can be told",
+          got == [(0, sorted(there)), (2, sorted(there))] and all_named == (2, sorted(there)) and named_all == (0, []), (got, all_named, named_all))
     s = Repo(git_init=True)
     goal2 = s.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
     s.trust["keys"]["bob"] = sorted([old, new.public])
