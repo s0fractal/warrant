@@ -13,3 +13,9 @@ The words were written on the wrong programs of the seven readers of `positive/`
   that a reader who meets the rule without this coding would ask himself the question.
 
 I expect §6 to be cured and §4 to gain less, its control being failed by more readers.
+
+## §4 once more, fixed after the first answers and before these
+
+Three of ten judges passed the control of 06, so nothing was decided. Many failed it at k = 0, which stands for an absent quorum: that is the asker's coding and not the rule.
+`07-*` is the same question with the quorum always present; the words of `now` and `new` are the same. Same judges, same bar, and this is the last round: with fewer than four who
+pass its control §4 is left undecided, and its words stay.

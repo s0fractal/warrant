@@ -1,0 +1,302 @@
+[
+  {
+    "question": "3e05cc9355a3174dd7b5fe406ede5d8d1bd131931f075e786eb8a65fc00df84c",
+    "model": "gpt-oss:20b",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return int(quorum < minimal or new_roles > 0 or match_differs > 0 or requires_missing > 0)\n```"
+  },
+  {
+    "question": "c2ad87e36608521c97e66548d9855752c4b1fb0610aeea9bc98b35f4b690cd53",
+    "model": "gpt-oss:20b",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return int(quorum < minimal or new_roles > 0 or match_differs > 0 or requires_missing > 0)\n```"
+  },
+  {
+    "question": "c64a0331fd49950d00051519821f6423603d4afbeb3635d75299697385cdc806",
+    "model": "gpt-oss:20b",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return int(quorum < minimal or new_roles > 0 or dropped_roles > 0 or match_differs > 0 or requires_missing > 0)\n```"
+  },
+  {
+    "question": "31d630cdf6111d62cae7c3e2621cd925ed28ea769d0441af414bb3e0cc1fe022",
+    "model": "gpt-oss:20b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    need = k if k else 1\n    return 1 if filer_role + accepting >= need else 0\n```"
+  },
+  {
+    "question": "38e50072d23815781a28f3c51faf52427bd44a51e7f7ee42dffebda1ed18886f",
+    "model": "gpt-oss:20b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    effective_k = k if k > 0 else 1\n    total = filer_role + accepting\n    return 1 if total >= effective_k else 0\n```"
+  },
+  {
+    "question": "31248da44b72fc79a39a844ba83fdee84ebddc42ca9fcffaf4eff6058c8c8a66",
+    "model": "gpt-oss:20b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    effective_k = k if k > 0 else 1\n    total = filer_role + accepting\n    return 1 if total >= effective_k else 0\n```"
+  },
+  {
+    "question": "3e05cc9355a3174dd7b5fe406ede5d8d1bd131931f075e786eb8a65fc00df84c",
+    "model": "granite3.3:8b",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return int(quorum < minimal or new_roles > 0 or match_differs > 0 or requires_missing > 0)\n```\n```\n```\n```\n```"
+  },
+  {
+    "question": "c2ad87e36608521c97e66548d9855752c4b1fb0610aeea9bc98b35f4b690cd53",
+    "model": "granite3.3:8b",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return 1 if (quorum < minimal or new_roles > 0 or dropped_roles > 0 or match_differs > 0 or requires_missing > 0) else 0\n```\n```\n```\n```\n```"
+  },
+  {
+    "question": "c64a0331fd49950d00051519821f6423603d4afbeb3635d75299697385cdc806",
+    "model": "granite3.3:8b",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return 1 if (quorum < minimal or new_roles > 0 or dropped_roles > 0 or match_differs > 0 or requires_missing > 0) else 0\n```\n```\n```\n```\n```"
+  },
+  {
+    "question": "31d630cdf6111d62cae7c3e2621cd925ed28ea769d0441af414bb3e0cc1fe022",
+    "model": "granite3.3:8b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    return 1 if filer_role + accepting >= k or (k == 0 and again == 1) else 0\n```\n```\n```\n\nThis Python function `counts(k, filer_role, accepting, again, without_role)` adheres to the given rule. It returns 1 if the sum of `filer_role` and `accepting` is at least `k`, or if `k` is 0 and `again` is 1. Otherwise, it returns 0. The function uses only whole numbers and follows the specified constraints."
+  },
+  {
+    "question": "38e50072d23815781a28f3c51faf52427bd44a51e7f7ee42dffebda1ed18886f",
+    "model": "granite3.3:8b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    return 1 if k >= accepting + again and accepting >= k else 0\n```\n```\n```\n```\n```"
+  },
+  {
+    "question": "31248da44b72fc79a39a844ba83fdee84ebddc42ca9fcffaf4eff6058c8c8a66",
+    "model": "granite3.3:8b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    return 1 if k >= 0 and (filer_role or again) and accepting >= k and without_role <= k else 0\n```\n```\n```\n```\n```"
+  },
+  {
+    "question": "3e05cc9355a3174dd7b5fe406ede5d8d1bd131931f075e786eb8a65fc00df84c",
+    "model": "llama3.1:8b",
+    "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return 1 if (quorum < minimal or new_roles > 0 or match_differs > 0 or requires_missing > 0) and dropped_roles == 0 else 0\n```"
+  },
+  {
+    "question": "c2ad87e36608521c97e66548d9855752c4b1fb0610aeea9bc98b35f4b690cd53",
+    "model": "llama3.1:8b",
+    "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return (quorum < minimal) + (new_roles > 0) + (dropped_roles > 0) + (match_differs > 0) + (requires_missing > 0)\n```"
+  },
+  {
+    "question": "c64a0331fd49950d00051519821f6423603d4afbeb3635d75299697385cdc806",
+    "model": "llama3.1:8b",
+    "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return (quorum < minimal) + (new_roles > 0) + (dropped_roles > 0) + (match_differs > 0) + (requires_missing > 0)\n```"
+  },
+  {
+    "question": "31d630cdf6111d62cae7c3e2621cd925ed28ea769d0441af414bb3e0cc1fe022",
+    "model": "llama3.1:8b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    need = 1 if k == 0 else k\n    return 1 if filer_role + accepting + again >= need and without_role == 0 else 0\n```"
+  },
+  {
+    "question": "38e50072d23815781a28f3c51faf52427bd44a51e7f7ee42dffebda1ed18886f",
+    "model": "llama3.1:8b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    if k == 1:\n        return 1\n    return accepting + again\n```"
+  },
+  {
+    "question": "31248da44b72fc79a39a844ba83fdee84ebddc42ca9fcffaf4eff6058c8c8a66",
+    "model": "llama3.1:8b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    return filer_role + accepting + again >= k\n```"
+  },
+  {
+    "question": "3e05cc9355a3174dd7b5fe406ede5d8d1bd131931f075e786eb8a65fc00df84c",
+    "model": "mistral-small3.2:24b",
+    "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return 1 if (quorum < minimal or new_roles > 0 or match_differs > 0 or requires_missing > 0) else 0\n```"
+  },
+  {
+    "question": "c2ad87e36608521c97e66548d9855752c4b1fb0610aeea9bc98b35f4b690cd53",
+    "model": "mistral-small3.2:24b",
+    "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if new_roles > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+  },
+  {
+    "question": "c64a0331fd49950d00051519821f6423603d4afbeb3635d75299697385cdc806",
+    "model": "mistral-small3.2:24b",
+    "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if dropped_roles > 0:\n        return 1\n    if new_roles > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+  },
+  {
+    "question": "31d630cdf6111d62cae7c3e2621cd925ed28ea769d0441af414bb3e0cc1fe022",
+    "model": "mistral-small3.2:24b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    need = k if k != 0 else 1\n    total = accepting + (filer_role * again)\n    return 1 if total >= need else 0\n```"
+  },
+  {
+    "question": "38e50072d23815781a28f3c51faf52427bd44a51e7f7ee42dffebda1ed18886f",
+    "model": "mistral-small3.2:24b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    total = accepting\n    if filer_role:\n        total += 1\n    return 1 if total >= k else 0\n```"
+  },
+  {
+    "question": "31248da44b72fc79a39a844ba83fdee84ebddc42ca9fcffaf4eff6058c8c8a66",
+    "model": "mistral-small3.2:24b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    total = filer_role + accepting\n    if again:\n        total += 1\n    return 1 if total >= k else 0\n```"
+  },
+  {
+    "question": "3e05cc9355a3174dd7b5fe406ede5d8d1bd131931f075e786eb8a65fc00df84c",
+    "model": "olmo2:13b",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return 1 if quorum < minimal or new_roles > 0 or match_differs > 0 or requires_missing > 0 else 0\n```"
+  },
+  {
+    "question": "c2ad87e36608521c97e66548d9855752c4b1fb0610aeea9bc98b35f4b690cd53",
+    "model": "olmo2:13b",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if new_roles > 0:\n        return 1\n    if dropped_roles > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```\n```"
+  },
+  {
+    "question": "c64a0331fd49950d00051519821f6423603d4afbeb3635d75299697385cdc806",
+    "model": "olmo2:13b",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal or (new_roles > 0 and dropped_roles > 0) or match_differs > 0 or requires_missing > 0:\n        return 1\n    else:\n        return 0\n```\n```"
+  },
+  {
+    "question": "31d630cdf6111d62cae7c3e2621cd925ed28ea769d0441af414bb3e0cc1fe022",
+    "model": "olmo2:13b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    if k == 0:\n        return 1 if filer_role + accepting + again >= 1 else 0\n    else:\n        return k if filer_role + accepting + again >= k else 0\n```\n\n```"
+  },
+  {
+    "question": "38e50072d23815781a28f3c51faf52427bd44a51e7f7ee42dffebda1ed18886f",
+    "model": "olmo2:13b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    if k == 0:\n        return 1\n    elif filer_role + accepting + (again if again else 0) + without_role >= k:\n        return 1\n    else:\n        return 0\n```\n```"
+  },
+  {
+    "question": "31248da44b72fc79a39a844ba83fdee84ebddc42ca9fcffaf4eff6058c8c8a66",
+    "model": "olmo2:13b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    if k == 0:\n        return 1\n    return filer_role + accepting + (again if again else 0) + without_role\n```\n```"
+  },
+  {
+    "question": "3e05cc9355a3174dd7b5fe406ede5d8d1bd131931f075e786eb8a65fc00df84c",
+    "model": "phi4:14b",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return (quorum < minimal) + (new_roles > 0) + (match_differs > 0) + (requires_missing > 0)\n```"
+  },
+  {
+    "question": "c2ad87e36608521c97e66548d9855752c4b1fb0610aeea9bc98b35f4b690cd53",
+    "model": "phi4:14b",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return int(quorum < minimal or new_roles > 0 or match_differs > 0 or requires_missing > 0)\n```"
+  },
+  {
+    "question": "c64a0331fd49950d00051519821f6423603d4afbeb3635d75299697385cdc806",
+    "model": "phi4:14b",
+    "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return (quorum < minimal or\n            new_roles > 0 or\n            dropped_roles > 0 or\n            match_differs > 0 or\n            requires_missing > 0)\n```"
+  },
+  {
+    "question": "31d630cdf6111d62cae7c3e2621cd925ed28ea769d0441af414bb3e0cc1fe022",
+    "model": "phi4:14b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    need = k if k else 1\n    return 1 if filer_role + accepting + again >= need else 0\n```"
+  },
+  {
+    "question": "38e50072d23815781a28f3c51faf52427bd44a51e7f7ee42dffebda1ed18886f",
+    "model": "phi4:14b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    k = 1 if k == 0 else k\n    total = accepting + (1 if filer_role and again else 0)\n    return 1 if total >= k else 0\n```"
+  },
+  {
+    "question": "31248da44b72fc79a39a844ba83fdee84ebddc42ca9fcffaf4eff6058c8c8a66",
+    "model": "phi4:14b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    distinct_actors = accepting + (1 if again else 0) + (1 if filer_role else 0)\n    return 1 if distinct_actors >= k else 0\n```"
+  },
+  {
+    "question": "3e05cc9355a3174dd7b5fe406ede5d8d1bd131931f075e786eb8a65fc00df84c",
+    "model": "muse-glimmer-1.5:30b-nvfp4",
+    "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return min(1, (minimal - quorum > 0) + (new_roles > 0) + (match_differs > 0) + (requires_missing > 0))\n```"
+  },
+  {
+    "question": "c2ad87e36608521c97e66548d9855752c4b1fb0610aeea9bc98b35f4b690cd53",
+    "model": "muse-glimmer-1.5:30b-nvfp4",
+    "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return 1 if quorum < minimal or new_roles > 0 or match_differs > 0 or requires_missing > 0 else 0\n```"
+  },
+  {
+    "question": "c64a0331fd49950d00051519821f6423603d4afbeb3635d75299697385cdc806",
+    "model": "muse-glimmer-1.5:30b-nvfp4",
+    "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return 1 if quorum < minimal or new_roles > 0 or match_differs > 0 or requires_missing > 0 else 0\n```"
+  },
+  {
+    "question": "31d630cdf6111d62cae7c3e2621cd925ed28ea769d0441af414bb3e0cc1fe022",
+    "model": "muse-glimmer-1.5:30b-nvfp4",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    need = k\n    if k == 0:\n        need = 1\n    if filer_role + accepting >= need:\n        return 1\n    return 0\n```"
+  },
+  {
+    "question": "38e50072d23815781a28f3c51faf52427bd44a51e7f7ee42dffebda1ed18886f",
+    "model": "muse-glimmer-1.5:30b-nvfp4",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    return min(1, max(0, filer_role + accepting - max(k, 1) + 1))\n```"
+  },
+  {
+    "question": "31248da44b72fc79a39a844ba83fdee84ebddc42ca9fcffaf4eff6058c8c8a66",
+    "model": "muse-glimmer-1.5:30b-nvfp4",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    return min(1, max(0, filer_role + accepting - max(k, 1) + 1))\n```"
+  },
+  {
+    "question": "3e05cc9355a3174dd7b5fe406ede5d8d1bd131931f075e786eb8a65fc00df84c",
+    "model": "gemma3:27b",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal or new_roles > 0 or match_differs > 0 or requires_missing > 0:\n        return 1\n    else:\n        return 0\n```"
+  },
+  {
+    "question": "c2ad87e36608521c97e66548d9855752c4b1fb0610aeea9bc98b35f4b690cd53",
+    "model": "gemma3:27b",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if new_roles > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+  },
+  {
+    "question": "c64a0331fd49950d00051519821f6423603d4afbeb3635d75299697385cdc806",
+    "model": "gemma3:27b",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal or new_roles > 0 or dropped_roles > 0 or match_differs > 0 or requires_missing > 0:\n        return 1\n    else:\n        return 0\n```"
+  },
+  {
+    "question": "31d630cdf6111d62cae7c3e2621cd925ed28ea769d0441af414bb3e0cc1fe022",
+    "model": "gemma3:27b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    if k == 0:\n        need = 1\n    else:\n        need = k\n    if filer_role + accepting >= need:\n        return 1\n    else:\n        return 0\n```"
+  },
+  {
+    "question": "38e50072d23815781a28f3c51faf52427bd44a51e7f7ee42dffebda1ed18886f",
+    "model": "gemma3:27b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    if k == 0:\n        k = 1\n    count = filer_role\n    count = count + accepting\n    return 1 if count >= k else 0\n```"
+  },
+  {
+    "question": "31248da44b72fc79a39a844ba83fdee84ebddc42ca9fcffaf4eff6058c8c8a66",
+    "model": "gemma3:27b",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    count = filer_role * (1 + again) + accepting\n    return 1 if count >= k else 0\n```"
+  },
+  {
+    "question": "3e05cc9355a3174dd7b5fe406ede5d8d1bd131931f075e786eb8a65fc00df84c",
+    "model": "deepseek-coder-v2:16b",
+    "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    return int(quorum < minimal or new_roles > 0 or match_differs > 0 or requires_missing > 0)\n```"
+  },
+  {
+    "question": "c2ad87e36608521c97e66548d9855752c4b1fb0610aeea9bc98b35f4b690cd53",
+    "model": "deepseek-coder-v2:16b",
+    "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if new_roles > 0:\n        return 1\n    if dropped_roles > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+  },
+  {
+    "question": "c64a0331fd49950d00051519821f6423603d4afbeb3635d75299697385cdc806",
+    "model": "deepseek-coder-v2:16b",
+    "text": "```\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if new_roles > 0:\n        return 1\n    if dropped_roles > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+  },
+  {
+    "question": "31d630cdf6111d62cae7c3e2621cd925ed28ea769d0441af414bb3e0cc1fe022",
+    "model": "deepseek-coder-v2:16b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    need = k if k != 0 else 1\n    return 1 if filer_role + accepting + (1 if again else 0) >= need else 0\n```"
+  },
+  {
+    "question": "38e50072d23815781a28f3c51faf52427bd44a51e7f7ee42dffebda1ed18886f",
+    "model": "deepseek-coder-v2:16b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    if filer_role:\n        k = max(k, 1)\n    else:\n        k = max(k, 0)\n    if filer_role and again:\n        k += 1\n    return 1 if k <= filer_role + accepting + again else 0\n```"
+  },
+  {
+    "question": "31248da44b72fc79a39a844ba83fdee84ebddc42ca9fcffaf4eff6058c8c8a66",
+    "model": "deepseek-coder-v2:16b",
+    "text": "```\ndef counts(k, filer_role, accepting, again, without_role):\n    if filer_role and again:\n        return 1 if accepting + 1 >= k else 0\n    elif filer_role:\n        return 1 if accepting >= k else 0\n    elif again:\n        return 1 if accepting + 1 >= k else 0\n    else:\n        return 1 if accepting >= k else 0\n```"
+  },
+  {
+    "question": "3e05cc9355a3174dd7b5fe406ede5d8d1bd131931f075e786eb8a65fc00df84c",
+    "model": "qwen3.6:35b-coding",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if new_roles > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+  },
+  {
+    "question": "c2ad87e36608521c97e66548d9855752c4b1fb0610aeea9bc98b35f4b690cd53",
+    "model": "qwen3.6:35b-coding",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if new_roles > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+  },
+  {
+    "question": "c64a0331fd49950d00051519821f6423603d4afbeb3635d75299697385cdc806",
+    "model": "qwen3.6:35b-coding",
+    "text": "```python\ndef invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal:\n        return 1\n    if dropped_roles > 0:\n        return 1\n    if match_differs > 0:\n        return 1\n    if requires_missing > 0:\n        return 1\n    return 0\n```"
+  },
+  {
+    "question": "31d630cdf6111d62cae7c3e2621cd925ed28ea769d0441af414bb3e0cc1fe022",
+    "model": "qwen3.6:35b-coding",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    need = k if k != 0 else 1\n    total = filer_role + accepting + again\n    if total >= need:\n        return 1\n    return 0\n```"
+  },
+  {
+    "question": "38e50072d23815781a28f3c51faf52427bd44a51e7f7ee42dffebda1ed18886f",
+    "model": "qwen3.6:35b-coding",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    total = filer_role + accepting\n    if again:\n        total += 1\n    return 1 if total >= k else 0\n```"
+  },
+  {
+    "question": "31248da44b72fc79a39a844ba83fdee84ebddc42ca9fcffaf4eff6058c8c8a66",
+    "model": "qwen3.6:35b-coding",
+    "text": "```python\ndef counts(k, filer_role, accepting, again, without_role):\n    count = 0\n    if filer_role == 1:\n        count = count + 1\n    if again == 1:\n        count = count + 1\n    count = count + accepting\n    if k == 0:\n        k = 1\n    if count >= k:\n        return 1\n    else:\n        return 0\n```"
+  }
+]
