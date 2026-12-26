@@ -1198,6 +1198,8 @@ MUTANTS = [
     ("EO10M", "warrant/store.py", ' and action.default != ""', '', TOOLS, ["K21"]),
     ("EO11M", "warrant/store.py", ' and not getattr(action, "empty", False)', '', TOOLS, ["K21"]),
     ("EO12M", "warrant/store.py", 'if arg_string == "" and action.option_strings and action.default != "" and not getattr(action, "empty", False):\n            self.exit(2, f"REFUSED {max(action.option_strings, key=len)}', 'if arg_string == "" and action.default != "" and not getattr(action, "empty", False):\n            self.exit(2, f"REFUSED {action.dest}', TOOLS, ["K21"]),
+    ("EO40M", "warrant/repo.py", '    if root == "":', '    if False:', TOOLS, ["K22"]),
+    ("EO41M", "warrant/repo.py", '    if argv == ["--root"]:', '    if False:', TOOLS, ["K22"]),
     ("EO13M", "warrant/resolve.py", '    ap = Args(prog', '    import argparse\n    ap = argparse.ArgumentParser(prog', TOOLS, ["K17", "K20"]),
     ("WB10M", "warrant/store.py", '{**(beside.blobs if beside else {}), **snap.blobs}', 'snap.blobs', TOOLS, ["WB13"]),
     ("EO14M", "warrant/repo.py", "    except OSError as e:                         # a file named on", "    except ZeroDivisionError as e:                         # a file named on", TOOLS, ["K18"]),

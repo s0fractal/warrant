@@ -19,7 +19,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **`--trust ""` is refused, not read as left out.** `warrant assess --trust "$MINE"` with `MINE` unset assessed a store under the store's own
   trust and said ELIGIBLE. The same held of `--profile`, of `--key` (the act was signed with `WARRANT_KEY`), of `--declared`, `--ots` and `--out`,
   and `fmt --store ""` made an empty `records.jsonl` in the current directory. An option given as an empty string was given. Every command of
-  `warrant`, `warrant-agent`, the MCP server and the tools now refuses one (exit 2) before it reads, asks or files anything. It is the parser that asks, so a value that
+  `warrant`, `warrant-agent`, the MCP server and the tools now refuses one (exit 2) before it reads, asks or files anything. The `--root` that stands before the
+  command of `warrant review` and eight others, read ahead of their parser, is refused the same way. It is the parser that asks, so a value that
   looks like an option (`--title="--trust="`) is a value. The empty string is taken where it says something: `--expect-head ""`, the actor has no signed record yet, and
   `--gate-var ""`, no hold is set, as the merge workflow passes it. A file a tool cannot read or write is `REFUSED IO`, not a traceback.
 - **A record shown to a transparency log** (docs/TLOG.md). `python -m warrant_agent.tlog show` gives Rekor 2 the digest of a record's in-toto statement, signed by a key made for the entry,

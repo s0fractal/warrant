@@ -2755,6 +2755,13 @@ def empty_option_cases():
     bare = [f"{f.parent.name}/{f.name}" for d in ("warrant", "warrant_agent") for f in sorted((ROOT / d).glob("*.py"))
             if "argparse.ArgumentParser(" in f.read_text().replace("class Args(argparse.ArgumentParser):", "")]
     check("K20 every command here reads its line with the parser that refuses one (store.Args)", bare == [], bare)
+    early = [f"{d}.{f.stem}" for d in ("warrant", "warrant_agent") for f in sorted((ROOT / d).glob("*.py")) if "= env_root(" in f.read_text()]
+    early += ["warrant.cli " + c for c in CLI.LOOP if f"warrant.{c}" in early] + ["warrant_agent.cli anchor"]
+    took = {(m, *form): ended(*m.split(), *form) for m in early for form in (("--root", ""), ("--root=",), ("--root", "", "--help"), ("--root",), ("--root", str(r.root), "--help"), ("--root=" + str(r.root), "--help"))}
+    odd = {k: v for k, v in took.items() if (v[0] != 0 if str(r.root) in "".join(k[1:]) else v[0] != 2 or
+           ("USAGE --root names a directory" if k[1:] == ("--root",) else "REFUSED --root is given as an empty string") not in v[1])}
+    check("K22 `--root` before the command, which nine tools read ahead of their parser, is refused when empty, by the tool and by `warrant` that "
+          "runs it, and one with no value is a refusal, not a traceback (antigravity 275436ff846f)", len(early) >= 17 and odd == {}, (early, odd))
     meant = [ended("warrant.gate", "gate", "--base", "HEAD", "--gate-var", ""), ended("warrant.review", "gate", "--base", "HEAD", "--gate-var", ""),
              ended("warrant.review", "open", "--pr", "1", "--actor", "a", "--key", "k", "--title", "--trust="), ended("warrant.review", "open", "--pr", "1", "--actor", "a", "--key", "k", "--title=--trust=")]
     (r.root / "seed").write_text(r.seed("dave").read_text())
