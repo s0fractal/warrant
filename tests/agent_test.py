@@ -3632,7 +3632,7 @@ def voices_cases():
     try:                                      # a crash is this case's FAIL, never a missing line
         page_ = app.page_lineage("w", o, {})[1]
         rep = space.report("w")
-        d = app.with_elsewhere("w", SV.lineage(rep, o))
+        d = SV.with_elsewhere(app.reports(), "w", SV.lineage(rep, o))
         _, notes, independent = SV.voices(rep, "w", d, SV.sources(rep, "w", d)[1])
     except Exception as ex:
         page_, notes, independent = f"crashed: {type(ex).__name__}: {ex}", [], []

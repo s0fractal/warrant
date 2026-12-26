@@ -37,9 +37,9 @@ DIGESTS = {
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
-    "warrant/graph.py": "fd59514a8ad50a126008af0fb890d13e9ad993102caa95b38b7b47f7625afd9c",
+    "warrant/graph.py": "6503b4f0911dc54ae41778c8159cd9dc28144c63b60143b15c1b43471a741d66",
     "warrant/store.py": "b9a6d3b7cc2c3bb904dec0f67778acb1f7afc00c64b35c248b85da5bf5abb48b",
-    "warrant/engine.py": "72adbb582ecf421866d386e30fb72fdd32e8d4e881d14d8db8da854a01ab405f",
+    "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "6757f68f11db187f7b963dc921149b27784b9d05df1a898d19165eee3bf48d8e",
     "warrant/verify.py": "6c0b304e3d31d9576a6d7e8be8a1b1a9f0e2086a5952ca1710d07ed131b32d84",
 }
@@ -1469,6 +1469,16 @@ def horizon(rep, a, recs=None):
     return {"root": seen["root"], "unseen": [c for c in counted_against(rep, t) if c not in listed]}
 
 
+def reported(view):
+    """The view's report beside what it was read from: `_recs`, `_basis` and `_blobs`, which the freshness gate
+    (warrant.drift) and every question here read; `bare` takes them out again for an answer that is served."""
+    return dict(view.report(), _recs=view.recs, _basis=view.basis, _blobs=view.snap.blobs)
+
+
+def bare(rep):
+    return {k: v for k, v in rep.items() if k not in ("_recs", "_basis", "_blobs")}
+
+
 def declined_by(rep, nodes, into, actor, recs=None):
     """[{version, lineage, schema, decline, reason}], sorted: each lineage's latest version whose body asks `actor`
     (`opened.for`) and that `actor` answered with an attest of verdict `decline`: "I cannot", apart from no answer.
@@ -2473,14 +2483,19 @@ def _authentic(snap, trust, as_of, only=None):
     return recs, basis, bad, later
 
 
+def tips_of(mine):
+    """[(at, id)] of the chained records of one writer (`mine`: its signed records) no other of them names, oldest first.
+    Chained as §7 says, by the links themselves: records of one second follow their chain, never their time."""
+    named = {r["prev"] for r in mine.values()}
+    return sorted((r["at"], i) for i, r in mine.items() if i not in named
+                  and (r["prev"] is None or (r["prev"] in mine and mine[r["prev"]]["at"] <= r["at"])))
+
+
 def head(snap, trust, actor):
     """The writer's head (§7): the latest of the actor's chained signed records no other names."""
     recs, basis, _, _ = _authentic(snap, trust, None, only=actor)
     mine = {i: r for i, r in recs.items() if basis[i] == "SIGNED"}
-    named = {r["prev"] for r in mine.values()}
-    # Chained as §7 says, by the links themselves: records of one second follow their chain, never their time.
-    chained = {i for i, r in mine.items() if r["prev"] is None or (r["prev"] in mine and mine[r["prev"]]["at"] <= r["at"])}
-    tips = sorted((mine[i]["at"], i) for i in chained if i not in named)
+    tips = tips_of(mine)
     return {"id": tips[-1][1], "at": tips[-1][0]} if tips else {"id": None, "at": None}
 
 

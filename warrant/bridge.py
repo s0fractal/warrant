@@ -29,24 +29,23 @@ Limits: one record per issue (a second run for the same issue files nothing); th
 the body is exactly the form's three fields in order; the statement is 1..4000 characters."""
 import hashlib
 import json
-import os
 import re
 import sys
 import time
 from pathlib import Path
 from urllib.parse import quote
 
-from . import keys as K
+from . import ownstore as OS
 from . import records as R
 from . import shapes as S
 from .engine import head
+from .ownstore import Broken
 from .store import Args, Refused as StoreRefused
 from .store import Store
 
 ACTOR = "github-bridge"
 SEED_ENV = "WARRANT_BRIDGE_SEED"
 STATEMENT_MAX = 4000
-V3 = "v3.json"
 STANCES = {"objection": "challenge", "support": "attest"}
 # The body an issue form delivers: each field under `### <its label>`, a blank line either side. The statement is the
 # last field and takes the rest, so no text in it can pass for another field. What a record id is, warrant/shapes.py says.
@@ -59,10 +58,6 @@ NO_RESPONSE = "_No response_"      # what a form delivers for a field left empty
 
 class Refused(Exception):
     """The issue is not a voice the bridge files; the reason is answered on the issue."""
-
-
-class Broken(Exception):
-    """The bridge itself cannot file (its seed, its store): an error of the run, never answered on the issue."""
 
 
 def _positive(v):
@@ -102,38 +97,17 @@ def voice(event):
 
 def doc_for(public):
     """The configuration of a bridge's store: one name bound to one key, no roles."""
-    return {"warrant": "repository/3", "repository": "voices/github-bridge",
-            "trust": {"warrant": "trust/3", "keys": {ACTOR: [public]}}, "profile": {"warrant": "profile/3", "roles": {}}}
+    return OS.doc_for("voices/github-bridge", ACTOR, public)
 
 
 def is_bridge_store(doc, public):
-    """Whether a store's configuration is this bridge's: it trusts the one name, bound to this key among its keys, and
-    gives nobody a role."""
-    if not (isinstance(doc, dict) and doc.get("warrant") == "repository/3" and isinstance(doc.get("trust"), dict)
-            and isinstance(doc.get("profile"), dict) and doc["profile"].get("roles") == {}):
-        return False
-    keys = doc["trust"].get("keys")
-    return isinstance(keys, dict) and set(keys) == {ACTOR} and isinstance(keys[ACTOR], list) and public in keys[ACTOR]
+    return OS.is_own(doc, ACTOR, public)
 
 
 def init(store, key):
-    """The bridge's store at `store` (a directory holding `.warrant/`), made when absent. An existing store is used
-    only when it is this bridge's: a voice is never written into a store that trusts anyone else or gives a role."""
-    dot = Path(store).resolve() / ".warrant"   # NOSONAR S8707: the workflow names its own checkout of the voices branch; any other store is refused below
-    if (dot / V3).exists():
-        try:
-            doc = json.loads((dot / V3).read_text())
-        except ValueError:
-            doc = None
-        if not is_bridge_store(doc, key.public):
-            raise Broken("the store is not this bridge's: its trust is not the one name github-bridge bound to this "
-                         "key, or it gives a role")
-        return dot, doc
-    dot.mkdir(parents=True, exist_ok=True)
-    doc = doc_for(key.public)
-    (dot / V3).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
-    Store(dot).init()
-    return dot, doc
+    """The bridge's store at `store` (warrant.ownstore.init): made when absent, used only when it is this bridge's."""
+    return OS.init(store, doc_for(key.public), lambda doc: is_bridge_store(doc, key.public), lambda _: Broken(
+        "the store is not this bridge's: its trust is not the one name github-bridge bound to this key, or it gives a role"))
 
 
 def filed_for(dot, repository, number):
@@ -185,13 +159,6 @@ def comment(result=None, why=None, reader=None, voices=None):
             f"are not read.{where}")
 
 
-def _key():
-    seed = os.environ.get(SEED_ENV, "").strip()
-    if not seed:
-        raise Broken(f"no {SEED_ENV} in the environment")
-    return K.Key.from_seed_hex(seed)
-
-
 def main(argv=None):
     ap = Args(prog="python -m warrant.bridge", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -203,7 +170,7 @@ def main(argv=None):
     sub.add_parser("public", help="the bridge's public key")
     a = ap.parse_args(argv)
     try:
-        key = _key()
+        key = OS.key_from(SEED_ENV)
     except Broken as e:
         print(json.dumps({"error": str(e)}, sort_keys=True))
         return 2

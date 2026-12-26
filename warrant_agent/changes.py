@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from warrant import drift as D
+from warrant import graph as G
 from warrant import home as H
 from warrant import jcs as C
 from warrant import repo as RP
@@ -48,9 +49,7 @@ def before(snap, cutoff):
 
 def report_of(root, snap):
     trust, profile, _ = RP.Repo(root).config()
-    v = EN.View(snap, trust, profile)
-    rep = v.report()
-    rep["_recs"], rep["_basis"], rep["_blobs"] = v.recs, v.basis, v.snap.blobs
+    rep = G.reported(EN.View(snap, trust, profile))
     D.reading(rep, root)      # a past view's reliance as now's: its pins compared with this checkout, else PINS_NOT_CHECKED (Codex 2c59d04e)
     return rep
 

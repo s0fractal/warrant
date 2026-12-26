@@ -650,16 +650,21 @@ def assess_snapshot(base, snap):
 
 # ---------------------------------------------------------------- checks
 
+def runs_of(c, checks, head):
+    """(the check runs of required check `c`'s name at `head`, those of them from its own workflow)."""
+    suites = {w.get("check_suite_id"): w.get("path") for w in checks.get("workflow_runs", [])
+              if isinstance(w, dict) and w.get("head_sha") == head}
+    runs = [r for r in checks.get("check_runs", []) if isinstance(r, dict) and r.get("name") == c["check"]
+            and r.get("head_sha") == head and (r.get("app") or {}).get("slug") == ACTIONS_APP]
+    return runs, [r for r in runs if suites.get((r.get("check_suite") or {}).get("id")) == c["workflow"]]
+
+
 def check_reasons(required, checks, head):
     """[(code, detail)] for each required check that is not green at `head`. `checks` is {"check_runs": [...],
     "workflow_runs": [...]} as the GitHub API returns them for that commit."""
-    suites = {w.get("check_suite_id"): w.get("path") for w in checks.get("workflow_runs", [])
-              if isinstance(w, dict) and w.get("head_sha") == head}
     out = []
     for c in required:
-        runs = [r for r in checks.get("check_runs", []) if isinstance(r, dict) and r.get("name") == c["check"]
-                and r.get("head_sha") == head and (r.get("app") or {}).get("slug") == ACTIONS_APP]
-        ours = [r for r in runs if suites.get((r.get("check_suite") or {}).get("id")) == c["workflow"]]
+        runs, ours = runs_of(c, checks, head)
         if len(ours) != len(runs):
             out.append(("CHECK_AMBIGUOUS", f"{c['check']}: {len(runs) - len(ours)} check run(s) of that name at {head[:12]} "
                         f"come from a workflow other than {c['workflow']}"))
@@ -682,11 +687,7 @@ def red_line(check, conclusion, head):
 def latest_check(c, checks, head):
     """Required check `c`'s latest check run at `head` from its own workflow (the highest check run id: each attempt,
     a re-run's included, is a check run of its own), or None: the run check_reasons and checks_completed read."""
-    suites = {w.get("check_suite_id"): w.get("path") for w in checks.get("workflow_runs", [])
-              if isinstance(w, dict) and w.get("head_sha") == head}
-    ours = [r for r in checks.get("check_runs", []) if isinstance(r, dict) and r.get("name") == c["check"]
-            and r.get("head_sha") == head and (r.get("app") or {}).get("slug") == ACTIONS_APP
-            and suites.get((r.get("check_suite") or {}).get("id")) == c["workflow"]]
+    ours = runs_of(c, checks, head)[1]
     return max(ours, key=lambda r: r.get("id", 0)) if ours else None
 
 

@@ -230,12 +230,10 @@ def show(a):
     trust, profile = receiver(a, store)[:2]
     snap, read, root_dir = _sourced(store, Store(store).snapshot(), trust, profile)
     view = E.View(snap, trust, profile)
-    rep = view.report()
+    rep = G.reported(view)
     # reliance as `assess` and `status` read it (G14, docs/V3.md §10): a repository's store beside its checkout through
     # the freshness gate, a store alone with a pinned lineage PINS_NOT_CHECKED, never ELIGIBLE (Codex 3a57ee31)
     from . import drift as D
-    rep["_blobs"] = view.snap.blobs
-    rep["_recs"], rep["_basis"] = view.recs, view.basis
     D.reading(rep, root_dir)
     i = _named(snap, a.id)
     r = view.recs.get(i)
@@ -292,9 +290,8 @@ def envelope_cmd(a):
     trust, profile = receiver(a, store)[:2]
     snap, read, root_dir = _sourced(store, Store(store).snapshot(), trust, profile)
     view = E.View(snap, trust, profile)
-    rep = view.report()
+    rep = G.reported(view)
     from . import drift as D
-    rep["_recs"], rep["_basis"], rep["_blobs"] = view.recs, view.basis, view.snap.blobs
     D.reading(rep, root_dir)
     i = _named(snap, a.id)
     card = dict(EV.envelope_of(rep, i, view.recs, profile, root_dir, view.basis), sources_not_read=SRC.unread(read))
@@ -494,24 +491,14 @@ def _assess(a):
     trust, profile, _ = receiver(a, store)
     own = Store(store).snapshot()
     snap, srcs, _ = _sourced(store, own, trust, profile)
+    from . import drift as D
+    rep = G.reported(E.View(snap, trust, profile, a.as_of))
     if a.as_of is None and Path(store).name == ".warrant":
-        from . import drift as D
-        view = E.View(snap, trust, profile, None)
-        rep = view.report()
-        rep["_blobs"] = view.snap.blobs
-        rep["_recs"], rep["_basis"] = view.recs, view.basis
         D.reading(rep, Path(store).resolve().parent)   # the gate when that folder is a checkout's top, else not_checked
-        del rep["_recs"], rep["_basis"], rep["_blobs"]
     else:                         # no checkout read beside it: a pinned lineage reads PINS_NOT_CHECKED (§10)
-        from . import drift as D
-        view = E.View(snap, trust, profile, a.as_of)
-        rep = view.report()
-        rep["_blobs"] = view.snap.blobs
-        rep["_recs"], rep["_basis"] = view.recs, view.basis
         D.not_checked(rep)
-        del rep["_recs"], rep["_basis"]
     if not a.lineage:
-        return {k: v for k, v in dict(rep, canonical=own.canonical, sources=srcs).items() if k != "_blobs"}
+        return dict(G.bare(rep), canonical=own.canonical, sources=srcs)
     return {"lineage": rep["lineages"].get(a.lineage), "sources": srcs,
             "versions": {v: rep["versions"][v] for v in rep["lineages"].get(a.lineage, {}).get("versions", [])}}
 
@@ -531,15 +518,11 @@ def status(a):
     found = beside.submit(RV.losses, root) if a.as_of is None and Path(store).name == ".warrant" else None
     beside.shutdown(wait=False)
     view = E.View(snap, trust, profile, a.as_of)
-    rep, forks = view.report(), CH.forks(view)
-    rep["_blobs"] = view.snap.blobs
+    rep, forks = G.reported(view), CH.forks(view)
+    from . import drift as D
     if a.as_of is None and Path(store).name == ".warrant":
-        from . import drift as D
-        rep["_recs"], rep["_basis"] = view.recs, view.basis
         D.reading(rep, root)         # G14 (the gate when root is a checkout's top, else not_checked): a lineage whose acceptances name other bytes than HEAD's counts STALE here too
     else:                            # no checkout compared: a pinned lineage reads PINS_NOT_CHECKED, never ELIGIBLE (§10)
-        from . import drift as D
-        rep["_recs"], rep["_basis"] = view.recs, view.basis
         D.not_checked(rep)
     brakes = open_brakes(root) if a.as_of is None and Path(store).name == ".warrant" else None
     gone = None

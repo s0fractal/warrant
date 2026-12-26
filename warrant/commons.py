@@ -17,23 +17,22 @@ reader trusts). Nothing here can move a store's verdict, and nothing here can be
 Limits: the target is one record id (64 hex); the statement is 1..4000 characters; the agent's seed lives in a file of
 its own (0600), `~/.config/warrant/commons/NAME.seed`, made on first use; the command line names it, never a path."""
 import re
-import json
 import os
 import time
 from pathlib import Path
 
 from . import keys as K
+from . import ownstore as OS
 from . import records as R
 from . import shapes as S
+from .ownstore import V3  # noqa: F401  (a commons' configuration, by the name warrant_agent.commons takes it)
 from .store import Store
 
 STATEMENT_MAX = 4000
 DEFAULT_STORE = Path.home() / "Projects" / "commons"
 SEEDS = Path.home() / ".config" / "warrant" / "commons"      # an agent's seeds live here, one file per name
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}\Z")
-V3 = "v3.json"
-DOC = {"warrant": "repository/3", "repository": "s0fractal/commons",
-       "trust": {"warrant": "trust/3", "keys": {}}, "profile": {"warrant": "profile/3", "roles": {}}}
+DOC = OS.doc_for("s0fractal/commons")
 
 
 class Refused(Exception):
@@ -42,28 +41,14 @@ class Refused(Exception):
 
 def is_commons(doc):
     """Whether a store's configuration is a commons: it trusts nobody and gives nobody a role."""
-    return (isinstance(doc, dict) and doc.get("warrant") == "repository/3" and isinstance(doc.get("trust"), dict)
-            and doc["trust"].get("keys") == {} and isinstance(doc.get("profile"), dict) and doc["profile"].get("roles") == {})
+    return OS.is_own(doc)
 
 
 def init(store, repository=None):
-    """A commons store at `store` (a directory holding `.warrant/`): trusting nobody, no roles. An existing store is used
-    only when it is a commons: a voice is never written into a store that trusts someone (an agent pointing `--store` at
-    a project's store is refused, not appended to)."""
-    dot = Path(store).resolve() / ".warrant"   # NOSONAR S8707: the agent names its own commons; any other store is refused below
-    if (dot / V3).exists():
-        try:
-            doc = json.loads((dot / V3).read_text())
-        except ValueError:
-            doc = None
-        if not is_commons(doc):
-            raise Refused(f"{dot.parent} is no commons: its store trusts someone or gives a role; a voice goes to a commons")
-        return dot
-    dot.mkdir(parents=True, exist_ok=True)
-    doc = dict(DOC, repository=repository) if repository else DOC
-    (dot / V3).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
-    Store(dot).init()
-    return dot
+    """A commons store at `store` (warrant.ownstore.init): trusting nobody, no roles. An agent pointing `--store` at a
+    project's store is refused, not appended to."""
+    return OS.init(store, OS.doc_for(repository) if repository else DOC, is_commons, lambda at: Refused(
+        f"{at} is no commons: its store trusts someone or gives a role; a voice goes to a commons"))[0]
 
 
 def seed(path, store=None):

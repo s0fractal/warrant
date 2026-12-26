@@ -36,9 +36,8 @@ from warrant import records as R
 from warrant import review as RV
 from warrant import roadmap as RM
 from warrant import shapes as S
-from warrant import sources as SRC
 from warrant.repo import Failed, Repo
-from warrant.store import Inadmissible, Refused, Snapshot
+from warrant.store import Refused, Snapshot
 
 from .errors import AgentError, need
 
@@ -329,35 +328,8 @@ def _file(api, ws, own, snap, view, trust, profile, actor, records, rechain=Fals
         need(b["prev"] == R.rid(a), "INVALID_RECORD", "the records are one chain, in order, as the preview returned them")
     why = _refusals_all(snap, view, trust, profile, records)
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
-    try:
-        key = K.Key.from_seed_hex(ws.signer[1].read_text())
-    except (OSError, ValueError) as e:
-        raise AgentError("NO_SIGNER", f"the signer's seed cannot be read: {type(e).__name__}") from None
-    need(E.may_sign(trust, actor, key.public), "SIGNER_NOT_TRUSTED",
-         f"the signer's key {key.id[:12]} is not one this workspace's trust binds to {actor!r}")
-
-    signed = records
-
-    def admit(now, recs):         # under the writers' lock, as commit does
-        nonlocal signed
-        signed = recs
-        if recs[0]["prev"] != records[0]["prev"]:         # only when asked to: without `rechain` extend has refused it by now
-            moved = _not_moved(api, now, records, recs)
-            if moved:
-                raise Refused(f"CHAIN_MOVED: the head of {actor} is {recs[0]['prev']}, and the records are not chained on it: {moved}")
-        if now.digest == snap.digest and signed == records:      # the very bytes assessed above: the same answer
-            return []
-        try:
-            return _refusals_all(now, now.reading.view(now, trust, profile), trust, profile, recs)
-        except (Refused, R.Invalid) as e:
-            return [f"the store cannot be assessed: {e}"]
-    try:
-        ids = ws.open().extend(records, key, trust, expect_head=None if rechain else records[0]["prev"] or "", admit=admit, known=snap,
-                               no_earlier=rechain, profile=profile, joined=SRC.joined(ws.repo, trust, profile) if ws.repo is not None else None)
-    except Inadmissible as e:
-        raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
-    except Refused as e:
-        raise AgentError("CHAIN_MOVED" if "CHAIN_MOVED" in str(e) else "REFUSED", str(e)) from None
+    ids, signed = api._sign(ws, snap, trust, profile, actor, records, rechain, _refusals_all,
+                            lambda now, new: _not_moved(api, now, records, new))
     _, view2, _, _ = api._assess(ws, known=snap)
     rep = api._report(ws, view2)      # the filed records' lineages as context reads them (Codex 9b2f3e1f)
     nodes, _, _ = G.index(rep)

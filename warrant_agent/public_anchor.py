@@ -118,11 +118,6 @@ def stamp_store(repo, calendars=DEFAULT_CALENDARS, timeout: int = 15, opener=url
     }, res["ots_bytes"]
 
 
-def measure_store(root=None, calendars=DEFAULT_CALENDARS, timeout: int = 15, opener=urllib.request.urlopen) -> dict:
-    """Dry-run measurement: stamp HEAD's `records` root against OpenTimestamps without writing any record or blob."""
-    return stamp_store(Repo(root), calendars, timeout, opener)[0]
-
-
 def upgrade_store(repo, actor, key, calendars=CALENDARS, timeout: int = 15, opener=urllib.request.urlopen):
     """File the next version of each of `actor`'s stamps whose calendar now has its block; [{lineage, filed, why,
     failed}]: `failed` is a stamp nobody could be asked about, not one that waits for its block."""

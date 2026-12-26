@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from . import engine as E
+from . import graph as G
 from . import sources as SRC
 from . import jcs as C
 from . import keys as K
@@ -69,9 +70,7 @@ class Repo:
 
     def report(self, snap=None):
         v = self.view(snap)
-        rep = v.report()
-        rep["_recs"], rep["_basis"], rep["_blobs"], rep["_profile"] = v.recs, v.basis, v.snap.blobs, v.profile
-        return rep
+        return dict(G.reported(v), _profile=v.profile)
 
     def file(self, actor, key, records, into=None):
         """Append `records` (dicts as records.record makes them, actor and prev filled here) signed by `key` as

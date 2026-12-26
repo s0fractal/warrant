@@ -25,10 +25,7 @@ def _mine(view, actor):
 
 def tips(view, actor, mine=None):
     """[(at, id)] of the actor's chained records no other of its records names, oldest first; the last is its head."""
-    mine = _mine(view, actor) if mine is None else mine
-    named = {r["prev"] for r in mine.values()}
-    chained = {i for i, r in mine.items() if r["prev"] is None or (r["prev"] in mine and mine[r["prev"]]["at"] <= r["at"])}
-    return sorted((mine[i]["at"], i) for i in chained if i not in named)
+    return E.tips_of(_mine(view, actor) if mine is None else mine)
 
 
 def taken_in(view, actor):

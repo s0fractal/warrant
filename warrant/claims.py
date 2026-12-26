@@ -263,11 +263,7 @@ def test_path(name, root):
 
 def checked(rep):
     """{version: [commits]} of the claims checker's signed acceptances."""
-    out = {}
-    for i, r in sorted(rep["_recs"].items()):
-        if r["kind"] == "attest" and r["actor"] == CHECKER and rep["_basis"].get(i) == "SIGNED" and r["body"].get("verdict") == "accept":
-            out.setdefault(r["body"]["target"], []).append(r["body"].get("commit"))
-    return out
+    return {v: [commit for commit, _, _ in rows] for v, rows in acceptances(rep).items()}
 
 
 def acceptances(rep):

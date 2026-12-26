@@ -227,9 +227,12 @@ def waiting(rep, actor):
             "challenged": [{"lineage": L, "title": title(rep, L), "label": label(rep, L)} for L in f["challenged"]]}
 
 
-def reaction_body(target, form):
-    """The body of a reaction from a submitted form, or a reason it is none (observe.py's `react`)."""
-    return OB.body("react", None, target, form)
+def with_elsewhere(reports, store, d):
+    """`d` with, among each version's activity, the reactions on it filed in other stores."""
+    elsewhere = reactions_elsewhere(reports, store, d)
+    for v in d["versions"]:
+        v["on"] = sorted(v["on"] + elsewhere.get(v["id"], []), key=lambda x: (x["at"], x["id"]))
+    return d
 
 
 def lens(rep, query):
@@ -886,7 +889,7 @@ class App:
         lens_id, body, note, lens_store = self.pick(d["schema"], q.get("lens"))
         if then is not None:
             note += then[2]
-        self.with_elsewhere(store, d)
+        with_elsewhere(self.reports(), store, d)
         full = VW.observe(sys.modules[__name__], rep, d, dict(LZ.card_of(LZ.BUILTIN), activity="shown"))
         hidden = len(VW.difference(VW.observe(sys.modules[__name__], rep, d, LZ.card_of(body)), full)["appeared"])
         h = (floor_html(rep, store, d, (lens_id, body["name"]), note, lens_objections(self.reports(), lens_store, lens_id),
@@ -915,13 +918,6 @@ class App:
         query = {"op": "lineage", "target": d["lineage"], "lens": lens_id, "with": self.other_roots(store)}
         return 200, page(d["label"], h, foot(store, rep, query))
 
-    def with_elsewhere(self, store, d):
-        """`d` with, among each version's activity, the reactions on it filed in other stores."""
-        elsewhere = reactions_elsewhere(self.reports(), store, d)
-        for v in d["versions"]:
-            v["on"] = sorted(v["on"] + elsewhere.get(v["id"], []), key=lambda x: (x["at"], x["id"]))
-        return d
-
     def unavailable(self):
         """[(store, why)] of every store this server was asked to read and could not."""
         return [(n, r["_error"]) for n, r in sorted(self.reports().items()) if "_error" in r]
@@ -941,7 +937,7 @@ class App:
             return 404, page(MISSING, f"<p>Немає лінії з записом <code>{E(i)}</code> у {E(store)}.</p>")
         q = q or {}
         lens_id, body, note, lens_store = self.pick(d["schema"], q.get("lens"))
-        self.with_elsewhere(store, d)
+        with_elsewhere(self.reports(), store, d)
         describe = lambda x: " ".join(str(t) for t in (sentence(rep, x) if x in rep["_recs"] else (x[:12],)) if t)
         h = (floor_html(rep, store, d, (lens_id, body["name"]), note, lens_objections(self.reports(), lens_store, lens_id),
                         unavailable=self.unavailable()) + CONTRACT)

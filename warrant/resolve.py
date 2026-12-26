@@ -179,18 +179,24 @@ class Place:
             return "DROPPED", f"git:{self.name}:{commit}:{base}blobs/{i}"
         return None
 
-    def _removed_blobs(self, path, how):
-        """{file name: (commit, Git's id of its bytes)} of every file HEAD's history deleted from the directory `path`."""
+    def _log(self, path, how, *show):
+        """(commit, line) of every line HEAD's history shows of `path`, read as `how` says (REMOVALS); none when Git cannot."""
         try:
-            log = git(self.path, "log", *how, "--raw", "--no-abbrev", "--no-renames", "--diff-filter=D", "--format=commit %H",
-                      "HEAD", "--", path)
+            log = git(self.path, "log", *how, *show, "--no-renames", "--format=commit %H", "HEAD", "--", path)
         except (subprocess.CalledProcessError, OSError):
-            return {}
-        out, commit = {}, None
+            return
+        commit = None
         for line in log.splitlines():
             if line.startswith("commit "):
                 commit = line[len("commit "):]
-            elif line.startswith(":") and commit:
+            elif commit:
+                yield commit, line
+
+    def _removed_blobs(self, path, how):
+        """{file name: (commit, Git's id of its bytes)} of every file HEAD's history deleted from the directory `path`."""
+        out = {}
+        for commit, line in self._log(path, how, "--raw", "--no-abbrev", "--diff-filter=D"):
+            if line.startswith(":"):
                 meta, _, name = line.partition("\t")
                 out.setdefault(name.rsplit("/", 1)[-1], (commit, meta.split()[2]))
         return out
@@ -198,15 +204,9 @@ class Place:
     def _removed_lines(self, path, how):
         """{record id: where} of every record line HEAD's history removed from `path`, read as `how` says (REMOVALS), the
         newest removal of each."""
-        try:
-            log = git(self.path, "log", *how, "-p", "--no-renames", "--no-color", "--format=commit %H", "HEAD", "--", path)
-        except (subprocess.CalledProcessError, OSError):
-            return {}
-        out, commit = {}, None
-        for line in log.splitlines():
-            if line.startswith("commit "):
-                commit = line[len("commit "):]
-            elif line.startswith("-{") and commit:
+        out = {}
+        for commit, line in self._log(path, how, "-p", "--no-color"):
+            if line.startswith("-{"):
                 try:
                     rid = R.rid(C.parse(line[1:])["record"])
                 except (ValueError, KeyError, TypeError):

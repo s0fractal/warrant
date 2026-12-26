@@ -198,6 +198,16 @@ def horizon(rep, a, recs=None):
     return {"root": seen["root"], "unseen": [c for c in counted_against(rep, t) if c not in listed]}
 
 
+def reported(view):
+    """The view's report beside what it was read from: `_recs`, `_basis` and `_blobs`, which the freshness gate
+    (warrant.drift) and every question here read; `bare` takes them out again for an answer that is served."""
+    return dict(view.report(), _recs=view.recs, _basis=view.basis, _blobs=view.snap.blobs)
+
+
+def bare(rep):
+    return {k: v for k, v in rep.items() if k not in ("_recs", "_basis", "_blobs")}
+
+
 def declined_by(rep, nodes, into, actor, recs=None):
     """[{version, lineage, schema, decline, reason}], sorted: each lineage's latest version whose body asks `actor`
     (`opened.for`) and that `actor` answered with an attest of verdict `decline`: "I cannot", apart from no answer.
