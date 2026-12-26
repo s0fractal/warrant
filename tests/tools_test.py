@@ -6937,7 +6937,8 @@ def intoto_cases():
     snap, said = r.store.snapshot(), []
     line, other, bob = snap.lines[a][0], snap.lines[o][0]["record"], KEYS["bob"].public
     for ask in (lambda: I.export(snap, ["f" * 64], KEYS["bob"], r.trust, "o/r"), lambda: I.statement(line, bob, other, "o/r"),
-                lambda: I.statement(dict(line, sig=None), bob, snap.lines[t][0]["record"], "o/r")):
+                lambda: I.statement(dict(line, sig=None), bob, snap.lines[t][0]["record"], "o/r"),
+                lambda: I.native(line), lambda: I.natives(snap, ["f" * 64])):
         try:
             ask()
             said.append("made")
@@ -6945,8 +6946,8 @@ def intoto_cases():
             said.append((e.code, str(e)))
         except Exception as e:                          # NOSONAR: a crash is no answer
             said.append(repr(e))
-    check("DL20 no statement is made of a record the store lacks, of an acceptance beside another record than its target, or of one nobody signed; and the refusal says why",
-          said[:1] == [("RECORD", "f" * 64 + ": no such record in the store")] and [x[0] for x in said[1:]] == ["TARGET", "ACTOR_SIG"]
+    check("DL20 no statement is made of a record the store lacks, of an acceptance beside another record than its target, or of one nobody signed, nor is a line signed in the other form given as an envelope; and the refusal says why",
+          said[:1] == [("RECORD", "f" * 64 + ": no such record in the store")] and [x[0] for x in said[1:]] == ["TARGET", "ACTOR_SIG", "ACTOR_SIG", "RECORD"]
           and all(isinstance(x[1], str) and " " in x[1] for x in said), said)
     blob_out = io.BytesIO()
     old, env = os.getcwd(), os.environ.pop("WARRANT_REPO_ROOT", None)
