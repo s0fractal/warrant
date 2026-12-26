@@ -17,6 +17,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **A failed revert is retried after the veto's fuse too.** With `fuse_hours` set, a veto that stood when its brake ended was dropped where the revert had
   failed and the retry came after the fuse. The fuse is read at the brake's end. (These four were found by a reader of `experiments/refutations`, ACC-3.)
 
+- **A finding's test may write a colon after its case.** `FAIL F1: ...` was read as no result, so a proof that was there counted for nothing. No filed replay
+  changes: no test that was replayed in our four stores prints one. Two readers of `experiments/refutations` printed it on the same day.
+
 - **A deep record is read as it was written, however many arrays it holds.** Nesting was counted in two ways: a record that held more than 1024 arrays and
   objects was held to another bound than one that held fewer, so one that `warrant` had filed could be refused by both readers (`nested too deep`) and
   make the store `NOT canonical`. There is one count now, that of the next entry's 256. Found beside a finding of antigravity on #862.
