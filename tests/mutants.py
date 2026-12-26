@@ -79,6 +79,7 @@ MUTANTS = [
     ('DL33M', "warrant/intoto.py", '        super().__init__(msg)\n', '', TOOLS, ['DL20']),
     ('DL34M', "warrant/intoto.py", '    need(isinstance(sig, dict) and "dsse" in sig, "ACTOR_SIG", "the line is not signed as a DSSE envelope")\n', '', TOOLS, ['DL20']),
     ('DL35M', "warrant/intoto.py", '        need(S.hex64(i) and i in snap.lines, "RECORD", f"{i}: no such record in the store")\n', '', TOOLS, ['DL20']),
+    ('DL36M', "warrant/intoto.py", '        other += not found\n', '', TOOLS, ['DL21']),
     ('DL30M', "warrant/repo.py", '    root = Path(root if root is not None else default_root()).resolve()\n    hashed', '    root = Path(root if root is not None else default_root())\n    hashed', TOOLS, ['DL19']),
     ('DL8M', "warrant/graph.py", '    except ValueError:\n        file = None\n', '    except ValueError:\n        pass\n', CORE, ['DL8']),
     ('DL5M', "warrant/graph.py", '                            "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})\n                break\n', '                            "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})\n', CORE, ['DL5']),

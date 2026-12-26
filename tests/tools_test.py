@@ -6813,6 +6813,9 @@ def native_envelope_cases():
           "actor's own", code == 0 and len(rows) == 1 and stmt.get("predicate") == rec and stmt["predicateType"] == R.PREDICATE
           and base64.b64decode(env["signatures"][0]["sig"]).hex() == json.loads(line)["sig"]["dsse"], (code, out[:300]))
     one, wrote = cli(r.root, "intoto", "records", i, "--store", ".warrant", "--out", "one.jsonl")
+    told = [I.natives(r.store.snapshot(), x)[1] for x in ([i], [i, old], [old, t], None)]
+    check("DL21 how many of the records asked for have no such envelope is counted: whoever names one of each is told of the one passed over",
+          told == [0, 1, 2, len(r.store.snapshot().lines) - 1], told)
     none = [cli(r.root, "intoto", "records", x, "--store", ".warrant")[0] for x in (old, "f" * 64)]
     check("IT22 records ID writes that record's envelope to a file; an id signed in the other form alone, or not held, is refused",
           one == 0 and json.loads((r.root / "one.jsonl").read_text()) == env and none == [2, 2], (one, wrote, none))
