@@ -216,7 +216,7 @@ def build(cfg):
     @server.tool(name="warrant_inbox", annotations=reads, description=(
         "What waits for an actor (default: each workspace's signer) in every workspace at once: `attest` versions whose "
         "guard waits for its role, `answer` questions asked of it, `back schema` proposals short of their quorum, "
-        "`answer challenge` challenges standing against its own records that no record answers and no newer version "
+        "`answer challenge` challenges standing against its own records that it has not answered itself and no newer version "
         "replaced, `wait` its own versions still waiting (and on what). `due` counts what it can act on."))
     def warrant_inbox(actor: Annotated[str | None, Field(description="Whose inbox; it does not choose who signs.")] = None
                       ) -> dict[str, Any]:

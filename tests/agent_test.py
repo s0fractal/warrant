@@ -1181,6 +1181,21 @@ def work_cases():
           and ("answer challenge", c, ch) in do(challenged) and ("answer challenge", c, ch) not in do(after)
           and all(x[1] != c or x[0] != "answer challenge" for x in do(after)) and answered.get("filed")
           and not any(i == (h.get("filed") or [None])[0] for _, i, *_ in do(mine)), (do(mine), do(bobs), do(challenged), do(after)))
+    # Whose word answers a challenge: its version's author's, and of an attest only one that stands by it and says why.
+    ch2 = repo.put("bob", "challenge", {"target": c, "text": "still not done"}, refs=[c])
+    asked = lambda: ("answer challenge", c, ch2) in do(ok(api.call(cfg, "inbox", {})))  # noqa: E731
+    said = [asked()]
+    repo.entity("bob", "pr-head@1", {"state": "open", "repository": "s0fractal/warrant", "pr": 8, "title": "bob's own", "serves": [],
+                                     "answers": [ch2]})
+    said.append(asked())
+    repo.put("bob", "attest", {"target": c, "verdict": "stand", "answers": ch2, "reason": "I say so for carol"}, refs=[c])
+    said.append(asked())
+    repo.put("carol", "attest", {"target": c, "verdict": "stand", "answers": ch2, "reason": " "}, refs=[c])
+    said.append(asked())
+    repo.put("carol", "attest", {"target": c, "verdict": "stand", "answers": ch2, "reason": "it is done, and here is why"}, refs=[c])
+    said.append(asked())
+    check("WK3b inbox: a challenge leaves the author's inbox by the author's own answer alone: not by another's record that names it, nor by "
+          "another's stand, nor by a stand that gives no reason", said == [True] * 4 + [False], said)
     pre = ok(act(act="accept", target=o))
     stale = act(act="accept", records=pre.get("records"))
     again = act(act="accept", records=pre.get("records"))
