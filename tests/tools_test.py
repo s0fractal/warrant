@@ -4182,6 +4182,26 @@ def bridge_cases():
           "key, a store of its shape that gives github-bridge a role and one that trusts a second name are each the "
           "bridge's failure (Broken, never an answer on the issue) and no line is appended to any of them",
           broke == ["BROKEN"] * 5 and before == after, (broke, before == after))
+    forged_ev = _issue(_form(target, "objection", "the voice of issue 41"), number=41)
+    body = BR.voice(forged_ev)[1]
+    told = {}
+    for name, signer, actor in (("unsigned", None, "github-bridge"), ("another's key", other_key, "github-bridge"),
+                                ("under its own name", other_key, "key:" + other_key.public), ("the bridge's", key, "github-bridge")):
+        x = r.home / f"forged-{name.replace(' ', '-')}"
+        BR.init(x, key)
+        line_id, held = R.line(R.record("challenge", actor, 1_900_000_000, body, refs=[target]), signer)
+        (x / ".warrant" / "records.jsonl").write_bytes(held)
+        try:
+            out = BR.file(x, forged_ev, key, at=1_900_000_030)
+            told[name] = ("already" if out["already"] and out["filed"] == line_id else "FILED")
+        except BR.Broken as e:
+            told[name] = "BROKEN" if "not signed under github-bridge's key" in str(e) else str(e)
+        if (x / ".warrant" / "records.jsonl").read_bytes() != held:
+            told[name] += ", appended"
+    check("BR8 a voice is already filed when the bridge signed it: a line for the issue that is unsigned, signed with another's "
+          "key, or another actor's own is the bridge's own failure (Broken), never an answer on the issue that names that "
+          "line, and nothing is appended; the bridge's own voice is answered as already filed",
+          told == {"unsigned": "BROKEN", "another's key": "BROKEN", "under its own name": "BROKEN", "the bridge's": "already"}, told)
     ev_file, out = r.home / "event.json", io.StringIO()
     ev_file.write_text(json.dumps(ok_ev))
     keep = os.environ.pop(BR.SEED_ENV, None)
