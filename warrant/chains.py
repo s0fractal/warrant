@@ -57,9 +57,9 @@ def forks(view):
     return out
 
 
-def loose(view, actor):
-    """The actor's tips its head does not take in: what `join` names, oldest first."""
-    t = taken_in(view, actor)
+def loose(view, actor, head=None):
+    """The actor's tips its head, or the record given for it, does not take in, oldest first."""
+    t = taken_in(view, actor, head)
     return [i for _, i in tips(view, actor) if i not in t]
 
 
@@ -69,9 +69,6 @@ def join_records(view, actor, head):
     this store does not, that is not the head of the view, and the tips to name are those `head` does not reach: a join
     that named its own `prev` left the source's branch out (Codex 9512115f6cc9). Dated a second after its latest tip at least. The filer may date them later, never earlier: of tips of one second the head is
     the one with the greatest id, so a join of that second could leave a branch as head, and be filed for ever again."""
-    names = []
-    if loose(view, actor):
-        t = taken_in(view, actor, head)
-        names = [i for _, i in tips(view, actor) if i not in t]
+    names = loose(view, actor, head) if loose(view, actor) else []
     after = tips(view, actor)[-1][0] + 1 if names else 0
     return [R.record("attest", actor, after, {"verdict": JOINED, "target": i}, refs=[i]) for i in names]
