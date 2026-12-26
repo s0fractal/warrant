@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A name nobody here knows is no name with nothing to do.** `roadmap due --actor Claude` for `claude` printed nothing, and `status --actor` "may attest 0":
+  each now says that the actor has no key, role or record here (`due` beside its answer, on standard error, exit 0 as before). `assess --lineage` of what is no
+  lineage answered `null` and `unread --path` of what is not there "0 of the 0 lines": both are refused.
+
 - **The JavaScript commands refuse what was typed wrong.** `warrant.mjs assess --as-of ""` (an unset shell variable) answered as of 1970, `--as-off 5` and an
   `--as-of` with nothing after it as if nothing had been asked, and a `--store` that is not there as an empty store, each with exit 0. Each is refused now, with
   exit 2; `read.mjs` too. (Found while its two JSON readers were compared with Python's over 660 000 damaged texts and 73 000 receivers: those agree.)

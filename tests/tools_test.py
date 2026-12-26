@@ -2624,11 +2624,11 @@ def reconcile_cases():
 
 
 def cli(cwd, *argv):
-    """`warrant ARGV` in process from the directory `cwd`, WARRANT_REPO_ROOT unset: (exit code, standard output)."""
-    out, old, env = io.StringIO(), os.getcwd(), os.environ.pop("WARRANT_REPO_ROOT", None)
+    """`warrant ARGV` in process from the directory `cwd`, WARRANT_REPO_ROOT unset: (exit code, standard output); what it said on standard error is `cli.err`."""
+    out, err, old, env = io.StringIO(), io.StringIO(), os.getcwd(), os.environ.pop("WARRANT_REPO_ROOT", None)
     try:
         os.chdir(cwd)
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
                 code = CLI.main(list(argv))
             except SystemExit as e:          # argparse refusing the arguments
@@ -2637,6 +2637,7 @@ def cli(cwd, *argv):
         os.chdir(old)
         if env is not None:
             os.environ["WARRANT_REPO_ROOT"] = env
+    cli.err = err.getvalue()
     return code, out.getvalue()
 
 
@@ -2890,6 +2891,22 @@ def cli_cases():
     code, out = cli(sub, "status")
     check("K04 `warrant status` without --json says the same facts in lines",
           code == 0 and "obligation@1  open 1" in out and "reliance    ELIGIBLE 1" in out, out)
+    root = next(iter(r.report()["lineages"]))
+    said = {who: (cli(sub, "status", "--actor", who)[1], json.loads(cli(sub, "status", "--json", "--actor", who)[1])["stranger"]) for who in ("bob", "Bob")}
+    err = {}
+    for who in ("bob", "Bob"):
+        with contextlib.redirect_stderr(io.StringIO()) as e, contextlib.redirect_stdout(io.StringIO()):
+            err[who] = (RM.run(["--root", str(r.root), "due", "--actor", who]), e.getvalue())
+    check("K04b an actor nobody here knows is told so, not that nothing waits for it: `status --actor` in its line and in JSON, `roadmap due` beside its answer",
+          "may attest 1" in said["bob"][0] and said["bob"][1] is None and "'Bob' has no key and no role" in said["Bob"][0] and "may attest" not in said["Bob"][0]
+          and said["Bob"][1] and err["bob"] == (0, "") and err["Bob"][0] == 0 and err["Bob"][1].startswith("NOTE 'Bob' has no key"), (said, err))
+    one = {"trust": {"keys": {"dana": ["ab" * 32]}}, "profile": {"roles": {"pr/acceptor": ["erin"]}}}
+    got = [CLI.G.stranger(r.report(), one["trust"], one["profile"], who) is None for who in ("dana", "erin", "alice", "frank")]
+    check("K04d a key, a role or a record of its own makes an actor known, each alone", got == [True, True, True, False], got)
+    known = [cli(sub, "assess", "--lineage", x) for x in (root, "ab" * 32)]
+    known.append(cli(sub, "assess", "--lineage", d))
+    check("K04c `assess --lineage` of what is no lineage is refused (it answered null), and a later version's id is told its root",
+          known[0][0] == 0 and json.loads(known[0][1])["lineage"]["state"] and known[1][0] == known[2][0] == 2 and f"it is a version of {root}" in cli.err, (known[1:], cli.err))
     code, out = cli(r.root, "roadmap", "--root", str(r.root), "check")
     check("K05 `warrant roadmap ARGS` is `python -m warrant.roadmap ARGS`", code == 0 and out.startswith("roadmap: 1 lineages"),
           (code, out[-200:]))
@@ -4595,6 +4612,8 @@ def unread_cases():
     code, text = cli(r.root, "unread", "--root", str(r.root), "--limit", "1")
     _, sweep = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--now", str(r.t))
     want = {"nobody": 3, "own family": 2, "no known family": 1, "rewritten": 0, "rewrites": 1}
+    check("UR0 `warrant unread --path` of what HEAD does not hold is refused, not answered with nothing unread", told("--path", "nosuch")[0] == 2 and told("--path", "f3", "--path", "nosuch")[0] == 2,
+          told("--path", "nosuch"))
     check("UR1 `warrant unread`: a merge the gate made on one family's word stays unread until an actor of another declared family "
           "accepts the version merged, then or later; its own family's word, or one of no declared family, does not read it",
           before[0] == dict(want, **{"another family": 1}) and after[0] == want, (before, after))

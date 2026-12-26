@@ -499,8 +499,11 @@ def _assess(a):
         D.not_checked(rep)
     if not a.lineage:
         return dict(G.bare(rep), canonical=own.canonical, sources=srcs)
-    return {"lineage": rep["lineages"].get(a.lineage), "sources": srcs,
-            "versions": {v: rep["versions"][v] for v in rep["lineages"].get(a.lineage, {}).get("versions", [])}}
+    if a.lineage not in rep["lineages"]:           # null would read as a lineage nothing is known of
+        root = next((L for L, x in rep["lineages"].items() if a.lineage in x["versions"]), None)
+        raise Refused(f"--lineage: {a.lineage!r} is no lineage here" + (f"; it is a version of {root}" if root else ", by its root's full id"))
+    return {"lineage": rep["lineages"][a.lineage], "sources": srcs,
+            "versions": {v: rep["versions"][v] for v in rep["lineages"][a.lineage]["versions"]}}
 
 
 def status(a):
@@ -554,7 +557,8 @@ def status(a):
             "schemas_pending": sorted(rep["schemas_pending"]), "problems": rep["problems"],
             "lineages": {k: dict(sorted(v.items())) for k, v in sorted(lineages.items())},
             "reliance": dict(sorted(reliance.items())),
-            "frontier": G.frontier(rep, profile, a.actor, view.recs) if a.actor else None, "brakes": brakes, "removed": gone, "shown": shown,
+            "frontier": G.frontier(rep, profile, a.actor, view.recs) if a.actor else None,
+            "stranger": G.stranger(rep, trust, profile, a.actor) if a.actor else None, "brakes": brakes, "removed": gone, "shown": shown,
             "sources": srcs}
 
 
@@ -619,7 +623,9 @@ def render(st):
         rows += [("", f"#{b['pr']} merged as {b['merge'][:12]}, until {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(b['until']))}"
                       f" · {'revertable' if b['revertable'] else 'no exact revert: ' + b['why']}") for b in st["brakes"]]
     f = st["frontier"]
-    if f:
+    if st.get("stranger"):
+        rows.append(("nobody", st["stranger"]))
+    elif f:
         rows.append((f["actor"], f"may attest {len(f['attest'])} · own pending {len(f['pending'])} · challenged {len(f['challenged'])}"
                                  f" · roles {', '.join(f['roles']) or 'none'}"))
         rows += [("", f"{x['version'][:12]}  {x['schema']}  {'; '.join(x['waiting'])}") for x in f["attest"]]

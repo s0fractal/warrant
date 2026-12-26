@@ -133,6 +133,14 @@ def frontier(rep, profile, actor, recs=None):
             "schemas": schemas_waiting(rep, roles, nodes, acted, actor)}
 
 
+def stranger(rep, trust, profile, actor):
+    """Why nothing can wait for `actor` here, or None: the receiver gives it no key and no role, and no record is its own.
+    A mistyped name (`due --actor Claude`) reads as one with nothing to do."""
+    if actor in trust.get("keys", {}) or any(actor in who for who in profile["roles"].values()) or any(n["actor"] == actor for n in index(rep)[0].values()):
+        return None
+    return f"{actor!r} has no key and no role here and filed no record, so nothing can wait for it (known: {', '.join(sorted(trust.get('keys', {}))) or 'nobody'})"
+
+
 def schemas_waiting(rep, roles, nodes, acted, actor):
     """The schema records short of their quorum (the report's `schemas_pending`) that `actor` may back: it holds
     schema/author, did not file the record and has neither attested nor challenged it. The rule of

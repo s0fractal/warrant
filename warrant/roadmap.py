@@ -469,9 +469,11 @@ def run(argv=None):
     repo = Repo(root)
     rep = repo.report()
     D.reading(rep, repo.root)        # reliance as status reads it: the gate beside a checkout, else PINS_NOT_CHECKED (Codex 2e8f6421)
-    _, profile, _ = repo.config()
+    trust, profile, _ = repo.config()
     if a.cmd == "due":
         own_rules(repo)
+        if why := G.stranger(rep, trust, profile, a.actor):      # beside the answer: a waker asks many stores, some of which do not know its reviewer
+            print(f"NOTE {why}", file=sys.stderr)
         _print_due(due(rep, profile, a.actor), a.json)
         return 0
     if a.cmd == "check":

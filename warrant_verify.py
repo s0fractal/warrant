@@ -37,7 +37,7 @@ DIGESTS = {
     "warrant/ots.py": "29632b5a395621128305aeea09a2a4d94e8ab44cf071a9c8c25c828a37b17f67",
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
-    "warrant/graph.py": "6503b4f0911dc54ae41778c8159cd9dc28144c63b60143b15c1b43471a741d66",
+    "warrant/graph.py": "f3c65c89a1d90bd1e905af9354fa6c361427f4bbfa2fabb686b52fcb4e608a81",
     "warrant/store.py": "caef7bb4191d72115990f0654c05c48f28993598d58ab1413b860aa37d758060",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
@@ -1410,6 +1410,14 @@ def frontier(rep, profile, actor, recs=None):
     return {"actor": actor, "roles": sorted(roles), "attest": attest, "pending": pending, "challenged": challenged,
             "asked": asked, "declined": declined_by(rep, nodes, into, actor, recs),
             "schemas": schemas_waiting(rep, roles, nodes, acted, actor)}
+
+
+def stranger(rep, trust, profile, actor):
+    """Why nothing can wait for `actor` here, or None: the receiver gives it no key and no role, and no record is its own.
+    A mistyped name (`due --actor Claude`) reads as one with nothing to do."""
+    if actor in trust.get("keys", {}) or any(actor in who for who in profile["roles"].values()) or any(n["actor"] == actor for n in index(rep)[0].values()):
+        return None
+    return f"{actor!r} has no key and no role here and filed no record, so nothing can wait for it (known: {', '.join(sorted(trust.get('keys', {}))) or 'nobody'})"
 
 
 def schemas_waiting(rep, roles, nodes, acted, actor):

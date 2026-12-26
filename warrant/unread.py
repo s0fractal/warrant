@@ -68,6 +68,9 @@ def held(root, paths=()):
     at = RV.git(root, "rev-parse", "HEAD")
     names = [n for n in GT.git(root, "ls-tree", "-r", "-z", "--name-only", at).decode("utf-8", "surrogateescape").split("\0")
              if n and not n.startswith(RECORDS) and (not paths or n.startswith(tuple(paths)))]
+    for p in paths:
+        if not any(n.startswith(p) for n in names):
+            raise Failed("PATH", f"--path {p!r}: HEAD has no file whose path starts so, outside the records")
 
     def blame(name):
         try:
