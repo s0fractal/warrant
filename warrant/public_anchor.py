@@ -346,7 +346,7 @@ def check(repo, headers=()):
                 problem = str(e)
         history = told[body["records"]]
         block, why = in_block(verified, headers)
-        problem = problem or why
+        problem = problem or why or _ots.beyond(body, verified)
         problem = problem or history["problem"]
         rows.append({
             "lineage": L,

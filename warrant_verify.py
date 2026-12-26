@@ -34,14 +34,14 @@ DIGESTS = {
     "warrant/shapes.py": "290685204b8457314661d2055ab973115a4c1356f6e03ed8b5cae2ad6f0a4761",
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "c8ebbcb9cacacf4a4b7d712e17daaacac469d8fe161db76ad158c5d4415e8130",
-    "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
+    "warrant/ots.py": "29632b5a395621128305aeea09a2a4d94e8ab44cf071a9c8c25c828a37b17f67",
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "6503b4f0911dc54ae41778c8159cd9dc28144c63b60143b15c1b43471a741d66",
     "warrant/store.py": "caef7bb4191d72115990f0654c05c48f28993598d58ab1413b860aa37d758060",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
-    "warrant/verify.py": "6c0b304e3d31d9576a6d7e8be8a1b1a9f0e2086a5952ca1710d07ed131b32d84",
+    "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'tlog', 'verify')
 SOURCES = {}
@@ -946,6 +946,14 @@ def build_ots_file(digest_hex: str, calendar_response: bytes) -> bytes:
     ots = OTS_MAGIC + encode_varint(OTS_VERSION) + bytes([OP_SHA256]) + bytes.fromhex(digest_hex) + bytes(calendar_response)
     verify_ots_proof(digest_hex, ots)
     return ots
+
+
+def beyond(body, verified):
+    """What the record says of its proof and the proof does not, or None: its signer's word on a block is no block."""
+    for field, held in (("calendar", {p["calendar"] for p in verified["pending"]}), ("bitcoin_height", {b["height"] for b in verified["bitcoin"]})) if verified else ():
+        if body.get(field) is not None and body[field] not in held:
+            return f"the record names a {field} its proof does not hold"
+    return None
 '''
 
 SOURCES["pins"] = r'''"""Pins: the bytes an acceptance names, compared with a Git tree of the receiver's (G14).
@@ -3538,6 +3546,7 @@ def _verify_one_public_anchor(lineage_id, lin, snap, view, ident, pkg_root, wit_
     else:
         try:
             verified = O.verify_ots_proof(rec_root, blob)
+            problem = O.beyond(body, verified)
         except O.ProofError as e:
             problem = str(e)
     return {

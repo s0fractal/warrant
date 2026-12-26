@@ -307,6 +307,7 @@ def _verify_one_public_anchor(lineage_id, lin, snap, view, ident, pkg_root, wit_
     else:
         try:
             verified = O.verify_ots_proof(rec_root, blob)
+            problem = O.beyond(body, verified)
         except O.ProofError as e:
             problem = str(e)
     return {

@@ -13,6 +13,7 @@ with the stored line it is about; a record PROOFS already has from that log is n
 the store cannot cut it too."""
 import argparse
 import base64
+import http.client
 import json
 import os
 import sys
@@ -77,7 +78,7 @@ def show(r, address, logs, timeout=30, opener=None):
         raise Failed("LOG", f"the log answered {e.code}: {e.read(300).decode('utf-8', 'replace')}") from None
     except T.Bad as e:
         raise Failed("PROOF", f"the log's answer does not hold: {e}") from None
-    except (OSError, ValueError) as e:
+    except (OSError, http.client.HTTPException, ValueError) as e:
         raise Failed("LOG", f"{type(e).__name__}: {e}") from None
 
 

@@ -229,7 +229,7 @@ def _get(url, limit, accept=None, allow=frozenset()):
             data = r.read(limit + 1)
     except urllib.error.HTTPError as e:
         raise AgentError("NOT_FOUND" if e.code == 404 else "REFUSED", f"{url}: HTTP {e.code}") from None
-    except (OSError, ValueError) as e:            # urllib.error.URLError is an OSError
+    except (OSError, http.client.HTTPException, ValueError) as e:            # urllib.error.URLError is an OSError
         raise AgentError("REFUSED", f"{url}: not fetched ({type(e).__name__})") from None
     need(len(data) <= limit, "RESOURCE_LIMIT", f"{url} is larger than this server reads ({limit} bytes)")
     return data

@@ -11,11 +11,13 @@ wraps and verifies the `.ots` response via `warrant.public_anchor`, and optional
 What leaves this machine is one SHA-256 digest, and for `confirm` a block's height; what the digest is of,
 `warrant.public_anchor check` tells from the clone."""
 import argparse
+import http.client
 import json
 import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -33,8 +35,18 @@ DEFAULT_CALENDARS = (
 )
 
 
+def _read(opener, req, timeout, limit):
+    """The first `limit` bytes of the answer; an answer that is no HTTP is an OSError, as an address that gives none is."""
+    try:
+        with opener(req, timeout=timeout) as resp:
+            return resp.read(limit)
+    except http.client.HTTPException as e:
+        raise OSError(f"{type(e).__name__}: {e}") from None
+
+
 def _post_digest(calendar_url: str, digest_bytes: bytes, timeout: int, opener=urllib.request.urlopen) -> bytes:
-    if not calendar_url.startswith(("https://", "http://127.0.0.1")):
+    at = urllib.parse.urlsplit(calendar_url)
+    if not at.hostname or "@" in at.netloc or (at.scheme != "https" and (at.scheme, at.hostname) != ("http", "127.0.0.1")):
         raise ValueError(f"calendar URL must be HTTPS: {calendar_url!r}")
     url = calendar_url.rstrip("/") + "/digest"
     req = urllib.request.Request(
@@ -43,8 +55,7 @@ def _post_digest(calendar_url: str, digest_bytes: bytes, timeout: int, opener=ur
         method="POST",
         headers={"Accept": "application/vnd.opentimestamps.v1", "User-Agent": "warrant-public-anchor/0.1"},
     )
-    with opener(req, timeout=timeout) as resp:
-        return resp.read(PA.MAX_PROOF_BYTES + 1)
+    return _read(opener, req, timeout, PA.MAX_PROOF_BYTES + 1)
 
 
 def stamp_digest(digest_hex: str, calendars=DEFAULT_CALENDARS, timeout: int = 15, opener=urllib.request.urlopen):
@@ -92,8 +103,7 @@ def upgrade_proof(digest_hex, ots_bytes, calendars=CALENDARS, timeout: int = 15,
     req = urllib.request.Request(f"{cal}/timestamp/{commitment}", headers={
         "Accept": "application/vnd.opentimestamps.v1", "User-Agent": "warrant-public-anchor/0.1"})
     try:
-        with opener(req, timeout=timeout) as resp:
-            answer = resp.read(PA.MAX_PROOF_BYTES + 1)
+        answer = _read(opener, req, timeout, PA.MAX_PROOF_BYTES + 1)
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None
@@ -156,8 +166,8 @@ EXPLORERS = ("https://blockstream.info/api", "https://mempool.space/api")
 def fetch_header(height, explorers=EXPLORERS, timeout: int = 15, opener=urllib.request.urlopen):
     """The header, in hex, of the block at `height` from the first explorer that gives one with a block's work in it."""
     def read(url):
-        with opener(urllib.request.Request(url, headers={"User-Agent": "warrant-public-anchor/0.1"}), timeout=timeout) as resp:
-            return resp.read(200).decode("ascii", "replace").strip()
+        req = urllib.request.Request(url, headers={"User-Agent": "warrant-public-anchor/0.1"})
+        return _read(opener, req, timeout, 200).decode("ascii", "replace").strip()
     errors = []
     for base in explorers:
         try:

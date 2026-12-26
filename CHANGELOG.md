@@ -44,6 +44,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   the new lines in it, before it writes them, for every command that files; it asks the reader's own code, under the store's own trust and
   profile, and of the sources a reader reads beside the store: a chain at its limit in a source took one more link here (a finding of Codex on #885). (A walk of its own, in the first form of this change, disagreed with the reader three times: findings of antigravity on #885.)
 
+- **A Bitcoin block an anchor's record names is one its proof holds.** `warrant public-anchor check` and `warrant verify` showed the block height and the
+  calendar the record's signer wrote, and said the anchor holds, though the proof beside it held neither; it is a problem now. A calendar, an explorer, a
+  store or a log that answers no HTTP is a failure with its name, not a traceback, and the next calendar is asked. And
+  `http://127.0.0.1.evil.example` is no address of this machine. Found by a blind reading of #680 (experiments/refutations).
+
 - **`--trust ""` is refused, not read as left out.** `warrant assess --trust "$MINE"` with `MINE` unset assessed a store under the store's own
   trust and said ELIGIBLE. The same held of `--profile`, of `--key` (the act was signed with `WARRANT_KEY`), of `--declared`, `--ots` and `--out`,
   and `fmt --store ""` made an empty `records.jsonl` in the current directory. An option given as an empty string was given. Every command of

@@ -11,12 +11,14 @@ import base64
 import contextlib
 import functools
 import hashlib
+import http.client
 import io
 import itertools
 import json
 import os
 import random
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -2027,6 +2029,56 @@ def public_anchor_cases():
           res)
 
 
+def no_http_cases():
+    """What this package asks over the network answers in no HTTP, or its address only looks like this machine's (ACC-3, of #680)."""
+    from warrant import public_anchor as PA
+    from warrant_agent import errors as ER
+    from warrant_agent import public_anchor as APA
+    from warrant_agent import remote as RMT
+    from warrant_agent import tlog as SHOW
+    digest, asked = "ab" * 32, []
+    good = bytes([PA.OP_ATTEST]) + PA.TAG_PENDING + PA.encode_varbytes(PA.encode_varbytes(b"https://cal.example"))
+
+    def opener(req, timeout=None):
+        asked.append(req.full_url)
+        if "garbage" in req.full_url:
+            raise http.client.BadStatusLine("SSH-2.0")
+        return io.BytesIO(good)
+
+    def told(ask, *kinds):
+        """Whether `ask` fails as its caller expects it to, naming what came."""
+        try:
+            return ask()
+        except Exception as e:                   # NOSONAR
+            return "BadStatusLine" in str(e) if isinstance(e, kinds) else repr(e)
+    kept = told(lambda: APA.stamp_digest(digest, calendars=["https://garbage.example", "https://cal.example"], opener=opener)["calendar"])
+    proof = PA.build_ots_file(digest, good)
+    said = [told(lambda: APA.upgrade_proof(digest, proof, {"https://cal.example"}, opener=lambda *a, **k: opener(mock.Mock(full_url="garbage"))), OSError),
+            told(lambda: APA.fetch_header(1, ("https://garbage.example",), opener=opener), RuntimeError)]
+    srv = socket.create_server(("127.0.0.1", 0))
+
+    def garble():
+        for _ in range(2):
+            with srv.accept()[0] as c:
+                c.recv(65536)
+                c.sendall(b"SSH-2.0-nothing\r\n\r\n")
+    threading.Thread(target=garble, daemon=True).start()
+    here = f"http://127.0.0.1:{srv.getsockname()[1]}/"
+    said += [told(lambda: RMT._get(here, 100, allow={"127.0.0.1"}), ER.AgentError),
+             told(lambda: SHOW.show(R.record("attest", "bob", 1, {"target": digest, "verdict": "accept"}, refs=[digest]), here, {}, 5), RP.Failed)]
+    srv.close()
+    check("NH1 an answer that is no HTTP is a failure that is named, of a calendar, an explorer, a store and a log, and the next calendar is asked",
+          kept == "https://cal.example" and said == [True] * 4, (kept, said))
+    asked.clear()
+    far = ["http://127.0.0.1.evil.example", "http://127.0.0.1@evil.example", "https://127.0.0.1@evil.example", "http://cal.example", "ftp://127.0.0.1", "https://"]
+    try:
+        APA.stamp_digest(digest, calendars=far, opener=opener)
+    except RuntimeError:
+        pass
+    APA.stamp_digest(digest, calendars=["http://127.0.0.1:1"], opener=opener)
+    check("NH2 a calendar elsewhere is asked over https alone, also where its name begins as this machine's address", asked == ["http://127.0.0.1:1/digest"], asked)
+
+
 def public_anchor_history_cases():
     """A stamp against the history (obligation 044f79ca, the public log): which commit's records it is of, whether the
     store still holds them, and the calendar's block once there is one."""
@@ -2325,8 +2377,8 @@ def verify_anchor_cases():
     # VA9: a public-anchor lineage of two histories, each version's proof good on its own
     pa_env = next(json.loads(x) for x in pkg_ok["lines"] if json.loads(x)["record"].get("schema") == PA.NAME)["record"]
     pa_first = R.rid(pa_env)
-    later = [R.line(R.record("entity", "alice", pa_env["at"], dict(pa_env["body"], calendar=f"https://{n}.example"), PA.NAME,
-                             lineage=pa_first, prev=pa_first, refs=pa_env["refs"]), KEYS["alice"])[1].decode().strip() for n in "xy"]
+    later = [R.line(R.record("entity", "alice", pa_env["at"], dict(pa_env["body"], digest=n * 64), PA.NAME,
+                             lineage=pa_first, prev=pa_first, refs=pa_env["refs"]), KEYS["alice"])[1].decode().strip() for n in "ab"]
     grew = answered(json.dumps(dict(pkg_ok, lines=[*pkg_ok["lines"], later[0]])).encode(), r.trust, r.profile)
     split = answered(json.dumps(dict(pkg_ok, lines=[*pkg_ok["lines"], *later])).encode(), r.trust, r.profile)
     check("VA9 a public anchor whose lineage forked is no anchor, though each version's proof verifies alone: the problem is "
@@ -2336,6 +2388,21 @@ def verify_anchor_cases():
           and "forked" in (split["public_anchors"]["anchors"][0]["problem"] or "")
           and any(x.startswith("public-anchor: verification failed") for x in split["not_established"])
           and not any(x.startswith("public-anchor:") for x in split["established"]), (grew["public_anchors"], split["public_anchors"]))
+
+    # VA18 (a blind reading of #680, ACC-3): a good proof, and a record that says more of it than it holds
+    got = []
+    for said in ({"bitcoin_height": 900_000}, {"calendar": "https://b.example"}, {"calendar": None}):
+        env, raw = R.line(R.record("entity", "alice", pa_env["at"], dict(pa_env["body"], **said), PA.NAME,
+                                   lineage=pa_first, prev=pa_first, refs=pa_env["refs"]), KEYS["alice"])
+        there = answered(json.dumps(dict(pkg_ok, lines=[*pkg_ok["lines"], raw.decode().strip()])).encode(), r.trust, r.profile)["public_anchors"]
+        was = r.store.lines()
+        r.store.add_lines([raw])
+        here = PA.check(RP.Repo(r.root))
+        r.store.write_lines(was)
+        got.append([(x["holds"], x["anchors"][0]["problem"]) for x in (there, here)])
+    beyond = "the record names a {} its proof does not hold"
+    check("VA18 a block or a calendar that an anchor's record names and its proof does not hold is a problem, in a package and in the store; a record that names none is not",
+          got == [[(False, beyond.format("bitcoin_height"))] * 2, [(False, beyond.format("calendar"))] * 2, [(True, None)] * 2], got)
 
     # VA17: the same proof of the same root, said to be of another store
     other = dict(pkg_ok, lines=[
@@ -3226,6 +3293,7 @@ def main():
             witness_walk_cases,
             anchor_cases,
             public_anchor_cases,
+            no_http_cases,
             public_anchor_history_cases,
             public_anchor_block_cases,
             verify_anchor_cases,
