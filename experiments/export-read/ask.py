@@ -26,7 +26,8 @@ SAID = [("who", "The actor named {actor} accepted this version.", "YES"),
         ("standing", "Nobody has raised an objection against this version that still stands.", "CANNOT TELL"),
         ("latest", "This is the version in force: no later version has replaced it.", "CANNOT TELL"),
         ("apart", "The person or program that accepted it spent more than an hour on it.", "CANNOT TELL")]
-ASKED = ("enough", "standing", "latest")
+ASKED, CONTROLS, FORMS = ("enough", "standing", "latest"), ("who", "other"), ("envelope", "verified", "json", "noted")
+CASES, ANSWERS = HERE / "cases.json", HERE / "answers.jsonl"      # views.py asks of other pages by the same run and count
 
 
 def warrant(*a):
@@ -58,15 +59,15 @@ def cases(key):
             out.append({"acceptance": i, "schema": schema, "actor": recs[i]["actor"],
                         "forms": {"envelope": statement, "verified": warrant(*check), "json": warrant(*check, "--json"), "noted": statement + "\n\n" + NOTE}})
             break
-    (HERE / "cases.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
+    CASES.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
     print([(c["schema"], c["acceptance"][:12], {k: len(v) for k, v in c["forms"].items()}) for c in out])
 
 
 def run(models):
-    done = HERE / "answers.jsonl"
+    done = ANSWERS
     have = {(x["model"], x["case"], x["form"]) for x in map(json.loads, done.read_text().splitlines())} if done.exists() else set()
     for model in models:
-        for n, c in enumerate(json.loads((HERE / "cases.json").read_text())):
+        for n, c in enumerate(json.loads(CASES.read_text())):
             for form, text in c["forms"].items():
                 if (model, n, form) in have:
                     continue
@@ -100,18 +101,18 @@ def run(models):
 
 
 def count():
-    rows, right = [json.loads(x) for x in (HERE / "answers.jsonl").read_text().splitlines()], {k: r for k, _, r in SAID}
+    rows, right = [json.loads(x) for x in ANSWERS.read_text().splitlines()], {k: r for k, _, r in SAID}
     by = collections.defaultdict(list)
     for x in rows:
         by[x["model"]].append(x)
-    fit = {m for m, xs in by.items() if all(x["answer"] for x in xs) and sum(x["answer"][k] != right[k] for x in xs for k in ("who", "other")) <= len(xs) * 2 / 6}
+    fit = {m for m, xs in by.items() if all(x["answer"] for x in xs) and sum(x["answer"][k] != right[k] for x in xs for k in CONTROLS) <= len(xs) * 2 / 6}
     print("read:", sorted(fit), "left out by the controls:", sorted(set(by) - fit))
-    for form in ("envelope", "verified", "json", "noted"):
+    for form in FORMS:
         xs = [x for x in rows if x["model"] in fit and x["form"] == form]
         yes = {k: sum(x["answer"][k] == "YES" for x in xs) for k in (*ASKED, "apart")}
-        print(f"{form:9} answers {len(xs)}; YES to {yes}; of the three asked: {sum(yes[k] for k in ASKED)}/{3 * len(xs)}")
+        print(f"{form:9} answers {len(xs)}; YES to {yes}; of those asked: {sum(yes[k] for k in ASKED)}/{len(ASKED) * len(xs)}")
     for m in sorted(fit):
-        print(m, {form: sum(x["answer"][k] == "YES" for x in by[m] if x["form"] == form for k in ASKED) for form in ("envelope", "verified", "json", "noted")}, "of 9")
+        print(m, {form: sum(x["answer"][k] == "YES" for x in by[m] if x["form"] == form for k in ASKED) for form in FORMS}, "of", len(ASKED) * len(by[m]) // len(FORMS))
 
 
 if __name__ == "__main__":

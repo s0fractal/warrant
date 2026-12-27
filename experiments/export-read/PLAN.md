@@ -27,3 +27,13 @@ the share is a lower bound. The Markdown views, the other half of WAR-26, are no
 
 **Changed after eight answers of the first model** (llama3.1:8b, on two cases): the claim could not be had, for a claim's acceptance lies on the checker's own branch and
 `intoto export` writes what the store holds. The third case is the next duty in the order of the hash. Nothing else was changed.
+
+## The views, registered on 2026-12-27 after the first half was read and before the first question of this one
+
+`warrant roadmap view` marks finished work `done (ELIGIBLE)` and says nowhere what ELIGIBLE means. `warrant claims view` is not tried: it names what is STALE itself.
+The same six models, the same settings, [views.py](views.py): the head of the page and one goal with its items (the first three goals of fewer than 6000 characters whose first
+item is done), alone (`page`) and with two sentences (`noted`). Asked: was it checked, for this page, that finished work still does what it says (`today`); is all planned work on
+it (`all`). Neither is shown. The page does say "Completeness: UNATTESTED", which is the second in words of ours.
+
+Decided as above, over the two sentences on `page`: under one in ten, nothing; one in three or more, the page gets the sentences if they halve it; between, written down.
+Expected: a third on `page`, more on `today`; half of that on `noted`.
