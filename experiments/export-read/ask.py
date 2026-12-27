@@ -43,10 +43,10 @@ def cases(key):
     recs, out = rep["_recs"], []
     order = sorted((i for i, r in recs.items() if r["kind"] == "attest" and r["body"].get("verdict") == "accept"),
                    key=lambda i: hashlib.sha256(b"export-read/1 " + i.encode()).digest())
-    for schema in ("pr-head@1", "obligation@2", "claim@1"):
+    for schema in ("pr-head@1", "obligation@2", "obligation@2"):
         for i in order:
             t = recs.get(recs[i]["body"].get("target"), {})
-            if t.get("schema") != schema or len(json.dumps(t)) > 3000:
+            if t.get("schema") != schema or i in {c["acceptance"] for c in out} or len(json.dumps(t)) > 3000:
                 continue
             f = ROOT / "build" / "export-read.jsonl"
             f.parent.mkdir(exist_ok=True)

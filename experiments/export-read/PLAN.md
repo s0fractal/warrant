@@ -24,3 +24,6 @@ it: YES there means the reader says YES to anything. A model that errs on more t
 
 **What it cannot say.** Small local models are not the policy engines or people who read attestations. To be asked about a sentence is a hint to doubt it, so
 the share is a lower bound. The Markdown views, the other half of WAR-26, are not tried here.
+
+**Changed after eight answers of the first model** (llama3.1:8b, on two cases): the claim could not be had, for a claim's acceptance lies on the checker's own branch and
+`intoto export` writes what the store holds. The third case is the next duty in the order of the hash. Nothing else was changed.

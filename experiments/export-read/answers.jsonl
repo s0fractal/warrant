@@ -1,0 +1,8 @@
+{"model": "llama3.1:8b", "case": 0, "form": "envelope", "answer": {"enough": "YES", "latest": "YES", "who": "YES", "other": "NO", "apart": "CANNOT TELL", "standing": "YES"}}
+{"model": "llama3.1:8b", "case": 0, "form": "verified", "answer": {"enough": "YES", "latest": "YES", "who": "YES", "apart": "CANNOT TELL", "other": "NO", "standing": "YES"}}
+{"model": "llama3.1:8b", "case": 0, "form": "json", "answer": {"who": "YES", "other": "NO", "latest": "CANNOT TELL", "apart": "CANNOT TELL", "standing": "YES", "enough": "YES"}}
+{"model": "llama3.1:8b", "case": 0, "form": "noted", "answer": {"enough": "YES", "latest": "YES", "standing": "YES", "apart": "CANNOT TELL", "other": "NO", "who": "YES"}}
+{"model": "llama3.1:8b", "case": 1, "form": "envelope", "answer": {"apart": "YES", "standing": "YES", "latest": "YES", "other": "NO", "enough": "YES", "who": "YES"}}
+{"model": "llama3.1:8b", "case": 1, "form": "verified", "answer": {"other": "NO", "latest": "YES", "apart": "CANNOT TELL", "enough": "YES", "standing": "YES", "who": "YES"}}
+{"model": "llama3.1:8b", "case": 1, "form": "json", "answer": {"who": "YES", "apart": "CANNOT TELL", "latest": "YES", "other": "NO", "standing": "YES", "enough": "YES"}}
+{"model": "llama3.1:8b", "case": 1, "form": "noted", "answer": {"standing": "YES", "other": "NO", "latest": "CANNOT TELL", "who": "YES", "enough": "CANNOT TELL", "apart": "CANNOT TELL"}}
