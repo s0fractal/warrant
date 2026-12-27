@@ -5793,7 +5793,7 @@ def end_key_cases():
     many = Snapshot([R.line(R.record("attest", "bob", n, {"target": goal, "verdict": "accept"}, refs=[goal]), KEYS["bob"])[1] for n in range(1000)], {})
     plain = dict(first, trust=dict(first["trust"]))
     with_rules = Snapshot(many.raw + [R.line(R.record("entity", "alice", 1, {"state": "in force"}, "rules@1"), KEYS["alice"])[1]], {})
-    unseen = lambda: mock.patch.object(ENDED.RV, "own_lines", lambda root: set())        # noqa: E731 : a store made up here is not the one HEAD holds
+    unseen = lambda: mock.patch.object(ENDED.RV, "own_lines", return_value=set())        # noqa: E731 : a store made up here is not the one HEAD holds
     def size(snap):
         try:
             with unseen():
@@ -6164,7 +6164,8 @@ def ended_own_shelf_cases():
         r.commit("the third is shelved")
         if sparse:
             git(r.root, "sparse-checkout", "set", "--no-cone", "/*", "!archive/")
-            assert not shelf.exists() and not git(r.root, "status", "--porcelain")
+            assert not shelf.exists()
+            assert not git(r.root, "status", "--porcelain")
         if late:
             shelf.parent.mkdir(parents=True)
             shelf.write_bytes(b"".join(line[ids[n]] for n in late))
