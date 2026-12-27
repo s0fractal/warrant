@@ -1,0 +1,332 @@
+"""The nine rules of README.md and the launcher, each on a store of real signed records. The amounts are made up for
+the cases: no number here is anybody's. tests/mutants.py names the cases that kill each change (FL...)."""
+import contextlib
+import io
+import json
+import random
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / "tests")]
+
+import flow as F                                     # noqa: E402
+import run as L                                      # noqa: E402
+from warrant import records as R                     # noqa: E402
+from warrant.repo import Repo                        # noqa: E402
+from warrant.store import Refused                    # noqa: E402
+from world import KEYS, check, run_sections          # noqa: E402
+
+W1, W2, W3 = "2027-W01", "2027-W02", "2027-W03"
+ROLES = {"schema/author": ["dave"], F.OWNER: ["dave"], F.METER: ["carol"], "challenger": ["dave"]}      # dave is the person, carol the launcher, alice and bob agents
+
+
+class Flow:
+    """A store of a flow, and the short words the cases are told in."""
+
+    def __init__(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve() / "flow"
+        self.root.mkdir()
+        F.start(self.root, "example/flow", ROLES, {a: k.public for a, k in KEYS.items()}, KEYS["dave"])
+        self.aim = self.purpose("the aim", state="named", yes=True)
+
+    def put(self, actor, schema, body, lineage=None, yes=False):
+        """A record of `actor`'s; `yes`: and the person's acceptance of it."""
+        i = F.put(self.root, actor, KEYS[actor], schema, body, lineage)
+        if yes:
+            Repo(self.root).file("dave", KEYS["dave"], [R.record("attest", "dave", 0, {"target": i, "verdict": "accept"}, refs=[i])])
+        return i
+
+    def purpose(self, text, state="open", serves=(), lineage=None, yes=False, **kw):
+        return self.put("alice", "purpose@1", dict(kw, state=state, text=text, serves=list(serves)), lineage, yes)
+
+    def source(self, amount, currency="s", cycle=W1, until=W3, state="flowing", lineage=None, yes=True, **kw):
+        return self.put("alice", "source@1", dict(kw, state=state, text="an example", currency=currency, amount=amount, cycle=cycle, until=until), lineage, yes)
+
+    def grant(self, frm, bp, to="alice", serves=None, floor=0, ceiling=None, until=W3, state="given", actor="alice", lineage=None, yes=None):
+        return self.put(actor, "grant@1", {"state": state, "from": frm, "serves": serves or self.aim, "to": to, "share_bp": bp, "floor": floor,
+                                           "ceiling": ceiling, "until": until}, lineage, state == "given" if yes is None else yes)
+
+    def spend(self, grant, amount, cycle=W1, currency="s", actor="carol", limit=None, unplanned=None):
+        return self.put(actor, "spend@1", {"state": "running" if amount is None else "measured", "grant": grant, "cycle": cycle, "currency": currency,
+                                           "amount": amount, "limit": limit, "what": "work", "by": "alice", "unplanned": unplanned})
+
+    def figure(self, cycle=W1, **kw):
+        return F.flow(Repo(self.root).report(), cycle, **kw)
+
+    def node(self, g, cycle=W1, **kw):
+        return F.find(self.figure(cycle, **kw), g)
+
+
+def three(n):
+    return n["in"], n["passed"], n["spent"], n["reserve"]
+
+
+def nodes(f):
+    todo = list(f["sources"])
+    for n in todo:
+        todo += n["grants"]
+    return todo
+
+
+def conserving_cases():
+    w = Flow()
+    S = w.source(1001)
+    a, b = w.grant(S, 3333), w.grant(S, 3333, to="bob")
+    c = w.grant(a, 5000, to="bob", state="passed", actor="alice")
+    w.spend(a, 40)
+    w.spend(c, 7)
+    f = w.figure()
+    check("FL1 (rule 1) at every node what came in is what went on, was spent and is left; a share is rounded down and what is lost by it stays with the giver",
+          [three(F.find(f, x)) for x in (S, a, b, c)] == [(1001, 666, 0, 335), (333, 166, 40, 127), (333, 0, 0, 333), (166, 0, 7, 159)]
+          and f["totals"] == {"s": {"in": 1001, "spent": 47, "reserve": 954, "apart": 0, "back": 0, "not_measured": 0}}, f)
+    w.spend(c, 200)
+    over = w.node(c)
+    check("FL2 more spent than given is said, below zero, and takes nothing from another", three(over) == (166, 0, 207, -41) and "OVER" in F.text(w.figure())
+          and three(w.node(a)) == (333, 166, 40, 127), over)
+
+    rng, bad, kinds = random.Random(1), [], set()
+    for n in range(12):                                 # stores made at random: whatever stands in them, nothing appears and nothing is lost
+        w = Flow()
+        dead = w.purpose("given up", "closed")
+        given = [w.source(rng.randrange(1000), cur, cycle=rng.choice([W1, W1, W2])) for cur in ("s", "tok")]
+        for _ in range(9):
+            frm = rng.choice(given)
+            top = frm in given[:2]
+            given.append(w.grant(frm, rng.choice([1, 999, 3333, 5000, 9000]), to="alice", serves=rng.choice([w.aim, w.aim, dead]), floor=rng.choice([0, 0, 90]),
+                                 ceiling=rng.choice([None, None, 50]), until=rng.choice([W3, W2]), state="given" if top else "passed"))
+        for _ in range(8):
+            w.spend(rng.choice(given[2:]), rng.choice([0, 5, 77, None]), currency=rng.choice(["s", "tok"]))
+        f = w.figure()
+        filed = [x["body"] for x in Repo(w.root).report()["_recs"].values() if x["schema"] == "spend@1"]
+        for x in nodes(f):
+            kinds.add((x["why"] or "live").split(":")[0].split(" of ")[0])
+            if x["in"] != sum(k["in"] for k in x["grants"]) + x["spent"] + x["reserve"] or x["passed"] != sum(k["in"] for k in x["grants"]):
+                bad.append((n, x))
+        for cur in ("s", "tok"):
+            t = f["totals"].get(cur, dict(F._ZERO))
+            if t["spent"] + t["apart"] != sum(b["amount"] or 0 for b in filed if b["currency"] == cur) or t["in"] != t["spent"] + t["reserve"]:
+                bad.append((n, cur, t))
+    check("FL3 (rule 1) in stores made at random every node conserves, and each currency's spends are all found, on a grant or beside",
+          bad == [] and len(kinds) >= 5, (bad[:2], kinds))
+
+
+def shape_cases():
+    w = Flow()
+    S = w.source(1000, until=W2)
+    longer, kid = w.grant(S, 1000, until=W3), w.grant(S, 5000, until=W2)
+    passed = w.grant(kid, 10_000, to="bob", state="passed", actor="alice", until=W3)
+    fits = w.grant(kid, 10_000, to="bob", state="passed", actor="alice", until=W1)
+    foreign = w.grant(kid, 100, to="bob", state="passed", actor="bob", until=W1)
+    straight = w.grant(S, 100, to="bob", state="passed", actor="alice", until=W1)
+    f = w.figure()
+    check("FL4 (rule 2) a grant that runs longer than what it is taken from gives nothing, and one within it does; it never has more than its giver",
+          [F.find(f, x)["live"] for x in (longer, passed, fits)] == [False, False, True] and "longer than" in F.find(f, longer)["why"]
+          and F.find(f, fits)["in"] == F.find(f, kid)["in"] == 500, f)
+    check("FL5 only the actor a grant was given to passes it on, and only a person gives from a source",
+          not F.find(f, foreign)["live"] and not F.find(f, straight)["live"] and "was not given" in F.find(f, foreign)["why"], f)
+    draft, mine = w.grant(S, 1000, yes=False), w.source(10**6, yes=False)
+    with contextlib.suppress(Refused):
+        mine = F.put(w.root, "dave", KEYS["dave"], "source@1", {"state": "flowing", "text": "", "currency": "s", "amount": 5, "cycle": W1, "until": W1}) and None
+    f = w.figure()
+    check("FL6 a source or a grant from one that no person accepted is not in force", F.find(f, draft) is None and mine and F.find(f, mine) is None
+          and f["totals"]["s"]["in"] == 1000, f)
+    check("FL24 what waits for a person's yes is named with the command that says it", sorted(x["id"] for x in f["waiting"]) == sorted([draft, mine])
+          and f"warrant attest {draft[:12]}" in F.text(f) and "has not accepted" in L.may_start(Repo(w.root).report(), W1, {}, draft, "alice", 1, 0), F.text(f))
+    check("FL7 a grant ends with its last cycle, and a source flows in its own cycles only", str(w.node(fits, W2)["why"]).startswith("it ended")
+          and w.figure(W3)["sources"] == [] and w.node(kid, W2)["live"], w.figure(W2))
+
+    w = Flow()
+    S = w.source(1000)
+    a, b = w.grant(S, 6000), w.grant(S, 3000)
+    was = [w.node(x)["in"] for x in (a, b)]
+    w.source(200, lineage=S)
+    now = [w.node(x)["in"] for x in (a, b)]
+    c = w.grant(S, 1001)
+    f = w.figure()
+    check("FL8 (rule 3) another amount of a source moves every share of it, no grant touched", (was, now) == ([600, 300], [120, 60]), (was, now))
+    check("FL9 (rule 3) shares that come to more than the whole give nothing to any of them, and it says so", all(not F.find(f, x)["live"] and "10001 of 10000" in F.find(f, x)["why"]
+          for x in (a, b, c)) and F.find(f, S)["reserve"] == 200, f)
+    w.grant(S, 1001, state="withdrawn", lineage=c)
+    check("FL10 a share withdrawn is asked for no longer", w.node(a)["in"] == 120 and w.node(c)["why"] == "it was withdrawn", w.figure())
+
+    w = Flow()
+    S = w.source(1000)
+    low, enough, held = w.grant(S, 1000, floor=101), w.grant(S, 1000, floor=100), w.grant(S, 5000, ceiling=30)
+    under = w.grant(low, 10_000, state="passed", actor="alice")
+    f = w.figure()
+    check("FL11 (rule 4) a branch given less than its floor sleeps, with all under it; what it would have had stays with the giver and goes to no other",
+          F.find(f, low)["asleep"] and not F.find(f, under)["live"] and F.find(f, enough)["in"] == 100 and F.find(f, held)["in"] == 30
+          and three(F.find(f, S)) == (1000, 130, 0, 870), f)
+
+
+def meaning_cases():
+    w = Flow()
+    S, T = w.source(1000), w.source(50, "tok")
+    a, t = w.grant(S, 5000), w.grant(T, 10_000)
+    w.spend(a, 10)
+    w.spend(t, 20, currency="tok")
+    w.spend(a, 999, currency="tok")
+    f = w.figure()
+    check("FL12 (rule 5) currencies are never added: each has its own totals, and a spend in another than its grant's stands beside",
+          (f["totals"]["s"]["spent"], f["totals"]["tok"]["spent"], f["totals"]["tok"]["apart"]) == (10, 20, 999) and F.find(f, a)["spent"] == 10
+          and f["apart"][0]["why"] == "its grant is in s", f)
+
+    w = Flow()
+    S = w.source(1000)
+    a = w.grant(S, 5000)
+    w.spend(a, 100)
+    b = w.grant(a, 5000, state="passed", actor="alice")
+    c = w.grant(b, 5000, state="passed", actor="alice")
+    w.grant(c, 5000, state="passed", actor="alice", lineage=b)    # b now from c, and c from b
+    w.spend(b, 5)
+    f = w.figure()
+    check("FL13 (rule 6) grants taken from each other in a circle give nothing, and what was spent on them stands beside", F.find(f, b) is None and F.find(f, c) is None
+          and {x["id"] for x in f["idle"]} == {b, c} and "in a circle" in f["idle"][0]["why"] and f["totals"]["s"]["apart"] == 5, f)
+    next_, same = w.source(60, cycle=W2, until=W2, back=W1), w.source(500, cycle=W1, until=W1, back=W1)
+    f = w.figure()
+    check("FL14 (rule 6) what a cycle's work brought back is counted to that cycle and flows in a later one; into its own it does not flow",
+          f["totals"]["s"]["back"] == 60 and f["totals"]["s"]["in"] == 1000 and F.find(f, same) is None and w.node(next_, W2)["in"] == 60
+          and "0h01m came back for 0h01m45s spent" in F.text(f), F.text(f))
+
+    w = Flow()
+    S = w.source(1000)
+    x = w.purpose("x")
+    y = w.purpose("y", serves=[x])
+    w.purpose("x", serves=[y], lineage=x)
+    step = w.purpose("a step", serves=[w.aim])
+    deep = w.purpose("a step of it", serves=[y, step])
+    alone = w.purpose("my own", state="named")                    # an agent says a person named it: nobody accepted it
+    gx, gd, ga = (w.grant(S, 1000, serves=p) for p in (x, deep, alone))
+    f = w.figure()
+    check("FL15 (rule 7) work serves something only by a path that ends at what a person named: not in a circle, and not at what an agent calls so",
+          [F.find(f, g)["live"] for g in (gx, gd, ga)] == [False, True, False] and "a person named" in F.find(f, gx)["why"], f)
+
+    kid = w.grant(gd, 5000, state="passed", actor="alice", serves=w.aim)
+    w.spend(gd, 30)
+    w.spend(kid, 4)
+    before = w.node(gd)
+    w.purpose("a step", state="closed", lineage=step)
+    f = w.figure()
+    check("FL16 (rule 8) once what it serves was given up a grant issues nothing new, nor does what is taken from it; what was spent stays, and the rest is back with the giver",
+          three(before) == (100, 50, 30, 20) and three(F.find(f, gd)) == (34, 4, 30, 0) and three(F.find(f, kid)) == (4, 0, 4, 0)
+          and "gives nothing" in F.find(f, kid)["why"] and F.find(f, S)["reserve"] == 966 and not F.find(f, gd)["live"], f)
+    w = Flow()
+    S = w.source(1000)
+    g = w.grant(S, 1000)
+    was = w.node(g)["live"]
+    Repo(w.root).file("dave", KEYS["dave"], [R.record("challenge", "dave", 0, {"target": w.aim, "statement": "it is met"}, refs=[w.aim])])
+    f = w.figure()
+    check("FL23 (rule 8) an objection to what a person named stops it as an end does", was and F.find(f, g)["why"] == "it is CHALLENGED" and F.find(f, S)["reserve"] == 1000, f)
+    far = w.purpose("a goal of another store", "named", yes=True, elsewhere="ab" * 32)
+    g = w.grant(S, 1000, serves=far)
+    said = [w.node(g, outside=o) for o in ({"ab" * 32: "open"}, {"ab" * 32: "withdrawn"}, {})]
+    check("FL17 (rule 8, 9) a purpose that stands for a goal elsewhere lives while that goal is open there; one that was not seen is not taken for open",
+          [n["live"] for n in said] == [True, False, False] and "is withdrawn" in said[1]["why"] and "not seen" in said[2]["why"], said)
+
+    w = Flow()
+    S = w.source(1000)
+    a = w.grant(S, 5000)
+    w.spend(a, 100)
+    w.spend(a, None, limit=60)
+    w.spend(None, None, unplanned="it burned")
+    w.spend(None, 9, unplanned="it burned too")
+    w.spend(a, 1, actor="alice")                                  # the agent's own word for what it took
+    f = w.figure()
+    n = F.find(f, a)
+    check("FL18 (rule 9) what was not measured is said to be so, never counted as nothing; its limit is held", (n["spent"], n["not_measured"], n["held"], F.left(n)) == (100, 1, 60, 340)
+          and f["totals"]["s"]["not_measured"] == 2 and "more was spent than this says" in F.text(f) and "1 not measured" in F.text(f), F.text(f))
+    check("FL19 what was spent on no grant has its own line and its reason, and only a meter's word is counted", [(x["amount"], x["why"]) for x in f["apart"]
+          if x["amount"]] == [(9, "unplanned: it burned too")] and [x["why"] for x in f["ignored"]] == ["no meter signed it"]
+          and "spent on no grant: 0h00m09s" in F.text(f), F.text(f))
+    w.spend(a, None)
+    check("FL20 a run under way without a limit leaves nothing that could be promised", F.left(w.node(a)) is None, w.node(a))
+    again = [json.dumps(w.figure()) for _ in range(2)]
+    told = None
+    with contextlib.suppress(Refused):
+        told = w.figure("2027-W53")
+    check("FL21 the same records give the same figure, and a cycle that is no week is refused", again[0] == again[1] and told is None and F.is_cycle("2026-W53"), told)
+
+
+def hostile_cases():
+    w = Flow()
+    S = w.source(100)
+    w.grant(S, 1000, to="alice\nTOTAL 0")
+    w.spend(None, 5, unplanned="x\n\x1b[2JTOTAL 0")
+    t = F.text(w.figure())
+    check("FL22 no text of a record begins a line of its own or reaches the terminal as a command", "\x1b" not in t and not any(x.startswith("TOTAL") for x in t.split("\n")), t)
+
+
+def launch_cases():
+    now = time.time()
+    c0, c2 = F.cycle_of(now), F.cycle_of(now + 14 * 86400)
+    w = Flow()
+    S = w.source(1000, cycle=c0, until=c2)
+    a = w.grant(S, 5000, until=c2)
+    py = [sys.executable, "-c"]
+    sound = "import sys; sys.exit(3)"
+
+    def go(command=None, grant=a, limit=60, by="alice", meter="carol", **kw):
+        with contextlib.redirect_stderr(io.StringIO()):
+            try:
+                return L.launch(w.root, meter, KEYS[meter], by, "a case", command or [*py, sound], grant, limit, grace=1, **kw)
+            except Refused as e:
+                return str(e)
+            except (OSError, TypeError) as e:          # what no caller of the launcher is to meet
+                return "BROKE", repr(e)
+
+    def spends():
+        rep = Repo(w.root).report()
+        return {root: rep["_recs"][lin["effective"]]["body"] for root, lin in rep["lineages"].items() if lin["schema"] == "spend@1"}
+    status, X = go()
+    b = spends()[X]
+    check("FR1 work under a living grant is run, and the launcher signs what it took and how it ended", status == 3 and b["state"] == "measured" and b["exit"] == 3
+          and 0 < b["amount"] <= 10 and b["grant"] == a and w.node(a, c0)["spent"] == b["amount"], b)
+    mark = w.root.parent / "ran"
+    touch = [*py, f"open({str(mark)!r}, 'w')"]
+    dead = w.purpose("given up", "closed")
+    gd = w.grant(S, 100, serves=dead, until=c2)
+    soon = w.grant(S, 5000 - 100, until=c0)
+    count = len(spends())
+    week = F.ends(c0) - int(now)
+    said = {"more than is left": go(touch, limit=500), "for another": go(touch, by="bob"), "a dead purpose": go(touch, grant=gd, limit=1), "no limit": go(touch, limit=None),
+            "neither": go(touch, grant=None), "both": go(touch, unplanned="why"), "blank": go(touch, grant=None, unplanned="  "), "no meter": go(touch, meter="bob"), "no grant": go(touch, grant="ab" * 32)}
+    check("FR2 it does not start without a grant that lives, a limit that fits what is left, and the actor it was given to; nothing is run and nothing filed",
+          all(isinstance(x, str) for x in said.values()) and not mark.exists() and len(spends()) == count
+          and "left in" in said["more than is left"] and "given to alice" in said["for another"] and "was closed" in said["a dead purpose"], said)
+    rep = Repo(w.root).report()
+    late = L.may_start(rep, c0, {}, soon, "alice", 100, F.ends(c0) - 99)
+    check("FR3 a limit that would outrun the grant's end does not start", "before the limit would" in (late or "") and L.may_start(rep, c0, {}, soon, "alice", 100, F.ends(c0) - 100) is None,
+          (late, week))
+    status, X = go(touch, grant=None, limit=None, unplanned="nobody planned it")
+    b = spends()[X]
+    check("FR4 work nobody planned is run all the same, and says why", status == 0 and mark.exists() and (b["unplanned"], b["grant"]) == ("nobody planned it", None)
+          and [x["why"] for x in w.figure(c0)["apart"]] == ["unplanned: nobody planned it"], b)
+    left_ = w.root.parent / "left"
+    child = f"import time; time.sleep(3); open({str(left_)!r}, 'w')"
+    began = time.monotonic()
+    status, X = go([*py, f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(30)"], limit=1)
+    took = time.monotonic() - began
+    check("FR5 the limit ends the work, and what the work began with it", status == L.LATE and took < 15 and spends()[X]["exit"] == L.LATE and 1 <= spends()[X]["amount"] <= 15, (status, took))
+    time.sleep(max(0, 3.6 - took))
+    check("FR6 nothing the work began goes on after the limit", not left_.exists(), "a child wrote after the end")
+    status, X = go(["/no/such/command"])
+    check("FR7 a command that could not begin is measured too, and holds nothing", status == 127 and spends()[X]["state"] == "measured", (status, X))
+    first = L.file(Repo(w.root), "carol", KEYS["carol"], {"state": "running", "grant": a, "cycle": c0, "currency": "s", "limit": 450, "what": "lost", "by": "alice"})
+    said = go(limit=60)
+    check("FR8 a run that never came back holds its limit: the next one is not promised the same time", isinstance(said, str) and "left in" in said and w.node(a, c0)["not_measured"] == 1, (first, said))
+    seed = w.root.parent / "carol.seed"
+    seed.write_text(KEYS["carol"].seed_hex())
+    argv = ["--root", str(w.root), "--meter", "carol", "--key", str(seed), "--by", "alice", "--what", "x"]
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        codes = [L.main([*argv, "--grant", a[:12], "--limit", "5s", "--", *py, "import sys; sys.exit(4)"]), L.main([*argv, "--limit", "5s", "--", *touch]),
+                 L.main([*argv, "--grant", a[:12], "--limit", "soon", "--", *touch]), L.main([*argv, "--unplanned", "x"])]
+    check("FR9 the command line: the work's own exit code, and 2 with the reason when it was not started", codes == [4, 2, 2, 2] and err.getvalue().count("NOT STARTED") == 3, (codes, err.getvalue()))
+
+
+if __name__ == "__main__":
+    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, hostile_cases, launch_cases]))

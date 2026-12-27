@@ -1,0 +1,169 @@
+"""Start work only where it says what it is for, how much it may take and until when, and measure it (README.md; WAR-22).
+
+    python3 experiments/flow/run.py --root DIR --meter ACTOR --key SEED --by ACTOR --what TEXT --grant ID --limit 90m [--beside CHECKOUT ...] -- COMMAND ...
+    python3 experiments/flow/run.py --root DIR --meter ACTOR --key SEED --by ACTOR --what TEXT --unplanned "why" [--limit 90m] -- COMMAND ...
+
+The launcher signs, not the agent: before the command a spend@1 that is `running` and holds its limit, after it a version
+that says the seconds it took. A run that never came back stays `running`: not measured, never zero. The command ends
+with its limit (its process group is told to end, and ten seconds later is ended). Exit: the command's own, 124 when the
+limit ended it, 2 when it was not started."""
+import argparse
+import math
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).resolve().parent)]
+
+import flow as F                            # noqa: E402  (it puts the repository's root on the path)
+from warrant import graph as G              # noqa: E402
+from warrant import plain as PL             # noqa: E402
+from warrant import records as R            # noqa: E402
+from warrant.repo import Failed, Repo, load_key       # noqa: E402
+from warrant.store import Refused           # noqa: E402
+
+GRACE, LATE, UNITS = 10, 124, {"s": 1, "m": 60, "h": 3600}
+
+
+def seconds(word):
+    m = re.fullmatch(r"([1-9][0-9]{0,6})([smh])", word)
+    if not m:
+        raise Refused(f"{word!r} is no limit: 90m, 2h or 45s")
+    return int(m[1]) * UNITS[m[2]]
+
+
+def grant_of(rep, word):
+    """The grant a full id or 8 and more digits of one names."""
+    met = sorted({L for L, lin in rep["lineages"].items() if lin["schema"] == "grant@1" for v in lin["versions"] if len(word) >= 8 and v.startswith(word)})
+    if len(met) != 1:
+        raise Refused(f"{word!r} names {len(met)} grants of this store")
+    return met[0]
+
+
+def may_start(rep, cycle, outside, grant, by, limit, now):
+    """Why work on `grant` may not start, or None."""
+    f, L = F.flow(rep, cycle, outside), grant
+    n = F.find(f, L)
+    if n is None:
+        why = next((x["why"] for x in f["idle"] if x["id"] == L), "a person has not accepted it" if any(x["id"] == L for x in f["waiting"]) else f"its source does not flow in {cycle}")
+        return f"{L[:12]} gives nothing: {why}"
+    if not n["live"]:
+        return f"{L[:12]} gives nothing in {cycle}: {n['why']}"
+    if n["to"] != by:
+        return f"{L[:12]} was given to {n['to']}, not to {by}"
+    if n["currency"] != "s":
+        return f"{L[:12]} is in {n['currency']}, and this launcher measures seconds"
+    room = F.left(n)
+    if room is None or limit > room:
+        return (f"{L[:12]} has {F.amount(max(room, 0), 's')} left in {cycle}, less than {F.amount(limit, 's')}" if room is not None else
+                f"a run without a limit is under way on {L[:12]}")
+    if now + limit > F.ends(n["until"]):
+        return f"{L[:12]} ends with {n['until']}, before the limit would"
+    return None
+
+
+def file(repo, meter, key, body, lineage=None, admit=None):
+    trust, profile, _ = repo.config()
+    r = dict(F.entity("spend@1", body, lineage), actor=meter, at=int(time.time()))
+    return repo.store.extend([r], key, trust, profile=profile, no_earlier=True, admit=admit)[0]
+
+
+def launch(root, meter, key, by, what, command, grant=None, limit=None, unplanned=None, others=(), grace=GRACE):
+    """Run `command` under a grant, or unplanned and saying why; (its exit status, the spend's first record)."""
+    repo, now = Repo(root), time.time()
+    if (grant is None) == (not (unplanned or "").strip()):
+        raise Refused("name the grant it is done under (--grant), or say why there is none (--unplanned)")
+    if grant is not None and limit is None:
+        raise Refused("work under a grant names the most it may take (--limit)")
+    trust, profile, _ = repo.config()
+    if meter not in profile["roles"].get(F.METER, []):
+        raise Refused(f"{meter} is no meter of this store ({F.METER})")
+    cycle, outside = F.cycle_of(now), F.beside(others)
+    grant = grant if grant is None else grant_of(repo.report(), grant)
+
+    def admit(snap, _):                     # under the writers' lock: two launchers never promise the same hour
+        view = snap.reading.view(snap, trust, profile)
+        why = may_start(dict(G.reported(view), _profile=profile), cycle, outside, grant, by, limit, now)
+        return [why] if why else []
+    body = {"state": "running", "grant": grant, "cycle": cycle, "currency": "s", "limit": limit, "what": what, "by": by, "unplanned": unplanned}
+    first = file(repo, meter, key, body, admit=admit if grant is not None else None)
+    began, status = time.monotonic(), None
+
+    def told(*_):
+        raise KeyboardInterrupt
+    before = signal.signal(signal.SIGTERM, told)
+    try:
+        status = _run(command, limit, grace)
+    finally:                                # also when it could not begin, and when the launcher itself is told to end
+        signal.signal(signal.SIGTERM, before)
+        file(repo, meter, key, dict(body, state="measured", amount=math.ceil(time.monotonic() - began), exit=status), first)
+    return status, first
+
+
+def _run(command, limit, grace):
+    try:
+        p = subprocess.Popen(command, start_new_session=True)
+    except OSError as e:
+        print(PL.lines([f"it could not begin: {e}"]), file=sys.stderr)
+        return 127
+    try:
+        return p.wait(limit)
+    except subprocess.TimeoutExpired:
+        return LATE
+    finally:
+        _end(p, grace)
+
+
+def _end(p, grace):
+    """Nothing the command began in its group goes on after it."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(p.pid, sig)
+        except (ProcessLookupError, PermissionError):       # nobody is left in the group (macOS says EPERM of a group of the ended)
+            break
+        until = time.monotonic() + grace
+        while time.monotonic() < until and _alive(p):
+            time.sleep(0.02)
+    p.wait()
+
+
+def _alive(p):
+    p.poll()
+    try:
+        os.killpg(p.pid, 0)
+        return True
+    except (ProcessLookupError, PermissionError):
+        return False
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], prog="run.py")
+    for k in ("root", "meter", "key", "by", "what"):
+        p.add_argument(f"--{k}", required=True)
+    for k in ("grant", "limit", "unplanned"):
+        p.add_argument(f"--{k}")
+    p.add_argument("--beside", action="append", default=[])
+    p.add_argument("command", nargs=argparse.REMAINDER)
+    a = p.parse_args(argv)
+    command = a.command[1:] if a.command[:1] == ["--"] else a.command
+    try:
+        if not command:
+            raise Refused("name the command after --")
+        status, _ = launch(a.root, a.meter, load_key(a.key, a.root), a.by, a.what, command, a.grant,
+                           seconds(a.limit) if a.limit else None, a.unplanned, a.beside)
+        if status == LATE:
+            print("the limit ended it", file=sys.stderr)
+        return status if status >= 0 else 128 - status
+    except (Refused, Failed, R.Invalid) as e:
+        print(PL.lines([f"NOT STARTED {e}"]), file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())
