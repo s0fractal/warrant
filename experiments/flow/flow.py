@@ -51,8 +51,9 @@ def cycle_of(at):
 
 
 def ends(cycle):
-    """The second a cycle ends."""
-    return int(datetime.strptime(cycle + "-1", "%G-W%V-%u").replace(tzinfo=timezone.utc).timestamp()) + 7 * 86400
+    """The second a cycle ends; ValueError for a week its year does not have (strptime of Python 3.11 gives the next year's first)."""
+    y, w = map(int, cycle.split("-W"))
+    return int(datetime.fromisocalendar(y, w, 1).replace(tzinfo=timezone.utc).timestamp()) + 7 * 86400
 
 
 def is_cycle(c):

@@ -741,6 +741,7 @@ MUTANTS = [
     ("FL18M", "experiments/flow/flow.py", 'and any(why.get(s, "") is None for s in up[P])]', 'and all(s in up or why.get(s, "") is None for s in up[P])]', FLOW, ['FL15']),
     ("FL19M", "experiments/flow/flow.py", '{"named": _BY_OWNER,', '{"named": None,', FLOW, ['FL15']),
     ("FL20M", "experiments/flow/flow.py", 'no = no or living.get(root_of.get(kb["serves"]), "what it serves is not here")', '', FLOW, ['FL16']),
+    ("FL43M", "experiments/flow/flow.py", "datetime.fromisocalendar(y, w, 1)", "datetime.fromisocalendar(y, min(w, 52), 1)", FLOW, ["FL21"]),
     ("FL21M", "experiments/flow/flow.py", 'no = out[k] or (f"what it is taken from gives nothing: {why}" if given is None else None)\n', 'no = out[k]\n            given = 0 if given is None else given\n', FLOW, ['FL16']),
     ("FL22M", "experiments/flow/flow.py", 'elif there is not None and outside.get(there) != "open":', 'elif there is not None and outside.get(there, "open") != "open":', FLOW, ['FL17']),
     ("FL23M", "experiments/flow/flow.py", '        if fault or b["state"] == "closed":', '        if b["state"] == "closed":', FLOW, ['FL23']),
