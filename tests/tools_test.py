@@ -6412,6 +6412,8 @@ def ended_own_shelf_cases():
         path.write_bytes(real[:-21] if name != "config" else real + b"\n[unfinished\n")
         try:
             got[name] = cli(r.root, "end", bob)[0], (r.dot / "v3.json").read_bytes() == was, sorted(RMV.losses(r.root) or {})
+        except Exception as e:                           # NOSONAR S112: a crash is what the case is about
+            got[name] = type(e).__name__
         finally:
             path.write_bytes(real)
     check("EN36 a checkout whose HEAD Git cannot find is no store without history: the end of a key is refused, and what the history lost is said to be unread",

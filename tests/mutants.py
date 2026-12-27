@@ -85,7 +85,7 @@ MUTANTS = [
     ('DL36M', "warrant/intoto.py", '        other += not found\n', '', TOOLS, ['DL21']),
     ('DL37M', "warrant/intoto.py", '        else:\n            other += 1\n', '', TOOLS, ['DL22']),
     ('DL38M', "warrant/intoto.py", '    need(C._depth(text.encode()) <= DEPTH, "ENVELOPE", f"nested more than {DEPTH} deep")\n', '', TOOLS, ['DL23']),
-    ('DL39M', "warrant/removed.py", '        git(root, "rev-parse", "--verify", "--quiet", "HEAD")                  # its name alone: one Git cannot read is no checkout without a commit\n', '', TOOLS, ['DL25']),
+    ('DL39M', "warrant/removed.py", '        git(root, "rev-parse", "--verify", "--quiet", "HEAD")                  # its name alone: one Git cannot read is no checkout without a commit\n', '        pass\n', TOOLS, ['DL25']),
     ('DL40M', "warrant/removed.py", '                away = {i: g for i, g in away.items() if i not in {_signed(snap, trust, x) for x in archive_at(root, commit, actors)}}\n', '                pass\n', TOOLS, ['DL24']),
     ('DL41M', "warrant/intoto.py", '    need(S.hex64(a.id) and a.id in snap.lines, "RECORD", f"{a.id}: no such record in the store")\n', '', TOOLS, ['DL26']),
     ('DL42M', "warrant/intoto.py", '    need(ids, "RECORD", "the store has no acceptance to export" if a.all else "name acceptances, or --all")\n', '', TOOLS, ['DL26']),
