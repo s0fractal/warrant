@@ -6239,6 +6239,62 @@ def damaged_files_cases():
     check("DF1 a damaged v3.json or sources.json is refused by name, status 2, in each command that reads it", off == [], off[:4])
 
 
+def ended_meanwhile_cases():
+    """The end of a key is written over what it was made from, or not at all (Codex on #898)."""
+    from warrant import ended as ENDED
+    from warrant.store import Refused
+    bob, carol, spare = KEYS["bob"], KEYS["carol"], K.Key.from_seed_hex("0d" * 32)
+
+    def meanwhile(what, *more):
+        """Bob's key is ended while `what(r, goal)` happens after the answer is made and before it is written; then once more, in peace."""
+        r = Repo()
+        r.trust["keys"]["bob"] = sorted([bob.public, spare.public])
+        r.write_config()
+        goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+        r.attest("bob", goal)
+        r.attest("carol", goal)
+        (r.root / "spare.seed").write_text(spare.seed_hex())
+        real, said = ENDED.end, []
+
+        def slow(*a, **k):
+            out = real(*a, **k)
+            with mock.patch.object(ENDED, "end", real):
+                what(r, goal)
+            said.extend(((r.dot / "v3.json").read_bytes(), r.store.lines()))
+            return out
+        with mock.patch.object(ENDED, "end", slow):
+            code = cli(r.root, "end", bob.public, *more)[0]
+        kept = [(r.dot / "v3.json").read_bytes(), r.store.lines()] == said
+        again = cli(r.root, "end", bob.public, *more)[0]
+        ended = json.loads((r.dot / "v3.json").read_text())["trust"]["ended"]
+        mine = {R.rid(e["record"]) for e in map(json.loads, r.store.lines()) if e["record"]["actor"] == "bob"}
+        return code, kept, again, sorted(ended) == sorted({bob.public} | ({carol.public} if what is other else set())), \
+            set(ended[bob.public]) == (set() if more else mine)
+
+    def other(r, goal):
+        assert cli(r.root, "end", carol.public)[0] == 0
+
+    def filed(r, goal):
+        r.attest("bob", goal, verdict="again")
+
+    def edited(r, goal):
+        (r.dot / "v3.json").write_bytes((r.dot / "v3.json").read_bytes() + b"\n")
+    signed = ("--sign-again", "spare.seed")
+    got = {(what.__name__, *more): meanwhile(what, *more) for what in (other, filed, edited) for more in ((), signed)}
+    check("EN39 the end of a key made while another key ended, the key signed or the rules were edited writes nothing, and made again it keeps them all",
+          set(got.values()) == {(2, True, 0, True, True)}, got)
+    check("EN40 and in peace it is written at once", meanwhile(lambda r, goal: None)[:1] == (0,))
+    r = Repo()
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    old, was = json.loads(json.dumps(r.trust)), r.store.lines()
+    assert cli(r.root, "end", bob.public)[0] == 0
+    try:
+        got = r.store.append(R.record("attest", "bob", r.t + 1, {"target": goal, "verdict": "accept"}, refs=[goal]), bob, old)
+    except Refused as e:
+        got = str(e)
+    check("EN41 a writer that read the rules before the key ended files nothing under it", got.startswith("KEY_ENDED") and r.store.lines() == was, got)
+
+
 def odd_name_cases():
     """A directory's name is handed to Git whole and as a name (Codex on #898)."""
     from warrant import removed as RMV
@@ -8153,7 +8209,7 @@ if __name__ == "__main__":
         random_history_cases,
         roadmap_clause_cases,
         writer_reads_back_cases,
-        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, damaged_files_cases, writers_terms_cases,
+        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
 
 
         roadmap_view_cases,

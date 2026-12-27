@@ -35,7 +35,7 @@ from . import plain as PL
 from . import records as R
 from . import rules as RU
 from . import tlog as T
-from .store import Args, Refused, Store, confined, rules_file, shelved
+from .store import Args, Refused, Store, confined, read_inside, rules_file, shelved
 
 LOOP = ("review", "gate", "claims", "roadmap", "drift", "snapshot", "anchor", "unread")       # the review loop's commands, each its own module's parser
 RECEIVER = "v3.json"                                 # a repository's trust and profile, in its store directory
@@ -465,6 +465,7 @@ def _end(a):
     store = store_dir(a)
     if Path(store).name != ".warrant":
         raise Refused("a key is ended in a repository's .warrant/v3.json")
+    rules = read_inside(Path(store) / RECEIVER, store)
     trust, profile, _ = receiver(a, store)
     root = Path(store).resolve().parent
     again = None if a.again is None else K.Key.from_seed_hex(Path(home(a.again)).read_text())
@@ -473,9 +474,9 @@ def _end(a):
     away = ended.unread(root, own, SRC.config_doc(root), trust, profile, a.key, rows)
     if away:
         raise Refused(f"cannot read a source that may hold records of this key: {'; '.join(away)}. Those records would stop counting, so nothing was written")
-    doc, said, lines = ended.end(root, snap, rules_file(store),
+    doc, said, lines = ended.end(root, snap, json.loads(rules),
                                  a.key, a.but, again, SRC.places(root, own, rows, trust, profile))
-    ended.write(root, doc, lines)
+    ended.write(root, doc, lines, rules, own.raw)
     return said
 
 

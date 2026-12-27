@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "885fcaa4eea116ba68ca3aadd81bb9deea51216562aa2bef7e91b9017c3224bc",
-    "warrant/store.py": "f6a4a997659890b3cbd9c5278bc4f634953c62c1897e0a53fa81026ff2dcfb8a",
+    "warrant/store.py": "1e2ed779976caaf4fa8a9668cc14a99911b1aee06aef2d8e387845b92e7e09b0",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
@@ -2442,10 +2442,11 @@ class Store:
         weigh (engine.readable). `joined(snapshot, trust, profile)`: what a reader of the repository reads for this store, the sources it names
         beside it (sources.joined): the limits are weighed on that (Codex 7e0ee9c85251)."""
         from .engine import head
-        if key.public in trust.get("ended", {}):
-            raise Refused("KEY_ENDED: the trust has ended this key, and nothing it signs now counts")
         out, data, chained = [], [], []
         with self.locked():
+            own = _own_terms(self.root)                         # as they are now: the key may have ended since the caller read them
+            if any(key.public in t.get("ended", {}) for t in (trust, own[0] if own else {})):
+                raise Refused("KEY_ENDED: the trust has ended this key, and nothing it signs now counts")
             snap = self.snapshot(known)
             actor = records[0]["actor"]
             h = head(Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap, trust, actor)
@@ -2476,11 +2477,15 @@ class Store:
     def add_lines(self, lines, readable=None):
         """Add lines as they are (an import, a union): under the writers' lock, in canonical order. `readable`, (trust, profile, joined) as
         extend takes them: refused, and nothing written, where a reader under them would not read the store with the lines in it."""
-        lines = list(lines)                                     # once: what was weighed is what is written, of an iterator too
         with self.locked():
-            if readable is not None:
-                weigh(self.root, self.snapshot(), lines, *readable)
-            self.write_lines(self.lines() + lines)
+            self.add_held(lines, readable)
+
+    def add_held(self, lines, readable=None):
+        """add_lines for a caller that holds the lock."""
+        lines = list(lines)                                     # once: what was weighed is what is written, of an iterator too
+        if readable is not None:
+            weigh(self.root, self.snapshot(), lines, *readable)
+        self.write_lines(self.lines() + lines)
 
     def write_lines(self, lines, key=_line_id):
         """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably. Refused, and nothing written, where one is

@@ -340,10 +340,11 @@ class Store:
         weigh (engine.readable). `joined(snapshot, trust, profile)`: what a reader of the repository reads for this store, the sources it names
         beside it (sources.joined): the limits are weighed on that (Codex 7e0ee9c85251)."""
         from .engine import head
-        if key.public in trust.get("ended", {}):
-            raise Refused("KEY_ENDED: the trust has ended this key, and nothing it signs now counts")
         out, data, chained = [], [], []
         with self.locked():
+            own = _own_terms(self.root)                         # as they are now: the key may have ended since the caller read them
+            if any(key.public in t.get("ended", {}) for t in (trust, own[0] if own else {})):
+                raise Refused("KEY_ENDED: the trust has ended this key, and nothing it signs now counts")
             snap = self.snapshot(known)
             actor = records[0]["actor"]
             h = head(Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap, trust, actor)
@@ -374,11 +375,15 @@ class Store:
     def add_lines(self, lines, readable=None):
         """Add lines as they are (an import, a union): under the writers' lock, in canonical order. `readable`, (trust, profile, joined) as
         extend takes them: refused, and nothing written, where a reader under them would not read the store with the lines in it."""
-        lines = list(lines)                                     # once: what was weighed is what is written, of an iterator too
         with self.locked():
-            if readable is not None:
-                weigh(self.root, self.snapshot(), lines, *readable)
-            self.write_lines(self.lines() + lines)
+            self.add_held(lines, readable)
+
+    def add_held(self, lines, readable=None):
+        """add_lines for a caller that holds the lock."""
+        lines = list(lines)                                     # once: what was weighed is what is written, of an iterator too
+        if readable is not None:
+            weigh(self.root, self.snapshot(), lines, *readable)
+        self.write_lines(self.lines() + lines)
 
     def write_lines(self, lines, key=_line_id):
         """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably. Refused, and nothing written, where one is
