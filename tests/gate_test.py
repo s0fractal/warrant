@@ -2384,9 +2384,9 @@ def rules_cases():
             genesis(p)
             p.r.attest("bob", p.r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"}))
         def put(p):
-            snap = p.r.store.snapshot()
-            doc, said, lines = ENDED.end(p.r.root, snap, doc_of(p.r), KEYS["bob"].public, (), nxt if again else None)
-            ENDED.write(p.r.root, doc, lines, (p.r.dot / "v3.json").read_bytes(), snap.raw)
+            decide = lambda: ENDED.end(p.r.root, p.r.store.snapshot(), doc_of(p.r), KEYS["bob"].public, (), nxt if again else None)      # noqa: E731
+            doc, _, lines = decide()
+            said = ENDED.write(p.r.root, decide)
             real = p.r.append                              # bob signs with the next key from here on: the store takes nothing under the ended one
             p.r.append = lambda r, key: real(r, nxt if r["actor"] == "bob" else key)
             p.r.t += 1

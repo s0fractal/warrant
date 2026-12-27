@@ -289,10 +289,10 @@ def with_sources(root, snap, doc, *, trust=None, profile=None):
     return out, info
 
 
-def places(root, own, rows, trust, profile):
+def places(own, doc, rows, trust, profile):
     """[(commit, its actors)] of the sources that `with_sources` read into its rows, for who reads what lies there beside the records file: its archive."""
     read = {x["name"]: x["commit"] for x in rows if x["commit"] and not x.get("why")}
-    return [(read[s["name"]], set(s["actors"])) for s in all_declared(own, config_doc(root), trust, profile) if s["name"] in read]
+    return [(read[s["name"]], set(s["actors"])) for s in all_declared(own, doc, trust, profile) if s["name"] in read]
 
 
 def joined(root):

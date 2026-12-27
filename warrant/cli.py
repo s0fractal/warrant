@@ -469,19 +469,19 @@ def _end(a):
     store = store_dir(a)
     if Path(store).name != ".warrant":
         raise Refused("a key is ended in a repository's .warrant/v3.json")
-    rules = read_inside(Path(store) / RECEIVER, store)
-    trust, profile, _ = receiver(a, store)
     root = Path(store).resolve().parent
     again = None if a.again is None else K.Key.from_seed_hex(Path(home(a.again)).read_text())
-    own = Store(store).snapshot()
-    snap, rows, _ = _sourced(store, own, trust, profile)
-    away = ended.unread(root, own, SRC.config_doc(root), trust, profile, a.key, rows)
-    if away:
-        raise Refused(f"a source that may hold what the key signed is not read here: {'; '.join(away)}. What it holds would no longer count")
-    doc, said, lines = ended.end(root, snap, json.loads(rules),
-                                 a.key, a.but, again, SRC.places(root, own, rows, trust, profile))
-    ended.write(root, doc, lines, rules, own.raw)
-    return said
+
+    def decide():
+        rules = read_inside(Path(store) / RECEIVER, store)
+        trust, profile, _ = receiver(a, store)
+        own, named = Store(store).snapshot(), SRC.config_doc(root)      # the sources are named by one reading: loaded, checked and located by it (Codex on #898)
+        snap, rows = SRC.with_sources(root, own, named, trust=trust, profile=profile)
+        away = ended.unread(root, own, named, trust, profile, a.key, rows)
+        if away:
+            raise Refused(f"a source that may hold what the key signed is not read here: {'; '.join(away)}. What it holds would no longer count")
+        return ended.end(root, snap, json.loads(rules), a.key, a.but, again, SRC.places(own, named, rows, trust, profile))
+    return ended.write(root, decide)
 
 
 def _assess(a):
@@ -544,7 +544,7 @@ def status(a):
         D.not_checked(rep)
     brakes = open_brakes(root) if a.as_of is None and Path(store).name == ".warrant" else None
     gone, at_home = None, Path(store).name == ".warrant"
-    kept = SRC.places(root, own, srcs, trust, profile) if at_home else []
+    kept = SRC.places(own, SRC.config_doc(root), srcs, trust, profile) if at_home else []
     if found:
         gone = RV.removed(root, found.result(), snap, own.raw, trust, kept)
     shown = None
