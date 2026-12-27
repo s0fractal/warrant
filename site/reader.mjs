@@ -152,8 +152,11 @@ async function sourcesDoc(root, fetcher) {
   try { return JSON.parse(new TextDecoder().decode(raw)); } catch { throw new Refused(`${root}.warrant/sources.json: not JSON`); }
 }
 
+// A line's text only where the bytes are it: a plain decoder drops a byte order mark and replaces what is no UTF-8, and a
+// line so spoiled would read as the record it is not (the engine rejects both).
+const STRICT = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const actorOf = (line) => {
-  try { return JSON.parse(new TextDecoder().decode(line)).record.actor; } catch { return null; }     // unreadable: no actor's
+  try { return JSON.parse(STRICT.decode(line)).record.actor; } catch { return null; }     // unreadable: no actor's
 };
 
 // The sources a store's own signed store@1 records name (warrant/subscriptions.py sources_from_store): [{name, ref,
@@ -242,7 +245,7 @@ async function blobsAt(names, roots, backend, fetcher) {
 
 // {lines, sources, bases}: the store's own lines and each declared source's lines by its actors, in canonical order.
 async function withSources(root, own, doc, backend, fetcher, sourceBase, sourceCommit) {
-  const dec = new TextDecoder(), byText = new Map(own.map((l) => [dec.decode(l), l])), sources = [], bases = [];
+  const byBytes = new Map(own.map((l) => [bytesKey(l), l])), sources = [], bases = [];
   const signed = await signedSources(own, doc, backend, (names) => blobsAt(names, [root], backend, fetcher));
   for (const s of mergeSources(declaredSources(await sourcesDoc(root, fetcher)), signed)) {
     if (s.ref === null) {
@@ -258,12 +261,12 @@ async function withSources(root, own, doc, backend, fetcher, sourceBase, sourceC
       continue;
     }
     const mine = raw === null ? [] : split(raw).filter((l) => s.actors.includes(actorOf(l)));
-    for (const l of mine) byText.set(dec.decode(l), l);
+    for (const l of mine) byBytes.set(bytesKey(l), l);
     if (raw !== null) bases.push(at);
     sources.push({ name: s.name, ref: s.ref, commit: raw === null ? null : commit, base: raw === null ? null : at, records: mine.length,
                    left_out: raw === null ? 0 : split(raw).length - mine.length });
   }
-  const lines = [...byText.values()];
+  const lines = [...byBytes.values()];
   return { lines: lines.length === own.length ? lines : await canonicalOrder(lines, backend), sources, bases };
 }
 

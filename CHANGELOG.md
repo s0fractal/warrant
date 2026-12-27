@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A spoiled line in a source no longer takes the place of the store's own in the browser's reader.** It united lines by their decoded text, and a
+  decoder drops a byte order mark: a source that served a record with one before it put the record out, and what it accepted read as open. The Python
+  reader unites bytes and was right. Found by reading what merged without a second family (WAR-28).
+
 - **`warrant anchor export` goes on past a line that is no record.** One such line in the store, which every reader rejects and names, ended the export
   with a traceback, so nobody could be handed the anchors. Found by reading what merged without a second family (WAR-28).
 

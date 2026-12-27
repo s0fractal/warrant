@@ -1130,7 +1130,7 @@ def main():
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
     if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
-        return run_sections([command_line_cases, overlay_receiver_cases, vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, readers_agree_cases, cards_agree_cases])
+        return run_sections([command_line_cases, overlay_receiver_cases, vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, browser_sources_cases, readers_agree_cases, cards_agree_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -1367,6 +1367,17 @@ def browser_sources_cases():
         gone = js("null")
         (r.dot / "sources.json").write_text(json.dumps(dict(decl, sources=[dict(decl["sources"][0], ref="HEAD")])))
         bad = js(json.dumps(base2))
+        # bob's acceptance is the store's own; his source serves the same line spoiled, by bytes a decoder drops or replaces
+        whole, theirs = (r.dot / "records.jsonl").read_bytes(), (side.dot / "records.jsonl").read_bytes()
+        (r.dot / "sources.json").write_text(json.dumps(decl))
+        own_line = next(ln for ln in theirs.splitlines(keepends=True) if json.loads(ln)["record"]["actor"] == "bob")
+        (r.dot / "records.jsonl").write_bytes(b"".join(sorted([*mine, own_line], key=_line_id)))
+        (side.dot / "records.jsonl").write_bytes(b"\xef\xbb\xbf" + own_line)
+        spoiled = js(json.dumps(base2))
+        (r.dot / "records.jsonl").write_bytes((r.dot / "records.jsonl").read_bytes() + b"\xef\xbb\xbf" + own_line)
+        twin = js(json.dumps(base2))
+        (r.dot / "records.jsonl").write_bytes(whole)
+        (side.dot / "records.jsonl").write_bytes(theirs)
     finally:
         srv.shutdown()
         srv2.shutdown()
@@ -1389,6 +1400,11 @@ def browser_sources_cases():
           "no commit id resolves nothing, and a store served elsewhere resolves no commit",
           a.get("commit") == sha and a.get("records") == 1 and at.get("resolved") == sha and at.get("bad") is None
           and at.get("elsewhere") is None and src.get("commit") is None, (at, src))
+    sp = spoiled.get("summary") or {}
+    check("JR8 a line that differs from the store's own by bytes a text decoder drops is another line, and nobody's: it takes the "
+          "place of none, in a source or in the store's own file, and the source it came from added no record",
+          (twin.get("states") or {}).get(o) == "done" and (spoiled.get("states") or {}).get(o) == "done" and sp.get("sources", [{}])[0].get("records") == 0
+          and sp["sources"][0]["left_out"] == 1 and sp.get("records") == len(mine) + 1, (spoiled, twin.get("states")))
     check("JR3 a malformed declaration (a ref outside refs/heads and refs/warrant) is refused, as SRC.declared refuses it",
           "refused" in bad and "source" in bad["refused"], bad)
 
