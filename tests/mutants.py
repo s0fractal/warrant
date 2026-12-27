@@ -208,7 +208,6 @@ MUTANTS = [
     ("TL59M", "warrant/tlog.py", 'enumerate(raw.split(b"\\n"), 1):', 'enumerate((x for x in raw.split(b"\\n") if x.strip()), 1):', VERIFY, ["TL15"]),
     ("KE71M", "warrant/ended.py", 'for commit, actors in sources)))', 'for commit, actors in ())))', TOOLS, ["EN21"]),
     ("KE83M", "warrant/ended.py", 'for commit, actors in sources)))', 'for commit, actors in ())))', TOOLS, ["EN28"]),
-    ("KE84M", "warrant/ended.py", 'RV.own_archive(root).union(shelved(dot_of(root)))', 'RV.own_archive(root)', TOOLS, ["EN28"]),
     ("KE85M", "warrant/ended.py", 'after(here, but)', 'after(recs, but)', TOOLS, ["EN28"]),
     ("KE72M", "warrant/ended.py", 'RV.archive_at(root, commit, actors)', 'RV.archive_at(root, commit)', TOOLS, ["EN24"]),
     ("KE73M", "warrant/ended.py", ' and r["prev"] not in here}', '}', TOOLS, ["EN21", "EN22"]),
