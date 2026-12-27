@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **Two sessions of one actor no longer fork what they change at once.** Each read the store, wrote the next version after the same one, and was told it was filed:
+  the obligation (or claim, or schema) had two heads from then on, no state, and no way back, for a version names one predecessor. The second to write is now refused as
+  `LINEAGE_FORK`, under the writers' lock, and run again it follows the first. Two branches that each hold a version still fork when they meet, as they must.
 - **What the agent interface prepares it can commit.** `prepare` chained a record on the head of its signer's chain as read with the store's sources, `commit` holds
   it to the store's own: an actor whose newer branch lay in a source was told `CHAIN_MOVED` every time, with `rechain` too. `act` already read it rightly.
   And the last check of `commit` and `act`, under the writers' lock, reads the sources as the first did: the next version of a lineage that only a source holds was refused as `LINEAGE_BROKEN`.

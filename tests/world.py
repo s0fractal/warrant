@@ -19,7 +19,7 @@ from warrant import jcs as C                # noqa: E402
 from warrant import keys as K               # noqa: E402
 from warrant import merkle as M             # noqa: E402
 from warrant import records as R            # noqa: E402
-from warrant.store import Store             # noqa: E402
+from warrant.store import Refused, Store    # noqa: E402
 
 FAILS = []
 ACTORS = ("alice", "bob", "carol", "eve", "dave")
@@ -126,7 +126,15 @@ class Repo:
     def append(self, r, key):
         """One Reading for the world: a store of hundreds of records is not parsed whole again for each."""
         self.known = getattr(self, "known", None) or self.store.snapshot()
-        return self.store.append(r, key, self.trust, known=self.known, profile=self.profile)
+        try:
+            return self.store.append(r, key, self.trust, known=self.known, profile=self.profile)
+        except Refused as e:
+            if not str(e).startswith("LINEAGE_FORK"):
+                raise
+        # no writer forks a lineage: a store holds a fork when two branches that each wrote a next version are united, line by line
+        i, line = R.line(dict(r, prev=E.head(self.store.snapshot(), self.trust, r["actor"])["id"]), key)
+        self.store.add_lines([line])
+        return i
 
     def attest(self, actor, target, **body):
         return self.put(actor, "attest", dict({"verdict": "accept"}, **body, target=target), refs=[target])

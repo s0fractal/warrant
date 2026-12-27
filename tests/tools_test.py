@@ -6295,6 +6295,48 @@ def ended_meanwhile_cases():
     check("EN41 a writer that read the rules before the key ended files nothing under it", got.startswith("KEY_ENDED") and r.store.lines() == was, got)
 
 
+def no_fork_cases():
+    """Two sessions of one actor change one thing at once: the second to write is refused, for a lineage has no way back from a fork."""
+    from warrant import bootstrap as B
+    from warrant.store import Refused
+    r = Repo(git_init=True)
+    r.attest("bob", r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"}))
+    r.commit("a goal")
+    as_alice = ("--actor", "alice", "--key", str(r.seed("alice")))
+    [ob] = json.loads(cli(r.root, "roadmap", "oblige", "--goal", "G1", "--statement", "one", *as_alice)[1])["filed"]
+    real, inner = RP.Repo.file, []
+
+    def slow(self, *a, **k):
+        if not inner:
+            inner.append(None)
+            inner[0] = cli(r.root, "roadmap", "revise", "--obligation", ob, "--statement", "two", *as_alice)[0]
+        return real(self, *a, **k)
+    with mock.patch.object(RP.Repo, "file", slow):
+        code, _ = cli(r.root, "roadmap", "revise", "--obligation", ob, "--statement", "three", *as_alice)
+    said = cli.err
+    lin = r.report()["lineages"][ob]
+    after = cli(r.root, "roadmap", "revise", "--obligation", ob, "--statement", "three", *as_alice)[0]
+    check("NF1 of two versions written after one, by two commands at once, the second is refused, and run again it follows the first",
+          (inner, code, "LINEAGE_FORK" in said, lin["verdict"], len(lin["versions"]), after, r.report()["lineages"][ob]["verdict"])
+          == ([0], 2, True, "OK", 2, 0, "OK"), (inner, code, said, lin, after))
+    r.trust = json.loads((r.dot / "v3.json").read_text())["trust"]
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G2", "text": "g"})
+    r.store.add_lines([R.line(R.record("entity", "bob", r.t, {"state": "open", "key": "G2", "text": "not bob's"}, "goal@1", goal), KEYS["bob"])[1]])
+    r.known = None
+    try:
+        got = r.store.append(R.record("entity", "alice", r.t + 1, {"state": "open", "key": "G2", "text": "better"}, "goal@1", goal), KEYS["alice"], r.trust, profile=r.profile)
+    except Refused as e:
+        got = str(e)
+    check("NF2 a successor that does not count, a stranger's, keeps nobody from the next version", r.report()["lineages"][goal]["leaf"] == got, got)
+    schema = r.put("alice", "schema", dict(B.SCHEMAS[0], name="one@1"))
+    r.put("alice", "schema", dict(B.SCHEMAS[1], name="one@1"), lineage=schema)
+    try:
+        got = r.store.append(R.record("schema", "alice", r.t + 1, dict(B.SCHEMAS[2], name="one@1"), lineage=schema), KEYS["alice"], r.trust, profile=r.profile)
+    except Refused as e:
+        got = str(e)
+    check("NF3 nor does a schema fork so", got.startswith("LINEAGE_FORK"), (got, r.report()["problems"]))
+
+
 def odd_name_cases():
     """A directory's name is handed to Git whole and as a name (Codex on #898)."""
     from warrant import removed as RMV
@@ -8209,7 +8251,7 @@ if __name__ == "__main__":
         random_history_cases,
         roadmap_clause_cases,
         writer_reads_back_cases,
-        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
+        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, no_fork_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
 
 
         roadmap_view_cases,

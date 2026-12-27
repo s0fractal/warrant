@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "885fcaa4eea116ba68ca3aadd81bb9deea51216562aa2bef7e91b9017c3224bc",
-    "warrant/store.py": "1e2ed779976caaf4fa8a9668cc14a99911b1aee06aef2d8e387845b92e7e09b0",
+    "warrant/store.py": "b73aeece5900966c0cd0d20c26661bf0784bb7e79d5f1356ab96bcc7f9e36405",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
@@ -2369,6 +2369,21 @@ def weigh(dot, snap, data, trust, profile, joined=None, beside=None):
         _read_back(snap, data, *own, joined, beside)
 
 
+def _no_fork(snap, beside, records, trust, profile):
+    """Refused where one of `records` succeeds a version that already has a successor which counts: another writer filed it after this one read
+    the store. Two of them fork the lineage for good (docs/V3.md §3), and what was one obligation has no state from then on."""
+    after = {r["lineage"] for r in records if r["lineage"] is not None}
+    if profile is None or not after or not any(e[0]["record"]["lineage"] in after for s in (snap, beside) if s for e in s.lines.values()):
+        return
+    from .engine import View
+    whole = Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap
+    view = View(whole, trust, profile)
+    for i in sorted({*view.root_of, *view.schema_root}):
+        if view.recs[i]["lineage"] in after:
+            raise Refused(f"LINEAGE_FORK: {view.recs[i]['lineage'][:12]} already has a next version, {i[:12]}. A second one would fork it for good. "
+                          "Nothing was written: run this again, on what the store holds now")
+
+
 def _read_back(snap, data, trust, profile, joined=None, beside=None):
     """Refused where a reader would not read the store `snap` with the lines `data` in it: a line it rejects, or a limit that refuses the whole."""
     from .engine import readable
@@ -2470,6 +2485,7 @@ class Store:
             why = admit(snap, chained) if admit else []
             if why:
                 raise Inadmissible(why)
+            _no_fork(snap, beside, chained, trust, profile or (own[1] if own else None))
             weigh(None if beside else self.root, snap, data, trust, profile, joined, beside)
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out

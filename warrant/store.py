@@ -267,6 +267,21 @@ def weigh(dot, snap, data, trust, profile, joined=None, beside=None):
         _read_back(snap, data, *own, joined, beside)
 
 
+def _no_fork(snap, beside, records, trust, profile):
+    """Refused where one of `records` succeeds a version that already has a successor which counts: another writer filed it after this one read
+    the store. Two of them fork the lineage for good (docs/V3.md §3), and what was one obligation has no state from then on."""
+    after = {r["lineage"] for r in records if r["lineage"] is not None}
+    if profile is None or not after or not any(e[0]["record"]["lineage"] in after for s in (snap, beside) if s for e in s.lines.values()):
+        return
+    from .engine import View
+    whole = Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap
+    view = View(whole, trust, profile)
+    for i in sorted({*view.root_of, *view.schema_root}):
+        if view.recs[i]["lineage"] in after:
+            raise Refused(f"LINEAGE_FORK: {view.recs[i]['lineage'][:12]} already has a next version, {i[:12]}. A second one would fork it for good. "
+                          "Nothing was written: run this again, on what the store holds now")
+
+
 def _read_back(snap, data, trust, profile, joined=None, beside=None):
     """Refused where a reader would not read the store `snap` with the lines `data` in it: a line it rejects, or a limit that refuses the whole."""
     from .engine import readable
@@ -368,6 +383,7 @@ class Store:
             why = admit(snap, chained) if admit else []
             if why:
                 raise Inadmissible(why)
+            _no_fork(snap, beside, chained, trust, profile or (own[1] if own else None))
             weigh(None if beside else self.root, snap, data, trust, profile, joined, beside)
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out
