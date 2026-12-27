@@ -41,7 +41,7 @@ from . import shapes as S
 from .pins import git
 from .repo import Failed, Repo, dump, env_root, load_key, main
 from .snapshot import at_commit
-from .store import Args
+from .store import Args, _line_id
 
 ANCHOR_BUNDLE = "anchor/1"
 
@@ -249,7 +249,7 @@ def export_bundle(repo, of_identity=None):
     lines_out = [
         raw.decode("utf-8").rstrip("\n")
         for raw in snap.raw
-        if R.rid(C.parse(raw)["record"]) in wanted_ids
+        if _line_id(raw)[0] in wanted_ids             # "" for a line that is no record
     ]
     return {
         "warrant": ANCHOR_BUNDLE,

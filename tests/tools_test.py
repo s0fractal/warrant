@@ -3695,11 +3695,11 @@ def foreign_json_cases():
             return type(e).__name__
     got = {"parse": said(lambda: C.parse(deep)), "an acceptance's files": said(lambda: P.resolve_files(h, {h: deep})),
            "a served store's lines": said(lambda: RMT._maps([deep])), "their actor": said(lambda: RMT._actor(deep)),
-           "a source's line": said(lambda: SR.actor_of(deep)), "a changed line": said(lambda: CH._rid(deep))}
+           "a source's line": said(lambda: SR.actor_of(deep)), "a changed line": said(lambda: len(CH.subset(Snapshot([deep], {}), set()).raw))}
     check("FJ1 JSON nested past any limit in what another wrote (an acceptance's files, a store's lines served over HTTPS, "
           "a source's) is read as what cannot be read, as malformed JSON is, and stops no reader",
           got == {"parse": "ValueError", "an acceptance's files": h, "a served store's lines": [], "their actor": None,
-                  "a source's line": None, "a changed line": None}, got)
+                  "a source's line": None, "a changed line": 0}, got)
     mods = [P, RS, SR, CH, RMT] + [__import__(f"warrant.{n}", fromlist=[n]) for n in ("anchor", "gate", "graph", "roadmap")]
     raw = [m.__name__ for m in mods if "json.loads(" in Path(m.__file__).read_text()]
     check("FJ2 the modules that read others' JSON read it through jcs.parse or jcs.loads alone: no json.loads in them", raw == [], raw)

@@ -2730,6 +2730,17 @@ def verify_clauses_cases():
     other.commit("another store")
     AN.witness(RP.Repo(b.root), other.root, "carol", KEYS["carol"])
     bundle = AN.export_bundle(RP.Repo(b.root))
+    whole = b.store.file.read_bytes()
+    spoiled = {}
+    for junk in (b"no json\n", b'{"not": "a record"}\n', b"[]\n", b'{"record": 7, "sig": null}\n'):
+        b.store.file.write_bytes(whole + junk)
+        try:
+            spoiled[junk] = AN.export_bundle(RP.Repo(b.root)) == bundle
+        except Exception as e:
+            spoiled[junk] = repr(e)
+    b.store.file.write_bytes(whole)
+    check("VA20 a line of the store that is no record is left out of the export, as every reader leaves it, and stops nothing",
+          set(spoiled.values()) == {True}, spoiled)
     trust = {"warrant": "trust/3", "keys": {**a.trust["keys"], "carol": b.trust["keys"]["carol"]}}
     snap = a.store.snapshot()
     raw = lambda roots=(done,), blobs=True, drop="": json.dumps({  # noqa: E731

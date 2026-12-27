@@ -20,26 +20,18 @@ from warrant import graph as G
 from warrant import home as H
 from warrant import jcs as C
 from warrant import repo as RP
-from warrant import records as R
 from warrant import engine as EN
-from warrant.store import Snapshot
+from warrant.store import Snapshot, _line_id
 
 DAY = 86400
 
 
 def subset(snap, keep):
     """The snapshot of the records of `snap` whose ids are in `keep`, with all its blobs."""
-    lines = [raw for raw in snap.raw if _rid(raw) in keep]
+    lines = [raw for raw in snap.raw if _line_id(raw)[0] in keep]
     out = Snapshot(lines, snap.blobs)
     out.own = snap.own
     return out
-
-
-def _rid(raw):
-    try:
-        return R.rid(C.parse(raw)["record"])
-    except (ValueError, KeyError, TypeError):
-        return None
 
 
 def before(snap, cutoff):

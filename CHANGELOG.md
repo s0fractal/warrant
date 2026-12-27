@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant anchor export` goes on past a line that is no record.** One such line in the store, which every reader rejects and names, ended the export
+  with a traceback, so nobody could be handed the anchors. Found by reading what merged without a second family (WAR-28).
+
 - **`leans` shows a bet on or of a claim.** A work was read as over in any state but `open` and `head`, so a lean of a claim, or of a pull request
   another actor carries, left the list the moment it was filed; and a claim nothing backs yet read as ground that stands. A work is over now only where its
   state says it is closed. Found by reading what merged without a second family (WAR-28).
