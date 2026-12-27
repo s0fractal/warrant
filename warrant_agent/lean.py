@@ -49,7 +49,8 @@ from .questions import _full, _space, _text, instant
 
 LEAN = "lean"
 GIVEN_UP = ("released", "withdrawn", "retired")
-OPEN = ("open", None)
+OPEN = ("open", "unbacked", None)                         # nothing is settled in these, though no guard asks for more
+CLOSED = ("done", "met", "reformulated", *GIVEN_UP)          # a work in these is over; any other state is work under way
 NOW = ("fell", "late", "waits", "unseen", "stands")          # what `leans` shows, in this order; the rest with --all
 WORDS = {"fell": "впало", "late": "термін минув", "waits": "чекає", "unseen": "не видно звідси", "stands": "тримається",
          "answered": "впало, автор уже відповів", "let go": "автор більше не спирається", "over": "роботу закрито"}
@@ -115,7 +116,7 @@ def _row(reports, name, i, r, now):
     if state == "fell" and any(rep["_recs"][v]["actor"] == r["actor"] and rep["_recs"][v]["at"] > out["now"]["since"] for v in work["versions"]):
         state = "answered"
     leaf = work["leaf"] and rep["_recs"][work["leaf"]]["body"].get("state")
-    out["state"] = "let go" if b.get("let_go") else "over" if leaf not in (*OPEN, "head") or _merged(rep, W) else state
+    out["state"] = "let go" if b.get("let_go") else "over" if leaf in CLOSED or _merged(rep, W) else state
     return out
 
 

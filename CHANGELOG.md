@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`leans` shows a bet on or of a claim.** A work was read as over in any state but `open` and `head`, so a lean of a claim, or of a pull request
+  another actor carries, left the list the moment it was filed; and a claim nothing backs yet read as ground that stands. A work is over now only where its
+  state says it is closed. Found by reading what merged without a second family (WAR-28).
+
 - **`warrant intoto verify` says what it does not establish.** docs/INTOTO.md said that it did; only `--json` had it. Under its lines it now says that whether the
   acceptance counts (role, number, objections, a later version) is judged over the store. Six local models that got the bare statement took it for more than it says in 28 of 54 answers,
   and in 4 of 54 with such a sentence (experiments/export-read).

@@ -3491,6 +3491,14 @@ def lean_cases():
     check("LE12 a lean filed as the MCP instructions say, by prepare and commit, is read as one",
           [(x["state"], x["by"], x["on"], x["do"]) for x in new] == [("waits", "alice", "walls", "I roof it")], (p, filed, new))
 
+    said = lambda state, n: r.entity("alice", "claim@1", {"state": state, "id": n, "source": "SPEC.md", "section": "1", "text": n, "witnesses": [], "mutants": []})  # noqa: E731
+    works = {"unbacked": said("unbacked", "C-A"), "informative": said("informative", "C-B"), "retired": said("retired", "C-C")}
+    bets = {k: of(file(x, lower)).get("state") for k, x in works.items()}
+    on = of(file(upper, works["unbacked"])).get("state")
+    check("LE13 a lean of a work under way is shown whatever its schema calls that: a claim is not over "
+          "until it is retired; a claim nothing backs yet is waited for, it does not stand",
+          bets == {"unbacked": "waits", "informative": "waits", "retired": "over"} and on == "waits", (bets, on))
+
 
 def odd_body_cases():
     """An attest's and a challenge's body is its author's: whatever JSON stands where a reader looks for a word, the readers
