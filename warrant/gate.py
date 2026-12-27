@@ -164,13 +164,13 @@ GIT_OPTIONS = {"-r", "-z", "-l", "-q", "-C", "-n", "--quiet", "--verify", "--end
                "--parents", "--write-tree", "--stdin", "--no-messages", "--first-parent", "--all", "-", "--"}
 
 
-def git(root, *args, stdin=None):
+def git(root, *args, stdin=None, attributes=None):
     """Git at `root`, refused when an argument that is no known option starts with "-" (a ref, a path or a remote
-    named by a caller must never be read as an option)."""
+    named by a caller must never be read as an option). `attributes`: the commit whose .gitattributes hold."""
     bad = [a for a in args if str(a).startswith("-") and a not in GIT_OPTIONS]
     if bad:
         raise Refused(f"git arguments that look like options: {bad[:3]}", "GATE_INPUT")
-    r = subprocess.run(["git", "--no-replace-objects", *map(str, args)], cwd=os.path.realpath(root), input=stdin, capture_output=True, check=False)
+    r = subprocess.run(["git", "--no-replace-objects", *([f"--attr-source={attributes}"] if attributes else []), *map(str, args)], cwd=os.path.realpath(root), input=stdin, capture_output=True, check=False)
     if r.returncode:
         raise subprocess.CalledProcessError(r.returncode, args, r.stdout, r.stderr)
     return r.stdout
@@ -284,12 +284,13 @@ def tail(root, x, head):
 
 def caught_up(root, x, head, base):
     """What the head is held to after the reviewed commit `x`: the tree of x's clean three-way merge with B, the
-    newest commit of `base` that `head` holds (git merge-tree, with the repository's merge attributes, as a local
-    `git merge` of the base applies them): x's own tree when the head merged no base commit after x (B is then an
+    newest commit of `base` that `head` holds (git merge-tree, with the merge attributes B holds, as a local `git merge`
+    of the base applies them; never those of the checkout asked, since a mirror has none and read every such merge as a
+    conflict: myc#69 was called for no review): x's own tree when the head merged no base commit after x (B is then an
     ancestor of x); `x` when that merge conflicts (a resolution is new content: a review must see it)."""
     try:
         b = git(root, "merge-base", head, base).decode().split()[0]
-        return git(root, "merge-tree", "--write-tree", "--no-messages", x, b).decode().split()[0]
+        return git(root, "merge-tree", "--write-tree", "--no-messages", x, b, attributes=b).decode().split()[0]
     except (subprocess.CalledProcessError, IndexError):
         return x
 

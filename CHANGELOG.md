@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **The gate gives one answer wherever it is asked.** A head that merged its base in is held to a clean merge of the two, and that merge was made with the
+  `.gitattributes` of the checkout the gate ran in. A bare mirror has none: the records' `merge=union` did not hold, a clean merge read as a conflict
+  (`TAIL_CHANGES`), and the review waker, which asks its mirror, called nobody to a pull request the merge gate found in order. The attributes
+  are now those of the base commit.
+
 - **Silence decides nothing before the person could have read the question.** `warrant-agent ask` took a question whose silence acted from a time
   already past, and the queue showed it as in force at once. Silence now acts a day after the question was put at the earliest; a question that says
   less goes back to its author (`SILENCE_TOO_SOON`). A new version (`revises`) dropped the goal and the works it did not name, and could follow

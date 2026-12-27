@@ -185,6 +185,23 @@ def catch_up_cases():
     a = p.assess()
     check("E29 a head that merged the base after the acceptance is held to X's clean merge with the base: eligible "
           "with no new review", codes(a) == set() and a.accept is not None, a.reasons)
+    owed = lambda s, who: [s.r.entity(who, "obligation@1", {"state": "open", "statement": f"{who} {n}", "serves": []}) for n in range(20)]
+    p = PR(before_base=union, before_x=lambda s: owed(s, "alice"))
+    git(p.r.root, "checkout", "-q", "master")
+    owed(p, "carol")                                       # both sides add lines at the same places
+    p.base = p.r.commit("the base moves on")
+    git(p.r.root, "checkout", "-q", "feature")
+    head = merged(p)
+    mirror = p.r.home / "mirror.git"
+    git(p.r.root, "clone", "-q", "--bare", ".", str(mirror))
+    git(mirror, "symbolic-ref", "HEAD", "refs/heads/none")     # as the waker's: no branch of its own
+    asked = lambda root: GT.assess(root, p.base, {"number": 7, "state": "open", "draft": False, "base": "master", "head": head,
+                                                  "labels": [], "branch": "feature", "head_repo": REPO}, green(head))
+    got = [asked(p.r.root), asked(mirror)]
+    (p.r.root / ".gitattributes").write_text("")               # a checkout whose own file says otherwise
+    got.append(asked(p.r.root))
+    check("E132 the answer is the same in a checkout, in a mirror, which has none to read .gitattributes from, and in a checkout "
+          "that changed them: the base's hold", [codes(x) for x in got] == [set()] * 3, [x.reasons for x in got])
     p = PR(before_base=union)
     advance(p)
     merged(p)
