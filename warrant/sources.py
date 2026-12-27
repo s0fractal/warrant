@@ -23,6 +23,7 @@ from pathlib import Path
 from . import jcs as C
 from . import shapes as S
 from . import subscriptions as SUB
+from .pins import absent
 from .store import Refused, Snapshot, actor_of, read_inside
 
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}\Z")
@@ -99,8 +100,10 @@ def _tips(root, ref):
     for r in filter(None, (ref, _origins(ref))):
         try:
             _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", r)         # the name alone: whether the ref is here
-        except subprocess.CalledProcessError:
-            continue
+        except subprocess.CalledProcessError as e:
+            if absent(root, r):
+                continue
+            raise _unreadable(e) from None                  # a broken ref is a branch that is here: origin's older copy is not what it says
         try:
             commit = _git(root, "rev-parse", "--verify", "--end-of-options", f"{r}^{{commit}}").decode().strip()
         except subprocess.CalledProcessError as e:

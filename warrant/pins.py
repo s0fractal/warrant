@@ -33,6 +33,16 @@ def git(root, *a, raw=False):
     return out if raw else out.decode().strip()
 
 
+def absent(root, ref):
+    """Whether Git says that no ref of the full name `ref` is here: false of one it cannot read, whose name `rev-parse` fails on alike."""
+    ask = lambda *a: subprocess.run(["git", "--no-replace-objects", "-C", str(root), *a], capture_output=True, check=False)  # noqa: E731  # NOSONAR S8705
+    code = ask("show-ref", "--exists", ref).returncode
+    if code == 129:                                         # a Git from before 2.43 knows no --exists: it warns of a broken ref where it lists them
+        said = ask("for-each-ref", "--format=%(refname)", ref)
+        return said.returncode == 0 and not said.stderr and ref.encode() not in said.stdout.split()
+    return code == 2
+
+
 def blobs(root, commit):
     """{path: git blob} of `commit`'s whole tree, a symlink's as `link:<blob>`: its blob is its target's name, and the
     same id as a regular file holding that name would read other bytes (Codex finding ea6300ecf5d5)."""

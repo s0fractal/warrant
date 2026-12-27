@@ -6241,6 +6241,7 @@ def damaged_files_cases():
 
 def ended_own_shelf_cases():
     """Codex on #898: what this checkout leaves out of its files, and a gap before a link of the actor's other key."""
+    from warrant import removed as RMV
     bob = KEYS["bob"].public
 
     def shelf_left_out(at="", sparse=True, late=(), broken=False):
@@ -6368,6 +6369,53 @@ def ended_own_shelf_cases():
             silent.append((name[:12], got))
     check("EN31 whichever object of a repository Git cannot read, the end of a key writes what it writes with all of them or nothing, and status says the source is not read",
           whole[0] == 0 and len(whole[1]) == 3 and asked > 8 and not silent, (whole, asked, silent[:3]))
+    silent, asked = [], 0
+    git(r.root, "pack-refs", "--include", "refs/heads/master")
+    base = r.root / ".git"
+    old = r.home / "old"                                 # a Git from before 2.43, which knows no `show-ref --exists`
+    old.mkdir()
+    (old / "git").write_text(f'#!/bin/sh\ncase " $* " in *" --exists "*) exit 129;; esac\nexec "{shutil.which("git")}" "$@"\n')
+    (old / "git").chmod(0o755)
+    where = [base / "HEAD", base / "config", base / "packed-refs", *(p for p in sorted((base / "refs").rglob("*")) if p.is_file())]
+    for path in where:
+        real = path.read_bytes()
+        for broken in (real[:-21], b"", real + b"\n[unfinished\n"):
+            for by in (os.environ["PATH"], f"{old}:{os.environ['PATH']}"):
+                path.write_bytes(broken)
+                try:
+                    with mock.patch.dict(os.environ, PATH=by):
+                        got = ask()
+                finally:
+                    path.write_bytes(real)
+                asked += got != whole
+                if got[:2] not in (whole[:2], (2, None)):
+                    silent.append((path.name, broken[-12:], by != os.environ["PATH"], got))
+    git(r.root, "update-ref", "-d", "refs/heads/stores/bob")
+    gone = [ask()]                                       # a branch that is not here is read where origin's copy is, by either Git
+    with mock.patch.dict(os.environ, PATH=f"{old}:{os.environ['PATH']}"):
+        gone.append(ask())
+    check("EN35 whichever file by which Git finds a repository and its branches is broken, the end of a key writes what it writes with all of them or nothing",
+          len(where) > 4 and asked >= 2 * len(where) and not silent and [g[:2] for g in gone] == [whole[:2]] * 2, (gone, [p.name for p in where], asked, silent[:3]))
+    r = Repo(git_init=True)
+    ids = [r.attest("bob", r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})) for _ in range(2)]
+    r.commit("two")
+    r.store.write_lines([x for x in r.store.lines() if R.rid(json.loads(x)["record"]) != ids[1]])
+    was, got = (r.dot / "v3.json").read_bytes(), {}
+    for name in ("HEAD", "config", "refs/heads/master", "HEAD around"):
+        if name == "HEAD around":                        # another repository around it, for which Git answers when it cannot open this one
+            git(r.home, "init", "-q")
+            git(r.home, "commit", "-q", "--allow-empty", "-m", "around")
+            name = "HEAD"
+            got["alone"] = got.pop(name)
+        path = r.root / ".git" / name
+        real = path.read_bytes()
+        path.write_bytes(real[:-21] if name != "config" else real + b"\n[unfinished\n")
+        try:
+            got[name] = cli(r.root, "end", bob)[0], (r.dot / "v3.json").read_bytes() == was, sorted(RMV.losses(r.root) or {})
+        finally:
+            path.write_bytes(real)
+    check("EN36 a checkout whose HEAD Git cannot find is no store without history: the end of a key is refused, and what the history lost is said to be unread",
+          got == dict.fromkeys(got, (2, True, ["unread"])), got)
     r = both(parted=True)
     got = cli(r.root, "end", bob)[0], (r.dot / "v3.json").read_bytes() == was
     git(r.root, "update-ref", "refs/remotes/origin/stores/bob", "stores/bob~1")

@@ -156,6 +156,7 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   A package that would do so is refused by `handoff import` as well, before any of its files is put (`RESOURCE_LIMIT`).
   A key does not end while HEAD names a source of its actor, in `sources.json` or a `store@1` record, that the checkout does not (Codex on #898).
   A key does not end while HEAD names a source of its actor, in `sources.json` or a `store@1` record, that the checkout does not, be it left out or dropped there and not committed (Codex on #898).
+  Nor while Git cannot find what HEAD or a source's branch names: a broken ref is not a branch that is absent, and a repository Git cannot open is not a store without history (Codex on #898).
   A line brought under an ended key hides nothing: against a witness it is missing where a key that has not ended could have signed the record, and in a pull
   request it is refused unless the base's store read the record as `KEY_ENDED` already (findings of antigravity on #893).
 - **The words of §4 (when a schema counts) and §6 (what a weaker guard is) say what the inputs that change nothing do.** The rules are the same; strangers misread the

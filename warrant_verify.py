@@ -35,7 +35,7 @@ DIGESTS = {
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "c8ebbcb9cacacf4a4b7d712e17daaacac469d8fe161db76ad158c5d4415e8130",
     "warrant/ots.py": "29632b5a395621128305aeea09a2a4d94e8ab44cf071a9c8c25c828a37b17f67",
-    "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
+    "warrant/pins.py": "5488821e440e7aa378978704d081cf891bf331494f351fac7301d34040433632",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "885fcaa4eea116ba68ca3aadd81bb9deea51216562aa2bef7e91b9017c3224bc",
     "warrant/store.py": "f6a4a997659890b3cbd9c5278bc4f634953c62c1897e0a53fa81026ff2dcfb8a",
@@ -989,6 +989,16 @@ def git(root, *a, raw=False):
     # hex id before it reaches Git (shapes.hex_of), and a path read from one follows "--" under --literal-pathspecs
     out = subprocess.run(["git", "--no-replace-objects", "-C", str(root), *a], capture_output=True, check=True).stdout  # NOSONAR S8705
     return out if raw else out.decode().strip()
+
+
+def absent(root, ref):
+    """Whether Git says that no ref of the full name `ref` is here: false of one it cannot read, whose name `rev-parse` fails on alike."""
+    ask = lambda *a: subprocess.run(["git", "--no-replace-objects", "-C", str(root), *a], capture_output=True, check=False)  # noqa: E731  # NOSONAR S8705
+    code = ask("show-ref", "--exists", ref).returncode
+    if code == 129:                                         # a Git from before 2.43 knows no --exists: it warns of a broken ref where it lists them
+        said = ask("for-each-ref", "--format=%(refname)", ref)
+        return said.returncode == 0 and not said.stderr and ref.encode() not in said.stdout.split()
+    return code == 2
 
 
 def blobs(root, commit):
