@@ -392,6 +392,10 @@ def _head_state(repo, opener, a, schema):
 def _pr_record(repo, rep, a, name):
     """The record `open`, `head` or `merged` files."""
     if a.cmd == "open":
+        was = [L for L, lin in rep["lineages"].items() if lin["schema"] == PR_HEAD
+               and all(rep["_recs"][L]["body"].get(k) == v for k, v in (("repository", name), ("pr", a.pr)))]
+        if was:
+            raise Failed("REVIEW", f"#{a.pr} is open already, as {was[0][:12]}: a second opening would leave it with two histories and no head. File its head")
         return R.record("entity", a.actor, 0, {"state": "open", "repository": name, "pr": a.pr, "title": a.title,
                                                "serves": sorted(a.serves)}, PR_HEAD, refs=a.serves)
     L = lineage_of(rep, name, a.pr)

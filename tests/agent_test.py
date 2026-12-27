@@ -1239,10 +1239,10 @@ def work_cases():
     pre = ok(act(act="accept", target=o))
     stale = act(act="accept", records=pre.get("records"))
     again = act(act="accept", records=pre.get("records"))
-    pre2 = ok(act(act="review-open", pr=8, title="two"))
+    pre2 = ok(act(act="review-open", pr=18, title="two"))
     forged = act(act="review-open", records=[dict(pre2["records"][0], actor="bob")])
     lines = len(repo.store.lines())
-    broken = act(act="review-open", records=[pre2["records"][0], dict(pre2["records"][0], body=dict(pre2["records"][0]["body"], pr=9))])
+    broken = act(act="review-open", records=[pre2["records"][0], dict(pre2["records"][0], body=dict(pre2["records"][0]["body"], pr=19))])
     check("WK4 act files what was previewed or nothing: the same records twice is CHAIN_MOVED, another actor's record is "
           "NOT_PERMITTED, and records that are not one chain in order write no line",
           "ok" in stale and again.get("error") == "CHAIN_MOVED" and forged.get("error") == "NOT_PERMITTED"
@@ -1253,7 +1253,7 @@ def work_cases():
                                     "obligation@1", prev=top), KEYS["carol"])[1])
     repo.store.write_lines(repo.store.lines() + many)
     seen = []
-    for req in ({"act": "review-head", "pr": 7}, {"act": "review-open", "pr": 8, "title": "two"}, {"act": "review-open", "pr": 9, "title": "three"}):
+    for req in ({"act": "review-head", "pr": 7}, {"act": "review-open", "pr": 18, "title": "two"}, {"act": "review-open", "pr": 19, "title": "three"}):
         one, filed = both(**req)
         seen.append((one.get("joined"), one.get("loose"), len(filed.get("filed") or [])))
     check("WK6 of a chain with many branches an act takes in the oldest it can file with its own record and says how many are left, "

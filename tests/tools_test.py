@@ -6337,6 +6337,44 @@ def no_fork_cases():
     check("NF3 nor does a schema fork so", got.startswith("LINEAGE_FORK"), (got, r.report()["problems"]))
 
 
+def begun_twice_cases():
+    """What two sessions begin at once has one beginning: the second reads the first, or files nothing."""
+    from warrant.store import Refused
+    r = claims_repo()
+    git(r.root, "init", "-q", "-b", "master")
+    r.commit("a store")
+    as_alice = ("--actor", "alice", "--key", str(r.seed("alice")))
+    first = cli(r.root, "review", "open", "--pr", "9", "--title", "t", *as_alice)[0]
+    second = cli(r.root, "review", "open", "--pr", "9", "--title", "t", *as_alice)[0], "open already" in cli.err
+    head = cli(r.root, "review", "head", "--pr", "9", *as_alice)[0]
+    check("BT1 a pull request opened once is not opened again, and its head is filed", (first, second, head) == (0, (2, True), 0), (first, second, head, cli.err))
+
+    def at_once(schema, one, two, actor="alice"):
+        """`two` filed by a session that had read the store before another filed `one`; then a third session files `two`, having read both."""
+        late, said = RP.Repo(r.root), []
+        late.read()
+        RP.Repo(r.root).file("alice", KEYS["alice"], [R.record("entity", "alice", 0, one, schema)])
+        for repo in (late, late, RP.Repo(r.root)):
+            was = r.store.lines()
+            repo.read()
+            try:
+                repo.file(actor, KEYS[actor], [R.record("entity", actor, 0, dict(two, state=two["state"]), schema)])
+                said.append("filed")
+            except Refused as e:
+                said.append(str(e).split(":")[0] + ("" if r.store.lines() == was else ", and wrote"))
+        return said
+    pr = {"state": "open", "repository": "s0fractal/warrant", "pr": 10, "title": "t", "serves": []}
+    owed = {"state": "open", "answers": "0" * 64, "statement": "one", "serves": []}
+    got = [at_once("pr-head@1", pr, pr, "bob"), at_once("pr-head@1", dict(pr, pr=11), dict(pr, pr=12)),
+           at_once("obligation@1", owed, owed), at_once("obligation@1", dict(owed, statement="two"), dict(owed, statement="three"))]
+    twice, apart = ["BEGUN_TWICE", "BEGUN_TWICE", "filed"], ["filed"] * 3
+    check("BT2 a session that read the store before another began the same thing files nothing, by whomever and whatever the schema, and two that differ are both filed",
+          got == [twice, apart, twice, apart], got)
+    one, two = {"state": "witnessed", "commit": "a"}, {"state": "witnessed", "commit": "b"}
+    got = [at_once("snapshot@1", one, two), at_once("snapshot@1", one, two, "bob")]
+    check("BT3 of a schema whose lineage is its actor's account of a store, an actor begins one at a time", got == [twice, apart], got)
+
+
 def odd_name_cases():
     """A directory's name is handed to Git whole and as a name (Codex on #898)."""
     from warrant import removed as RMV
@@ -8251,7 +8289,7 @@ if __name__ == "__main__":
         random_history_cases,
         roadmap_clause_cases,
         writer_reads_back_cases,
-        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, no_fork_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
+        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, no_fork_cases, begun_twice_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
 
 
         roadmap_view_cases,

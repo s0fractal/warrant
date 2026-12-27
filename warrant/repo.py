@@ -48,11 +48,25 @@ class Failed(Exception):
         self.code = code
 
 
+# what makes two new lineages of a schema one thing begun twice; of a schema not named here an actor begins one at a time
+ONE_THING = {"pr-head@1": ("repository", "pr"), "claim@1": ("source", "id"), "goal@1": ("key",), "obligation@1": ("answers", "statement"),
+             "obligation@2": ("answers", "statement")}
+
+
+def _begun_twice(r, other):
+    """Whether `other`, filed after the store was read, begins what `r` is about to begin."""
+    if any(x["kind"] != "entity" or x["lineage"] is not None for x in (r, other)) or r["schema"] != other["schema"]:
+        return False
+    names = ONE_THING.get(r["schema"])
+    return r["actor"] == other["actor"] if names is None else all(r["body"].get(n) == other["body"].get(n) for n in names)
+
+
 class Repo:
     def __init__(self, root=None):
         self.root = (Path(root) if root is not None else default_root()).resolve()  # a relative --root, once (Codex 89aaf813e35e)
         self.dot = dot_of(self.root)
         self.store = Store(self.dot)
+        self._seen = None                               # the store's records as first read since this object last filed: what a tool decides by
 
     def config(self):
         """(trust, profile, repository name) of .warrant/v3.json."""
@@ -68,7 +82,10 @@ class Repo:
         """The snapshot `view` and `report` go by: the store with the sources it names beside it. What is compared with a report, or looked up for
         a record of one, is taken from here: `store.snapshot()` is the store's own records alone, and lacks what a source brought."""
         trust, profile, _ = self.config()
-        return SRC.with_sources(self.root, self.store.snapshot(), SRC.config_doc(self.root), trust=trust, profile=profile)[0]
+        own = self.store.snapshot()
+        if self._seen is None:
+            self._seen = frozenset(own.lines)
+        return SRC.with_sources(self.root, own, SRC.config_doc(self.root), trust=trust, profile=profile)[0]
 
     def view(self, snap=None):
         """The store under its receiver; read now (no `snap`), with the sources .warrant/sources.json names beside it."""
@@ -105,8 +122,17 @@ class Repo:
         here = self.store.snapshot()
         h = E.head(self._both(here, into), trust, actor)
         at = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records))
-        return dest.extend([dict(r, actor=actor, at=at, prev=None) for r in records], key, trust, expect_head=h["id"] or "",
-                           beside=None if into is None else here, known=here, profile=profile, joined=SRC.joined(self.root))
+        seen = self._seen if into is None else None
+
+        def admit(snap, chained):
+            """Another writer began the same thing between this tool's reading and its write: two lineages would claim to be it."""
+            late = [] if seen is None else [e[0]["record"] for i, e in snap.lines.items() if i not in seen]
+            return [f"BEGUN_TWICE: another writer filed the same {r['schema']} meanwhile. Nothing was written: run this again, on what the store holds now"
+                    for r in chained if any(_begun_twice(r, x) for x in late)][:1]
+        ids = dest.extend([dict(r, actor=actor, at=at, prev=None) for r in records], key, trust, expect_head=h["id"] or "", admit=admit,
+                          beside=None if into is None else here, known=here, profile=profile, joined=SRC.joined(self.root))
+        self._seen = None
+        return ids
 
 
 def inside(path, root=None):
