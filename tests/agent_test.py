@@ -3610,21 +3610,26 @@ def dressed_cases():
 
 def question_cases():
     """Questions to a person with their stakes (warrant_agent/questions.py, WAR-10)."""
+    from warrant_agent import contract as CT
     from warrant_agent import questions as QU
     from warrant_agent import serve as SV
     r, me = Repo(), Repo()
     space = SV.Space({"w": str(r.root), "me": str(me.root)})
+    aim = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "why it is asked"})
     duty = lambda s, **kw: r.entity("alice", "obligation@1", {"state": "open", "statement": s, "serves": [], **kw})  # noqa: E731
     a, b, both = duty("work A"), duty("work B"), duty("work both ways")
     on_a = duty("work on A", evidence=[a])
     closed = r.entity("alice", "obligation@1", {"state": "done", "statement": "over", "serves": []}, lineage=duty("over"))
     r.attest("bob", closed)
-    silence = {"act": "I go on with A", "from": "2027-02-01T00:00:00Z", "undo": "revert it"}
+    silence = {"act": "I go on with A", "from": "2099-02-01T00:00:00Z", "undo": "revert it"}
     before, after = QU.instant(silence["from"]) - 1, QU.instant(silence["from"])
 
     def put(answers, silence=silence, by="alice", to="bob", text="which?", **kw):
         return r.entity(by, "obligation@1", {"state": "open", "statement": text, "serves": [],
                                              "opened": {"by": by, "for": to, "answers": answers, "silence": silence}}, **kw)
+
+    def utc(t):
+        return time.strftime(QU.UTC, time.gmtime(t))
 
     def ans(word, act, *moves, **kw):
         return {"answer": word, "act": act, "moves": list(moves), **kw}
@@ -3634,6 +3639,7 @@ def question_cases():
     small = put([ans("yes", "do B", b, both), ans("no", "drop B", both)], text="<b>small</b>?")
     big = put([ans("A", "do A", a, both, closed, undo="stop it"), ans("B", "do B", b, both)], text="big?")
     elsewhere = put([ans("A", "x", a), ans("B", "y")], to="carol")
+    others_own = put([ans("yes", "one", a), ans("no", "two", b)], by="carol", to="dave")
     q = read(person="bob")
     row = q["waiting"][0] if q["waiting"] else {}
     check("QU1 the queue holds the open questions for the person, the one whose answers part the most work first: work whose "
@@ -3647,10 +3653,12 @@ def question_cases():
            "NO_ANSWERS": put([ans("yes", "do it", a)]), "TWICE": put([ans("yes", "one", a), ans("Yes ", "two", b)]),
            "UNKNOWN_MOVES": put([ans("yes", "one", "0" * 64), ans("no", "two", b)]),
            "NO_SILENCE": put(pair, {"act": "go on", "from": "2027-02-30T00:00:00Z", "undo": "u"}),
+           "SILENCE_TOO_SOON": put(pair, dict(silence, **{"from": utc(r.t + 86000)})),
            "SILENCE_FOR_GOOD": put(pair, {"act": "delete it", "from": silence["from"], "undo": " "})}
     q = read(person="bob")
     check("QU3 a question with no stakes to show is not shown and goes back to its author with the reason: one act for every "
-          "answer, no answers, one twice, unknown work, no date of silence, a silence that cannot be undone",
+          "answer, no answers, one twice, unknown work, no date of silence, one that acts within a day of the question, one that "
+          "cannot be undone",
           {x["why"]: x["version"] for x in q["returned"]} == bad and len(q["waiting"]) == 2
           and {x["version"] for x in read(author="alice")["returned"]} == set(bad.values()), q["returned"])
     named = put([ans("yes", "do it", a, both), ans("no", "do it", b, both)], text="same words, other work")
@@ -3737,7 +3745,30 @@ def question_cases():
           and a in rec["refs"] and code2 == 0 and "reworded?" in shown and "from a file?" not in shown, (got, code, out, code2, out2))
     text = QU.text(read(after, person="bob"))
     check("QU12 the queue reads as text for a chat: acts, silence in force, what was returned", all(
-        s in text for s in ("**yes** → one", "уже з 2027-02-01T00:00:00Z", "SAME_ACT", "Відповіли, ще не зроблено", "**заперечено**")), text)
+        s in text for s in ("**yes** → one", "уже з 2099-02-01T00:00:00Z", "SAME_ACT", "Відповіли, ще не зроблено", "**заперечено**")), text)
+    now, bob = int(time.time()), dict(doc, question="how long?")
+    soon, late = (filed(dict(bob, silence=dict(silence, **{"from": utc(now + d)})), "--check") for d in (-3600, 86400 + 600))
+    check("QU13 `ask` signs no silence that would act before he could have read the question, and one a day off it does",
+          soon[0] == 2 and "SILENCE_TOO_SOON" in soon[1] and late == (0, "OK\n"), (soon, late))
+    def fresh(**kw):
+        code, out = filed(dict(bob, **kw))
+        return json.loads(out)["filed"][0] if code == 0 else out
+    first = fresh(goal=aim, serves=[a])
+    second = fresh(question="how long, then?", revises=first[:12])
+    third = fresh(revises=second, serves=[b])
+    kept = [(x.get("answers"), x.get("serves")) for x in (space.report("w")["_recs"].get(i, {"body": {}})["body"] for i in (second, third))]
+    gone = [filed(dict(bob, revises=x)) for x in (a, closed, others_own, h2, "")]
+    check("QU14 a new version keeps the goal and the works it does not name; what is no open question of his own is not made one",
+          kept == [(aim, [a]), (aim, [b])] and [x[0] for x in gone] == [2] * 5 and all("REVISES" in x[1] for x in gone[:4]), (kept, gone, first, second, third))
+    twin = r.home / "twin" / r.root.name
+    twin.mkdir(parents=True)
+    errs = []
+    for main, args in ((CLI.main, ["questions"]), (CLI.main, ["leans"]), (CT.main, ["--feed"])):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            errs.append((main([*args, "--root", str(r.root), "--root", str(twin)]), out.getvalue()))
+    check("QU15 two repositories of one name are refused, not read as one; one named twice is one",
+          all(x[0] == 2 and "both called" in x[1] for x in errs) and list(SV.Space.of([str(r.root)] * 2).roots) == [r.root.name], errs)
 
 
 def lens_cases():

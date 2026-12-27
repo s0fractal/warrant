@@ -281,13 +281,16 @@ warrant-agent heard --question ID --words "ну ок" --where "chat, 2026-12-22"
 - **Order.** First the question whose answers part the most open work: the work whose fate the answer decides, with what rests
   on it.
 - **Returned, not shown**, with the reason: every answer leads to the same act; no answers; no date of silence; a silence that
-  does not say how it is undone, since silence never consents to an act that cannot be undone; work this store does not hold.
+  would act less than a day after the question was put; one that does not say how it is undone, since silence never consents to an
+  act that cannot be undone; work this store does not hold.
+- **A new version** (`"revises": ID`) follows an open question of your own, keeps the goal and the works it does not name, and
+  starts the day anew: its silence is dated from the version he reads.
 - **His words are his record**: an attest `{verdict: "answer", answer?, words?}` he signs from the page (`--actor`, `--key`),
   kept as written. What an agent makes of them is the agent's record, `{verdict: "heard", question, reading, answer?}`, on his
   record or, when he spoke in a chat, on the question with his `words` and `where`. He disputes a reading («Я казав не це», a
   challenge of his) and his words stand; a quotation he disputes puts the question back in the queue.
 - **What it does not establish:** that the act described will be the act done, that an `undo` works, or that acts worded apart
-  differ. No guard counts an answer: it is his word, not an acceptance. agent_test QU1–QU12; mutants QN1–QN19.
+  differ. No guard counts an answer: it is his word, not an acceptance. agent_test QU1–QU15; mutants QN1–QN26.
 
 ### Going on before it is settled (`/leans`)
 

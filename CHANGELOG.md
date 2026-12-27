@@ -6,6 +6,13 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **Silence decides nothing before the person could have read the question.** `warrant-agent ask` took a question whose silence acted from a time
+  already past, and the queue showed it as in force at once. Silence now acts a day after the question was put at the earliest; a question that says
+  less goes back to its author (`SILENCE_TOO_SOON`). A new version (`revises`) dropped the goal and the works it did not name, and could follow
+  any record, a closed obligation too; now it keeps them and follows only an open question of its author. `questions`, `leans`, `serve` and
+  the page contract, given two repositories whose directories have one name, read one of them and said nothing; they refuse. Found by reading what
+  merged without a second family (WAR-28).
+
 - **A mark of what a reader has seen holds only what counted then.** The browser's reader (and `warrant serve`) marked every line, one whose signature did
   not hold too. An acceptance served spoiled at the mark and whole afterwards changed nothing "since the mark"; one served whole and then spoiled took
   its lineage's reliance away and the watch still answered `silent`, exit 0. Now the first is what changed and the second is `not established`. A mark

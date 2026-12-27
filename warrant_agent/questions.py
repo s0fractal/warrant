@@ -44,6 +44,7 @@ from . import voices as VC
 from . import whatif as WI
 
 ANSWER, HEARD = "answer", "heard"
+A_DAY = 86400                # the least time silence is given: he sleeps, and reads his questions once a day
 INSTANT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z", re.ASCII)
 WORK = (RM.GOAL, *RM.OBLIGATIONS)
 UTC = "%Y-%m-%dT%H:%M:%SZ"
@@ -51,6 +52,7 @@ WHY = {"NO_ANSWERS": "it offers fewer than two answers, each with the act that w
        "TWICE": "it offers one answer twice",
        "SAME_ACT": "every answer leads to the same act: there is nothing to decide",
        "NO_SILENCE": "it does not say what happens if he says nothing, and from when (a UTC time, 2026-12-29T00:00:00Z)",
+       "SILENCE_TOO_SOON": "silence would act less than a day after the question was put, before he could have read it",
        "SILENCE_FOR_GOOD": "the act of silence does not say how it is undone: silence never consents to an act that cannot be undone",
        "UNKNOWN_MOVES": "it moves records this store does not hold"}
 
@@ -81,8 +83,8 @@ def _answers(o):
     return a if good else None
 
 
-def problem(rep, o):
-    """Why the question whose `opened` is `o` is not put to a person (a key of WHY), or None."""
+def problem(rep, o, at):
+    """Why the question whose `opened` is `o`, put at the Unix time `at`, is not put to a person (a key of WHY), or None."""
     answers = _answers(o)
     if answers is None:
         return "NO_ANSWERS"
@@ -96,6 +98,8 @@ def problem(rep, o):
     s = o.get("silence")
     if not (isinstance(s, dict) and _text(s.get("act")) and instant(s.get("from")) is not None):
         return "NO_SILENCE"
+    if instant(s["from"]) < at + A_DAY:
+        return "SILENCE_TOO_SOON"
     return None if _text(s.get("undo")) else "SILENCE_FOR_GOOD"
 
 
@@ -176,7 +180,7 @@ def _asked(rep):
 def _row(reports, name, L, v, r, at, now):
     rep, o, person = reports[name], r["body"]["opened"], G.opened_for(r["body"])
     row = {"store": name, "lineage": L, "version": v, "by": r["actor"], "for": person, "at": r["at"],
-           "question": r["body"].get("statement") or r["body"].get("text") or "", "why": problem(rep, o)}
+           "question": r["body"].get("statement") or r["body"].get("text") or "", "why": problem(rep, o, r["at"])}
     if row["why"] is None:
         moves = [moved(rep, x, L) for x in o["answers"]]
         row |= {"answers": [{"answer": x["answer"], "act": x["act"], "undo": x.get("undo") if _text(x.get("undo")) else None,
@@ -252,9 +256,19 @@ def _full(rep, prefix):
     return hit[0]
 
 
-def asking(rep, actor, doc):
-    """The record `ask` files for `doc` {question, for, answers, silence, goal?, serves?, revises?}, refused (its reason
-    a key of WHY) when it could not be put to a person."""
+def _revised(rep, actor, prefix):
+    """The leaf a new version of a question follows: of an open question `actor` put, the only one who may (docs/V3.md §3)."""
+    L = G.lineage_of(rep, _full(rep, prefix))
+    leaf = rep["lineages"][L]["leaf"] if L else None
+    r = rep["_recs"][leaf] if leaf else None
+    if r is None or G.opened_for(r["body"]) is None or r["body"].get("state", "open") != "open" or rep["_recs"][L]["actor"] != actor:
+        raise Failed("REVISES", f"{prefix} is no open question that {actor} put")
+    return leaf
+
+
+def asking(rep, actor, doc, now):
+    """The record `ask` files at `now` for `doc` {question, for, answers, silence, goal?, serves?, revises?}, refused (its
+    reason a key of WHY) when it could not be put to a person. A new version keeps the goal and the works it does not name."""
     extra = set(doc) - {"question", "for", "answers", "silence", "goal", "serves", "revises"}
     if extra or not _text(doc.get("question")) or not _text(doc.get("for")) or doc["for"] == actor:
         raise Failed("QUESTION", f"a question names `question` and `for`, someone else; unknown members: {sorted(extra)}")
@@ -263,11 +277,13 @@ def asking(rep, actor, doc):
         raise Failed("NO_ANSWERS", WHY["NO_ANSWERS"])
     answers = [dict(x, moves=sorted({_full(rep, m) for m in x.get("moves", [])})) for x in answers]
     opened = {"by": actor, "for": doc["for"], "answers": answers, "silence": doc.get("silence")}
-    why = problem(rep, opened)
+    why = problem(rep, opened, now)
     if why:
         raise Failed(why, WHY[why])
-    goal, serves = (_full(rep, doc["goal"]) if doc.get("goal") else None), sorted({_full(rep, x) for x in doc.get("serves", [])})
-    lineage = rep["lineages"][G.lineage_of(rep, _full(rep, doc["revises"]))]["leaf"] if doc.get("revises") else None
+    lineage = _revised(rep, actor, doc["revises"]) if "revises" in doc else None
+    was = rep["_recs"][lineage]["body"] if lineage else {}
+    goal = _full(rep, doc["goal"]) if doc.get("goal") else was.get("answers")
+    serves = sorted({_full(rep, x) for x in doc["serves"]} if "serves" in doc else was.get("serves", []))
     body = {"state": "open", "statement": doc["question"], "answers": goal, "serves": serves, "opened": opened}
     schema = RM.OBLIGATION2 if RM.OBLIGATION2 in rep["schemas"] else RM.OBLIGATION
     if lineage:
@@ -298,7 +314,7 @@ def hearing(row, actor, reading, answer=None, said=None, words=None, where=None)
 
 def _space(roots):
     from . import serve as SV
-    return SV.Space({Path(r).resolve().name: str(Path(r).resolve()) for r in roots}) if roots else SV.Space.from_home()
+    return SV.Space.of(roots)
 
 
 def run(argv):
@@ -333,7 +349,7 @@ def run(argv):
     repo = Repo(a.root)
     rep = repo.report()
     if a.cmd == "ask":
-        rec = asking(rep, a.actor, C.parse(Path(a.file).read_text()))    # NOSONAR S8707: the operator's argument
+        rec = asking(rep, a.actor, C.parse(Path(a.file).read_text()), now)    # NOSONAR S8707: the operator's argument
         if a.check:
             print("OK")
             return 0

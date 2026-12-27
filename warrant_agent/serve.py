@@ -254,6 +254,19 @@ class Space:
         doc = H.load()
         return cls({n: os.path.expanduser(r["path"]) for n, r in sorted(doc["repositories"].items())})
 
+    @classmethod
+    def of(cls, roots):
+        """The repositories `roots` names, each called by its directory; every one Home registers when none is named. Two
+        of one name are refused: one would stand for both, and nothing would say the other was not read."""
+        if not roots:
+            return cls.from_home()
+        named = {}
+        for p in dict.fromkeys(Path(r).resolve() for r in roots):
+            if p.name in named:
+                raise Failed("ROOT", f"{named[p.name]} and {p} are both called {p.name}: read them one at a time")
+            named[p.name] = str(p)
+        return cls(named)
+
     def _stamp(self, root):
         """What the report depends on: the store's files, its blobs among them (an acceptance may pin its files by one,
         and a blob not named by its hash refuses the store), and the commit the ref of each source names now (a source's
@@ -1314,7 +1327,7 @@ def main(argv=None):
     p.add_argument("--mine", help="the store a reaction is filed in, whatever store its record is in "
                                    "(default: the one registered as `space`, if any; else the record's own store)")
     a = p.parse_args(argv)
-    space = Space({Path(r).resolve().name: str(Path(r).resolve()) for r in a.root}) if a.root else Space.from_home()
+    space = Space.of(a.root)
     if not space.roots:
         space = Space({Path.cwd().name: str(Path.cwd())})
     key = None
