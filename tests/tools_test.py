@@ -6390,6 +6390,65 @@ def ended_own_shelf_cases():
     check("EN30 a record that HEAD holds and the checkout's file lacks stops the end, but for one the end leaves out or one that is named already",
           got == [(2, None), (2, None), (0, [0]), (0, [0, 1, 2])], got)
 
+    def left_link():
+        """Codex's F13 on #898: bob's old key, his other key, the old one again; the checkout's file leaves out the link between, which HEAD holds."""
+        r, other = Repo(git_init=True), K.Key.from_seed_hex("0d" * 32)
+        r.trust["keys"]["bob"] = sorted([bob, other.public])
+        r.write_config()
+        goal, ids = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"}), []
+        for n, key in enumerate((KEYS["bob"], KEYS["bob"], other, KEYS["bob"])):
+            r.t += 1
+            ids.append(r.append(R.record("attest", "bob", r.t, {"target": goal, "verdict": "accept", "n": n}, refs=[goal]), key))
+        r.commit("four")
+        r.store.write_lines([x for x in r.store.lines() if R.rid(json.loads(x)["record"]) != ids[2]])
+        code, out = cli(r.root, "end", bob, "--except", ids[1])
+        return code, [ids.index(i) for i in json.loads((r.dot / "v3.json").read_text())["trust"].get("ended", {}).get(bob, [])], json.loads(out or "{}").get("after_a_gap")
+    got = left_link()
+    check("EN33 --except follows the chain through a link of the actor's other key that HEAD holds and the checkout's file lacks", got == (0, [0], []), got)
+
+    def unnamed(how):
+        """HEAD names bob's branch as a source and the checkout does not; the end of `how`'s key: (its code, whether v3.json stands as it was, what it says)."""
+        from warrant import ended as ENDED, subscriptions as SUB
+        r = both()
+        r.attest("alice", r.put("bob", "schema", SUB.STORE_SCHEMA))
+        kept = list(r.store.lines())
+        if how == "record":
+            (r.dot / "sources.json").unlink()
+            r.put("alice", "entity", {"state": "read", "name": "bob", "actors": ["bob"], "where": ["refs/heads/stores/bob"], "roles": ["source"]}, SUB.SCHEMA)
+        r.commit("the source, declared")
+        if how == "record":
+            r.store.write_lines(kept)
+        elif how != "whole":
+            git(r.root, "sparse-checkout", "set", "--no-cone", "/*", "!/.warrant/sources.json")
+        if how == "gone":
+            git(r.root, "sparse-checkout", "disable")
+            git(r.root, "rm", "-q", ".warrant/sources.json")
+            r.commit("no source any more")
+        if how == "broken":
+            name = git(r.root, "rev-parse", "HEAD:.warrant/sources.json")
+            (r.root / ".git" / "objects" / name[:2] / name[2:]).unlink()
+        was, said = (r.dot / "v3.json").read_bytes(), ""
+        real = ENDED.unread
+        def seen(*a):
+            nonlocal said
+            try:
+                out = real(*a)
+            except ENDED.Refused:
+                said = "unreadable"
+                raise
+            said = " ".join(out)[:21]
+            return out
+        with mock.patch.object(ENDED, "unread", seen):
+            try:
+                code, _ = cli(r.root, "end", KEYS["alice"].public if how == "alice" else bob)
+            except Exception as e:                       # NOSONAR S112: a crash is what the case is about
+                code = type(e).__name__
+        return code, (r.dot / "v3.json").read_bytes() == was, said
+    got = {how: unnamed(how) for how in ("whole", "sparse", "record", "alice", "gone", "broken")}
+    check("EN34 a source of the key's actor that HEAD names and the checkout does not stops the end, named in sources.json or in a record, and no other source does",
+          got == {"whole": (0, False, ""), "sparse": (2, True, "bob (HEAD names it, a"), "record": (2, True, "bob (HEAD names it, a"), "alice": (0, False, ""),
+                  "gone": (0, False, ""), "broken": (2, True, "unreadable")}, got)
+
     def gap(keys, drop=(1,)):
         """The key of each of bob's attests by a letter, `a` the one that ends but for the first; those of `drop` are nowhere. (what counts, what is named)"""
         r, other = Repo(), K.Key.from_seed_hex("0d" * 32)
