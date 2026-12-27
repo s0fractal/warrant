@@ -568,6 +568,49 @@ def drift_repo():
     return r, L
 
 
+def ungrounded_cases():
+    """WAR-20: ELIGIBLE is said of a lineage alone, and `warrant status` says which of them rest on what is not (the owner's brief of 2026-12-27)."""
+    from warrant import graph as G
+    r = Repo(git_init=True)
+    (r.root / "code.py").write_text("X = 1\n")
+
+    def stated(text, refs=()):
+        return r.put("alice", "entity", {"state": "backed", "id": f"X-{len(text)}-{sum(map(ord, text))}", "source": SOURCE, "section": "3", "text": text, "witnesses": ["q_test:Q1"],
+                                         "mutants": ["Z1"]}, "claim@1", refs=list(refs), guard=R.guard(1, ["claim/verifier"], {"verdict": "accept"}))
+    lower = stated("the code does X")
+    x = r.commit("a claim")
+    r.attest("carol", lower, commit=x, files={"code.py": git(r.root, "rev-parse", f"{x}:code.py")})
+    middle = stated("so Y holds", refs=[lower])
+    r.attest("carol", middle)
+    upper = stated("so Z holds", refs=[middle])
+    r.attest("carol", upper)
+    apart = stated("W holds")
+    r.attest("carol", apart)
+    r.commit("three on one ground, one apart")
+
+    def said():
+        st = json.loads(cli(r.root, "status", "--json")[1])
+        text = cli(r.root, "status")[1]
+        rep = RP.Repo(r.root).report()
+        D.reading(rep, r.root)
+        alone = {v for v in (lower, middle, upper, apart) if rep["lineages"][v]["reliance"] == "ELIGIBLE" and not G.grounded(rep, v)["grounded"]}
+        return st["reliance"], [(u["version"], u["on"], u["why"]) for u in st["ungrounded"]], alone, text
+    fresh = said()
+    (r.root / "code.py").write_text("X = 2\n")
+    r.commit("the code changed")
+    stale = said()
+    check("UG1 what is ELIGIBLE and rests, at any remove, on a claim whose file changed is named by status with that claim, as `grounded` reads each alone; "
+          "its reliance stays ELIGIBLE, and what rests on nothing is not named",
+          fresh[:3] == ({"ELIGIBLE": 4}, [], set()) and "every ELIGIBLE one" in fresh[3]
+          and stale[0] == {"ELIGIBLE": 3, "STALE": 1} and sorted(stale[1]) == sorted((v, lower, "RELIANCE STALE") for v in (middle, upper)) and stale[2] == {middle, upper}
+          and "1 of 3 ELIGIBLE" in stale[3] and all(f"{v[:12]}  claim@1  on {lower[:12]}: RELIANCE STALE" in stale[3] for v in (middle, upper)), (fresh, stale))
+    for n in range(4):
+        r.attest("carol", stated(f"and {n}", refs=[lower]))
+    r.commit("four more on it")
+    many = said()
+    check("UG2 the text names the first five and says how many are left; the JSON names all", "and 1 more" in many[3] and len(many[1]) == 6 == len(many[2]) + 4, many[1:])
+
+
 def outside_checker_repo():
     """drift_repo's claim, its guard held by carol, who accepts it naming no files; the claims checker accepts beside it."""
     r = checker_repo()
@@ -7910,7 +7953,7 @@ if __name__ == "__main__":
         ledger_cases,
         canary_cases,
         foreign_json_cases,
-        grounded_cases,
+        grounded_cases, ungrounded_cases,
         identity_cases,
         own_rules_cases,
         observer_cases,

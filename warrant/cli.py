@@ -552,7 +552,7 @@ def status(a):
             "chain_forks_open": sorted({f[0] for f in forks["open"]}), "schemas": sorted(rep["schemas"]),
             "schemas_pending": sorted(rep["schemas_pending"]), "problems": rep["problems"],
             "lineages": {k: dict(sorted(v.items())) for k, v in sorted(lineages.items())},
-            "reliance": dict(sorted(reliance.items())),
+            "reliance": dict(sorted(reliance.items())), "ungrounded": G.ungrounded(rep, view.recs),
             "frontier": G.frontier(rep, profile, a.actor, view.recs) if a.actor else None,
             "stranger": G.stranger(rep, trust, profile, a.actor) if a.actor else None, "brakes": brakes, "removed": gone, "shown": shown,
             "sources": srcs}
@@ -579,6 +579,16 @@ def _counts(d):
     return " · ".join(f"{k} {n}" for k, n in d.items()) or "none"
 
 
+def _ungrounded_rows(found, eligible):
+    """What `status` says of the ELIGIBLE that rest on what no reader may rely on: ELIGIBLE is said of a lineage alone (docs/V3.md §10)."""
+    if not found:
+        return [("grounded", "every ELIGIBLE one, with all it rests on")] if eligible else []
+    out = [("grounded", f"{eligible - len(found)} of {eligible} ELIGIBLE; the others rest on what is not in force or not ELIGIBLE (`warrant show ID`):")]
+    out += [("", f"{x['version'][:12]}  {x['schema']}  " + ("on itself, in a circle" if x["on"] == x["version"] else f"on {x['on'][:12]}: {x['why']}"))
+            for x in found[:5]]
+    return out + ([("", f"and {len(found) - 5} more: --json lists them")] if len(found) > 5 else [])
+
+
 def render(st):
     """`status` for a person: one line per fact, the same facts as its --json."""
     ident = st["identity"]
@@ -596,7 +606,7 @@ def render(st):
                         + (f" (pending: {', '.join(st['schemas_pending'])})" if st["schemas_pending"] else ""))]
     w = max([len(k) for k in st["lineages"]] or [0])
     rows += [("lineages" if i == 0 else "", f"{k.ljust(w)}  {_counts(v)}") for i, (k, v) in enumerate(st["lineages"].items())]
-    rows += [("reliance", _counts(st["reliance"])),
+    rows += [("reliance", _counts(st["reliance"])), *_ungrounded_rows(st["ungrounded"], st["reliance"].get("ELIGIBLE", 0)),
              ("chain forks", (", ".join(st["chain_forks"]) + f" · open: {', '.join(st['chain_forks_open']) or 'none'}")
                              if st["chain_forks"] else "none"),
              ("problems", f"{len(st['problems'])}" if st["problems"] else "none")]
