@@ -34,8 +34,8 @@
       "warrant/verify.py",
       "warrant_verify.py"
     ],
-    "window_hours": 24,
-    "solo_window_hours": 72,
+    "window_hours": 1,
+    "solo_window_hours": 1,
     "families": 2
   },
   "constitutional": {
@@ -46,8 +46,8 @@
       "tools/gate.py",
       "warrant/gate.py"
     ],
-    "window_hours": 72,
-    "solo_window_hours": 72,
+    "window_hours": 1,
+    "solo_window_hours": 1,
     "families": 2,
     "notify": [
       "s0fractal"
