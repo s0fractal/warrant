@@ -202,7 +202,7 @@ def git_bytes(root, cmd, *args, options=()):
 
 def tag_blobs(root, ref):
     """{name: bytes} of the blobs the store at `ref` holds (.warrant/blobs/), read from Git's objects."""
-    rows = git_bytes(root, "ls-tree", ref, "--", ".warrant/blobs/", options=("-z",)).split(b"\0")
+    rows = git_bytes(root, "ls-tree", ref, ".warrant/blobs/", options=("-z",)).split(b"\0")      # no "--" after --end-of-options: a path to Git
     out = {}
     for row in rows:
         meta, tab, path = row.partition(b"\t")

@@ -35,7 +35,7 @@ DIGESTS = {
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "c8ebbcb9cacacf4a4b7d712e17daaacac469d8fe161db76ad158c5d4415e8130",
     "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
-    "warrant/pins.py": "5488821e440e7aa378978704d081cf891bf331494f351fac7301d34040433632",
+    "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "fd59514a8ad50a126008af0fb890d13e9ad993102caa95b38b7b47f7625afd9c",
     "warrant/store.py": "e70f1b6fb3fa1d49e785429801a306bc73262d1d1af355db7e147eeaea9a04ad",
@@ -963,6 +963,7 @@ tree:
 `warrant drift` (warrant.drift) reads a repository's claims through this, and `warrant verify` (warrant.verify) the
 acceptances behind a package's roots. It reads Git's trees and history and runs nothing of the repository's; the
 paths and commits come from records, so only a full commit id reaches Git and a path is literal."""
+import os
 import subprocess
 
 from . import jcs as C
@@ -978,9 +979,16 @@ RULES = ("imports/1", "alone/1")
 
 def git(root, *a, raw=False):
     # NOSONAR S8705: every option is a caller's literal; a commit or object id read from a record is checked as a full
-    # hex id before it reaches Git (shapes.hex_of), and a path read from one follows "--" under --literal-pathspecs
-    out = subprocess.run(["git", "--no-replace-objects", "-C", str(root), *a], capture_output=True, check=True).stdout  # NOSONAR S8705
+    # hex id before it reaches Git (shapes.hex_of), and a path follows "--". A path is a name, never a pattern: Git takes a colon at the
+    # head of one for a magic word, and a directory may be called so (Codex on #898)
+    out = subprocess.run(["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(root), *a], capture_output=True, check=True).stdout  # NOSONAR S8705
     return out if raw else out.decode().strip()
+
+
+def whole_path(root, what):
+    """The path `rev-parse` answers `what` (--show-prefix, --show-toplevel) with, whole: Git ends it with one newline, and a directory's own
+    name may begin or end with one, or with a space."""
+    return os.fsdecode(git(root, "rev-parse", what, raw=True).removesuffix(b"\n"))
 
 
 def absent(root, ref):
@@ -1051,7 +1059,7 @@ def first_change(root, commit, path, blob, head="HEAD", memo=None):
         order = memo["order", commit]
         # --full-history -m: a merge that brings the bytes back, and a commit that restored them on a line a merge
         # then left out, are both candidates; Git's default simplification drops them (Codex ce0721c1)
-        touched = set(git(root, "--literal-pathspecs", "log", "--full-history", "-m", "--format=%H", f"{commit}..{head}",
+        touched = set(git(root, "log", "--full-history", "-m", "--format=%H", f"{commit}..{head}",
                           "--", path).splitlines())
         if S.hex_of(oid, 40):
             touched |= set(git(root, "log", "--full-history", "-m", "--format=%H", f"--find-object={oid}",

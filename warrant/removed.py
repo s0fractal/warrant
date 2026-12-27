@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import engine as E
 from . import tlog as T
-from .pins import absent, git
+from .pins import absent, git, whole_path
 from .store import actor_of
 
 RECORDS = ".warrant/records.jsonl"
@@ -45,8 +45,8 @@ def _files(root, commit, under, want):
 
 def _held(root, commit, under, want):
     """The bytes of each regular file at or under `under` in the tree of `commit` whose path `want`s. A path is bytes: Git
-    holds names that are no UTF-8, and a branch of another's may hold one."""
-    for row in git(root, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit, "--", under, raw=True).split(b"\0"):
+    holds names that are no UTF-8, and a branch of another's may hold one. No "--" after --end-of-options: it would be a path."""
+    for row in git(root, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit, under, raw=True).split(b"\0"):
         meta, _, path = row.partition(b"\t")
         if want(path) and _regular(meta.split()[0]):
             yield git(root, "cat-file", "blob", meta.split()[2].decode(), raw=True)
@@ -94,12 +94,12 @@ def _place(root):
     passes over the nearest repository, which it cannot open, and answers for another around it."""
     depth = _nearest(root)
     try:
-        prefix = git(root, "rev-parse", "--show-prefix", raw=True).strip(b"\n")
+        prefix = whole_path(root, "--show-prefix")
     except (OSError, subprocess.CalledProcessError):
         if depth is not None:
             raise
         return None
-    if depth not in (None, prefix.count(b"/")):
+    if depth not in (None, prefix.count("/")):
         raise OSError("the nearest .git is no repository it can open")
     try:
         git(root, "rev-parse", "--verify", "--quiet", "HEAD")                  # its name alone: one Git cannot read is no checkout without a commit
@@ -107,7 +107,7 @@ def _place(root):
         if absent(root, git(root, "symbolic-ref", "--quiet", "HEAD")):
             return None
         raise
-    return os.fsdecode(prefix)
+    return prefix
 
 
 def _nearest(root):

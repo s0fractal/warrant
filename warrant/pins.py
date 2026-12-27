@@ -13,6 +13,7 @@ tree:
 `warrant drift` (warrant.drift) reads a repository's claims through this, and `warrant verify` (warrant.verify) the
 acceptances behind a package's roots. It reads Git's trees and history and runs nothing of the repository's; the
 paths and commits come from records, so only a full commit id reaches Git and a path is literal."""
+import os
 import subprocess
 
 from . import jcs as C
@@ -28,9 +29,16 @@ RULES = ("imports/1", "alone/1")
 
 def git(root, *a, raw=False):
     # NOSONAR S8705: every option is a caller's literal; a commit or object id read from a record is checked as a full
-    # hex id before it reaches Git (shapes.hex_of), and a path read from one follows "--" under --literal-pathspecs
-    out = subprocess.run(["git", "--no-replace-objects", "-C", str(root), *a], capture_output=True, check=True).stdout  # NOSONAR S8705
+    # hex id before it reaches Git (shapes.hex_of), and a path follows "--". A path is a name, never a pattern: Git takes a colon at the
+    # head of one for a magic word, and a directory may be called so (Codex on #898)
+    out = subprocess.run(["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(root), *a], capture_output=True, check=True).stdout  # NOSONAR S8705
     return out if raw else out.decode().strip()
+
+
+def whole_path(root, what):
+    """The path `rev-parse` answers `what` (--show-prefix, --show-toplevel) with, whole: Git ends it with one newline, and a directory's own
+    name may begin or end with one, or with a space."""
+    return os.fsdecode(git(root, "rev-parse", what, raw=True).removesuffix(b"\n"))
 
 
 def absent(root, ref):
@@ -101,7 +109,7 @@ def first_change(root, commit, path, blob, head="HEAD", memo=None):
         order = memo["order", commit]
         # --full-history -m: a merge that brings the bytes back, and a commit that restored them on a line a merge
         # then left out, are both candidates; Git's default simplification drops them (Codex ce0721c1)
-        touched = set(git(root, "--literal-pathspecs", "log", "--full-history", "-m", "--format=%H", f"{commit}..{head}",
+        touched = set(git(root, "log", "--full-history", "-m", "--format=%H", f"{commit}..{head}",
                           "--", path).splitlines())
         if S.hex_of(oid, 40):
             touched |= set(git(root, "log", "--full-history", "-m", "--format=%H", f"--find-object={oid}",

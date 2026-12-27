@@ -52,7 +52,7 @@ from pathlib import Path
 
 from . import claims as C
 from . import graph as G
-from .pins import FRESH, RULES, blobs, compare, paths_of, resolve_files, still, unreadable
+from .pins import FRESH, RULES, blobs, compare, paths_of, resolve_files, still, unreadable, whole_path
 from .pins import verdict as _verdict
 from . import shapes as S
 from .repo import Failed, Repo, dump, env_root, git, main
@@ -242,7 +242,7 @@ def _own_checkout(root):
     """Whether `root` is itself a Git checkout's top with a HEAD tree: a store in a plain folder that some enclosing
     repository holds has no checkout of its own beside it (its HEAD is another repository's)."""
     try:
-        top = git(root, "rev-parse", "--show-toplevel")
+        top = whole_path(root, "--show-toplevel")
     except subprocess.CalledProcessError:
         return False
     return os.path.realpath(top) == os.path.realpath(root) and checkout(root)["tree"] is not None

@@ -5957,6 +5957,45 @@ def ended_source_shelf_cases():
     check("EN23 a source whose archive cannot be read stops the end", why == "a source's archive cannot be read", why)
 
 
+def odd_name_cases():
+    """A directory's name is handed to Git whole and as a name (Codex on #898)."""
+    from warrant import removed as RMV
+    bob = KEYS["bob"].public
+    # what a directory may be called and Git, or a strip, would read as something else: a magic word, a pattern, an option, white space
+    names = ["part", ":part", "\npart", "part\n", "\n", " part ", "\tpart", ":", "::", "a/:b", ":!part", ":(top)part", ":^part", "*", "p?rt", "[p]art", "-part", "--",
+             "!part", "#part", '"part"', "part\\", "~", "\u043f"]
+    r = Repo(git_init=True)
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    i = r.attest("bob", goal)
+    (r.dot / "archive" / "old").mkdir(parents=True)
+    (r.dot / "archive" / "old" / "records.jsonl").write_text("{}\n")
+    (r.dot / "sources.json").write_text("[]\n")
+    nested = [r.root / n for n in names]
+    for n in nested:
+        n.mkdir(parents=True)
+        shutil.copytree(r.dot, n / ".warrant")
+    r.commit("a store in each")
+    want, got = (2, True, len(r.store.lines()), 1, b"[]\n"), {}
+    for n in nested:
+        held, was = n / ".warrant" / "records.jsonl", (n / ".warrant" / "v3.json").read_bytes()
+        held.write_bytes(b"".join(x for x in held.read_bytes().splitlines(True) if R.rid(json.loads(x)["record"]) != i))
+        try:
+            said = (cli(n, "end", bob)[0], (n / ".warrant" / "v3.json").read_bytes() == was, len(RMV.own_lines(n)), len(RMV.own_archive(n)), RMV.own_sources(n))
+        except Exception as e:                           # NOSONAR S112: a crash is what the case is about
+            said = type(e).__name__
+        got[str(n.relative_to(r.root))] = said
+    check("EN37 whatever the directory of a nested store is called, what HEAD holds of it is read, and the end of a key stops at a record its file lacks",
+          len(got) == len(names) and set(got.values()) == {want}, {n: x for n, x in got.items() if x != want})
+    got = {}
+    for n in ("top", " top ", "top\n", "\ntop"):
+        top = r.home / n
+        shutil.copytree(r.root / ".git", top / ".git")
+        said = subprocess.run([sys.executable, "-c", "from warrant import repo; print(ascii(str(repo.default_root())))"], cwd=top, capture_output=True, text=True,
+                              check=True, env={**{k: v for k, v in os.environ.items() if k != "WARRANT_REPO_ROOT"}, "PYTHONPATH": str(ROOT)}).stdout.strip()
+        got[n] = D._own_checkout(top), said == ascii(os.path.realpath(top))
+    check("EN38 the top of a checkout is found whole when its directory's name begins or ends with white space", set(got.values()) == {(True, True)}, got)
+
+
 def ended_own_shelf_cases():
     """Codex on #898: what this checkout leaves out of its files, and a gap before a link of the actor's other key."""
     from warrant import removed as RMV
@@ -7826,7 +7865,7 @@ if __name__ == "__main__":
         random_history_cases,
         roadmap_clause_cases,
         writer_reads_back_cases,
-        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, writers_terms_cases,
+        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, odd_name_cases, writers_terms_cases,
         roadmap_view_cases,
         sources_cases,
         source_blobs_cases,
