@@ -2641,6 +2641,7 @@ MUTANTS = [
     ("P89", "integrations/warrant-review/waker/waker.py", '        git("-C", str(desk), "remote", "remove", "origin")\n', "", WAKER, ["W35"]),
     ("P90", "integrations/warrant-review/waker/waker.py", '    if r["agent"] in KEYLESS and not r.get("seed"):', "    if False:", WAKER, ["W18"]),
     ("P91", "integrations/warrant-review/waker/waker.py", "{own} (subpath {q(state)}) (subpath", "{own} (subpath {q(home)}) (subpath", WAKER, ["W45"]),
+    ("P96", "integrations/warrant-review/waker/waker.py", '"(deny network-outbound (remote unix-socket))",', "", WAKER, ["W48"]),
     ("P92", "integrations/warrant-review/waker/waker.py", '        if doc.get("abstained"):\n            return GAVE_UP', '        if False:\n            return GAVE_UP', WAKER, ["W46"]),
     ("P93", "integrations/warrant-review/waker/waker.py", 'out = {author, *(x["actor"] for x in (doc or {}).get("abstained", []))}', "out = {author}", WAKER, ["W46"]),
     ("P94", "integrations/warrant-review/waker/waker.py", 'text.replace(f"{link}{d}/", "")', "text", WAKER, ["W35"]),

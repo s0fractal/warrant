@@ -271,7 +271,8 @@ def agy_profile(desk, tmp, home):
     asked to, 2026-12-24): of the user's home it reads its desk, its temporary directory, its own state and the Keychain
     (its login is there; so is what else the Keychain gives without asking, GitHub's token too), and writes the first two
     and its state but not its settings; it starts nothing outside through launchd or Apple events, and reaches no port of this
-    machine. The public network is open: the model is there. Later rules win."""
+    machine and no Unix socket but its own and the one that looks names up (an ssh-agent's would sign as the user). The public
+    network is open: the model is there. Later rules win."""
     def q(p):
         s = str(Path(p).resolve())
         if '"' in s or "\\" in s:
@@ -287,7 +288,9 @@ def agy_profile(desk, tmp, home):
         f'(allow file-read* {own} (subpath {q(state)}) (subpath {q(Path(home) / "Library/Keychains")}))',
         "(deny appleevent-send)",
         '(deny process-exec* (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/bin/launchctl"))',
-        '(deny network-outbound (remote ip "localhost:*"))', "(allow pseudo-tty)",
+        '(deny network-outbound (remote ip "localhost:*"))', "(deny network-outbound (remote unix-socket))",
+        f'(allow network-outbound {own} (literal "/private/var/run/mDNSResponder"))',
+        "(allow pseudo-tty)",
         '(allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))',
         '(allow file-read* file-write* (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))', ""])
 

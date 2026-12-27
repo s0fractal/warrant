@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,35 @@ from world import ACTORS, KEYS, Repo, git as wgit                # noqa: E402
 from warrant import records as R                         # noqa: E402
 
 results = {}
+
+
+def own_sockets(waker):
+    """(whether, what, detail): antigravity's process reaches a Unix socket of its own and no other. The profile says so, and
+    where the sandbox is (macOS) a process under it is asked."""
+    ask = ("import socket, sys\nfor p in sys.argv[1:]:\n s = socket.socket(socket.AF_UNIX)\n try:\n  s.connect(p)\n  print('open')\n"
+           " except OSError:\n  print('shut')")
+    with tempfile.TemporaryDirectory(dir="/tmp") as d, socket.socket(socket.AF_UNIX) as own, socket.socket(socket.AF_UNIX) as other:
+        base = Path(d).resolve()
+        desk, tmp = base / "d", base / "t"
+        desk.mkdir()
+        tmp.mkdir()
+        for s, path in ((own, tmp / "s"), (other, base / "s")):
+            s.bind(str(path))
+            s.listen()
+        prof = waker.agy_profile(desk, tmp, base / "home")
+        lines = prof.splitlines()
+        shut = "(deny network-outbound (remote unix-socket))"
+        opened = [x for x in lines if x.startswith("(allow network-outbound")]
+        ok = (shut in lines and len(opened) == 1 and lines.index(shut) < lines.index(opened[0])
+              and re.findall('"([^"]*)"', opened[0]) == [str(desk), str(tmp), "/private/var/run/mDNSResponder"])
+        said = None
+        if ok and Path(waker.SANDBOX).exists():
+            r = subprocess.run([waker.SANDBOX, "-p", prof, sys.executable, "-c", ask, str(tmp / "s"), str(base / "s")],
+                               capture_output=True, text=True, check=False, cwd=str(desk), timeout=60)
+            said = r.stdout.split() or r.stderr[-300:]
+            ok = said == ["open", "shut"]
+    return ok, ("antigravity's process reaches no Unix socket of this machine but its own and the one that looks names up: an "
+                "ssh-agent would sign for it as the user"), (said, opened)
 
 
 def check(cid, ok, what, detail=""):
@@ -1035,6 +1065,7 @@ def standing_in():
           and any(x.startswith("(deny file-write* (literal") and "settings.json" in x for x in prof),
           "antigravity's process reads of the user's home its desk, its temporary directory, its state and the Keychain alone, and "
           "cannot write its own settings", prof)
+    check("W48", *own_sockets(WAKER))
 
     def left(share, hours):
         at = datetime.datetime.fromtimestamp(now[0] + hours * 3600, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **The review waker's sandbox for antigravity closes the machine's Unix sockets.** It denied the ports of this machine and left sockets that are files
+  open: the reviewer, who holds no key, could have asked the user's ssh-agent to sign, or driven any program that listens on one. It reaches only its own
+  now, and the one that looks names up. Found by reading what merged without a second family (WAR-28).
+
 - **A spoiled line in a source no longer takes the place of the store's own in the browser's reader.** It united lines by their decoded text, and a
   decoder drops a byte order mark: a source that served a record with one before it put the record out, and what it accepted read as open. The Python
   reader unites bytes and was right. Found by reading what merged without a second family (WAR-28).
