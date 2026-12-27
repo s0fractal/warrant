@@ -6035,6 +6035,62 @@ def ended_own_shelf_cases():
     check("EN29 a source whose store Git cannot read is named as unread, never read as empty, and the key does not end by it",
           got == dict.fromkeys(got, (2, True, True, 0, True)), got)
 
+    def both(parted=False):
+        """A source of bob's on his branch, a shelf and a blob with it, origin's copy one attest ahead or, `parted`, one that the branch lacks."""
+        r = Repo(git_init=True)
+        goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+        r.commit("goal")
+        git(r.root, "checkout", "-qb", "stores/bob")
+        first = [r.attest("bob", goal) for _ in range(2)]
+        line = {R.rid(json.loads(x)["record"]): x for x in r.store.lines()}
+        shelf = r.dot / "archive" / "s" / "records.jsonl"
+        shelf.parent.mkdir(parents=True)
+        shelf.write_bytes(line[first[0]])
+        r.store.write_lines([x for i, x in line.items() if i != first[0]])
+        r.store.put_blob(b"kept")
+        base = r.commit("two of bob's, one shelved")
+        r.attest("bob", goal)
+        git(r.root, "update-ref", "refs/remotes/origin/stores/bob", r.commit("a third"))
+        git(r.root, "reset", "-q", "--hard", base)
+        if parted:
+            r.t += 5
+            r.attest("bob", goal)
+            r.commit("another third")
+        git(r.root, "checkout", "-q", "master")
+        (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "bob", "ref": "refs/heads/stores/bob", "actors": ["bob"]}]}))
+        return r
+
+    r = both()
+    was, silent, asked = (r.dot / "v3.json").read_bytes(), [], 0
+
+    def ask():
+        """(the code of the end and the list it wrote, what `status` holds of the source); the list as it was before after it."""
+        try:
+            code, _ = cli(r.root, "end", bob)
+            listed = json.loads((r.dot / "v3.json").read_text())["trust"].get("ended", {}).get(bob)
+            (r.dot / "v3.json").write_bytes(was)
+            row, = json.loads(cli(r.root, "status", "--json")[1])["sources"]
+        except Exception as e:                           # NOSONAR S112: a crash is what the case is about
+            return type(e).__name__, None, {}
+        return code, listed, row
+    whole = ask()
+    for name in git(r.root, "rev-list", "--objects", "--all").splitlines():
+        name = name.split()[0]
+        obj = r.root / ".git" / "objects" / name[:2] / name[2:]
+        obj.rename(r.home / "hidden")
+        got = ask()
+        (r.home / "hidden").rename(obj)
+        asked += got != whole
+        if got[:2] not in (whole[:2], (2, None)) or not (got[2] == whole[2] or got[2].get("why")):
+            silent.append((name[:12], got))
+    check("EN31 whichever object of a repository Git cannot read, the end of a key writes what it writes with all of them or nothing, and status says the source is not read",
+          whole[0] == 0 and len(whole[1]) == 3 and asked > 8 and not silent, (whole, asked, silent[:3]))
+    r = both(parted=True)
+    got = cli(r.root, "end", bob)[0], (r.dot / "v3.json").read_bytes() == was
+    git(r.root, "update-ref", "refs/remotes/origin/stores/bob", "stores/bob~1")
+    check("EN32 a source whose branch here and origin's copy have parted stops the end, for one alone is read; a branch ahead of origin's copy does not",
+          got == (2, True) and cli(r.root, "end", bob)[0] == 0, got)
+
     def absent(*but, again=False):
         """HEAD holds bob's three acceptances and the checkout's file the first alone; what his end names, or None where it is refused."""
         r = Repo(git_init=True)

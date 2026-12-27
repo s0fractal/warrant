@@ -474,7 +474,7 @@ def _end(a):
     again = None if a.again is None else K.Key.from_seed_hex(Path(home(a.again)).read_text())
     own = Store(store).snapshot()
     snap, rows, _ = _sourced(store, own, trust, profile)
-    away = ended.unread(own, SRC.config_doc(root), trust, profile, a.key, rows)
+    away = ended.unread(root, own, SRC.config_doc(root), trust, profile, a.key, rows)
     if away:
         raise Refused(f"a source that may hold what the key signed is not read here: {'; '.join(away)}. What it holds would no longer count")
     doc, said, lines = ended.end(root, snap, json.loads(read_inside(Path(store) / RECEIVER, store)),

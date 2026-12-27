@@ -82,21 +82,38 @@ def _commit(root, ref):
     """The commit `ref` names in this clone, or None. A branch a plain clone holds only as origin's remote-tracking
     ref (refs/remotes/origin/...) is read there, so `git clone` alone reads every source the origin has; so is one whose
     local branch is an ancestor of origin's, since `git fetch` moves only the latter. A local branch with commits
-    origin's lacks is read itself. `ref` was checked by declared (refs/heads or refs/warrant, no ..), and
-    --end-of-options keeps it an argument even so."""
-    if not (isinstance(ref, str) and REF.match(ref) and ".." not in ref):
-        return None
-    held = []
-    for r in filter(None, (ref, _origins(ref))):
-        try:
-            commit = _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{r}^{{commit}}").decode().strip()
-        except subprocess.CalledProcessError:
-            continue
-        if S.hex_of(commit, 40):
-            held.append(commit)
+    origin's lacks is read itself (`parted`). Refused where a ref is here and Git cannot read its commit: the older of
+    the two would be read in silence."""
+    held = _tips(root, ref)
     if len(held) == 2 and _ancestor(root, *held):
         return held[1]
     return held[0] if held else None
+
+
+def _tips(root, ref):
+    """The commits of the branch `ref` and of origin's copy of it, those of the two that this clone has. `ref` was checked by declared
+    (refs/heads or refs/warrant, no ..), and --end-of-options keeps it an argument even so."""
+    if not (isinstance(ref, str) and REF.match(ref) and ".." not in ref):
+        return []
+    held = []
+    for r in filter(None, (ref, _origins(ref))):
+        try:
+            _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", r)         # the name alone: whether the ref is here
+        except subprocess.CalledProcessError:
+            continue
+        try:
+            commit = _git(root, "rev-parse", "--verify", "--end-of-options", f"{r}^{{commit}}").decode().strip()
+        except subprocess.CalledProcessError as e:
+            raise _unreadable(e) from None
+        if S.hex_of(commit, 40):
+            held.append(commit)
+    return held
+
+
+def parted(root, ref):
+    """Whether the branch `ref` and origin's copy of it each hold, as far as this clone shows, commits the other lacks: one alone is read."""
+    held = _tips(root, ref)
+    return len(held) == 2 and not _ancestor(root, *held) and not _ancestor(root, *reversed(held))
 
 
 def _ancestor(root, old, new):
