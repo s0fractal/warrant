@@ -48,7 +48,7 @@
 // watched ones and moved (toward: the cone, for attention, never for the outcome).
 //
 // Where the bytes of a cited id are (resolved(), `--resolve`): here, in a store read beside, missing, or not fetched.
-import { assessPrepared, canon, canonStr, cmp, codeIdentity, hex64, isActor, loadsLenient, prepare, pyEq, Refused, sigDigits, signedBytes, utf16, verifySig } from "./warrant.mjs";
+import { assessPrepared, canon, canonStr, cmp, codeIdentity, hex64, isActor, loads, loadsLenient, prepare, pyEq, Refused, sigDigits, signedBytes, utf16, verifySig } from "./warrant.mjs";
 
 
 export const MIGRATION = "migration@1";
@@ -356,9 +356,9 @@ export async function storeIdentity(rep, lines, backend, own = null) {
 // record is there, the only kind this is asked about.
 async function ownIds(lines, store, backend) {
   if (!store.own || !store.sources?.length || ![...lines.values()].some((envs) => isRules(envs[0]?.record))) return null;
-  const dec = new TextDecoder(), own = new Set();
+  const own = new Set();
   for (const l of store.own) {
-    try { own.add(await backend.sha256(canon(JSON.parse(dec.decode(l)).record))); } catch { /* no record: no version */ } // NOSONAR S9382
+    try { own.add(await backend.sha256(canon(loads(l.subarray(0, -1)).record))); } catch { /* a line the engine rejects */ } // NOSONAR S9382
   }
   return own;
 }
@@ -471,7 +471,7 @@ function counted(r, rec) {
 
 function resolveFiles(files, blobs) {
   if (typeof files === "string" && hex64(files) && blobs?.has(files)) {
-    try { return JSON.parse(new TextDecoder().decode(blobs.get(files))); } catch { return files; }
+    try { return JSON.parse(STRICT.decode(blobs.get(files))); } catch { return files; }           // spoiled bytes are no map (warrant/pins.py)
   }
   return files;
 }

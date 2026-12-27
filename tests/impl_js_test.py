@@ -1656,7 +1656,8 @@ def random_acceptances(seed, n):
     # first the cases chance seldom makes: what one acceptance names, under each closure, alone and beside one that names
     # nothing; then an actor who speaks twice where the guard counts one of the two
     old, same, ok = {names[0]: oid[names[0]]}, {names[3]: oid[names[3]]}, {"ok": True}
-    kinds = [old, same, {names[1]: oid[names[1]]}, 7, [], "nope", r.store.put_blob(b"null"), r.store.put_blob(C.canon(old))]
+    kinds = [old, same, {names[1]: oid[names[1]]}, 7, [], "nope", r.store.put_blob(b"null"), r.store.put_blob(C.canon(old)),
+             r.store.put_blob(b"\xef\xbb\xbf" + C.canon(same))]     # a map no strict reader reads, of a file that stays
     said = [({}, q, [("bob", {"files": f, "commit": x, "closure": c}), *([("carol", {})] if q == 2 else [])])
             for f in kinds for c in (CL.CLOSURE, CL.ALONE, "old") for q in (1, 2)]
     said += [({}, 1, [("bob", {}), (CL.CHECKER, {"files": f, "commit": x, "closure": c})]) for f in kinds for c in (CL.CLOSURE, CL.ALONE, "old")]
@@ -2430,6 +2431,13 @@ def browser_signed_sources_cases():
     try:
         got = _js_eval(base, read % (json.dumps(base), "at.endsWith('stores/side/') || at === 'refs/heads/stores/side' ? " + json.dumps(base2) + " : null",
                                      json.dumps(o), json.dumps(ch)))
+        # the source's genesis once more, in the store's own file and spoiled: the engine rejects that line, so it is not the store's
+        genesis = next(x for x in (side.dot / "records.jsonl").read_bytes().splitlines(keepends=True) if json.loads(x)["record"].get("schema") == "rules@1")
+        whole = (r.dot / "records.jsonl").read_bytes()
+        (r.dot / "records.jsonl").write_bytes(whole + b"\xef\xbb\xbf" + genesis)
+        twin = _js_eval(base, read % (json.dumps(base), "at.endsWith('stores/side/') || at === 'refs/heads/stores/side' ? " + json.dumps(base2) + " : null",
+                                      json.dumps(o), json.dumps(ch)))
+        (r.dot / "records.jsonl").write_bytes(whole)
         gone = _js_eval(base, read % (json.dumps(base), "null", json.dumps(o), json.dumps(ch)))
     finally:
         srv.shutdown()
@@ -2444,8 +2452,8 @@ def browser_signed_sources_cases():
           and [x["base"] for x in gone.get("sources") or [0]] == [None] * 4 and gone.get("reliance") == "ELIGIBLE", (got, gone, py))
     check("JR6 one that names an identity is read only from that store, and another one says why",
           got.get("seen") == ["carol"] and sorted("abababababab is named" in (x.get("why") or "") for x in src) == [False, False, False, True], (got,))
-    check("JR7 a rules@1 genesis a source holds does not name the store the browser reads", got.get("held") == 1 and "named" in got
-          and got["named"] is None, (got.get("held"), got.get("named")))
+    check("JR7 a rules@1 genesis a source holds does not name the store the browser reads, also when the store's own file holds that line spoiled",
+          all(x.get("held") == 1 and "named" in x and x["named"] is None for x in (got, twin)), [(x.get("held"), x.get("named")) for x in (got, twin)])
 
 
 PAGE_DOM = """

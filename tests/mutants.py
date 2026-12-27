@@ -3087,6 +3087,8 @@ MUTANTS = [
     ("SX23", "warrant/envelope.py", ' if r["body"].get("verdict") == _ACCEPT]\n', ']\n', "tests/envelope_test.py", ["EV16"]),
     ("SX24", "site/reader.mjs", 'x.body.target === v && counted(r, x)', 'x.body.target === v && x.body.verdict === "accept" && (r.rep.versions[v]?.accepted_by ?? []).includes(x.actor)', IMPL_JS, ["J28"]),
     ("JB1", "site/reader.mjs", "new Map(own.map((l) => [bytesKey(l), l]))", "new Map(own.map((l) => [bytesKey(new TextEncoder().encode(new TextDecoder().decode(l))), l]))", IMPL_JS, ["JR8"]),
+    ("JB3", "site/reader.mjs", "JSON.parse(STRICT.decode(blobs.get(files)))", "JSON.parse(new TextDecoder().decode(blobs.get(files)))", IMPL_JS, ["J41"]),
+    ("JB4", "site/reader.mjs", "canon(loads(l.subarray(0, -1)).record)", "canon(JSON.parse(new TextDecoder().decode(l)).record)", IMPL_JS, ["JR7"]),
     ("JB2", "site/reader.mjs", "return JSON.parse(STRICT.decode(line)).record.actor;", "return JSON.parse(new TextDecoder().decode(line)).record.actor;", IMPL_JS, ["JR8"]),
     ("SX25", "site/reader.mjs", 'x.body.target === eff && x.body.verdict === "accept" && counted', 'x.body.target === eff && counted', IMPL_JS, ["J28"]),
     ("SX20", "site/reader.mjs", 'rel === "attest" && counts(v, r.recs.get(a))', 'rel === "attest"', IMPL_JS, ["J28"]),
