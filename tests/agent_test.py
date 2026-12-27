@@ -4843,6 +4843,14 @@ def harvest_cases():
           all(x.get("error") == "BAD_REQUEST" for x in (bad_write, bad_prep, bad_nest, bad_empty, bad_many, bad_ws)),
           (bad_write, bad_prep, bad_nest, bad_empty, bad_many, bad_ws))
 
+    asked = [{"op": "context", "arg": {"targets": [o3_done]}}, {"op": "context", "args": [], "id": "x"}, {"op": "context", "args": None},
+             {"op": "context", "id": 7}]
+    odd = [api.call(cfg, "batch", {"workspace": "w", "calls": [x]}) for x in asked]
+    twice = [api.call(cfg, "batch", {"workspace": "w", "calls": x}) for x in ([{"op": "context", "id": "a"}] * 2,
+                                                                                [{"op": "context", "id": "1"}, {"op": "context"}])]
+    check("BA4 a call with a member batch does not know (`arg` for `args`) or arguments that are no object is refused, never answered "
+          "as one without arguments; two calls of one id are refused, never two answers under it",
+          all(x.get("error") == "BAD_REQUEST" for x in odd + twice), (odd, twice))
     b_iso = api.call(cfg, "batch", {"workspace": "w", "calls": [
         {"id": "miss", "op": "context", "args": {"targets": ["0" * 64]}},
         {"id": "good", "op": "graph", "args": {"op": "voices"}},

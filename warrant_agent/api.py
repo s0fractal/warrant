@@ -722,14 +722,18 @@ def batch(cfg, req):
     validated = []
     for idx, item in enumerate(calls):
         need(isinstance(item, dict), "BAD_REQUEST", f"call[{idx}] must be an object")
+        need(not (more := sorted(set(item) - {"id", "op", "args"})), "BAD_REQUEST", f"call[{idx}] has unknown members {more}")
         op = item.get("op")
         need(isinstance(op, str) and op in BATCH_OPS, "BAD_REQUEST",
              f"batch op is read-only, one of {list(BATCH_OPS)}")
-        args = item.get("args") or {}
+        args = item.get("args", {})
         need(isinstance(args, dict), "BAD_REQUEST", f"call[{idx}].args must be an object")
         need("workspace" not in args or args["workspace"] == ws.name, "BAD_REQUEST",
              "batch calls stay within the batch workspace")
-        validated.append((item.get("id", str(idx)), op, dict(args, workspace=ws.name)))
+        cid = item.get("id", str(idx))
+        need(isinstance(cid, str) and cid not in {x[0] for x in validated}, "BAD_REQUEST",
+             f"call[{idx}].id is a string no other call has: an answer is found by it")
+        validated.append((cid, op, dict(args, workspace=ws.name)))
 
     snap, view, trust, profile = _assess(ws)
     rep = _report(ws, view)

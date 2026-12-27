@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`batch` refuses a call it did not understand.** `{"op": "context", "arg": {...}}` was answered as a call without arguments, and two calls of one id
+  gave two answers under it. Every other request refused an unknown member already. Found by reading what merged without a second family (WAR-28).
+
 - **The gate gives one answer wherever it is asked.** A head that merged its base in is held to a clean merge of the two, and that merge was made with the
   `.gitattributes` of the checkout the gate ran in. A bare mirror has none: the records' `merge=union` did not hold, a clean merge read as a conflict
   (`TAIL_CHANGES`), and the review waker, which asks its mirror, called nobody to a pull request the merge gate found in order. The attributes
