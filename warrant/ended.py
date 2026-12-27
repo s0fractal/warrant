@@ -6,7 +6,7 @@ The list is every record this store, its sources and their archives hold signed 
 each later one of the same key whose chain runs through them, by whatever key the links between were signed: whoever took the key went on from
 there. What a thief signed beside the chain, or after a link that is not here, has to be named by itself: no reader can tell it from its owner's
 (`after_a_gap` in the answer names the first that still counts after a record that is nowhere here, by whatever key the links between were signed). Ending a key again takes away and never gives back.
-A source that names one of the key's actors and cannot be read here stops the command, and so does a record that HEAD holds and the checkout's file
+A source that names one of the key's actors and cannot be read here, or that HEAD alone names, stops the command, and so does a record that HEAD holds and the checkout's file
 does not: it would leave the list unseen, and for good.
 
 `--sign-again SEED`, another key of the same actor, signs those records of this store that still count once more, and the list need not name them:
@@ -60,11 +60,27 @@ def after(recs, ids, until=()):
     return out
 
 
+def _committed(root, snap):
+    """The raw lines of the records file that HEAD holds and `snap` lacks."""
+    return sorted(RV.own_lines(root) - set(snap.raw))
+
+
 def unread(root, snap, doc, trust, profile, public, rows):
-    """Of the sources `rows` (sources.with_sources) says were not read, or not whole, those that may hold a record signed by `public`; `snap`: the store's own."""
-    mine = {s["name"] for s in SRC.all_declared(snap, doc, trust, profile) if any(public in trust["keys"].get(a, []) for a in s["actors"])}
+    """Of the sources `rows` (sources.with_sources) says were not read, or not whole, those that may hold a record signed by `public`; `snap`: the store's own.
+    One that HEAD alone names, in the sources.json or a record that this checkout leaves out, was not read either."""
+    declared = SRC.all_declared(snap, doc, trust, profile)
+    speaks = lambda s: any(public in trust["keys"].get(a, []) for a in s["actors"])      # noqa: E731
+    mine = {s["name"] for s in declared if speaks(s)}
+    try:
+        said, lines = RV.own_sources(root), _committed(root, snap)
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise Refused(f"what this checkout's HEAD holds cannot be read ({RV.why(e)}): a source it names would be passed over") from None
+    held = SRC.all_declared(Snapshot(snap.raw + lines, snap.blobs, known=snap), {} if said is None else C.parse(said), trust, profile)
+    here = {(s["ref"], a) for s in declared for a in s["actors"]}
+    away = [f"{s['name']} (HEAD names it, and this checkout does not: bring {RV.SOURCES} and the records back, or commit that it is gone)"
+            for s in held if speaks(s) and not {(s["ref"], a) for a in s["actors"]} <= here]
     rows = [x for x in rows if x["name"] in mine]
-    return SRC.unread(rows) + [f"{x['name']} (its branch here and origin's copy have parted, and one alone is read: bring them together)"
+    return away + SRC.unread(rows) + [f"{x['name']} (its branch here and origin's copy have parted, and one alone is read: bring them together)"
                                for x in rows if x["commit"] and not x.get("why") and SRC.parted(root, x["ref"])]
 
 
@@ -78,7 +94,7 @@ def end(root, snap, doc, public, but=(), again=None, sources=()):
     archived = set(shelved(dot_of(root)))                    # and what HEAD holds of them: a sparse checkout leaves the files out (Codex on #898)
     try:
         archived |= RV.own_archive(root)
-        absent = sorted(RV.own_lines(root) - set(snap.raw))
+        lost = _committed(root, snap)
     except (OSError, subprocess.CalledProcessError) as e:
         raise Refused(f"what this checkout's HEAD holds cannot be read ({RV.why(e)}): the records in it would no longer count") from None
     try:
@@ -86,7 +102,7 @@ def end(root, snap, doc, public, but=(), again=None, sources=()):
     except (OSError, subprocess.CalledProcessError) as e:
         raise Refused(f"a source's archive cannot be read ({RV.why(e)}): what it holds would no longer count") from None
     recs = signed_by(snap, trust, public, archived)
-    absent = {i: r for i, r in signed_by(Snapshot([], {}, known=snap), trust, public, absent).items() if i not in recs}      # committed, and in no store here
+    absent = {i: r for i, r in signed_by(Snapshot([], {}, known=snap), trust, public, lost).items() if i not in recs}      # committed, and in no store here
     named = set(trust.get("ended", {}).get(public, ()))
     away = named - set(recs) - set(but)                      # counted when the list was written, and not here now
     strange = sorted(i for i in but if i not in recs and i not in named and i not in absent)
@@ -95,7 +111,7 @@ def end(root, snap, doc, public, but=(), again=None, sources=()):
     if away and but:
         raise Refused(f"the list names {len(away)} record(s) that are not here ({min(away)[:12]}): whether the key signed them after what --except names cannot "
                       "be said. Bring them back, or name them too")
-    here = absent | {i: e["record"] for i, e in read_lines(snap, archived)}
+    here = {i: e["record"] for i, e in read_lines(snap, [*archived, *lost])}                 # HEAD's lines whoever signed them: a link is a link
     gone = after(here, but) if but else set()
     kept = set(recs) - gone
     lacking = set(absent) - gone

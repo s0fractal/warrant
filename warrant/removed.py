@@ -27,6 +27,7 @@ from .store import actor_of
 
 RECORDS = ".warrant/records.jsonl"
 ARCHIVE = ".warrant/archive"
+SOURCES = ".warrant/sources.json"
 JOBS = 4                    # git processes at once: 615 commits of a 4 MB file take one of them 3.7 s, four about 1 s
 
 
@@ -37,12 +38,17 @@ def _lines(root, commit, path=RECORDS):
 
 
 def _files(root, commit, under, want):
-    """The line sets of the regular files at or under `under` in the tree of `commit` whose path `want`s. A path is bytes: Git
+    """The line sets of the regular files that `_held` reads."""
+    return map(_split, _held(root, commit, under, want))
+
+
+def _held(root, commit, under, want):
+    """The bytes of each regular file at or under `under` in the tree of `commit` whose path `want`s. A path is bytes: Git
     holds names that are no UTF-8, and a branch of another's may hold one."""
     for row in git(root, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit, "--", under, raw=True).split(b"\0"):
         meta, _, path = row.partition(b"\t")
         if want(path) and _regular(meta.split()[0]):
-            yield _split(git(root, "cat-file", "blob", meta.split()[2].decode(), raw=True))
+            yield git(root, "cat-file", "blob", meta.split()[2].decode(), raw=True)
 
 
 def _split(data):
@@ -102,6 +108,13 @@ def own_lines(root):
     """The raw lines of the records file of the store at `root` that its checkout's HEAD holds, as own_archive reads its archives."""
     place = _place(root)
     return set() if place is None else _lines(root, "HEAD", place + RECORDS)
+
+
+def own_sources(root):
+    """The bytes of the sources.json of the store at `root` that its checkout's HEAD holds, None where it holds none."""
+    place = _place(root)
+    path = None if place is None else place + SOURCES
+    return None if path is None else next(_held(root, "HEAD", path, lambda p: p == os.fsencode(path)), None)
 
 
 def is_top(root):

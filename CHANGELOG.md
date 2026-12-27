@@ -40,8 +40,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   else it signs, whatever date it writes; such a record is `KEY_ENDED`. Until now the only way to stop a lost key was to take its binding away, and every record
   it ever signed went with it. `warrant end PUBLIC [--except ID]` writes the list from the store, and with
   `--sign-again SEED` (a list the store's `rules@1` record could not hold, some 200 ids, is refused) another key of the actor signs those records once more, so a key of any number of records can end. An older reader refuses a trust with this member.
-  `--except ID` leaves out what came after `ID` in the actor's chain, also past a record another of its keys signed and one a source moved to its archive, or that HEAD's own archive holds and a sparse checkout leaves out (Codex on #898), and the answer names what goes on after a record that is nowhere here, by whatever key the links between were signed (`after_a_gap`); signing again is refused where the store
+  `--except ID` leaves out what came after `ID` in the actor's chain, also past a record another of its keys signed and one a source moved to its archive, or that HEAD holds, in its archive or its records file, and the checkout leaves out (Codex on #898), and the answer names what goes on after a record that is nowhere here, by whatever key the links between were signed (`after_a_gap`); signing again is refused where the store
   would grow past what a reader takes (Codex 726e018a9371, abf79755921c).
+  A key does not end while HEAD names a source of its actor, in `sources.json` or a `store@1` record, that the checkout does not (Codex on #898).
   A line brought under an ended key hides nothing: against a witness it is missing where a key that has not ended could have signed the record, and in a pull
   request it is refused unless the base's store read the record as `KEY_ENDED` already (findings of antigravity on #893).
 - **The words of §4 (when a schema counts) and §6 (what a weaker guard is) say what the inputs that change nothing do.** The rules are the same; strangers misread the
