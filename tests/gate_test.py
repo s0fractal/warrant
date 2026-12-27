@@ -2386,7 +2386,9 @@ def rules_cases():
         def put(p):
             snap = p.r.store.snapshot()
             doc, said, lines = ENDED.end(p.r.root, snap, doc_of(p.r), KEYS["bob"].public, (), nxt if again else None)
-            ENDED.write(p.r.root, doc, lines)
+            ENDED.write(p.r.root, doc, lines, (p.r.dot / "v3.json").read_bytes(), snap.raw)
+            real = p.r.append                              # bob signs with the next key from here on: the store takes nothing under the ended one
+            p.r.append = lambda r, key: real(r, nxt if r["actor"] == "bob" else key)
             p.r.t += 1
             p.r.store.append(R.record("entity", "bob", p.r.t, dict(doc, state="in force"), RULES, p.g), nxt, doc["trust"])
             sizes.append((said["counts"] > 0, len(lines) == said["signed_again"] == (said["counts"] if again else 0)))
@@ -2403,9 +2405,14 @@ def rules_cases():
             p.r.trust["keys"]["bob"] = sorted(keys)
             if ended is not None:
                 p.r.trust["ended"] = ended
-            p.r.write_config()
             p.r.t += 1
-            p.r.store.append(R.record("entity", "bob", p.r.t, dict(doc_of(p.r), state="in force"), RULES, p.g), KEYS["bob"], base)
+            was = (p.r.dot / "v3.json").read_bytes()
+            p.r.write_config()
+            new = (p.r.dot / "v3.json").read_bytes()
+            says = dict(doc_of(p.r), state="in force")
+            (p.r.dot / "v3.json").write_bytes(was)         # the version first and its file after: the store takes nothing under a key its rules have ended
+            p.r.store.append(R.record("entity", "bob", p.r.t, says, RULES, p.g), KEYS["bob"], base)
+            (p.r.dot / "v3.json").write_bytes(new)
         return rcodes(PR(before_base=genesis, before_x=put, accept=False).assess())
     mine, next_key = KEYS["bob"].public, K.Key.from_seed_hex("ac" * 32).public
     got = [bobs([mine, next_key]), bobs([next_key]), bobs([mine, next_key], {mine: []}), bobs([mine, next_key], {next_key: []})]

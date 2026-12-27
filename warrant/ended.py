@@ -22,7 +22,7 @@ from . import shapes as S
 from . import removed as RV
 from . import sources as SRC
 from .graph import RULES
-from .store import Refused, Snapshot, Store, dot_of, replace_file, shelved
+from .store import Refused, Snapshot, Store, dot_of, read_inside, replace_file, shelved
 
 
 def read_lines(snap, archived=()):
@@ -139,9 +139,15 @@ def end(root, snap, doc, public, but=(), again=None, sources=()):
                                                        "after_a_gap": sorted(after(here, gaps, kept) & kept), "keys_left": left}, [R.line(recs[i], again)[1] for i in sorted(twice)]
 
 
-def write(root, doc, lines=()):
+def write(root, doc, lines, rules, held):
+    """Put the end into v3.json, the lines signed again into the store before it: under the writers' lock, and only while the file still holds the
+    bytes `rules` and the store the lines `held`, which `doc` was made from. Else the end of another key would be undone, or a record
+    the key signed since would be named nowhere (Codex on #898)."""
     dot = dot_of(Path(root))
-    if lines:
-        trust, profile = doc["trust"], doc["profile"]
-        Store(dot).add_lines(lines, readable=(trust, profile, SRC.joined(Path(root))))          # before the key ends: stopped between the two, the store holds a second line that harms nothing
-    replace_file(dot / "v3.json", (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode(), dot, ".v3.")
+    store = Store(dot)
+    with store.locked():
+        if read_inside(dot / "v3.json", dot) != rules or set(store.lines()) != set(held):
+            raise Refused("CHANGED: v3.json or the store's records were changed by another writer meanwhile. Nothing was written: run this again")
+        if lines:                                # before the key ends: stopped between the two, the store holds a second line that harms nothing
+            store.add_held(lines, readable=(doc["trust"], doc["profile"], SRC.joined(Path(root))))
+        replace_file(dot / "v3.json", (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode(), dot, ".v3.")

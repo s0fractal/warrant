@@ -469,6 +469,7 @@ def _end(a):
     store = store_dir(a)
     if Path(store).name != ".warrant":
         raise Refused("a key is ended in a repository's .warrant/v3.json")
+    rules = read_inside(Path(store) / RECEIVER, store)
     trust, profile, _ = receiver(a, store)
     root = Path(store).resolve().parent
     again = None if a.again is None else K.Key.from_seed_hex(Path(home(a.again)).read_text())
@@ -477,9 +478,9 @@ def _end(a):
     away = ended.unread(root, own, SRC.config_doc(root), trust, profile, a.key, rows)
     if away:
         raise Refused(f"a source that may hold what the key signed is not read here: {'; '.join(away)}. What it holds would no longer count")
-    doc, said, lines = ended.end(root, snap, json.loads(read_inside(Path(store) / RECEIVER, store)),
+    doc, said, lines = ended.end(root, snap, json.loads(rules),
                                  a.key, a.but, again, SRC.places(root, own, rows, trust, profile))
-    ended.write(root, doc, lines)
+    ended.write(root, doc, lines, rules, own.raw)
     return said
 
 
