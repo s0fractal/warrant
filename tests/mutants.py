@@ -237,7 +237,7 @@ MUTANTS = [
     ("KE108M", "warrant/ended.py", "    except (OSError, subprocess.CalledProcessError) as e:\n        raise Refused(f\"what this checkout's HEAD holds cannot be read ({RV.why(e)}): a source", "    except OSError as e:\n        raise Refused(f\"what this checkout's HEAD holds cannot be read ({RV.why(e)}): a source", TOOLS, ["EN34"]),
     ("KE97M", "warrant/removed.py", "{*shelf, *(() if root is None else own_archive(root))}", "set(shelf)", TOOLS, ["LG16"]),
     ("KE98M", "warrant/removed.py", "{*shelf, *(() if root is None else own_archive(root))}", 'archive_at(root, "HEAD")', TOOLS, ["LG16"]),
-    ("KE99M", "warrant/cli.py", "    kept = SRC.places(own, SRC.config_doc(root), srcs, trust, profile) if at_home else []\n", "    kept = SRC.places(root, own, srcs, trust, profile) if found else []\n", TOOLS, ["LG16"]),
+    ("KE99M", "warrant/cli.py", "    kept = SRC.places(own, SRC.config_doc(root), srcs, trust, profile) if at_home else []\n", "    kept = SRC.places(own, SRC.config_doc(root), srcs, trust, profile) if found else []\n", TOOLS, ["LG16"]),
     ("KE73M", "warrant/ended.py", ' and r["prev"] not in here}', "}", TOOLS, ["EN21", "EN22"]),
     ("KE74M", "warrant/ended.py", "sorted(after(here, gaps, kept) & kept)", "[]", TOOLS, ["EN22"]),
     ("KE77M", "warrant/ended.py", "after(here, gaps, kept)", "gaps", TOOLS, ["EN27"]),
