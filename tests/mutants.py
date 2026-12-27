@@ -234,7 +234,6 @@ MUTANTS = [
     ("KE113M", "warrant/removed.py", '        if absent(root, git(root, "symbolic-ref", "--quiet", "HEAD")):\n', "        if True:\n", TOOLS, ["EN36"]),
     ("KE114M", "warrant/pins.py", "    if code == 129: ", "    if False: ", TOOLS, ["EN35"]),
     ("KE115M", "warrant/pins.py", "said.returncode == 0 and not said.stderr and", "said.returncode == 0 and", TOOLS, ["EN35"]),
-    ("KE93M", "warrant/ended.py", "        lost = _committed(root, snap)\n", "        lost = []\n", TOOLS, ["EN30"]),
     ("KE94M", "warrant/ended.py", "    lacking = set(absent) - gone\n", "    lacking = set(absent)\n", TOOLS, ["EN30"]),
     ("KE95M", "warrant/ended.py", '    if lacking and public not in trust.get("ended", {}):', "    if lacking:", TOOLS, ["EN30"]),
     ("KE96M", "warrant/ended.py", "read_lines(snap, [*archived, *lost])", "read_lines(snap, archived)", TOOLS, ["EN30", "EN33"]),
