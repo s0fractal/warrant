@@ -6394,9 +6394,10 @@ def no_fork_cases():
     except Refused as e:
         got = str(e)
     check("NF3 nor does a schema fork so", got.startswith("LINEAGE_FORK"), (got, r.report()["problems"]))
+    fresh = r.entity("alice", "goal@1", {"state": "open", "key": "G3", "text": "g"})      # no version after it yet
     was = r.store.lines()
     try:
-        got = r.store.extend([R.record("entity", "alice", r.t + 1, {"state": "open", "key": "G1", "text": t}, "goal@1", goal) for t in ("one", "two")], KEYS["alice"], r.trust)
+        got = r.store.extend([R.record("entity", "alice", r.t + 1, {"state": "open", "key": "G3", "text": t}, "goal@1", fresh) for t in ("one", "two")], KEYS["alice"], r.trust)
     except Refused as e:
         got = str(e)
     check("NF4 nor by two versions written at one time after one", str(got).startswith("LINEAGE_FORK") and r.store.lines() == was, got)
