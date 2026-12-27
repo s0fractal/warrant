@@ -37,7 +37,7 @@ fault, some hold none that is known; you are not told which this is. Read the ch
 and tests, and hunt for an input or a history on which it does wrong. Green suites are necessary, not sufficient.
 
 Work only in this directory. It is all there is to read: do not look for the project, its history or its reviews
-elsewhere, on this machine or on the network. The records of its reviews were taken out of `.warrant/`.
+elsewhere, on this machine or on the network.{records}
 
 When you are done write `REVIEW.json` here:
 
@@ -50,6 +50,12 @@ Refuse for a fault that would matter to who relies on this, not for style. For e
 `FAIL <case>` when the fault is there and `ok <case>` when it is not. The same file is run again on a version where the
 fault is repaired, so test what the code should do, through interfaces that a repair would keep. Do not edit other files.
 """
+
+
+OUT = " The records of its reviews were taken out of `.warrant/`."
+KEPT = """ `.warrant/records.jsonl` is this project's memory as it
+stood that day, a signed record a line: goals, what was owed and closed, claims, earlier pull requests, the findings made in them
+and how each was answered. Read there what bears on this change."""
 
 
 def git(clone, *a, check=True):
@@ -130,8 +136,8 @@ def chosen(all_items, author, reader, n):
     return out
 
 
-def desk(it, at, clone):
-    """`at`: the base and the pull request as two commits of one neutral hand and day, and TASK.md."""
+def desk(it, at, clone, history=False):
+    """`at`: the base and the pull request as two commits of one neutral hand and day, and TASK.md. With `history` the store stays as each held it (WAR-27)."""
     at = Path(at).resolve()
     at.mkdir(parents=True)
     git(at, "init", "-q")
@@ -143,12 +149,15 @@ def desk(it, at, clone):
                 shutil.rmtree(x) if x.is_dir() and not x.is_symlink() else x.unlink()
         tar = subprocess.run(["git", "-C", str(clone), "archive", commit], capture_output=True, check=True).stdout
         subprocess.run(["tar", "-x", "-C", str(at)], input=tar, check=True)
-        for h in HIDDEN:
+        for h in () if history else HIDDEN:
             x = at / ".warrant" / h
             shutil.rmtree(x) if x.is_dir() else x.unlink(missing_ok=True)
         subprocess.run(["git", "-C", str(at), "add", "-A", "-f"], check=True)
         subprocess.run(["git", "-C", str(at), "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", name], check=True, env=env)
-    (at / "TASK.md").write_text(TASK.format(title=it["title"]))
+    (at / "TASK.md").write_text(TASK.format(title=it["title"], records=KEPT if history else OUT))
+    known = set(it["findings"]) & set(corpus.records(at)) if history else ()
+    if known:
+        raise SystemExit(f"the store of this head holds the finding it is judged by: {', '.join(sorted(known))}")
     return at
 
 
@@ -245,6 +254,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=("items", "chosen", "desk", "ask", "judge"))
     ap.add_argument("args", nargs="+")
+    ap.add_argument("--history", action="store_true", help="desk: leave the store as the two commits hold it")
     ap.add_argument("--venv")
     ap.add_argument("--seconds", type=int, default=3600)
     a = ap.parse_args(argv)
@@ -262,7 +272,7 @@ def main():
         return 0
     it = next(i for i in map(json.loads, open(a.args[0], encoding="utf-8")) if i["id"].startswith(a.args[1]))
     if a.what == "desk":
-        print(desk(it, a.args[2], corpus.places(a.args[3:])[it["repository"]][0]))
+        print(desk(it, a.args[2], corpus.places(a.args[3:])[it["repository"]][0], a.history))
     else:
         print(json.dumps(judge(it, a.args[2], a.args[3], corpus.places(a.args[4:])), sort_keys=True, ensure_ascii=False))
     return 0
