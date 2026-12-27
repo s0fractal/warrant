@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant status` names a state nobody can reach.** A schema may ask for an acceptor whose role nobody holds, or let one actor alone file what that
+  actor may not accept: what waits there waits for ever, and nothing said so. `no way in` names each such state, why, and how many lineages wait there
+  (`out_of_reach` in JSON). No verdict changes. In this ecosystem's stores it named four on its first day; one held 88 claims.
+
 - **A record's text no longer passes for a line of ours.** `show`, `roadmap view`, `claims view`, `review view`, `questions`, `leans` and the voices' `list`
   printed a statement as it stood: one that held a line break could begin a line that reads as the command's own (`ELIGIBLE ...`), and an escape could
   erase the line above it in a terminal. Every answer in text now gives a record's words the line they stand on: line breaks are spaces, and what a reader

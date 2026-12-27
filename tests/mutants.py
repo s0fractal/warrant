@@ -680,6 +680,13 @@ MUTANTS = [
     ("UG3M", "warrant/graph.py", "        near = sorted(found)\n", "        near = []\n", TOOLS, ["UG1"]),
     ("UG4M", "warrant/graph.py", 'if lin["reliance"] == "ELIGIBLE" and lin["effective"]}', 'if lin["effective"]}', TOOLS, ["UG1"]),
     ("UG5M", "warrant/cli.py", '    return out + ([("", f"and', '    return out or ([("", f"and', TOOLS, ["UG2"]),
+    ("NW1M", "warrant/cli.py", 'accept = may if named is None else held(named), held(g["roles"]) if g else set()', 'accept = may if named is None else held(named), set(may) if g else set()', TOOLS, ["NW1"]),
+    ("NW2M", "warrant/cli.py", "            if any(len(accept - {a}) >= need for a in file):\n", "            if file and len(accept) >= need:\n", TOOLS, ["NW2"]),
+    ("NW3M", "warrant/cli.py", "            begins = any(len(accept - {a}) >= need for a in may)", "            begins = bool(may)", TOOLS, ["NW2"]),
+    ("NW4M", "warrant/cli.py", "if any(E.may_sign(trust, a, k) for k in keys)}\n\n    def held", "}\n\n    def held", TOOLS, ["NW3"]),
+    ("NW5M", "warrant/cli.py", 'rep["versions"][x["leaf"]]["guard"] == "PENDING" and recs', 'x["reliance"] == "PENDING" and recs', TOOLS, ["NW1"]),
+    ("NW7M", "warrant/cli.py", "file, accept = may if named is None else held(named),", "file, accept = may,", TOOLS, ["NW2"]),
+    ("NW8M", "warrant/cli.py", 'used = [x for x in found if x["used"]]', "used = found", TOOLS, ["NW1"]),
     # the figure of a flow and its launcher (experiments/flow, WAR-21 and WAR-22): a rule of its README turned off, one at a time
     ("FL1M", "experiments/flow/flow.py", 'amount = given * kb["share_bp"] // WHOLE', 'amount = -(-given * kb["share_bp"] // WHOLE)', FLOW, ['FL1']),
     ("FL2M", "experiments/flow/flow.py", '"reserve": inflow - passed - spent,', '"reserve": max(0, inflow - passed - spent),', FLOW, ['FL2']),

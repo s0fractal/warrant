@@ -552,7 +552,7 @@ def status(a):
             "chain_forks_open": sorted({f[0] for f in forks["open"]}), "schemas": sorted(rep["schemas"]),
             "schemas_pending": sorted(rep["schemas_pending"]), "problems": rep["problems"],
             "lineages": {k: dict(sorted(v.items())) for k, v in sorted(lineages.items())},
-            "reliance": dict(sorted(reliance.items())), "ungrounded": G.ungrounded(rep, view.recs),
+            "reliance": dict(sorted(reliance.items())), "ungrounded": G.ungrounded(rep, view.recs), "out_of_reach": out_of_reach(rep, trust, profile, view.recs),
             "frontier": G.frontier(rep, profile, a.actor, view.recs) if a.actor else None,
             "stranger": G.stranger(rep, trust, profile, a.actor) if a.actor else None, "brakes": brakes, "removed": gone, "shown": shown,
             "sources": srcs}
@@ -577,6 +577,46 @@ def open_brakes(root):
 
 def _counts(d):
     return " · ".join(f"{k} {n}" for k, n in d.items()) or "none"
+
+
+def out_of_reach(rep, trust, profile, recs):
+    """[{schema, state, why, begins, waiting, used}] of the states of the schemas in force into which no lineage can move under this trust and
+    profile (docs/V3.md §3, §4): the guard a state asks for counts nobody's acceptance of their own version, and a state its schema's `successors`
+    names is entered by a holder of those roles alone. `begins`: a new lineage may start there, since `successors` binds the later versions only.
+    `waiting`: the lineages whose last version is there and waits, whether or not an earlier one stands; `used`: the lineages of the schema. What a guard `requires` is not looked at."""
+    may = {a for a, keys in trust["keys"].items() if any(E.may_sign(trust, a, k) for k in keys)}
+
+    def held(roles):
+        return may & {a for r in roles for a in profile["roles"].get(r, [])}
+    out = []
+    for name, i in sorted(rep["schemas"].items()):
+        b = recs[i]["body"]
+        mine = [x for x in rep["lineages"].values() if x["schema"] == name]
+        for state, g in sorted((b["states"] or {}).items()):
+            named, need = b["successors"].get(state), g["quorum"] if g else 0
+            file, accept = may if named is None else held(named), held(g["roles"]) if g else set()
+            if any(len(accept - {a}) >= need for a in file):
+                continue
+            begins = any(len(accept - {a}) >= need for a in may)
+            if not file:
+                why = f"nobody who may sign holds {' or '.join(named)}, who alone may file it" if named else "nobody here may sign"
+            elif len(accept) < need:
+                why = f"it asks for {need} of {' or '.join(g['roles'])}, and " + (f"{len(accept)} may sign: {', '.join(sorted(accept))}" if accept
+                                                                                 else "nobody who may sign holds that")
+            else:
+                why = f"{', '.join(sorted(file))} alone may file it, no acceptance of one's own counts, and too few others hold {' or '.join(g['roles'])}"
+            waiting = sum(bool(x["leaf"]) and rep["versions"][x["leaf"]]["guard"] == "PENDING" and recs[x["leaf"]]["body"].get("state") == state for x in mine)
+            out.append({"schema": name, "state": state, "why": why, "begins": begins, "waiting": waiting, "used": len(mine)})
+    return out
+
+
+def _out_of_reach_rows(found):
+    """What `status` says of them: each in a schema this store uses, and how many others there are."""
+    used = [x for x in found if x["used"]]
+    rows = [f"{x['schema']} {x['state']}: {x['why']}" + ("; a new lineage may still begin there" if x["begins"] else "")
+            + (f"; {x['waiting']} wait(s) there" if x["waiting"] else "") for x in used]
+    rows += [f"{len(found) - len(used)} more in schemas no lineage here uses: --json lists them"] if len(found) > len(used) else []
+    return [("no way in" if i == 0 else "", r) for i, r in enumerate(rows)]
 
 
 def _ungrounded_rows(found, eligible):
@@ -607,6 +647,7 @@ def render(st):
     w = max([len(k) for k in st["lineages"]] or [0])
     rows += [("lineages" if i == 0 else "", f"{k.ljust(w)}  {_counts(v)}") for i, (k, v) in enumerate(st["lineages"].items())]
     rows += [("reliance", _counts(st["reliance"])), *_ungrounded_rows(st["ungrounded"], st["reliance"].get("ELIGIBLE", 0)),
+             *_out_of_reach_rows(st["out_of_reach"]),
              ("chain forks", (", ".join(st["chain_forks"]) + f" · open: {', '.join(st['chain_forks_open']) or 'none'}")
                              if st["chain_forks"] else "none"),
              ("problems", f"{len(st['problems'])}" if st["problems"] else "none")]

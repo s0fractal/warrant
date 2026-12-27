@@ -10,6 +10,7 @@ import contextlib
 import hashlib
 import http.server
 import io
+import itertools
 import json
 import os
 import random
@@ -609,6 +610,59 @@ def ungrounded_cases():
     r.commit("four more on it")
     many = said()
     check("UG2 the text names the first five and says how many are left; the JSON names all", "and 1 more" in many[3] and len(many[1]) == 6 == len(many[2]) + 4, many[1:])
+
+
+def out_of_reach_cases():
+    """WAR-23: `status` names the states no lineage can move into under the rules the store is read by (manifesto, FLOW.md §5)."""
+    from warrant import cli as CLI
+    r = Repo(git_init=True)
+    accept, acts = {"verdict": "accept"}, ("alice", "bob", "carol")
+    states = {"plain": None, "one": R.guard(1, ["x"], accept), "two": R.guard(2, ["x", "y"], accept), "held": None, "both": R.guard(1, ["x"], accept)}
+    r.put("alice", "schema", {"name": "way@1", "fields": {"state": "str"}, "states": states, "closed": [], "successors": {"held": ["y"], "both": ["y"]}})
+    r.put("alice", "schema", {"name": "spare@1", "fields": {"state": "str"}, "states": {"never": states["one"]}, "closed": [], "successors": {}})
+    filed = []
+    for state, g in states.items():
+        for a in acts:
+            filed.append((state, "first", r.put(a, "entity", {"state": state}, "way@1", guard=g)))
+            for b in acts:
+                filed.append((state, "later", r.put(a, "entity", {"state": state}, "way@1", r.put(b, "entity", {"state": "plain"}, "way@1"), guard=g)))
+    r.commit("each state, by each actor")
+    waits = (lambda st: next((x for x in st["out_of_reach"] if (x["schema"], x["state"]) == ("way@1", "one")), {}))(json.loads(cli(r.root, "status", "--json")[1]))
+    text = cli(r.root, "status")[1]
+    check("NW1 a state whose acceptors nobody is, is named with why and with how many lineages wait there; one of a schema no lineage uses is counted, not listed",
+          waits.get("waiting") == 6 and "way@1 one: it asks for 1 of x, and nobody who may sign holds that; 6 wait(s) there" in text
+          and "way@1 plain" not in text and "1 more in schemas no lineage here uses" in text and "spare@1" not in text.split("no way in")[1], (waits, text))
+    for _, _, v in filed:
+        for a in acts:
+            r.attest(a, v)
+    snap, recs, wrong, seen = r.store.snapshot(), RP.Repo(r.root).report()["_recs"], [], set()
+    for bits in itertools.product((0, 1), repeat=6):
+        x, y = ([a for a, on in zip(acts, part) if on] for part in (bits[:3], bits[3:]))
+        profile = {"warrant": "profile/3", "roles": {"schema/author": ["alice"], "x": x, "y": y}}
+        rep = E.assess(snap, r.trust, profile)
+        stand = {lin["effective"] for lin in rep["lineages"].values()}
+        entered = {how: {s for s, h, v in filed if h == how and v in stand} for how in ("first", "later")}
+        got = {o["state"]: o["begins"] for o in CLI.out_of_reach(rep, r.trust, profile, recs) if o["schema"] == "way@1"}
+        want = {s: s in entered["first"] for s in states if s not in entered["later"]}
+        seen |= set(want.items())
+        wrong += [] if got == want else [(x, y, got, want)]
+    check("NW2 over every way to give two roles to three actors, it names exactly the states no version of theirs enters though all the others accept it, "
+          "and says where a new lineage may still begin: what the engine itself says of each",
+          not wrong and {("one", False), ("two", False), ("held", True), ("both", True), ("both", False)} <= seen, (wrong[:3], seen))
+    r.profile["roles"].update({"x": ["alice"], "y": ["alice"]})
+    r.write_config()
+    one = cli(r.root, "status")[1]
+    r.trust["ended"] = {r.trust["keys"]["alice"][0]: sorted(recs)}
+    r.write_config()
+    ended = cli(r.root, "status")[1]
+    check("NW3 who alone may file it cannot accept it, and that is said by name; whoever's every key has ended holds a role to no use",
+          "way@1 both: alice alone may file it, no acceptance of one's own counts, and too few others hold x; a new lineage may still begin there; 4 wait(s) there" in one
+          and "way@1 held" not in one and "way@1 held: nobody who may sign holds y, who alone may file it" in ended
+          and "way@1 one: it asks for 1 of x, and nobody who may sign holds that" in ended, (one, ended))
+    bare = Repo(git_init=True)
+    bare.profile["roles"] = {}
+    bare.write_config()
+    check("NW4 a store that gives nobody a role says that alone, not every state of every schema", "no way in" not in cli(bare.root, "status")[1])
 
 
 def outside_checker_repo():
@@ -7953,7 +8007,7 @@ if __name__ == "__main__":
         ledger_cases,
         canary_cases,
         foreign_json_cases,
-        grounded_cases, ungrounded_cases,
+        grounded_cases, ungrounded_cases, out_of_reach_cases,
         identity_cases,
         own_rules_cases,
         observer_cases,
