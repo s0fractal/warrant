@@ -22,7 +22,7 @@ from . import shapes as S
 from . import removed as RV
 from . import sources as SRC
 from .graph import RULES
-from .store import Refused, Snapshot, Store, dot_of, read_inside, replace_file, shelved
+from .store import Refused, Snapshot, Store, dot_of, replace_file, shelved
 
 
 def read_lines(snap, archived=()):
@@ -150,15 +150,18 @@ def end(root, snap, doc, public, but=(), again=None, sources=()):
     return doc, said, [R.line(recs[i], again)[1] for i in sorted(twice)]
 
 
-def write(root, doc, lines, rules, held):
-    """Put the end into v3.json, the lines signed again into the store before it: under the writers' lock, and only while the file still holds the
-    bytes `rules` and the store the lines `held`, which `doc` was made from. Else the end of another key would be undone, or a record
-    the key signed since would be named nowhere (Codex on #898)."""
-    dot = dot_of(Path(root))
+def write(root, decide):
+    """Put an end into v3.json, the lines signed again into the store before it, and return what `end` says of it. `decide()` reads all that the answer rests on
+    and gives `end`'s. It is asked once before the writers' lock and once under it, and the two have to be the same: else the end of another key would be
+    undone, or a record that came meanwhile, here, in a source, an archive or HEAD, would be named nowhere (Codex on #898). Git takes no lock of ours, so
+    what it changes is seen by reading it again."""
+    dot, made = dot_of(Path(root)), decide()
     store = Store(dot)
     with store.locked():
-        if read_inside(dot / "v3.json", dot) != rules or set(store.lines()) != set(held):
-            raise Refused("CHANGED: v3.json or the store's records were changed by another writer meanwhile. Nothing was written: run this again")
+        if decide() != made:
+            raise Refused("CHANGED: v3.json, the store's records or what lies beside them were changed by another writer meanwhile. Nothing was written: run this again")
+        doc, said, lines = made
         if lines:                                # before the key ends: stopped between the two, the store holds a second line that harms nothing
             store.add_held(lines, readable=(doc["trust"], doc["profile"], SRC.joined(Path(root))))
         replace_file(dot / "v3.json", (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode(), dot, ".v3.")
+    return said

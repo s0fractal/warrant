@@ -6241,7 +6241,7 @@ def damaged_files_cases():
 
 def ended_meanwhile_cases():
     """The end of a key is written over what it was made from, or not at all (Codex on #898)."""
-    from warrant import ended as ENDED
+    from warrant import ended as ENDED, sources as SRC
     from warrant.store import Refused
     bob, carol, spare = KEYS["bob"], KEYS["carol"], K.Key.from_seed_hex("0d" * 32)
 
@@ -6258,9 +6258,10 @@ def ended_meanwhile_cases():
 
         def slow(*a, **k):
             out = real(*a, **k)
-            with mock.patch.object(ENDED, "end", real):
-                what(r, goal)
-            said.extend(((r.dot / "v3.json").read_bytes(), r.store.lines()))
+            if not said:                                 # once, before the lock is taken
+                with mock.patch.object(ENDED, "end", real):
+                    what(r, goal)
+                said.extend(((r.dot / "v3.json").read_bytes(), r.store.lines()))
             return out
         with mock.patch.object(ENDED, "end", slow):
             code = cli(r.root, "end", bob.public, *more)[0]
@@ -6278,7 +6279,9 @@ def ended_meanwhile_cases():
         r.attest("bob", goal, verdict="again")
 
     def edited(r, goal):
-        (r.dot / "v3.json").write_bytes((r.dot / "v3.json").read_bytes() + b"\n")
+        doc = json.loads((r.dot / "v3.json").read_text())
+        doc["trust"]["keys"]["erin"] = [K.Key.from_seed_hex("0e" * 32).public]
+        (r.dot / "v3.json").write_text(json.dumps(doc))
     signed = ("--sign-again", "spare.seed")
     got = {(what.__name__, *more): meanwhile(what, *more) for what in (other, filed, edited) for more in ((), signed)}
     check("EN39 the end of a key made while another key ended, the key signed or the rules were edited writes nothing, and made again it keeps them all",
@@ -6293,6 +6296,62 @@ def ended_meanwhile_cases():
     except Refused as e:
         got = str(e)
     check("EN41 a writer that read the rules before the key ended files nothing under it", got.startswith("KEY_ENDED") and r.store.lines() == was, got)
+
+    def beside(what, when):
+        """Bob accepts in a source and in its archive. While his key is ended, `what` changes beside the store, before the first reading of the sources'
+        names ends (`early`) or after the answer is made: (what the command says, whether v3.json is as it was, then again: its code, whether all count)."""
+        r = Repo(git_init=True)
+        goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+        r.commit("goal")
+        git(r.root, "checkout", "-qb", "stores/bob")
+        ids = [r.attest("bob", goal)]
+        r.commit("accepted")
+        if what == "branch":
+            old = git(r.root, "rev-parse", "HEAD")
+            ids.append(r.attest("bob", goal, verdict="again"))
+            r.commit("and again")
+            new = git(r.root, "rev-parse", "HEAD")
+        git(r.root, "checkout", "-q", "master")
+        src = r.dot / "sources.json"
+        src.write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "bob", "actors": ["bob"], "ref": "refs/heads/stores/bob"}]}))
+        r.commit("a source")
+        if what == "branch":
+            git(r.root, "update-ref", "refs/heads/stores/bob", old)
+        elif what == "names":
+            src.unlink()
+        else:
+            shelf = r.dot / "archive" / "old"
+            line = R.line(R.record("attest", "bob", r.t + 1, {"target": goal, "verdict": "shelved"}, refs=[goal]), bob)
+            ids.append(line[0])
+        was, done = (r.dot / "v3.json").read_bytes(), []
+
+        def change():
+            if done:
+                return
+            done.append(1)
+            if what == "branch":
+                git(r.root, "update-ref", "refs/heads/stores/bob", new)
+            elif what == "names":
+                git(r.root, "restore", "--", ".warrant/sources.json")
+            else:
+                shelf.mkdir(parents=True)
+                (shelf / "records.jsonl").write_bytes(line[1])
+        whose, name = (SRC, "config_doc") if when == "early" else (ENDED, "end")
+        real = getattr(whose, name)
+
+        def slow(*a, **k):
+            out = real(*a, **k)
+            change()
+            return out
+        with mock.patch.object(whose, name, slow):
+            code = cli(r.root, "end", bob.public)[0]
+        same = (r.dot / "v3.json").read_bytes() == was
+        again = cli(r.root, "end", bob.public)[0]
+        return code, same, again, set(json.loads((r.dot / "v3.json").read_text())["trust"]["ended"][bob.public]) == set(ids)
+    got = {(w, when): beside(w, when) for w, when in (("names", "early"), ("branch", "early"), ("branch", "late"), ("archive", "early"), ("archive", "late"))}
+    check("EN42 so it is when a source's name comes back, its branch moves or an archive arrives meanwhile: refused with nothing written, or ended with all of it, and made again it keeps all",
+          all(x[2:] == (0, True) and (x[0] == 0 or x[:2] == (2, True)) for x in got.values())
+          and all(got[k][0] == 2 for k in (("names", "early"), ("branch", "late"), ("archive", "late"))), got)
 
 
 def no_fork_cases():

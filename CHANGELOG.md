@@ -177,6 +177,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   and a directory `--` at the top of a repository gave its own records to every store in it.
   Two keys ended at one time both stay ended, or one of the commands is refused as `CHANGED` and writes nothing: each wrote the whole file over the other's, and both said they had
   succeeded (Codex on #898). So is an end during which the key signed a record, which its list would not have named; and a writer that read the rules before a key ended files nothing under it.
+  The whole answer is made again under the writers' lock and has to be the same: a source whose name came back, whose branch moved or whose archive arrived meanwhile could
+  leave what the key had signed there unnamed, and for good (Codex on #898).
   A line brought under an ended key hides nothing: against a witness it is missing where a key that has not ended could have signed the record, and in a pull
   request it is refused unless the base's store read the record as `KEY_ENDED` already (findings of antigravity on #893).
 - **The words of §4 (when a schema counts) and §6 (what a weaker guard is) say what the inputs that change nothing do.** The rules are the same; strangers misread the
