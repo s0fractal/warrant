@@ -85,7 +85,7 @@ def _place(root):
     """Where `root` lies in its Git checkout, as Git writes it ("" the top, else "a/b/"); None where there is no checkout with a commit."""
     try:
         prefix = git(root, "rev-parse", "--show-prefix", raw=True).strip(b"\n")
-        git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+        git(root, "rev-parse", "--verify", "--quiet", "HEAD")                  # its name alone: one Git cannot read is no checkout without a commit
     except (OSError, subprocess.CalledProcessError):
         return None
     return os.fsdecode(prefix)
@@ -96,6 +96,12 @@ def own_archive(root):
     checkout); none where there is no commit. A Git that cannot say what HEAD holds raises, as archive_at does."""
     place = _place(root)
     return set() if place is None else set().union(*_files(root, "HEAD", place + ARCHIVE, lambda p: p.endswith(b"/records.jsonl")))
+
+
+def own_lines(root):
+    """The raw lines of the records file of the store at `root` that its checkout's HEAD holds, as own_archive reads its archives."""
+    place = _place(root)
+    return set() if place is None else _lines(root, "HEAD", place + RECORDS)
 
 
 def is_top(root):
@@ -176,7 +182,8 @@ def lost(root, rows, snap, trust, sources=(), shelf=()):
     """What a file of a log's proofs (warrant.tlog.read's `rows`) says of this store: {"held": n, "refused": [{line, record, problem}],
     "lost": [...], "archived": n}. `lost`: records a log was shown, signed under the trust, that neither the store, a source, nor a source's
     archive holds signed: a record cut at the head of its chain, and one a rewritten history hides, are seen here and nowhere else. `shelf`:
-    the raw lines of the store's own archives, for one that is no checkout (`root` None)."""
+    the raw lines of the store's own archives as they lie; what HEAD holds of them counts beside, wherever in its checkout the store lies,
+    unless it is no repository's store (`root` None)."""
     held = {i for i, b in E._authentic(snap, trust, None)[1].items() if b == "SIGNED"}
     for g in rows:
         if g["problem"] is None and not T.signed(g, trust):
@@ -187,7 +194,7 @@ def lost(root, rows, snap, trust, sources=(), shelf=()):
            "refused": [{"line": g["at"], "record": g["record"], "problem": g["problem"]} for g in rows if g["problem"]]}
     if away:
         try:
-            own = {_signed(snap, trust, x) for x in (shelf if root is None else archive_at(root, "HEAD"))}
+            own = {_signed(snap, trust, x) for x in {*shelf, *(() if root is None else own_archive(root))}}
             for commit, actors in sources:
                 away = {i: g for i, g in away.items() if i not in {_signed(snap, trust, x) for x in archive_at(root, commit, actors)}}
             out["archived"] = len(set(away) & own)

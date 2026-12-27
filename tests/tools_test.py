@@ -5691,9 +5691,11 @@ def end_key_cases():
     many = Snapshot([R.line(R.record("attest", "bob", n, {"target": goal, "verdict": "accept"}, refs=[goal]), KEYS["bob"])[1] for n in range(1000)], {})
     plain = dict(first, trust=dict(first["trust"]))
     with_rules = Snapshot(many.raw + [R.line(R.record("entity", "alice", 1, {"state": "in force"}, "rules@1"), KEYS["alice"])[1]], {})
+    unseen = lambda: mock.patch.object(ENDED.RV, "own_lines", lambda root: set())        # noqa: E731 : a store made up here is not the one HEAD holds
     def size(snap):
         try:
-            return ENDED.end(r.root, snap, plain, old)[1]["counts"]
+            with unseen():
+                return ENDED.end(r.root, snap, plain, old)[1]["counts"]
         except Refused as e:
             return str(e)[:8]
     check("EN10 a list the store's own rules record could not hold is refused, and one no such record has to hold is written", size(many) == 1000 and size(with_rules) == "TOO_LONG", (size(many), size(with_rules)))
@@ -5716,6 +5718,7 @@ def end_key_cases():
     there = [s.attest("bob", goal2, n=n) for n in range(3)]
     tip = s.commit("a source with three attests")
     s.store.write_lines(own)
+    s.commit("the source alone holds them")
     git(s.root, "update-ref", ref, tip)
     def names(*who):
         (s.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "it", "actors": list(who), "ref": ref}]}))
@@ -5759,12 +5762,14 @@ def end_key_cases():
     short = []
     for k in (KEYS["bob"], KEYS["eve"]):                                            # where the list would fit, and the key alone is the reason
         try:
-            short.append(ENDED.end(r.root, r.store.snapshot(), plain, old, (), k)[1]["counts"])
+            with unseen():
+                short.append(ENDED.end(r.root, r.store.snapshot(), plain, old, (), k)[1]["counts"])
         except Refused as e:
             short.append(str(e)[:21])
     check("EN13 the key that ends, and a key of someone else, sign nothing again, and a list too long is still refused without one: nothing is written",
           bad == [2] * 3 and untouched and short == ["the key to sign again"] * 2, (bad, short))
-    doc3, said3, more = ENDED.end(r.root, Snapshot(r.store.lines() + many.raw, {}), dict(first, trust=dict(first["trust"])), old, (), new)
+    with unseen():
+        doc3, said3, more = ENDED.end(r.root, Snapshot(r.store.lines() + many.raw, {}), dict(first, trust=dict(first["trust"])), old, (), new)
     check("EN14 what a source or the shelf holds is not this store's to sign again: the list names it", said3["signed_again"] == len(more)
           and {R.rid(json.loads(x)["record"]) for x in more} == set(r.store.snapshot().lines) & set(ENDED.signed_by(r.store.snapshot(), first["trust"], old))
           and set(mine_ids) <= set(doc3["trust"]["ended"][old]), said3["signed_again"])
@@ -5860,6 +5865,42 @@ def ended_mid_chain_cases():
     gone = [x["id"] for x in shown()["lost"]]
     check("LG15 an acceptance on the store's own shelf is no loss, with a cutoff or outside Git either; off the shelf it is",
           got == [{"archived": 1, "lost": []}] * 4 and gone == [i], (got, gone))
+
+
+    def part(*more, sparse=False, broken=False):
+        """The store lies in a folder of its checkout; one acceptance on its own shelf, one on the shelf of a source. (archived, lost)"""
+        r, goal = two_keys()
+        i, j = r.attest("bob", goal), r.attest("carol", goal)
+        line = {R.rid(json.loads(x)["record"]): x for x in r.store.lines()}
+        r.commit("both")
+        git(r.root, "checkout", "-qb", "stores/carol")
+        (r.dot / "archive" / "c").mkdir(parents=True)
+        (r.dot / "archive" / "c" / "records.jsonl").write_bytes(line[j])
+        r.store.write_lines([])
+        r.commit("carol's shelf")
+        git(r.root, "checkout", "-q", "master")
+        r.store.write_lines([x for k, x in line.items() if k not in (i, j)])
+        (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "c", "ref": "refs/heads/stores/carol", "actors": ["carol"]}]}))
+        home = r.root / "part"
+        home.mkdir()
+        shutil.move(r.dot, home / ".warrant")
+        shelf = home / ".warrant" / "archive" / "old" / "records.jsonl"
+        shelf.parent.mkdir(parents=True)
+        shelf.write_bytes(line[i])
+        shutil.copy(r.root / "logs.json", home / "logs.json")
+        (home / "proofs").write_bytes(b"".join(TL.row(logged([entry_of(TL.digest(json.loads(line[k])["record"]))], 0), line[k]) for k in (i, j)))
+        r.commit("a store in a folder")
+        if sparse:
+            git(r.root, "sparse-checkout", "set", "--no-cone", "/*", "!/part/.warrant/archive/")
+            assert not shelf.exists()
+        if broken:
+            blob = git(r.root, "rev-parse", "HEAD:part/.warrant/archive/old/records.jsonl")
+            (r.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        got = json.loads(cli(home, "status", "--shown", "proofs", "--logs", "logs.json", "--json", *more)[1])["shown"]
+        return "unread" if "unread" in got else (got["archived"], [{i: "own", j: "source"}[x["id"]] for x in got["lost"]])
+    got = [part(), part("--as-of", "9999999999"), part(sparse=True), part(sparse=True, broken=True)]
+    check("LG16 what the archives of a store in a folder of its checkout hold is no loss, its own where the checkout leaves the file out and a source's",
+          got == [(1, [])] * 3 + ["unread"], got)
 
 
 def ended_source_shelf_cases():
@@ -5958,6 +5999,57 @@ def ended_own_shelf_cases():
     except Exception as e:                               # NOSONAR S112: a crash is what the case is about
         got = type(e).__name__
     check("EN26 an archive of HEAD that Git cannot read stops the end", got == (2, None), got)
+
+    def offline(what, then=None):
+        """A source of bob's holds his one acceptance, and Git cannot read `what` of it: the end, and the end once it can."""
+        r = Repo(git_init=True)
+        goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+        r.commit("goal")
+        git(r.root, "checkout", "-qb", "stores/bob")
+        i = r.attest("bob", goal)
+        if what in ("blob", "blobs"):
+            r.store.put_blob(b"kept")
+        r.commit("bob's")
+        old = git(r.root, "rev-parse", "HEAD")
+        if what == "parent":                             # origin's copy is two commits ahead, and the one between cannot be read
+            i = r.attest("bob", goal)
+            between = r.commit("bob's second")
+            (r.root / "x").write_text("x")
+            git(r.root, "update-ref", "refs/remotes/origin/stores/bob", r.commit("bob's third"))
+            git(r.root, "reset", "-q", "--hard", old)
+        git(r.root, "checkout", "-q", "master")
+        (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "bob", "ref": "refs/heads/stores/bob", "actors": ["bob"]}]}))
+        at = {"tree": ":.warrant", "blobs": ":.warrant/blobs", "file": ":.warrant/records.jsonl"}
+        name = between if what == "parent" else git(r.root, "ls-tree", f"{old}:.warrant/blobs").split()[2] if what == "blob" else git(r.root, "rev-parse", old + at[what])
+        obj, before = r.root / ".git" / "objects" / name[:2] / name[2:], (r.dot / "v3.json").read_bytes()
+        obj.rename(r.home / "offline")
+        try:
+            code, _ = cli(r.root, "end", bob)
+            row, = json.loads(cli(r.root, "status", "--json")[1])["sources"]
+        except Exception as e:                           # NOSONAR S112: a crash is what the case is about
+            code, row = type(e).__name__, {}
+        same = (r.dot / "v3.json").read_bytes() == before
+        (r.home / "offline").rename(obj)
+        return code, same, "Git cannot read it here" in row.get("why", ""), cli(r.root, "end", bob)[0], i in json.loads((r.dot / "v3.json").read_text())["trust"]["ended"][bob]
+    got = {what: offline(what) for what in ("file", "tree", "blobs", "blob", "parent")}
+    check("EN29 a source whose store Git cannot read is named as unread, never read as empty, and the key does not end by it",
+          got == dict.fromkeys(got, (2, True, True, 0, True)), got)
+
+    def absent(*but, again=False):
+        """HEAD holds bob's three acceptances and the checkout's file the first alone; what his end names, or None where it is refused."""
+        r = Repo(git_init=True)
+        goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+        ids = [r.attest("bob", goal) for _ in range(3)]
+        r.commit("three")
+        if again:
+            assert cli(r.root, "end", bob)[0] == 0
+        r.store.write_lines([x for x in r.store.lines() if R.rid(json.loads(x)["record"]) not in ids[1:]])
+        code, _ = cli(r.root, "end", bob, *(x for n in but for x in ("--except", ids[n])))
+        listed = json.loads((r.dot / "v3.json").read_text())["trust"].get("ended", {}).get(bob)
+        return code, listed and sorted(map(ids.index, listed))
+    got = [absent(), absent(2), absent(1), absent(again=True)]
+    check("EN30 a record that HEAD holds and the checkout's file lacks stops the end, but for one the end leaves out or one that is named already",
+          got == [(2, None), (2, None), (0, [0]), (0, [0, 1, 2])], got)
 
     def gap(keys, drop=(1,)):
         """The key of each of bob's attests by a letter, `a` the one that ends but for the first; those of `drop` are nowhere. (what counts, what is named)"""
