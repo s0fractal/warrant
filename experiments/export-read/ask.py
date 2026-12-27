@@ -41,7 +41,7 @@ def cases(key):
     from warrant.repo import Repo
     rep = Repo(ROOT).report()
     recs, out = rep["_recs"], []
-    order = sorted((i for i, r in recs.items() if r["kind"] == "attest" and r["body"].get("verdict") == "accept" and r["actor"] in ("codex", "antigravity")),
+    order = sorted((i for i, r in recs.items() if r["kind"] == "attest" and r["body"].get("verdict") == "accept"),
                    key=lambda i: hashlib.sha256(b"export-read/1 " + i.encode()).digest())
     for schema in ("pr-head@1", "obligation@2", "claim@1"):
         for i in order:
