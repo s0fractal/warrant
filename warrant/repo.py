@@ -48,9 +48,11 @@ class Failed(Exception):
         self.code = code
 
 
-# what makes two new lineages of a schema one thing begun twice; of a schema not named here an actor begins one at a time
+# what makes two new lineages of a schema one thing begun twice, by whomever; of a schema not named here, the same body by the same actor
 ONE_THING = {"pr-head@1": ("repository", "pr"), "claim@1": ("source", "id"), "goal@1": ("key",), "obligation@1": ("answers", "statement"),
              "obligation@2": ("answers", "statement")}
+# an actor's account of a store, of which it keeps one
+ONE_EACH = {"anchor@1", "public-anchor@1", "rules@1", "snapshot@1"}
 
 
 def _begun_twice(r, other):
@@ -58,7 +60,9 @@ def _begun_twice(r, other):
     if any(x["kind"] != "entity" or x["lineage"] is not None for x in (r, other)) or r["schema"] != other["schema"]:
         return False
     names = ONE_THING.get(r["schema"])
-    return r["actor"] == other["actor"] if names is None else all(r["body"].get(n) == other["body"].get(n) for n in names)
+    if names is None:
+        return r["actor"] == other["actor"] and (r["schema"] in ONE_EACH or r["body"] == other["body"])
+    return all(r["body"].get(n) == other["body"].get(n) for n in names)
 
 
 class Repo:

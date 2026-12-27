@@ -270,7 +270,10 @@ def weigh(dot, snap, data, trust, profile, joined=None, beside=None):
 def _no_fork(snap, beside, records, trust, profile):
     """Refused where one of `records` succeeds a version that already has a successor which counts: another writer filed it after this one read
     the store. Two of them fork the lineage for good (docs/V3.md §3), and what was one obligation has no state from then on."""
-    after = {r["lineage"] for r in records if r["lineage"] is not None}
+    nexts = [r["lineage"] for r in records if r["lineage"] is not None]
+    after = set(nexts)
+    if len(nexts) > len(after):
+        raise Refused("LINEAGE_FORK: two of the records are the next version of one. Nothing was written: chain the second on the first")
     if profile is None or not after or not any(e[0]["record"]["lineage"] in after for s in (snap, beside) if s for e in s.lines.values()):
         return
     from .engine import View

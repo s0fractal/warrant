@@ -6394,6 +6394,12 @@ def no_fork_cases():
     except Refused as e:
         got = str(e)
     check("NF3 nor does a schema fork so", got.startswith("LINEAGE_FORK"), (got, r.report()["problems"]))
+    was = r.store.lines()
+    try:
+        got = r.store.extend([R.record("entity", "alice", r.t + 1, {"state": "open", "key": "G1", "text": t}, "goal@1", goal) for t in ("one", "two")], KEYS["alice"], r.trust)
+    except Refused as e:
+        got = str(e)
+    check("NF4 nor by two versions written at one time after one", str(got).startswith("LINEAGE_FORK") and r.store.lines() == was, got)
 
 
 def begun_twice_cases():
@@ -6432,6 +6438,9 @@ def begun_twice_cases():
     one, two = {"state": "witnessed", "commit": "a"}, {"state": "witnessed", "commit": "b"}
     got = [at_once("snapshot@1", one, two), at_once("snapshot@1", one, two, "bob")]
     check("BT3 of a schema whose lineage is its actor's account of a store, an actor begins one at a time", got == [twice, apart], got)
+    ask = {"state": "open", "text": "one?"}
+    got = [at_once("question@1", ask, dict(ask, text="two?")), at_once("question@1", dict(ask, text="three?"), dict(ask, text="three?"))]
+    check("BT4 of any other, two that differ are both filed, and one asked twice is not", got == [apart, twice], got)
 
 
 def odd_name_cases():
