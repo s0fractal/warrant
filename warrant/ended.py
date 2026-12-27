@@ -5,7 +5,7 @@
 The list is every record this store, its sources and their archives hold signed by the key, but those `--except` names and
 each later one of the same key whose chain runs through them, by whatever key the links between were signed: whoever took the key went on from
 there. What a thief signed beside the chain, or after a link that is not here, has to be named by itself: no reader can tell it from its owner's
-(`after_a_gap` in the answer names what still counts and follows a record that is nowhere here). Ending a key again takes away and never gives back.
+(`after_a_gap` in the answer names the first that still counts after a record that is nowhere here, by whatever key the links between were signed). Ending a key again takes away and never gives back.
 A source that names one of the key's actors and cannot be read here stops the command: its records would leave the list unseen, and for good.
 
 `--sign-again SEED`, another key of the same actor, signs those records of this store that still count once more, and the list need not name them:
@@ -44,8 +44,9 @@ def signed_by(snap, trust, public, archived=()):
     return found
 
 
-def after(recs, ids):
-    """`ids` and every record of `recs` whose chain of `prev` runs through one of them. A link is an id, so it holds whoever signed the record that names it."""
+def after(recs, ids, until=()):
+    """`ids` and every record of `recs` whose chain of `prev` runs through one of them, no further than one of `until`. A link is an id, so it holds
+    whoever signed the record that names it."""
     following = {}
     for i, r in recs.items():
         following.setdefault(r["prev"], []).append(i)
@@ -54,7 +55,7 @@ def after(recs, ids):
         i = todo.pop()
         if i not in out:
             out.add(i)
-            todo += following.get(i, [])
+            todo += () if i in until else following.get(i, [])
     return out
 
 
@@ -65,11 +66,15 @@ def unread(snap, doc, trust, profile, public, rows):
 
 
 def _on_shelves(root, sources):
-    """The raw lines of the archives: this store's, and of each source's what its actors wrote."""
+    """The raw lines of the archives: this store's, as they lie here and as HEAD holds them (a sparse checkout leaves the files out; Codex on #898),
+    and of each source's what its actors wrote."""
+    whose = "the archive of this checkout's HEAD"
     try:
-        return shelved(dot_of(root)) + sorted(set().union(*(RV.archive_at(root, commit, whose) for commit, whose in sources)))
+        held = RV.own_archive(root).union(shelved(dot_of(root)))
+        whose = "a source's archive"
+        return sorted(held.union(*(RV.archive_at(root, commit, actors) for commit, actors in sources)))
     except (OSError, subprocess.CalledProcessError) as e:
-        raise Refused(f"a source's archive cannot be read ({RV.why(e)}): what it holds would no longer count") from None
+        raise Refused(f"{whose} cannot be read ({RV.why(e)}): what it holds would no longer count") from None
 
 
 def _fits(snap, doc, listed):
@@ -109,8 +114,9 @@ def end(root, snap, doc, public, but=(), again=None, sources=()):
     ended = dict(trust.get("ended", {}), **{public: sorted(kept - twice)})
     doc = dict(doc, trust=dict(trust, ended=ended))
     _fits(snap, doc, len(kept - twice))
+    gaps = {i for i, r in here.items() if r["prev"] and r["prev"] not in here}
     said = {"key": public, "actors": actors, "counts": len(kept), "signed_again": len(twice), "left_out": sorted(set(recs) - kept),
-            "after_a_gap": sorted(i for i in kept & set(recs) if recs[i]["prev"] and recs[i]["prev"] not in here),
+            "after_a_gap": sorted(after(here, gaps, kept) & kept),
             "keys_left": {a: [k for k in trust["keys"][a] if k not in ended] for a in actors}}
     return doc, said, [R.line(recs[i], again)[1] for i in sorted(twice)]
 

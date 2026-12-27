@@ -16,6 +16,7 @@ is counted apart: no reader assesses it there.
 What it does not show: a record that was never committed; a removal from a history that was rewritten, or that this clone
 does not hold (`shallow` says so); a record whose key the rules at hand no longer name; a record added and taken out on a side branch before its merge; what a source's own
 branch lost. A log outside the repository is the witness of those: `lost` holds a file of its proofs (warrant/tlog.py) against the store."""
+import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
@@ -80,15 +81,26 @@ def archive_at(root, commit, actors=None):
     return held if actors is None else {raw for raw in held if actor_of(raw) in actors}
 
 
-def is_top(root):
-    """Whether `root` is the top of a Git checkout with a commit."""
+def _place(root):
+    """Where `root` lies in its Git checkout, as Git writes it ("" the top, else "a/b/"); None where there is no checkout with a commit."""
     try:
-        if git(root, "rev-parse", "--show-prefix", raw=True).strip(b"\n"):
-            return False
+        prefix = git(root, "rev-parse", "--show-prefix", raw=True).strip(b"\n")
         git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
     except (OSError, subprocess.CalledProcessError):
-        return False
-    return True
+        return None
+    return os.fsdecode(prefix)
+
+
+def own_archive(root):
+    """The raw lines of the archives of the store at `root` that its checkout's HEAD holds, for one that leaves their files out (a sparse
+    checkout); none where there is no commit. A Git that cannot say what HEAD holds raises, as archive_at does."""
+    place = _place(root)
+    return set() if place is None else set().union(*_files(root, "HEAD", place + ARCHIVE, lambda p: p.endswith(b"/records.jsonl")))
+
+
+def is_top(root):
+    """Whether `root` is the top of a Git checkout with a commit."""
+    return _place(root) == ""
 
 
 def losses(root):
