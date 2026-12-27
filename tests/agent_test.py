@@ -769,7 +769,7 @@ def source_branch_cases():
     """A branch of the signer's chain that only a source holds: an act takes it in before what it files (Codex 9512115f6cc9)."""
     from warrant import chains as CH
     from world import git
-    got = []
+    got, alone = [], []
     for here in (0, 1):                                    # the lower id here, or the higher
         r = Repo(git_init=True)
         target = r.entity("bob", "goal@1", {"key": "G1", "state": "open", "text": "to accept"})
@@ -786,6 +786,24 @@ def source_branch_cases():
         shown = ok(api.call(cfg, "act", {"workspace": "w", "act": "accept", "target": target}))
         done = ok(api.call(cfg, "act", {"workspace": "w", "act": "accept", "records": shown.get("records")}))
         got.append((shown.get("joined"), len(done.get("filed", ())), len(CH.forks(repo.view())["open"]), CH.loose(repo.view(), "alice")))
+        r.store.write_lines(base + [two[here][1]])         # the same store again, and the record filed in two calls
+        made = ok(api.call(cfg, "prepare", {"workspace": "w", "kind": "attest", "target": target, "body": {"verdict": "accept"}}))
+        filed = api.call(cfg, "commit", {"workspace": "w", "record": made.get("record")})
+        alone.append((made["record"]["prev"] == two[here][0], filed.get("error") or filed["ok"]["id"] == made["id"]))
+    r = Repo(git_init=True)
+    r.entity("bob", "goal@1", {"key": "G0", "state": "open", "text": "here"})
+    base, away = r.store.lines(), r.entity("alice", "goal@1", {"key": "G1", "state": "open", "text": "there"})
+    git(r.root, "branch", "stores/reviews", r.commit("the source's branch"))
+    (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "reviews", "ref": "refs/heads/stores/reviews", "actors": ["alice"]}]}))
+    r.store.write_lines(base)
+    cfg, went = cfg_of(r, "alice"), []
+    for state in ("open", "met"):
+        body = {"key": "G1", "state": state, "text": "there, still"}
+        made = api.call(cfg, "prepare", {"workspace": "w", "kind": "entity", "schema": "goal@1", "lineage": away, "body": body}).get("ok") or {}
+        went.append(api.call(cfg, "commit", {"workspace": "w", "record": made.get("record")}).get("error", "filed"))
+        away = made.get("id")
+    check("RD42 the next version of a lineage that only a source holds is taken by commit as by prepare", went == ["filed"] * 2 and not RP.Repo(r.root).report()["problems"], went)
+    check("RD41 a record prepared is one commit takes, whichever branch of its signer's chain lies in a source alone", alone == [(True, True)] * 2, alone)
     check("RD40 an act takes in the branch of its signer's chain that only a source holds, whichever branch is the head of "
           "both read together", got == [(1, 2, 0, [])] * 2, got)
 
@@ -887,8 +905,11 @@ def source_reading_cases(counted):
     assessed("commit", record=p.get("record"))
     a = api.call(cfg, "act", {"workspace": "w", "act": "accept", "target": target})
     assessed("act", act="accept", records=ok(a).get("records"))
+    p = ok(api.call(cfg, "prepare", {"workspace": "w", "kind": "attest", "target": target, "body": {"verdict": "seen", "n": 2}}))
+    r.attest("bob", target, verdict="between")             # the head moves: the record is chained anew, and what is assessed under the lock is it alone
+    assessed("commit", record=p.get("record"), rechain=True)
     check("RD10 with a source, which is chosen by assessing the store alone, no call assesses the same bytes under the same rules twice, "
-          "under the writers' lock either (Codex d3b20703d35c)", list(twice.values()) == [(True, 1)] * 3, twice)
+          "under the writers' lock either (Codex d3b20703d35c)", list(twice.values()) == [(True, 1)] * 4, twice)
     snap = r.store.snapshot()
     trust, profile = r.trust, r.profile
     v = snap.reading.view(snap, trust, profile)

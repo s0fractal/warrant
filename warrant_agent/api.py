@@ -556,7 +556,8 @@ def prepare(cfg, req):
     ws = cfg.workspace(req["workspace"])
     ws.permit("prepare")
     actor = _signer(ws)
-    snap, view, trust, profile = _assess(ws)
+    own = ws.open().snapshot()                      # the signer's chain is this store's, as commit holds it: a source may hold a branch of it
+    snap, view, trust, profile = _assess(ws, known=own)
     kind, body = req["kind"], req["body"]
     need(kind in R.KINDS and isinstance(body, dict), "BAD_REQUEST", f"kind is one of {list(R.KINDS)}; body an object")
     body, refs = _aimed(snap, view, req, body, list(req.get("refs") or []))
@@ -569,7 +570,7 @@ def prepare(cfg, req):
     lineage = req.get("lineage")
     if lineage is not None:
         lineage = _resolve(snap, lineage)
-    h = E.head(snap, trust, actor)
+    h = E.head(own, trust, actor)
     at = max(int(time.time()), h["at"] or 0, (view.recs.get(lineage) or {}).get("at", 0))     # never backdated
     try:
         r = R.record(kind, actor, at, body, schema=schema, lineage=lineage, refs=refs, guard=guard, prev=h["id"])
@@ -636,7 +637,7 @@ def _sign(ws, snap, trust, profile, actor, records, rechain, refusals, moved):
         raise AgentError("NO_SIGNER", f"the signer's seed cannot be read: {type(e).__name__}") from None
     need(E.may_sign(trust, actor, key.public), "SIGNER_NOT_TRUSTED",
          f"the signer's key {key.id[:12]} is not one this workspace's trust binds to {actor!r}")
-    signed = records
+    signed, joined = records, SRC.joined(ws.repo) if ws.repo is not None else None
 
     def admit(now, recs):        # under the writers' lock: no other writer moves the store between this and the write
         nonlocal signed
@@ -645,15 +646,17 @@ def _sign(ws, snap, trust, profile, actor, records, rechain, refusals, moved):
             why = moved(now, recs)
             if why:
                 raise Refused(f"CHAIN_MOVED: the head of {actor} is {recs[0]['prev']}, and what was prepared is not chained on it: {why}")
-        if now.digest == snap.digest and signed == records:      # the very bytes assessed before, sources and all: the same answer
-            return []
         try:
+            if joined is not None:                # a version may go on from one that only a source holds
+                now = joined(now, trust, profile)
+            if now.digest == snap.digest and signed == records:      # the very bytes assessed before, sources and all: the same answer
+                return []
             return refusals(now, now.reading.view(now, trust, profile), trust, profile, recs)
         except (Refused, R.Invalid) as e:
             return [f"the store cannot be assessed: {e}"]
     try:
         ids = ws.open().extend(records, key, trust, expect_head=None if rechain else records[0]["prev"] or "", admit=admit, known=snap,
-                               no_earlier=rechain, profile=profile, joined=SRC.joined(ws.repo) if ws.repo is not None else None)
+                               no_earlier=rechain, profile=profile, joined=joined)
     except Inadmissible as e:
         raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
     except Refused as e:
