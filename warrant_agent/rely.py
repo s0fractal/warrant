@@ -78,6 +78,7 @@ from warrant import envelope as EV
 from warrant import graph as G
 from warrant import rules as RU
 from warrant import shapes as S
+from warrant.store import Args
 
 from .errors import AgentError
 
@@ -748,7 +749,7 @@ def _may(x):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="warrant-agent rely", description=__doc__,
+    ap = Args(prog="warrant-agent rely", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("address")
     ap.add_argument("what", nargs="?")

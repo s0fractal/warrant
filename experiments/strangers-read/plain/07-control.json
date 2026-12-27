@@ -1,0 +1,45 @@
+{
+ "source": "docs/V3.md §4",
+ "words": "Return 1 when filer_role + accepting is at least k, and 0 otherwise. again and without_role change nothing.",
+ "name": "counts",
+ "params": [
+  "k",
+  "filer_role",
+  "accepting",
+  "again",
+  "without_role"
+ ],
+ "coding": "k: the profile's quorum for schema/author; it is present here. filer_role: 1 when the filer holds the role schema/author. accepting: how many other actors who hold that role attest accept. again: 1 when the filer attests accept too. without_role: how many actors who do not hold the role attest accept. Return 1 when the schema record counts and 0 when it does not.",
+ "tests": [
+  "counts(2, 1, 1, 0, 0) == 1",
+  "counts(2, 1, 0, 0, 0) == 0"
+ ],
+ "reference": "def counts(k, filer_role, accepting, again, without_role):\n    return 1 if filer_role + accepting >= k else 0\n",
+ "grid": [
+  [
+   1,
+   2,
+   3
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1,
+   2,
+   3
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1,
+   2
+  ]
+ ],
+ "expected": "The filer counted without the role, or twice when it also attests."
+}

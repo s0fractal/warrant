@@ -23,6 +23,7 @@ from pathlib import Path
 from . import jcs as C
 from . import shapes as S
 from . import subscriptions as SUB
+from .pins import absent
 from .store import Refused, Snapshot, actor_of, read_inside
 
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}\Z")
@@ -82,39 +83,71 @@ def _commit(root, ref):
     """The commit `ref` names in this clone, or None. A branch a plain clone holds only as origin's remote-tracking
     ref (refs/remotes/origin/...) is read there, so `git clone` alone reads every source the origin has; so is one whose
     local branch is an ancestor of origin's, since `git fetch` moves only the latter. A local branch with commits
-    origin's lacks is read itself. `ref` was checked by declared (refs/heads or refs/warrant, no ..), and
-    --end-of-options keeps it an argument even so."""
-    if not (isinstance(ref, str) and REF.match(ref) and ".." not in ref):
-        return None
-    held = []
-    for r in filter(None, (ref, _origins(ref))):
-        try:
-            commit = _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{r}^{{commit}}").decode().strip()
-        except subprocess.CalledProcessError:
-            continue
-        if S.hex_of(commit, 40):
-            held.append(commit)
+    origin's lacks is read itself (`parted`). Refused where a ref is here and Git cannot read its commit: the older of
+    the two would be read in silence."""
+    held = _tips(root, ref)
     if len(held) == 2 and _ancestor(root, *held):
         return held[1]
     return held[0] if held else None
 
 
+def _tips(root, ref):
+    """The commits of the branch `ref` and of origin's copy of it, those of the two that this clone has. `ref` was checked by declared
+    (refs/heads or refs/warrant, no ..), and --end-of-options keeps it an argument even so."""
+    if not (isinstance(ref, str) and REF.match(ref) and ".." not in ref):
+        return []
+    held = []
+    for r in filter(None, (ref, _origins(ref))):
+        try:
+            _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", r)         # the name alone: whether the ref is here
+        except subprocess.CalledProcessError as e:
+            if absent(root, r):
+                continue
+            raise _unreadable(e) from None                  # a broken ref is a branch that is here: origin's older copy is not what it says
+        try:
+            commit = _git(root, "rev-parse", "--verify", "--end-of-options", f"{r}^{{commit}}").decode().strip()
+        except subprocess.CalledProcessError as e:
+            raise _unreadable(e) from None
+        if S.hex_of(commit, 40):
+            held.append(commit)
+    return held
+
+
+def parted(root, ref):
+    """Whether the branch `ref` and origin's copy of it each hold, as far as this clone shows, commits the other lacks: one alone is read."""
+    held = _tips(root, ref)
+    return len(held) == 2 and not _ancestor(root, *held) and not _ancestor(root, *reversed(held))
+
+
 def _ancestor(root, old, new):
-    """Whether commit `old` is in the history of `new`, as this clone holds it (a shallow one may not show it)."""
+    """Whether commit `old` is in the history of `new`, as this clone holds it (a shallow one may not show it). Refused where Git cannot say."""
     try:
         _git(root, "merge-base", "--is-ancestor", old, new)
         return True
-    except subprocess.CalledProcessError:
+    except subprocess.CalledProcessError as e:
+        if e.returncode != 1:
+            raise _unreadable(e) from None
         return False
+
+
+def _unreadable(e):
+    """What a Git that failed on a source answers: the source is not read, never read as empty (Codex on #898)."""
+    said = (e.stderr or b"").decode(errors="replace").strip().splitlines()
+    return Refused(f"Git cannot read it here: {(said or ['it failed'])[-1][:200]}")
+
+
+def _entry(root, commit, path, kind):
+    """The object that is the `kind` (blob, tree) at `path` in the tree of `commit`, or None when that tree has none there. A tree Git cannot
+    read raises: asked for `commit:path` at once, Git fails alike on a file that was never there and on one it cannot read."""
+    row = _git(root, "ls-tree", "--full-tree", "-z", commit, "--", path).split(b"\0")[0].partition(b"\t")[0].split()
+    return row[2].decode() if row and row[1] == kind.encode() else None
 
 
 def _blobs(root, commit):
     """{name: bytes} of the blobs in `commit`'s store. Refused when one is not named by its hash: whoever pushes the ref
     writes the file, and other bytes in place of a migration map would say which unsigned records count."""
-    try:
-        rows = _git(root, "ls-tree", "-z", f"{commit}:{BLOBS.rstrip('/')}").decode(errors="replace").split("\0")
-    except subprocess.CalledProcessError:
-        return {}
+    tree = _entry(root, commit, BLOBS.rstrip("/"), "tree")
+    rows = [] if tree is None else _git(root, "ls-tree", "-z", tree).decode(errors="replace").split("\0")
     held = {}
     for meta, _, name in (row.partition("\t") for row in rows if "\t" in row):
         kind, obj = meta.split()[1:3]
@@ -130,27 +163,26 @@ def _blobs(root, commit):
 
 def _held(root, commit, known=None):
     """([raw lines], {blob: bytes}) of the store at `commit`. `known`: a snapshot the same call took before, whose reading
-    keeps it: a commit names its bytes, so asking whose store it is and what it holds, before a write and after, reads it once."""
+    keeps it: a commit names its bytes, so asking whose store it is and what it holds, before a write and after, reads it once.
+    Refused where Git cannot read what the commit holds."""
     stores = {} if known is None else known.reading.stores
     at = (str(root), commit)
     if isinstance(stores.get(at), Refused):                 # refused once in this call: the same bytes, the same reason
         raise Refused(str(stores[at]))
     if at not in stores:
         try:
-            raw = _git(root, "cat-file", "blob", f"{commit}:{RECORDS}")
-        except subprocess.CalledProcessError:
-            raw = b""
-        try:
+            file = _entry(root, commit, RECORDS, "blob")
+            raw = b"" if file is None else _git(root, "cat-file", "blob", file)
             stores[at] = [ln + b"\n" for ln in raw.split(b"\n") if ln], _blobs(root, commit)
-        except Refused as e:
-            stores[at] = e
-            raise
+        except (Refused, subprocess.CalledProcessError) as e:
+            stores[at] = e if isinstance(e, Refused) else _unreadable(e)
+            raise stores[at] from None
     return stores[at]
 
 
 def read(root, source, known=None):
     """(commit, [raw lines by its actors], {blob: bytes}, left out) of one source at its ref in the clone at `root`;
-    commit None when the ref is not here. Refused when its store holds a blob not named by its hash."""
+    commit None when the ref is not here. Refused when its store holds a blob not named by its hash, or Git cannot read it."""
     commit = _commit(root, source["ref"])
     if commit is None:
         return None, [], {}, 0
@@ -239,11 +271,13 @@ def with_sources(root, snap, doc, *, trust=None, profile=None):
         return snap, info
     lines, blobs = set(snap.raw), dict(snap.blobs)
     for s in srcs:
+        commit = None
         try:
+            commit = _commit(root, s["ref"])
             commit, got, b, left = read(root, s, snap)
             why = _other(root, s, commit, snap)                       # of the commit just read: the ref may move in between
         except Refused as e:
-            commit, why = _commit(root, s["ref"]), str(e)
+            why = str(e)
         if why:
             info.append({"name": s["name"], "ref": s["ref"], "commit": commit, "records": 0, "left_out": 0, "why": why})
             continue
@@ -253,6 +287,17 @@ def with_sources(root, snap, doc, *, trust=None, profile=None):
     out = Snapshot(lines, blobs, sort=True, known=snap)
     out.own = set(snap.lines)
     return out, info
+
+
+def places(own, doc, rows, trust, profile):
+    """[(commit, its actors)] of the sources that `with_sources` read into its rows, for who reads what lies there beside the records file: its archive."""
+    read = {x["name"]: x["commit"] for x in rows if x["commit"] and not x.get("why")}
+    return [(read[s["name"]], set(s["actors"])) for s in all_declared(own, doc, trust, profile) if s["name"] in read]
+
+
+def joined(root):
+    """For a writer (store.Store.extend): the snapshot it would leave, with what `with_sources` reads beside it at `root` under the terms given."""
+    return lambda snap, trust, profile: with_sources(root, snap, config_doc(root), trust=trust, profile=profile)[0]
 
 
 def config_doc(root):

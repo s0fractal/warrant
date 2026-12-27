@@ -69,7 +69,8 @@ signature travels inside it:
   that holds the actor's public key has the whole claim. `warrant intoto verify` says `first_person: true`.
 - **A store's export.** Otherwise the envelope says "this acceptance is in the exporter's store". A reader who does not
   trust the exporter still checks the actor's signature offline (`verify` does, always), and with `--receiver` that
-  the key is the one that receiver binds to that actor (`actor_key_bound`, refusal `UNBOUND`).
+  the key is the one that receiver binds to that actor (`actor_key_bound`, refusal `UNBOUND`), and has not ended without naming this
+  acceptance (refusal `ENDED`, docs/V3.md §10).
 
 A migrated record has no signature (`sig: null`); it is not exported (`ACTOR_SIG`): nothing would vouch for it but the
 exporter.
@@ -158,8 +159,8 @@ is an assessment of the whole store under a receiver (`warrant status`, docs/V3.
 
 Not done here, each a decision of its own:
 
-- **Keyless signing and Rekor.** Signing with a Fulcio certificate and uploading to Rekor would publish an account's
-  identity and the attestation in a public log: an act in the owner's name, not taken by an agent.
+- **Keyless signing.** Signing with a Fulcio certificate would publish an account's identity in a public log: an act in the owner's name, not
+  taken by an agent. What a record shown to Rekor 2 looks like, and how the answer is read offline, is docs/TLOG.md; nothing was shown to a public log.
 - **A predicate for challenges.** A counted challenge (`finding@1`) maps as naturally (subject: the record it objects
   to); it is the next predicate, `challenge-v1`, when a consumer of it exists.
 - **Reading an in-toto attestation into a store.** The other direction: an envelope from elsewhere becoming a Warrant

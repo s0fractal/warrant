@@ -21,9 +21,11 @@ import os
 import sys
 from pathlib import Path
 
+from warrant import engine as E
 from warrant import home as H
 from warrant import shapes as S
 from warrant.keys import Key
+from warrant.store import Args
 
 from . import AGENT_API
 from . import gate as GT
@@ -140,7 +142,7 @@ def checked(repo, actor, seed, workspace=None, operations=DEFAULT_OPERATIONS):
     except AgentError as e:
         raise Refused("INIT_TRUST_SHAPE", e.message) from None
     _refuse(actor in trust["keys"], "INIT_ACTOR_NOT_PINNED", f".warrant/v3.json binds no key to {actor!r}")
-    _refuse(key.public in trust["keys"][actor], "INIT_KEY_NOT_PINNED",
+    _refuse(E.may_sign(trust, actor, key.public), "INIT_KEY_NOT_PINNED",
             f"the seed's key {key.id[:12]} is not a key .warrant/v3.json binds to {actor!r}; no other key signs as it")
     ws = {"repo": str(repo), "signer": {"actor": actor, "key": str(seed)}, "operations": operations}
     try:
@@ -229,7 +231,7 @@ def init(repo, actor, seed, config, workspace=None, operations=DEFAULT_OPERATION
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="warrant-agent-mcp init", description=__doc__, allow_abbrev=False,
+    ap = Args(prog="warrant-agent-mcp init", description=__doc__, allow_abbrev=False,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", default=".", help="the repository checkout (default: the current directory)")
     ap.add_argument("--actor", required=True, help="the signer's actor id, as .warrant/v3.json's trust binds it")

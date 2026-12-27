@@ -153,6 +153,7 @@ def decoded(raw, end=b""):
                 why.append(e)
                 return plain(x)
         return hook
+    # as canon counts, the outermost and an empty innermost one among them
     if raw.count(b"[") + raw.count(b"{") > MAX_DEPTH * 4 and _depth(raw) > MAX_DEPTH:
         why.append(NotCanonical("nested too deep"))
     try:

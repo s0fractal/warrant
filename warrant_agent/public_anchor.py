@@ -24,7 +24,7 @@ from warrant import public_anchor as PA
 from warrant import shapes as S
 from warrant.repo import Failed, Repo, load_key
 from warrant.snapshot import at_commit
-from warrant.store import Refused, confined, replace_file
+from warrant.store import Args, Refused, confined, replace_file
 
 DEFAULT_CALENDARS = (
     "https://a.pool.opentimestamps.org",
@@ -180,10 +180,10 @@ def fetch_header(height, explorers=EXPLORERS, timeout: int = 15, opener=urllib.r
 def confirm(repo, a, opener=urllib.request.urlopen):
     """`warrant.public_anchor check` with the header of every block its proofs name; `headers` are what to keep beside a
     proof so that the next reader needs no network."""
-    ots = Path(confined(a.ots, os.getcwd())).read_bytes() if a.ots else None
+    ots = Path(confined(a.ots, os.getcwd())).read_bytes() if a.ots is not None else None
 
     def ask(headers):
-        return PA.check_proof(repo, ots, headers) if a.ots else PA.check(repo, headers)
+        return PA.check_proof(repo, ots, headers) if a.ots is not None else PA.check(repo, headers)
     first = ask(())
     heights = {b["height"] for row in first.get("anchors", [first]) for b in row.get("look_up", ())}
     texts = [fetch_header(h, timeout=a.timeout, opener=opener) for h in sorted(heights)]
@@ -205,13 +205,13 @@ def stamp(repo, a):
 def upgrade(repo, a):
     """The `upgrade` command: of a proof in a file, or of the actor's stamps in the store."""
     calendars = frozenset(c.rstrip("/") for c in a.calendar) or CALENDARS
-    if a.ots:
+    if a.ots is not None:
         return upgrade_file(repo, a.ots, calendars, a.timeout)
     return {"stamps": upgrade_store(repo, a.actor, load_key(a.key, repo.root), calendars, a.timeout)}
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m warrant_agent.public_anchor", description=__doc__,
+    ap = Args(prog="python -m warrant_agent.public_anchor", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", help="repository root directory")
     sub = ap.add_subparsers(dest="cmd", required=True)

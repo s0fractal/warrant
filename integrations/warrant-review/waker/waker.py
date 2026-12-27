@@ -455,7 +455,8 @@ def verify_verdicts(req):
     from warrant import jcs as C
     from warrant.store import Snapshot
     code, actor = Path(req["code"]), req["actor"]
-    keys = receiver(code)["trust"]["keys"].get(actor)
+    trust = receiver(code)["trust"]
+    keys = trust["keys"].get(actor)
     if not keys:
         return f"the base's v3.json binds no key to {actor}"
     lines = [base64.b64decode(x) for x in req["lines"]]
@@ -463,7 +464,7 @@ def verify_verdicts(req):
     snap = Snapshot(lines, {})
     if snap.rejected:
         return f"{len(snap.rejected)} line(s) are not canonical records"
-    recs, basis, bad, _ = E._authentic(snap, {"warrant": "trust/3", "keys": {actor: keys}}, None)
+    recs, basis, bad, _ = E._authentic(snap, dict(trust, keys={actor: keys}), None)        # the whole trust: a key it ended signs no verdict
     if bad or len(recs) != len(lines) or any(b != "SIGNED" for b in basis.values()):
         return f"a line is not {actor}'s under the base's keys: {sorted(bad.values())[:1] or 'unsigned'}"
     asked = asked_at(code, actor) if req.get("asked_too") else set()

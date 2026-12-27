@@ -26,7 +26,6 @@ witness and A's writers are one account, the anchor is that account's word, and 
 
 A store read by its address, with no clone, is warrant_agent.anchor's (`warrant-agent anchor`): the core reads no
 network."""
-import argparse
 import base64
 import json
 import sys
@@ -41,6 +40,7 @@ from . import shapes as S
 from .pins import git
 from .repo import Failed, Repo, dump, env_root, load_key, main
 from .snapshot import at_commit
+from .store import Args
 
 ANCHOR_BUNDLE = "anchor/1"
 
@@ -263,7 +263,7 @@ def _run_export(repo, a):
     if a.of is not None and not S.hex64(a.of):
         raise Failed("BAD_REQUEST", "--of is a store identity (64 lowercase hex digits)")
     bundle = export_bundle(repo, a.of)
-    if a.out:
+    if a.out is not None:
         Path(a.out).write_bytes(json.dumps(bundle, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n")  # NOSONAR S8707
     else:
         dump(bundle)
@@ -272,7 +272,7 @@ def _run_export(repo, a):
 
 def run(argv=None):
     root, argv = env_root(list(sys.argv[1:] if argv is None else argv))
-    ap = argparse.ArgumentParser(prog="warrant anchor")
+    ap = Args(prog="warrant anchor")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for n in ("schema", "witness", "init"):
         p = sub.add_parser(n)

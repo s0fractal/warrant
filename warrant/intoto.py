@@ -28,7 +28,6 @@ that receiver binds to that actor, never whether the acceptance counts.
 
 Every file these commands read or write on the command line (FILE, --receiver, --store, --out) lies inside the
 current directory, as `warrant`'s others do; a seed lies outside the repository (warrant.repo.load_key)."""
-import argparse
 import base64
 import json
 import os
@@ -40,6 +39,7 @@ from . import jcs as C
 from . import keys as K
 from . import records as R
 from . import shapes as S
+from .store import Args
 
 STATEMENT, PAYLOAD_TYPE, pae = R.STATEMENT, R.PAYLOAD_TYPE, R.pae
 PREDICATE = "https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md#acceptance-v1"
@@ -138,7 +138,7 @@ def _signed(lines, i, trust):
         if not isinstance(sig, dict) or "ed25519" not in sig:       # acceptance-v1 names that form alone; a record signed as DSSE is its own envelope
             continue
         for pub in trust.get("keys", {}).get(stored["record"]["actor"], []):
-            if K.key_id(pub) == sig.get("key") and R.verifies(stored["record"], i, sig, pub):
+            if E.counts(trust, pub, i) and K.key_id(pub) == sig.get("key") and R.verifies(stored["record"], i, sig, pub):
                 return stored, pub
     return None
 
@@ -202,12 +202,14 @@ def verify_record(env, signers=(), trust=None):
         raise Refused("RECORD", f"the predicate is not a record: {e}") from None
     keys = dict.fromkeys(signers)
     if trust is not None:
-        bound = trust["keys"].get(r["actor"], []) + ([R.named_key(r)] if R.named_key(r) else [])
-        keys = dict.fromkeys(k for k in bound if not keys or k in keys)
-        need(keys, "UNBOUND", f"the receiver binds no such key to {r['actor']!r}")
+        bound = [k for k in E.bound(trust, r) if not keys or k in keys]
+        need(bound, "UNBOUND", f"the receiver binds no such key to {r['actor']!r}")
+        keys = dict.fromkeys(bound)
     need(keys, "SIGNATURE", "no key given: --signer, or a receiver's trust")
-    signer = _signer(env["signatures"], keys, pae(PAYLOAD_TYPE, payload))
+    signer = _signer(env["signatures"], keys, pae(PAYLOAD_TYPE, payload), lambda k: trust is None or E.counts(trust, k, i))
     need(signer, "SIGNATURE", "no signature of the envelope verifies under the keys given")
+    need(trust is None or E.counts(trust, signer, i), "ENDED",
+         f"the receiver has ended that key of {r['actor']!r}, and this record is not among those of it that still count")
     return {"verdict": "VERIFIED", "record": i, "kind": r["kind"], "actor": r["actor"], "schema": r["schema"], "signer": K.key_id(signer),
             "subjects": [x["name"] for x in stmt["subject"]], "actor_key_bound": None if trust is None else True,
             "not_established": "whether the record counts: a guard, a role, a challenge are the store's (warrant status)"}
@@ -261,14 +263,22 @@ def _b64(text, code, what):
         raise Refused(code, f"{what} is not base64") from None
 
 
-def _signer(sigs, keys, message):
-    """The first key of `keys` under which one of the envelope's signatures `sigs` verifies `message`, or None."""
+def _signer(sigs, keys, message, counting=lambda key: True):
+    """The key of `keys` under which the first of the envelope's signatures `sigs` that verifies `message` does, or None. Where that
+    key is not `counting` (one a receiver ended), the first after it whose key is, else it: another's signature beside it stands."""
+    first = None
     for s in sigs:
-        raw = _b64(s.get("sig") if isinstance(s, dict) else None, "ENVELOPE", "a signature")
+        try:
+            raw = _b64(s.get("sig") if isinstance(s, dict) else None, "ENVELOPE", "a signature")
+        except Refused:
+            if first:                      # what stands after the signature that verified refuses nothing (acceptance-v1 section 5, step 2)
+                continue
+            raise
         hit = next((pub for pub in keys if K.verify(pub, raw.hex(), message)), None)
-        if hit:
+        if hit and counting(hit):
             return hit
-    return None
+        first = first or hit
+    return first
 
 
 def _statement(payload):
@@ -308,7 +318,7 @@ def verify(env, signers=(), trust=None):
     payload, sigs = _payload(env), env["signatures"]
     keys = dict.fromkeys(signers)
     if not keys and trust is not None:
-        keys = {p: a for a, ps in sorted(trust.get("keys", {}).items()) for p in ps}
+        keys = {p: a for a, ps in sorted(trust["keys"].items()) for p in ps}
     need(keys, "SIGNATURE", "no key to verify the envelope with (--signer, or a receiver's trust)")
     signer = _signer(sigs, keys, pae(PAYLOAD_TYPE, payload))
     need(signer, "SIGNATURE", "no signature of the envelope verifies under the keys given")
@@ -318,6 +328,9 @@ def verify(env, signers=(), trust=None):
     if trust is not None:
         bound = p["actorKey"] in trust.get("keys", {}).get(actor, [])
         need(bound, "UNBOUND", f"the receiver binds no such key to {actor!r}")
+        signer = _signer(sigs, keys, pae(PAYLOAD_TYPE, payload), lambda k: E.counts(trust, k, p["acceptance"]))
+        need(all(E.counts(trust, k, p["acceptance"]) for k in (p["actorKey"], signer)), "ENDED",
+             "the receiver has ended a key this rests on, and the acceptance is not among the records of it that still count")
     return {"verdict": "VERIFIED", "acceptance": p["acceptance"], "actor": actor, "target": p["target"],
             "schema": p["schema"], "subjects": [x["name"] for x in stmt["subject"]], "signer": K.key_id(signer),
             "signer_actor": keys.get(signer), "first_person": signer == p["actorKey"], "actor_key_bound": bound,
@@ -367,7 +380,7 @@ def _same(a, b):
 
 
 def _parser():
-    ap = argparse.ArgumentParser(prog="warrant intoto", description=__doc__.split("\n\n")[0])
+    ap = Args(prog="warrant intoto", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="op", required=True)
     e = sub.add_parser("export", help="DSSE envelopes of acceptances, one JSON line each")
     e.add_argument("ids", nargs="*")

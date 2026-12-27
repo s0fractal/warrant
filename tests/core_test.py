@@ -5,6 +5,7 @@
 """
 import hashlib
 import json
+import random
 import sys
 import tempfile
 from pathlib import Path
@@ -61,6 +62,59 @@ class World:
     def report(self, roles=None, as_of=None):
         prof = {"warrant": "profile/3", "roles": roles or self.roles}
         return E.assess(Snapshot(self.lines, self.blobs), self.trust, prof, as_of)
+
+
+def ended_cases():
+    """A key the trust has ended (docs/V3.md §10): the records it names still count, and nothing else the key signs, whatever its date."""
+    w = World()
+    first, second = w.claim(), w.claim(text="y")
+    good = w.attest("bob", first)
+    old, new = w.keys["bob"], K.Key.from_seed_hex("0b" * 32)
+    before = w.report()
+    w.trust = dict(w.trust, keys=dict(w.trust["keys"], bob=sorted([old.public, new.public])), ended={old.public: [good]})
+    rep = w.report()
+    check("EK1 what an ended key signed and the trust names still counts", before["lineages"][first]["reliance"] == rep["lineages"][first]["reliance"] == "ELIGIBLE"
+          and rep["rejected"] == before["rejected"] == {}, rep["rejected"])
+    thief = w.put("bob", "attest", {"verdict": "accept", "target": second}, refs=[second], at=1)
+    late = w.put("bob", "attest", {"verdict": "accept", "target": second, "note": "now"}, refs=[second])
+    rep = w.report()
+    check("EK2 a record it signs that the trust does not name is KEY_ENDED, dated before the end or after it, and counts for nothing",
+          rep["lineages"][second]["reliance"] == "PENDING" and all(rep["rejected"].get(i, "").startswith("KEY_ENDED") for i in (thief, late)), rep["rejected"])
+    check("EK3 the actor's chain goes on from the last record that counts, not from what the ended key added",
+          E.head(Snapshot(w.lines, {}), w.trust, "bob")["id"] == good, E.head(Snapshot(w.lines, {}), w.trust, "bob"))
+    w.keys["bob"], w.heads["bob"] = new, good
+    w.attest("bob", second)
+    rep = w.report()
+    check("EK4 the key that replaced it signs on for the same actor", rep["lineages"][second]["reliance"] == "ELIGIBLE" and not rep["chains"]["forks"], rep["lineages"][second])
+    again = R.line(next(json.loads(x)["record"] for x in w.lines if R.rid(json.loads(x)["record"]) == late), new)[1]
+    w.lines.append(again)
+    check("EK5 a record the ended key signed counts once its actor signs it with a key that counts", late not in w.report()["rejected"] and thief in w.report()["rejected"], w.report()["rejected"])
+    lone = K.Key.from_seed_hex("0c" * 32)
+    me = f"key:{lone.public}"
+    w.keys[me] = lone
+    objection = w.put(me, "challenge", {"target": first, "statement": "no"}, refs=[first])
+    heard = objection not in w.report()["rejected"]
+    w.trust = dict(w.trust, ended=dict(w.trust["ended"], **{lone.public: []}))
+    check("EK6 a key that a challenge names itself by is ended in the same way, and an empty list leaves a key nothing", heard and w.report()["rejected"].get(objection, "").startswith("KEY_ENDED"),
+          w.report()["rejected"])
+    t = {"warrant": "trust/3", "keys": {"bob": [old.public]}}
+    a, b = sorted([good, late])
+    shapes = [{}, {old.public: []}, {old.public: [a, b]}, None, [], {"bob": []}, {old.public.upper(): []}, {old.public: [b, a]}, {old.public: [a, a]}, {old.public: ["x"]}, {old.public: None}, {old.public: a}]
+    check("EK7 `ended` is {public hex: [sorted record ids]}", [E.trust_problem(dict(t, ended=x)) is None for x in shapes] == [True] * 3 + [False] * 9,
+          [E.trust_problem(dict(t, ended=x)) for x in shapes])
+    check("EK8 a new record may be signed by a key that is bound and not ended", [E.may_sign(w.trust, who, k.public) for who, k in (("bob", new), ("bob", old), ("eve", new))] == [True, False, False], None)
+
+
+def ended_writer_cases():
+    from warrant.store import Refused, Store
+    with tempfile.TemporaryDirectory() as d:
+        st, k = Store(d).init(), K.Key.from_seed_hex("0b" * 32)
+        t = {"warrant": "trust/3", "keys": {"bob": [k.public]}, "ended": {k.public: []}}
+        try:
+            got = st.append(R.record("schema", "bob", 1, B.SCHEMAS[0]), k, t)
+        except Refused as e:
+            got = str(e)
+        check("EK9 the store takes no new record under a key its writer's trust has ended, whichever tool writes", got.startswith("KEY_ENDED") and st.lines() == [], got)
 
 
 def lineage_cases():
@@ -1132,6 +1186,7 @@ def strict_reader_cases():
             return ("crash", type(e).__name__)
     n, top = C.MAX_DEPTH, 2**53 - 1
     wide, quoted, after_quote = b"[" + b",".join([b"[]"] * 5 * n) + b"]", b'"' + b"[" * 5 * n + b'"', b'"\\"' + b"[" * 5 * n + b'"'
+    full = b"[" + b"[]," * 5 * n + b"[" * (n - 1) + b"]" * (n - 1) + b"]"            # as deep as the line above, with brackets enough to be counted
     split = b'["\\\\",' + b",".join([b"[]"] * 5 * n) + b"]"
     refused = {b'{"a":1,"a":1}': 'duplicate member "a"', '"a"'.encode("utf-16-le"): "not JSON: JSONDecodeError",
                b"\xef\xbb\xbf1": "not JSON: JSONDecodeError", b"1.5": "floats are not admitted", b"NaN": "not JSON: NaN",
@@ -1144,7 +1199,7 @@ def strict_reader_cases():
     check("K43 the strict reader refuses each of seventeen inputs outside the encoding and says which rule it breaks; "
           "257 arrays or objects inside one another are refused though the innermost is empty (it admitted them)",
           got == refused, {k: v for k, v in got.items() if v != refused[k]})
-    admitted = [str(top).encode(), str(-top).encode(), b"[" * n + b"]" * n, b"[" * (n - 1) + b"1" + b"]" * (n - 1), wide, quoted, after_quote, split,
+    admitted = [str(top).encode(), str(-top).encode(), b"[" * n + b"]" * n, b"[" * (n - 1) + b"1" + b"]" * (n - 1), full, wide, quoted, after_quote, split,
                 "\"\u00e9\"".encode(), b'{"":null}',
                 ('{"\U00010000":[%d,%d]}' % (top, -top)).encode()]     # a key outside the BMP: the token path's own bounds
     lost = [x[:20] for x in admitted if told(x) != json.loads(x)]
@@ -1432,6 +1487,12 @@ def hand_made_report_cases():
     got = [planted(), planted(dict(good, canary="canary/2")), planted(dict(good, salt="short")), planted(dict(good, salt=None)), planted([good]), planted(target="gone")]
     check("GR14 a plant is read by its own opening: one of another format, with a salt that is none, or of a version this reader does not hold plants "
           "nothing; what the version cites beside the commitment hides nothing", got == [[("v", "c")]] + [[]] * 5, got)
+    two = {f"blob{n}": C.canon(json.loads(G.opening(body, "flaw", n * 64))) for n in "ab"}
+    recs = {"k": {"refs": [*two], "actor": "p"}, "v": {"body": body, "actor": "me", "refs": ["k"]},
+            "c": {"body": {"statement": "flaw"}, "actor": "p", "refs": [*two]}}
+    got = tried(G.canaries, {"challenges": {"c": {"target": "v", "replays": [("v", "reproduces", "x")]}}}, recs, two)
+    one = tried(G.canaries, {"challenges": {"c": {"target": "v", "replays": [("v", "reproduces", "x")]}}}, recs, {"bloba": two["bloba"]})
+    check("DL6 one reveal is one plant, however many openings of it the planter committed to: who accepted the version missed one", got == one == [("v", "c")], (got, one))
 
     def charged(at):
         """Whether an acceptance dated `at` of a version refuted at 5 is charged, where neither cites the other."""
@@ -1494,6 +1555,8 @@ def refused_input_cases():
 
 def main():
     lineage_cases()
+    ended_cases()
+    ended_writer_cases()
     graph_cases()
     hand_made_report_cases()
     refused_input_cases()
@@ -1596,6 +1659,107 @@ def signature_form_cases():
           len(signed) > 2000 and all(told(f) == bare for f in (lambda n: "ed25519", lambda n: "dsse", lambda n: R.SIG_FORMS[n % 2])), len(signed))
 
 
+def deleted_line_cases():
+    """What a report says that nobody read until each line of the kernel was deleted in turn and no case failed."""
+    from warrant import graph as G
+    w = World()
+    guard = {"quorum": 1, "roles": ["claim/verifier"], "match": {"verdict": "reproduces"}, "requires": []}
+    w.put("alice", "schema", {"name": "prediction@9", "fields": {"state": "str", "closes_by": "obj?"}, "states": {"open": None, "decided": guard},
+                              "closed": ["decided"], "successors": {}, "pinned": "closes_by"})
+    root = w.put("alice", "entity", {"state": "open", "closes_by": {"code": "D"}}, "prediction@9")
+    before = w.report()
+    bare = w.put("alice", "entity", {"state": "decided"}, "prediction@9", root, guard=guard)
+    rep = w.report()
+    check("DL1 a record dropped as INVALID is no longer counted by its basis", bare in rep["rejected"] and rep["basis"] == before["basis"]
+          and sum(rep["basis"].values()) == len(w.lines) - 1, rep["basis"])
+    check("DL2 a version refused for its root's pin is among the problems, with its reason",
+          [p for p in rep["problems"] if p[1] == bare] == [["INVALID", bare, rep["rejected"].get(bare, "").partition(": ")[2]]], rep["problems"])
+    goal = w.put("alice", "entity", {"state": "open", "key": "G1", "text": "g"}, "goal@1")
+    strange = w.claim(lineage=goal)
+    after = [strange]
+    for text in ("y", "z"):
+        after.append(w.claim(lineage=after[-1], text=text))
+    try:
+        rep = w.report()
+        broken = [p[1] for p in rep["problems"] if p[0] == "LINEAGE_BROKEN"]
+    except KeyError as e:
+        broken = f"crash: {e!r}"
+    check("DL3 what succeeds a broken version is broken too, each said once", broken == sorted(after), broken)
+    prev = {i: r["prev"] for i, r in ((R.rid(r), r) for r in (json.loads(x)["record"] for x in w.lines)) if r["prev"] and i not in rep["rejected"]}
+    check("DL4 the graph has an edge from each counted record to the one its writer signed before it",
+          {a: b for a, rel, b in rep["graph"]["edges"] if rel == "prev"} == prev and len(prev) > 5, len(prev))
+    w = World()
+    ask = w.put("alice", "entity", {"state": "open", "statement": "s", "serves": [], "opened": {"for": "bob"}}, "obligation@1")
+    twice = [w.attest("bob", ask, verdict="decline", reason=x) for x in ("no key", "still none")]
+    rep = dict(w.report(), _recs={R.rid(r): r for r in (json.loads(x)["record"] for x in w.lines)})
+    nodes, _, into = G.index(rep)
+    got = G.declined_by(rep, nodes, into, "bob")
+    check("DL5 an ask declined twice is listed once", len(got) == 1 and got[0]["version"] == ask and got[0]["decline"] in twice, got)
+
+    def on_cycles(edges):
+        """The nodes that reach themselves, one at a time: slow and plain."""
+        out = set()
+        for v in edges:
+            seen, todo = set(), list(edges[v])
+            while todo:
+                x = todo.pop()
+                if x not in seen:
+                    seen.add(x)
+                    todo += edges[x]
+            if v in seen:
+                out.add(v)
+        return out
+    rng, off, told = random.Random(8), [], [0, 0]
+    for _ in range(3000):
+        size = rng.randint(1, 6)
+        edges = {v: [w for w in range(size) if rng.random() < .3] for v in range(size)}
+        want = on_cycles(edges)
+        told[bool(want)] += 1
+        if len(off) < 3 and G._cyclic_nodes(edges) != want:
+            off.append((edges, want))
+    check("DL7 the versions on a cycle are those that reach themselves, over 3000 graphs made at random", not off and min(told) > 300, (off, told))
+    key = K.Key.from_seed_hex("08" * 32)
+    rules = {"warrant": "repository/3", "repository": "o/r", "trust": {"warrant": "trust/3", "keys": {"alice": [key.public]}},
+             "profile": {"warrant": "profile/3", "roles": {"pr/acceptor": ["alice"]}}}
+    held = Snapshot([R.line(R.record("entity", "alice", 1, dict(rules, state="in force"), "rules@1"), key)[1]], {})
+    got = []
+    for doc in (rules, dict(rules, x=1.5), dict(rules, x=2 ** 60)):
+        try:
+            got.append(G.rules(held, doc)["state"])
+        except Exception as e:               # a crash is no answer
+            got.append(repr(e))
+    check("DL8 rules served with a number that has no canonical form are other rules, said so and not a crash", got == ["CURRENT", "OTHER", "OTHER"], got)
+    from unittest import mock
+    from warrant import store as ST
+    from warrant.store import Inadmissible
+    with tempfile.TemporaryDirectory() as d:
+        dot, done = Path(d), []
+        fsync, replace = ST.os.fsync, ST.os.replace
+        with mock.patch.object(ST.os, "fsync", lambda fd: (done.append(("synced", ST.os.fstat(fd).st_size)), fsync(fd))), \
+                mock.patch.object(ST.os, "replace", lambda a, b: (done.append(("named", ST.os.path.getsize(a))), replace(a, b))):
+            ST.replace_file(dot / "x", b"seven b", dot, ".t.")
+        store = Store(dot / "s").init()
+        two = [R.record("schema", "alice", n, dict(B.SCHEMAS[0], name=f"x{n}@1")) for n in (1, 2)]
+        try:
+            store.extend(two, key, rules["trust"], admit=lambda snap, recs: ["the first reason", "the second"])
+            said = None
+        except Inadmissible as e:
+            said = str(e), e.why, store.lines()
+            store.extend(two, key, rules["trust"])
+        lines = store.lines()
+    try:
+        R.record("entity", "alice", -1, {}, "x@1")
+        made = "made"
+    except R.Invalid as e:
+        made = str(e)
+    check("DL12 a record is made well formed or not at all", made == "at is a non-negative integer", made)
+    check("DL9 a file is on the disk whole before it has its name", done == [("synced", 7), ("named", 7)], done)
+    check("DL10 a refused append says every reason, in its text too", said == ("the first reason; the second", ["the first reason", "the second"], []), said)
+    a, b = Snapshot(iter(lines), {}), Snapshot(lines, {})
+    check("DL11 lines are read the same from an iterator as from a list", len(lines) == 2 and b.canonical and (a.canonical, a.digest, a.raw) == (b.canonical, b.digest, b.raw),
+          (a.canonical, b.canonical))
+
+
 def unicode_cases():
     """minds #94 (2026-11-13): whether an actor id is in NFC, and of an allowed category, follows the interpreter's
     Unicode tables ("\U00016D67\U00016D67" is an actor under Unicode 14 and 15, not under 16 and 17), so a verdict could
@@ -1616,5 +1780,6 @@ def unicode_cases():
 
 if __name__ == "__main__":
     signature_form_cases()
+    deleted_line_cases()
     unicode_cases()
     sys.exit(main())

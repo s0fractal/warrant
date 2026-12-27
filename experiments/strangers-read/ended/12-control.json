@@ -1,0 +1,41 @@
+{
+ "source": "the reference in the coding's own names",
+ "words": "Return 1 when own is 1. Otherwise return 0 when a_ends is 1 and a_names is 0. Otherwise return 0 when b_ends is 1 and b_names is 0. In every other case return 1.",
+ "name": "counts",
+ "params": [
+  "own",
+  "a_ends",
+  "a_names",
+  "b_ends",
+  "b_names"
+ ],
+ "coding": "A reader composes two sources, A and B, which both bind the key K to the same actor. own: 1 when the reader's own trust binds K itself and has not ended it, 0 when the reader does not bind K and takes the binding from the sources. a_ends: 1 when source A has ended K, else 0. a_names: 1 when A's list for K names record R, else 0 (it is 0 when A has not ended K, and means nothing then). b_ends, b_names: the same for source B. Return 1 when K's signature under record R counts for this reader and 0 when it does not.",
+ "tests": [
+  "counts(0, 0, 0, 0, 0) == 1",
+  "counts(0, 1, 1, 1, 1) == 1"
+ ],
+ "reference": "def counts(own, a_ends, a_names, b_ends, b_names):\n    if own == 1:\n        return 1\n    if a_ends == 1 and a_names == 0:\n        return 0\n    if b_ends == 1 and b_names == 0:\n        return 0\n    return 1\n",
+ "grid": [
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ]
+ ],
+ "expected": "A source that has not ended the key is taken as one that names nothing; or a source's end is taken over the reader's own binding."
+}

@@ -37,6 +37,7 @@ from warrant import graph as G
 from warrant import records as R
 from warrant import roadmap as RM
 from warrant.repo import Failed, Repo, dump, load_key, main as run_main
+from warrant.store import Args
 
 from . import voices as VC
 from . import whatif as WI
@@ -300,7 +301,7 @@ def _space(roots):
 
 
 def run(argv):
-    ap = argparse.ArgumentParser(prog="warrant-agent", description=__doc__, allow_abbrev=False,
+    ap = Args(prog="warrant-agent", description=__doc__, allow_abbrev=False,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     q, k, h = (sub.add_parser(x, allow_abbrev=False) for x in ("questions", "ask", "heard"))

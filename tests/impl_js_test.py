@@ -214,9 +214,9 @@ def capture_core_worlds():
     cases, label = [], ["?"]
     orig_assess, orig_init = E.assess, ST.Snapshot.__init__
 
-    def init(self, lines, blobs, known=None):
+    def init(self, lines, blobs, sort=False, known=None):
         self._src = (list(lines), dict(blobs))
-        orig_init(self, lines, blobs, known=known)
+        orig_init(self, lines, blobs, sort=sort, known=known)
 
     def assess(snap, trust, profile, as_of=None):
         lines, blobs = snap._src
@@ -227,7 +227,7 @@ def capture_core_worlds():
 
     E.assess, ST.Snapshot.__init__ = assess, init
     try:
-        for fn in (CT.lineage_cases, CT.schema_cases, CT.pin_cases, CT.guard_cases, CT.release_cases, CT.challenge_cases, CT.misread_cases, CT.unseen_cases,
+        for fn in (CT.lineage_cases, CT.ended_cases, CT.schema_cases, CT.pin_cases, CT.guard_cases, CT.release_cases, CT.challenge_cases, CT.misread_cases, CT.unseen_cases,
                    CT.store_cases, CT.chain_cases, CT.migration_cases):
             label[0] = fn.__name__
             with contextlib.redirect_stdout(io.StringIO()):
@@ -290,6 +290,8 @@ def line_cases():
         "two newlines": good + b"\n", "no newline": good[:-1], "a tab": good[:-1] + b"\t\n",
         "nested 300 deep": sub('"accept"', "[" * 300 + "]" * 300), "nested 1100 deep": sub('"accept"', "[" * 1100 + "]" * 1100),
         "nested 257 deep, empty": sub('"accept"', "[" * 254 + "]" * 254),
+        "nested 257 deep, empty, among 2000 brackets": sub('"accept"', "[" + "[]," * 2000 + "[" * 253 + "]" * 253 + "]"),
+        "nested 256 deep, empty, among 2000 brackets": sub('"accept"', "[" + "[]," * 2000 + "[" * 252 + "]" * 252 + "]"),
         "1100 brackets 3 deep": sub('"accept"', "[" + ",".join(["[[]]"] * 370) + "]"),
         "brackets inside a string": sub('"accept"', '"' + "[" * 1100 + '"'),
         "not JSON": b"not json\n", "an array": b"[]\n", "an object": b"{}\n", "a record that is a number": b'{"record":1,"sig":null}\n',
@@ -363,6 +365,10 @@ def receiver_cases():
         "profile quorum 2^60": (t, dict(p, quorum={"schema/author": 2 ** 60})), "profile with a fourth member": (t, dict(p, x=1)),
         "a role named __proto__": (t, dict(p, roles=dict(p["roles"], __proto__=["bob"], constructor=["carol"]))),
         "an empty profile's roles": (t, dict(p, roles={})), "no keys at all": (dict(t, keys={}), p),
+        **{f"trust ending {n}": (dict(t, ended=x), p) for n, x in {
+            "nothing": {}, "bob's key, leaving it nothing": {t["keys"]["bob"][0]: []}, "null": None, "a list": [], "an actor": {"bob": []}, "a key in capitals": {t["keys"]["bob"][0].upper(): []},
+            "a key, ids unsorted": {t["keys"]["bob"][0]: ["ff" * 32, "00" * 32]}, "a key, ids that are none": {t["keys"]["bob"][0]: ["x"]}, "a key, one id alone": {t["keys"]["bob"][0]: "ff" * 32},
+            "a key no actor has": {"ab" * 32: ["cd" * 32]}}.items()},
     }
     out = [(f"receiver: {n}", dict(lines=list(w.lines), blobs={}, trust=tt, profile=pp, as_of=None)) for n, (tt, pp) in cases.items()]
     out += [(f"receiver: as_of {a}", dict(rc, lines=list(w.lines), blobs={}, as_of=a)) for a in (0, 105, 108, 10 ** 12)]
@@ -1036,6 +1042,26 @@ def misreading_cases():
     check("J42 every misreading of a rule disagrees with a vector, and the engine as it is with none", not blind, blind)
 
 
+def overlay_receiver_cases():
+    """J45: the trust a reader composes from several stores is one in both languages, a key's end among it (docs/V3.md §10)."""
+    from warrant_agent import overlay as OV
+    k = {n: c * 64 for n, c in zip("abcd", "1234")}
+    ids = [f"{n:064x}" for n in range(4)]
+    trust = lambda keys, ended=None: dict({"warrant": "trust/3", "keys": keys}, **({} if ended is None else {"ended": ended}))         # noqa: E731
+    bob = {"bob": [k["b"]]}
+    cases = [(trust({"alice": [k["a"]]}, mine), {"roles": roles}, sources)
+             for mine in (None, {}, {k["a"]: ids[:1]}, {k["b"]: ids[1:3]})
+             for roles in ({}, {"replayer": ["bob"]})
+             for sources in ({"x": trust(bob, {k["b"]: ids[:2]})}, {"x": trust(bob, {k["b"]: ids[:2]}), "y": trust(bob, {k["b"]: ids[1:]}), "z": trust(bob)},
+                             {"x": trust(bob, {k["a"]: [], k["c"]: ids})}, {"x": trust(dict(bob, carol=[k["a"]]), {k["a"]: []})}, {"x": trust(bob, {k["b"]: []}), "y": trust({"bob": [k["d"]]})})]
+    code = f"import {{ overlayReceiver }} from {json.dumps(READER.as_uri())}; let s = ''; for await (const c of process.stdin) s += c; " \
+           "console.log(JSON.stringify(JSON.parse(s).map(([t, p, q]) => overlayReceiver(t, p, q).trust)));"
+    p = subprocess.run([NODE, "--input-type=module", "-e", code], input=json.dumps(cases), capture_output=True, text=True)
+    js, py = json.loads(p.stdout or "[]"), [OV.receiver(*c)[0] for c in cases]
+    check("J45 a reader's composed trust is the same in both languages, and each key it takes comes with its source's end",
+          js == py and sum("ended" in t for t in py) > 20 and any(t.get("ended", {}).get(k["b"]) == ids[1:2] for t in py), [x for x in zip(js, py) if x[0] != x[1]][:2] or p.stderr[-300:])
+
+
 def frame_parity_cases():
     """J19: warrant.graph.frame (the frame the verifier's `absence` proves over, stage 3) is site/reader.mjs frame(),
     one predicate: on this repository's store, for a lineage of each schema and the widest ones, the reader's --frame
@@ -1073,7 +1099,7 @@ def main():
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
     if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
-        return run_sections([vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, readers_agree_cases, cards_agree_cases])
+        return run_sections([overlay_receiver_cases, vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, readers_agree_cases, cards_agree_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -1101,6 +1127,7 @@ def main():
     browser_rules_file_cases()
     browser_signed_sources_cases()
     frame_parity_cases()
+    overlay_receiver_cases()
     if a.limits:
         limit_cases(tally)
     worlds = capture_core_worlds()
@@ -2471,8 +2498,15 @@ def browser_rules_file_cases():
         rekey(d)
         d["trust"]["keys"]["carol"] = sorted([KEYS["carol"].public, "cd" * 32])
 
+    def ends(d):                                     # bob's key is ended, dave's bound beside it
+        d["trust"]["keys"]["bob"] = sorted([KEYS["bob"].public, KEYS["dave"].public])
+        d["trust"]["ended"] = {KEYS["bob"].public: []}
+
     def odd(d):
         d["profile"] = []
+
+    def ending(value):                               # what a body calls `ended` may be any JSON value
+        return lambda d: d["trust"].update(ended=value)
     g = (None, "bob", "bob", same)
     stores = dict([
         store("none", []), store("one", [g], 0), store("file changed", [g], more), store("a float in it", [g], lambda d: d.update(x=1.5)),
@@ -2483,6 +2517,9 @@ def browser_rules_file_cases():
         store("two geneses", [g, (None, "bob", "bob", lambda d: d.update(repository="o/n"))], 0), store("genesis signed by a stranger", [(None, "bob", "eve", same)], 0),
         store("a genesis signed as DSSE", [(None, "bob", "bob", same, "dsse"), (0, "bob", "bob", rekey, "dsse")], 1),
         store("signed as DSSE by a stranger", [(None, "bob", "eve", same, "dsse")], 0),
+        store("by a key the rules ended", [g, (0, "bob", "bob", ends), (1, "bob", "bob", more)], 1),
+        store("by the key beside it", [g, (0, "bob", "bob", ends), (1, "bob", "dave", more)], 2),
+        *(store(f"a genesis whose `ended` is {v!r}", [(None, "bob", "bob", ending(v))], lambda d: d["trust"].pop("ended")) for v in (1, None, "x", [KEYS["bob"].public], [], {KEYS["bob"].public: 1})),
         store("a profile of no roles", [(None, "bob", "bob", odd), (0, "bob", "bob", same)], 1)])
     py = {k: RU.of(r.dot, r.store.snapshot()) for k, r in stores.items()}
     js, servers = {}, []
@@ -2508,7 +2545,9 @@ def browser_rules_file_cases():
     check("J29 the browser's reader says of the rules file what warrant/rules.py says, to the word, in every state: none recorded, current, "
           "older, changed, forked, two geneses, versions signed by a key taken out or by no pr/acceptor",
           js == py and set(states.values()) == {"UNRECORDED", "CURRENT", "OLDER", "OTHER", "FORK", "TWO"}
-          and states["by the key taken out"] == states["by the new key"] == "CURRENT" and py["by the new key"]["number"] == 3,
+          and states["by the key taken out"] == states["by the new key"] == "CURRENT" and py["by the new key"]["number"] == 3
+          and {x for k, x in states.items() if k.startswith("a genesis whose")} == {"UNRECORDED"}
+          and states["by a key the rules ended"] == states["by the key beside it"] == "CURRENT" and py["by a key the rules ended"]["number"] == 2,
           {k: (py[k], js.get(k)) for k in py if js.get(k) != py[k]} or states)
     check("J29 a rules record only a source holds is not the store's own; a store read beside the main one carries why its file is refused",
           foreign == "UNRECORDED" and others == [py["file changed"]["why"], None], (foreign, others))

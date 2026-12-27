@@ -14,7 +14,7 @@ import sys
 from warrant import anchor as AN
 from warrant.repo import Failed, Repo, dump, env_root, load_key, main
 from warrant import shapes as S
-from warrant.store import Snapshot, _line_id
+from warrant.store import Args, Snapshot, _line_id
 
 from . import remote as RM
 from .config import DEFAULT_LIMITS
@@ -49,7 +49,7 @@ def reader(allow=frozenset()):
 
 def run(argv=None):
     root, argv = env_root(list(sys.argv[1:] if argv is None else argv))
-    ap = argparse.ArgumentParser(prog="warrant-agent anchor", description=__doc__,
+    ap = Args(prog="warrant-agent anchor", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for n in ("witness", "check"):

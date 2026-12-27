@@ -1,0 +1,43 @@
+{
+ "source": "the reference in the coding's own names",
+ "words": "Return 1 when signed_by_other is 1. Return 1 when signed_by_ended is 1 and named is 1. In every other case return 0. at and ended_at change nothing.",
+ "name": "authentic",
+ "params": [
+  "signed_by_ended",
+  "named",
+  "signed_by_other",
+  "at",
+  "ended_at"
+ ],
+ "coding": "signed_by_ended: 1 when one line of the record carries a valid signature by a key of its actor that the trust has ended, else 0. named: 1 when that key's list names the record's id, else 0. signed_by_other: 1 when another line of the record carries a valid signature by a second key of the same actor, which the trust binds and has not ended, else 0. at: the record's own date. ended_at: the date on which the receiver ended the key. Return 1 when the record is authentic and 0 when it is rejected.",
+ "tests": [
+  "authentic(1, 1, 0, 5, 3) == 1",
+  "authentic(0, 0, 0, 1, 3) == 0"
+ ],
+ "reference": "def authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    if signed_by_other == 1:\n        return 1\n    if signed_by_ended == 1 and named == 1:\n        return 1\n    return 0\n",
+ "grid": [
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   1,
+   3,
+   5
+  ],
+  [
+   1,
+   3,
+   5
+  ]
+ ],
+ "expected": "A record dated before the end counts though the list does not name it; or the end rejects the record in spite of the second key's line."
+}

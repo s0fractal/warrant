@@ -27,7 +27,6 @@ refusal's wording: a refusal names its reason in words written here.
 
 Limits: one record per issue (a second run for the same issue files nothing); the issue as opened, not as edited later;
 the body is exactly the form's three fields in order; the statement is 1..4000 characters."""
-import argparse
 import hashlib
 import json
 import os
@@ -41,7 +40,7 @@ from . import keys as K
 from . import records as R
 from . import shapes as S
 from .engine import head
-from .store import Refused as StoreRefused
+from .store import Args, Refused as StoreRefused
 from .store import Store
 
 ACTOR = "github-bridge"
@@ -164,7 +163,7 @@ def file(store, event, key, at=None):
     except R.Invalid:
         raise Refused("the statement does not fit a record's body") from None
     try:
-        return dict(out, filed=Store(dot).extend([record], key, doc["trust"])[0], already=False)
+        return dict(out, filed=Store(dot).extend([record], key, doc["trust"], profile=doc["profile"])[0], already=False)
     except StoreRefused as e:
         raise Broken(f"the store did not take the record: {e}") from None
 
@@ -194,7 +193,7 @@ def _key():
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m warrant.bridge", description=__doc__.split("\n\n")[0])
+    ap = Args(prog="python -m warrant.bridge", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     f = sub.add_parser("file", help="file the voice of one `issues: opened` event")
     f.add_argument("--event", required=True, help="the event's JSON file (GITHUB_EVENT_PATH)")

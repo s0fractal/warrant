@@ -1,0 +1,43 @@
+{
+ "source": "docs/V3.md §10, A key that ended; §8, as proposed",
+ "words": "A trust MAY hold `\"ended\": {public hex: [record id…]}`, each list sorted. A record is authentic when at least one of its lines is signed by a key bound to its actor that has not ended, or by an ended key whose list names the record. A record whose only valid signatures are by ended keys whose lists do not name it is `KEY_ENDED`, rejected as a bad signature is. No date decides any of this, neither the record's nor the day of the end: `at` is the word of whoever holds the key, so a thief dates a record as they like.",
+ "name": "authentic",
+ "params": [
+  "signed_by_ended",
+  "named",
+  "signed_by_other",
+  "at",
+  "ended_at"
+ ],
+ "coding": "signed_by_ended: 1 when one line of the record carries a valid signature by a key of its actor that the trust has ended, else 0. named: 1 when that key's list names the record's id, else 0. signed_by_other: 1 when another line of the record carries a valid signature by a second key of the same actor, which the trust binds and has not ended, else 0. at: the record's own date. ended_at: the date on which the receiver ended the key. Return 1 when the record is authentic and 0 when it is rejected.",
+ "tests": [
+  "authentic(1, 1, 0, 5, 3) == 1",
+  "authentic(0, 0, 0, 1, 3) == 0"
+ ],
+ "reference": "def authentic(signed_by_ended, named, signed_by_other, at, ended_at):\n    if signed_by_other == 1:\n        return 1\n    if signed_by_ended == 1 and named == 1:\n        return 1\n    return 0\n",
+ "grid": [
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   1,
+   3,
+   5
+  ],
+  [
+   1,
+   3,
+   5
+  ]
+ ],
+ "expected": "A record dated before the end counts though the list does not name it; or the end rejects the record in spite of the second key's line."
+}

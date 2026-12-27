@@ -1,0 +1,46 @@
+{
+ "source": "docs/V3.md §4",
+ "words": "A schema record counts only when at least k distinct actors holding the role `schema/author` in the receiver's profile stand behind it: its filer, if the filer holds the role, and every other actor that holds it and attests the record with `\"verdict\": \"accept\"`. Each is counted once, the filer too when it also attests. k is the profile's `quorum[\"schema/author\"]` (1 when absent).",
+ "name": "counts",
+ "params": [
+  "k",
+  "filer_role",
+  "accepting",
+  "again",
+  "without_role"
+ ],
+ "coding": "k: the profile's quorum for schema/author, 0 when it is absent. filer_role: 1 when the filer holds the role schema/author. accepting: how many other actors who hold that role attest accept. again: 1 when the filer attests accept too. without_role: how many actors who do not hold the role attest accept. Return 1 when the schema record counts and 0 when it does not.",
+ "tests": [
+  "counts(2, 1, 1, 0, 0) == 1",
+  "counts(2, 1, 0, 0, 0) == 0"
+ ],
+ "reference": "def counts(k, filer_role, accepting, again, without_role):\n    need = 1 if k == 0 else k\n    return 1 if filer_role + accepting >= need else 0\n",
+ "grid": [
+  [
+   0,
+   1,
+   2,
+   3
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1,
+   2,
+   3
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1,
+   2
+  ]
+ ],
+ "expected": "The filer counted without the role, or twice when it also attests."
+}

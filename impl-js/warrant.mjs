@@ -616,9 +616,11 @@ async function snapshotOf(lines, blobs, backend) {
 }
 
 function trustProblem(t) {
-  const ok = isObj(t) && sameKeys(t, ["warrant", "keys"]) && t.warrant === "trust/3" && isObj(t.keys)
-    && Object.keys(t.keys).every((a) => isActor(a) && isList(t.keys[a], hex64, true));
-  return ok ? null : "trust is {warrant: trust/3, keys: {actor: [sorted public hex]}}";
+  const e = isObj(t) && has(t, "ended") ? t.ended : dict();
+  const ok = isObj(t) && sameKeys(t, ["warrant", "keys", ...(has(t, "ended") ? ["ended"] : [])]) && t.warrant === "trust/3" && isObj(t.keys)
+    && Object.keys(t.keys).every((a) => isActor(a) && isList(t.keys[a], hex64, true))
+    && isObj(e) && Object.keys(e).every((k) => hex64(k) && isList(e[k], hex64, true));
+  return ok ? null : "trust is {warrant: trust/3, keys: {actor: [sorted public hex]}, ended?: {public hex: [sorted record ids]}}";
 }
 function profileProblem(p) {
   const q = isObj(p) && has(p, "quorum") ? p.quorum : dict();
@@ -639,8 +641,9 @@ export async function prepare(input, backend) {
   const { trust, profile } = input;
   let asOf = input.as_of ?? null;
   if (asOf === null) { asOf = 0; let any = false; for (const envs of snap.lines.values()) { const at = envs[0].record.at; if (!any || at > asOf) asOf = at; any = true; } }
-  const verified = new Set(), keyIds = new Map();
+  const verified = new Set(), keyIds = new Map(), ended = new Map();      // ended: a key the trust ended, and the records of it that still count
   if (trustProblem(trust) === null) {
+    for (const k of Object.keys(own(trust, "ended") || {})) ended.set(k, new Set(trust.ended[k]));
     const keyId = async (pub) => { if (!keyIds.has(pub)) keyIds.set(pub, await backend.sha256(hexBytes(pub))); return keyIds.get(pub); };
     for (const [id, envs] of snap.lines) {
       const r = envs[0].record;
@@ -662,7 +665,7 @@ export async function prepare(input, backend) {
     Object.assign(ops, { snapshot: snap.digest, trust: trustId.id, profile: profileId.id, as_of: asOf, code: input.code });
     assessment = await docIdOrError(ops, backend);
   }
-  return { snap, trust, profile, asOf, verified, trustId, profileId, assessment, code: input.code };
+  return { snap, trust, profile, asOf, verified, ended, trustId, profileId, assessment, code: input.code };
 }
 
 // ---------------------------------------------------------------- phase 2: the assessment (engine.py), pure and synchronous
@@ -754,8 +757,10 @@ class View {
       const keys = [...(own(this.trust.keys, r.actor) || [])];
       if (namedKey(r) !== null) keys.push(namedKey(r));
       const sigs = envs.filter((e) => e.sig !== null).map((e) => e.sig);
-      if (sigs.some((s) => keys.some((k) => this.prep.verified.has(sigName(i, s, k))))) { this.recs.set(i, r); this.basis.set(i, "SIGNED"); }
+      const { verified, ended } = this.prep, by = keys.filter((k) => sigs.some((s) => verified.has(sigName(i, s, k))));
+      if (by.some((k) => !ended.has(k) || ended.get(k).has(i))) { this.recs.set(i, r); this.basis.set(i, "SIGNED"); }
       else if (envs.some((e) => e.sig === null)) { this.recs.set(i, r); this.basis.set(i, "UNSIGNED"); }
+      else if (by.length) this.bad.set(i, "KEY_ENDED: signed by a key the trust has ended, and not among the records of it that still count");
       else this.bad.set(i, "BAD_SIGNATURE: no signature verifies under a key the trust binds to the actor, or a challenge's own");
     }
   }

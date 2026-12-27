@@ -1,0 +1,50 @@
+{
+ "source": "docs/V3.md §6, as proposed",
+ "words": "A version whose guard is weaker than its schema's minimal guard for its state is `INVALID`. It is weaker when its quorum is smaller, when it names a role that the minimal guard does not name, when a `match` member of the minimal guard is missing in it or different, or when a `requires` of the minimal guard is missing in it. A guard that leaves out a role of the minimal guard is not weaker by that: fewer actors may then meet it.",
+ "name": "invalid",
+ "params": [
+  "quorum",
+  "minimal",
+  "new_roles",
+  "dropped_roles",
+  "match_differs",
+  "requires_missing"
+ ],
+ "coding": "quorum: the quorum of the version's guard. minimal: the quorum of the schema's minimal guard. new_roles: how many roles the version's guard names that the minimal guard does not. dropped_roles: how many roles of the minimal guard the version's guard leaves out. match_differs: how many `match` members of the minimal guard are missing or different. requires_missing: how many `requires` of the minimal guard are missing. Return 1 when the version is INVALID by this rule and 0 when it is not.",
+ "tests": [
+  "invalid(2, 2, 0, 0, 0, 0) == 0",
+  "invalid(1, 2, 0, 0, 0, 0) == 1"
+ ],
+ "reference": "def invalid(quorum, minimal, new_roles, dropped_roles, match_differs, requires_missing):\n    if quorum < minimal or new_roles > 0 or match_differs > 0 or requires_missing > 0:\n        return 1\n    return 0\n",
+ "grid": [
+  [
+   1,
+   2,
+   3
+  ],
+  [
+   1,
+   2,
+   3
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   1
+  ]
+ ],
+ "expected": "A role left out taken as weaker, though fewer who may accept is stricter."
+}

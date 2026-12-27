@@ -16,6 +16,8 @@ Requires the optional dependency `mcp` (the official Python SDK).
 import argparse
 import json
 import sys
+
+from warrant.store import Args
 from typing import Annotated, Any, Literal
 
 from . import AGENT_API, api
@@ -306,7 +308,7 @@ def main(argv=None):
     from . import init
     if argv[:1] == ["init"]:                     # the operator's command; the server never runs it
         return init.main(argv[1:])
-    ap = argparse.ArgumentParser(prog="warrant-agent-mcp", description=__doc__, allow_abbrev=False,
+    ap = Args(prog="warrant-agent-mcp", description=__doc__, allow_abbrev=False,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     init.add_arguments(ap)
     a = ap.parse_args(argv)

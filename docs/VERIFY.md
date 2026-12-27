@@ -50,6 +50,9 @@ frame is in the package, or the answer names what is missing and the root is not
 snapshot used must descend from HELD, the one you accepted before: an older one, or one of another branch, is a
 rollback and is refused. Two snapshots of one witness after the same one are equivocation: exit 4, with both ids.
 
+With `--shown PROOFS --logs LOGS` the answer also has `shown`: what a transparency log you name was shown of the package's records, and
+what it was shown about them that the package leaves out (docs/TLOG.md).
+
 With `--operators FILE` the answer also says who stands behind each root by whose accounts they are. An acceptance is an
 account's, and one operator may run many accounts: two of them agreeing is one operator agreeing with itself. Only you
 can say which account is whose, so the file is yours, as the trust and the profile are:

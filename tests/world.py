@@ -1,6 +1,8 @@
 """Shared fixtures of the test files: deterministic keys, a check list that a mutant run reads, and a
 repository directory with a Warrant 3 store (.warrant/records.jsonl, blobs/, v3.json) built through the
 package's own Store, so every record is a real signed line."""
+import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -13,7 +15,9 @@ sys.path[:0] = [str(ROOT)]
 
 from warrant import bootstrap as B          # noqa: E402
 from warrant import engine as E             # noqa: E402
+from warrant import jcs as C                # noqa: E402
 from warrant import keys as K               # noqa: E402
+from warrant import merkle as M             # noqa: E402
 from warrant import records as R            # noqa: E402
 from warrant.store import Store             # noqa: E402
 
@@ -122,7 +126,7 @@ class Repo:
     def append(self, r, key):
         """One Reading for the world: a store of hundreds of records is not parsed whole again for each."""
         self.known = getattr(self, "known", None) or self.store.snapshot()
-        return self.store.append(r, key, self.trust, known=self.known)
+        return self.store.append(r, key, self.trust, known=self.known, profile=self.profile)
 
     def attest(self, actor, target, **body):
         return self.put(actor, "attest", dict({"verdict": "accept"}, **body, target=target), refs=[target])
@@ -171,3 +175,30 @@ def signed_sources_store():
     r.put("alice", "entity", {"state": "read", "where": ["/elsewhere", "https://example.org/x/"], "name": "away", "actors": ["eve"]}, SUB.SCHEMA)
     r.put("alice", "entity", {"state": "dropped", "where": ["refs/heads/stores/side"], "name": "gone", "actors": ["eve"]}, SUB.SCHEMA)
     return r, side, o, d, ch
+
+
+# ---------------------------------------------------------------- a transparency log of the tests' own (warrant/tlog.py)
+
+LOG, LOG_KEY = "log.test", K.Key.from_seed_hex("c7" * 32)
+
+
+def b64(raw):
+    return base64.b64encode(raw).decode()
+
+
+def note(text, key=LOG_KEY, name=LOG):
+    """`text` signed as a C2SP note by `key` under `name`."""
+    hint = hashlib.sha256(name.encode() + b"\n\x01" + bytes.fromhex(key.public)).digest()[:4]
+    return f"{text}\n\u2014 {name} {b64(hint + bytes.fromhex(key.sign(text.encode())))}\n"
+
+
+def entry_of(digest, **over):
+    return C.canon(dict({"apiVersion": "0.0.2", "kind": "hashedrekord", "spec": {"hashedRekordV002": {
+        "data": {"algorithm": "SHA2_256", "digest": b64(digest)}, "signature": {"content": "", "verifier": {}}}}}, **over))
+
+
+def logged(bodies, i, name=LOG, key=LOG_KEY, more=""):
+    """The answer of a log of this file's own, which holds `bodies`, about entry i."""
+    text = f"{name}\n{len(bodies)}\n{b64(bytes.fromhex(M.root(bodies)))}\n{more}"
+    return {"logIndex": str(i), "canonicalizedBody": b64(bodies[i]), "inclusionProof": {
+        "hashes": [b64(bytes.fromhex(h)) for h in M.path(bodies, i)], "checkpoint": {"envelope": note(text, key, name)}}}
