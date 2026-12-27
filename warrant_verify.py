@@ -37,7 +37,7 @@ DIGESTS = {
     "warrant/ots.py": "29632b5a395621128305aeea09a2a4d94e8ab44cf071a9c8c25c828a37b17f67",
     "warrant/pins.py": "11c51106e021d38b42be8c6cfd4d907fec4e6012ca3a106f46b07219ed95f5d6",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
-    "warrant/graph.py": "f3c65c89a1d90bd1e905af9354fa6c361427f4bbfa2fabb686b52fcb4e608a81",
+    "warrant/graph.py": "885fcaa4eea116ba68ca3aadd81bb9deea51216562aa2bef7e91b9017c3224bc",
     "warrant/store.py": "f6a4a997659890b3cbd9c5278bc4f634953c62c1897e0a53fa81026ff2dcfb8a",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
@@ -1894,6 +1894,34 @@ def grounded(rep, i, recs=None):
     propagate (a lineage is ELIGIBLE on a ground that is not), which is what this answers. `recs` ({id: record}, as
     ledger and frontier take it; else the report's `_recs`) is where an obligation's `answers` is read: a caller
     whose report carries no records must pass them (Codex f9698537 on #426: the agent's graph op did not)."""
+    order, edges, failing, outside = _closure([i], rep, recs)
+    return {"from": i, "grounded": not failing, "closure": len(order), "failing": [[v, failing[v]] for v in order if v in failing], "outside": sorted(outside)}
+
+
+def ungrounded(rep, recs=None):
+    """[{lineage, version, schema, on, why}] of the ELIGIBLE lineages whose effective version `grounded` would not call grounded, in one pass
+    over the graph: `on`, the nearest version of its closure that fails (the least id of those as near), and why."""
+    tops = {lin["effective"]: root for root, lin in rep["lineages"].items() if lin["reliance"] == "ELIGIBLE" and lin["effective"]}
+    order, edges, failing, _ = _closure(sorted(tops), rep, recs)
+    above = {}
+    for v in order:
+        for g in edges[v]:
+            above.setdefault(g, []).append(v)
+    on, near = {v: v for v in failing}, sorted(failing)
+    while near:                                    # up from what fails, a step at a time
+        found = {}
+        for v in near:
+            for u in above.get(v, ()):
+                if u not in on:
+                    found[u] = min(found.get(u, on[v]), on[v])
+        on.update(found)
+        near = sorted(found)
+    return [{"lineage": tops[v], "version": v, "schema": rep["lineages"][tops[v]]["schema"], "on": on[v], "why": failing[on[v]]}
+            for v in sorted(tops) if v in on]
+
+
+def _closure(tops, rep, recs):
+    """(versions, {version: its grounds}, {version: why it fails}, what is cited and lies outside the report) of `tops` and all they rest on."""
     nodes, out, _ = index(rep)
     lineage = {v: root for root, lin in rep["lineages"].items() for v in lin["versions"]}
 
@@ -1926,7 +1954,7 @@ def grounded(rep, i, recs=None):
             return "NOT_EFFECTIVE"
         return None if lin["reliance"] == "ELIGIBLE" else f"RELIANCE {lin['reliance']}"
 
-    seen, order, outside, edges = {i}, [i], set(), {}
+    seen, order, outside, edges = set(tops), list(tops), set(), {}
     for cur in order:                              # the closure, breadth first
         gs, far = grounds(cur) if cur in nodes else ([], [])
         edges[cur] = gs
@@ -1936,12 +1964,8 @@ def grounded(rep, i, recs=None):
                 seen.add(g)
                 order.append(g)
     on_cycle = _cyclic_nodes(edges)
-    failing = []
-    for v in order:
-        why = local(v) or ("CYCLE" if v in on_cycle else None)
-        if why:
-            failing.append([v, why])
-    return {"from": i, "grounded": not failing, "closure": len(order), "failing": failing, "outside": sorted(outside)}
+    whys = {v: local(v) or ("CYCLE" if v in on_cycle else None) for v in order}
+    return order, edges, {v: why for v, why in whys.items() if why}, outside
 
 SAID = ("attest", "challenge")
 
