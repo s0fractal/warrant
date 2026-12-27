@@ -6,7 +6,8 @@ The list is every record this store, its sources and their archives hold signed 
 each later one of the same key whose chain runs through them, by whatever key the links between were signed: whoever took the key went on from
 there. What a thief signed beside the chain, or after a link that is not here, has to be named by itself: no reader can tell it from its owner's
 (`after_a_gap` in the answer names the first that still counts after a record that is nowhere here, by whatever key the links between were signed). Ending a key again takes away and never gives back.
-A source that names one of the key's actors and cannot be read here stops the command: its records would leave the list unseen, and for good.
+A source that names one of the key's actors and cannot be read here stops the command, and so does a record that HEAD holds and the checkout's file
+does not: it would leave the list unseen, and for good.
 
 `--sign-again SEED`, another key of the same actor, signs those records of this store that still count once more, and the list need not name them:
 a record is authentic by any of its lines (docs/V3.md §8), so a key of any number of records can end."""
@@ -21,7 +22,7 @@ from . import shapes as S
 from . import removed as RV
 from . import sources as SRC
 from .graph import RULES
-from .store import Refused, Store, dot_of, replace_file, shelved
+from .store import Refused, Snapshot, Store, dot_of, replace_file, shelved
 
 
 def read_lines(snap, archived=()):
@@ -66,13 +67,13 @@ def unread(snap, doc, trust, profile, public, rows):
 
 
 def _on_shelves(root, sources):
-    """The raw lines of the archives: this store's, as they lie here and as HEAD holds them (a sparse checkout leaves the files out; Codex on #898),
-    and of each source's what its actors wrote."""
-    whose = "the archive of this checkout's HEAD"
+    """(the raw lines of the archives, those of the records file that HEAD holds). The archives: this store's, as they lie here and as HEAD holds
+    them (a sparse checkout leaves the files out; Codex on #898), and of each source's what its actors wrote."""
+    whose = "what this checkout's HEAD holds"
     try:
-        held = RV.own_archive(root).union(shelved(dot_of(root)))
+        committed, held = RV.own_lines(root), RV.own_archive(root).union(shelved(dot_of(root)))
         whose = "a source's archive"
-        return sorted(held.union(*(RV.archive_at(root, commit, actors) for commit, actors in sources)))
+        return sorted(held.union(*(RV.archive_at(root, commit, actors) for commit, actors in sources))), committed
     except (OSError, subprocess.CalledProcessError) as e:
         raise Refused(f"{whose} cannot be read ({RV.why(e)}): what it holds would no longer count") from None
 
@@ -93,19 +94,24 @@ def end(root, snap, doc, public, but=(), again=None, sources=()):
     actors = sorted(a for a, ks in trust["keys"].items() if public in ks)
     if not S.hex64(public) or not actors:
         raise Refused(f"the trust binds no key {public[:64]!r}: name the public key, 64 hex digits, as v3.json does")
-    archived = _on_shelves(root, sources)
+    archived, committed = _on_shelves(root, sources)
     recs = signed_by(snap, trust, public, archived)
+    absent = {i: r for i, r in signed_by(Snapshot([], {}, known=snap), trust, public, sorted(committed - set(snap.raw))).items() if i not in recs}      # committed, and in no store here
     named = set(trust.get("ended", {}).get(public, ()))
     away = named - set(recs) - but                      # counted when the list was written, and not here now
-    strange = sorted(i for i in but if i not in recs and i not in named)
+    strange = sorted(i for i in but if i not in recs and i not in named and i not in absent)
     if strange:
         raise Refused(f"the key signed no record {strange[0][:64]} here")
     if away and but:
         raise Refused(f"the list names {len(away)} record(s) that are not here ({min(away)[:12]}): whether the key signed them after what --except names cannot "
                       "be said. Bring them back, or name them too")
-    here = {i: e["record"] for i, e in read_lines(snap, archived)}
+    here = absent | {i: e["record"] for i, e in read_lines(snap, archived)}
     gone = after(here, but) if but else set()
     kept = set(recs) - gone
+    lacking = set(absent) - gone
+    if lacking and public not in trust.get("ended", {}):
+        raise Refused(f"HEAD holds {len(lacking)} record(s) signed by the key that lie in no store here ({min(lacking)[:12]}): they would no longer count. "
+                      "Bring them back, or name them with --except")
     if public in trust.get("ended", {}):
         kept = kept & named | away
     if again is not None and (again.public == public or not any(E.may_sign(trust, a, again.public) for a in actors)):

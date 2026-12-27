@@ -922,7 +922,7 @@ def source_reading_cases(counted):
             with mock.patch.object(subprocess, "run", wraps=subprocess.run) as run, mock.patch.object(json, "loads", wraps=json.loads) as loads:
                 out = api.call(cfg, op, dict(req, workspace="w"))
             n = sum((x.args[0].encode() if isinstance(x.args[0], str) else x.args[0]).rstrip(b"\n") == odd.rstrip(b"\n") for x in loads.call_args_list)
-            trees = Counter(x.args[0][-1] for x in run.call_args_list if "ls-tree" in x.args[0])
+            trees = Counter(tuple(x.args[0]) for x in run.call_args_list if "--full-tree" in x.args[0])       # of a commit and a path
             seen[ref, op] = ("ok" in out, n, max(trees.values(), default=0))
             req = {"record": ok(out).get("record")}
     check("RD8 a source's line that is canonical JSON and no record is decoded once in a prepare and once in a commit, though the call "

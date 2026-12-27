@@ -527,10 +527,8 @@ def status(a):
     else:                            # no checkout compared: a pinned lineage reads PINS_NOT_CHECKED, never ELIGIBLE (§10)
         D.not_checked(rep)
     brakes = open_brakes(root) if a.as_of is None and Path(store).name == ".warrant" else None
-    gone, kept = None, []
-    in_git = a.shown is not None and Path(store).name == ".warrant" and RV.is_top(root)            # with --as-of too: what is archived now is not lost
-    if found or in_git:
-        kept = SRC.places(root, own, srcs, trust, profile)
+    gone, at_home = None, Path(store).name == ".warrant"
+    kept = SRC.places(root, own, srcs, trust, profile) if at_home else []
     if found:
         gone = RV.removed(root, found.result(), snap, own.raw, trust, kept)
     shown = None
@@ -539,8 +537,8 @@ def status(a):
             logs = T.logs_of(Path(here(a.logs)).read_bytes())
         except T.Bad as e:
             raise Refused(f"--logs {a.logs}: {e}") from None
-        shown = RV.lost(root if in_git else None, T.read(Path(here(a.shown)).read_bytes(), logs), snap, trust,
-                        *((kept, ()) if in_git else ((), shelved(store))))
+        shown = RV.lost(root if at_home else None, T.read(Path(here(a.shown)).read_bytes(), logs), snap, trust,
+                        kept, shelved(store))                     # with --as-of too: what is archived now is not lost
     lineages, reliance = {}, {}
     for lin in rep["lineages"].values():
         by, state = lineages.setdefault(lin["schema"], {}), lin["state"] or "none"     # none: no effective version yet
