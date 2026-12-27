@@ -20,12 +20,14 @@ repository's records, tools, review loop and merge gate).
    - a change to a watched path (the core modules), and one to a constitutional path (these rules, `.warrant/v3.json`,
      `.warrant/v3/`, the gate) that two model families stand behind: as soon as the checks are green, and the brake acts
      after the merge (`brake: "after"`): a challenge that counts, filed on its head version within the window it would
-     have waited (24/72 h watched, 72 h constitutional), and the gate reverts it, unless a later change touches its lines
+     have waited (an hour), and the gate reverts it, unless a later change touches its lines
      or the ones beside them: then it names the files and the revert is made by hand. A finding marked P2 or P3 is
      repaired by a next change instead. A watched change one family alone stands behind waits `solo.window_hours` first,
      as an ordinary one does;
-   - a constitutional change one family alone stands behind: after 72 h with no finding, and the gate comments once when
-     that window opens.
+   - a constitutional change one family alone stands behind: after an hour with no finding too, and the gate comments once
+     when that window opens.
+   Every window is an hour (owner, 2026-12-27): it lets a reviewer who is there speak first, and one who is out of budget
+   holds nothing up. What it lets through is looked for afterwards, about once a week, in the whole and not in one change.
    No stable release is tagged from a commit with an open brake in its history (`python -m warrant.gate brakes --at C
    --version V`); a pre-release (PEP 440) is, and when a revert names a published version an agent records an
    obligation for it.
