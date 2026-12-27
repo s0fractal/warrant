@@ -19,10 +19,11 @@ branch lost. A log outside the repository is the witness of those: `lost` holds 
 import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from . import engine as E
 from . import tlog as T
-from .pins import git
+from .pins import absent, git
 from .store import actor_of
 
 RECORDS = ".warrant/records.jsonl"
@@ -88,13 +89,31 @@ def archive_at(root, commit, actors=None):
 
 
 def _place(root):
-    """Where `root` lies in its Git checkout, as Git writes it ("" the top, else "a/b/"); None where there is no checkout with a commit."""
+    """Where `root` lies in its Git checkout, as Git writes it ("" the top, else "a/b/"); None where there is no checkout with a commit.
+    A Git that fails says neither: it raises, unless nothing here is a repository, or HEAD names a branch that is not there yet. Nor does one that
+    passes over the nearest repository, which it cannot open, and answers for another around it."""
+    depth = _nearest(root)
     try:
         prefix = git(root, "rev-parse", "--show-prefix", raw=True).strip(b"\n")
-        git(root, "rev-parse", "--verify", "--quiet", "HEAD")                  # its name alone: one Git cannot read is no checkout without a commit
     except (OSError, subprocess.CalledProcessError):
+        if depth is not None:
+            raise
         return None
+    if depth not in (None, prefix.count(b"/")):
+        raise OSError("the nearest .git is no repository it can open")
+    try:
+        git(root, "rev-parse", "--verify", "--quiet", "HEAD")                  # its name alone: one Git cannot read is no checkout without a commit
+    except subprocess.CalledProcessError:
+        if absent(root, git(root, "symbolic-ref", "--quiet", "HEAD")):
+            return None
+        raise
     return os.fsdecode(prefix)
+
+
+def _nearest(root):
+    """How many directories above `root` the nearest `.git` lies, by the files alone, or None: what a Git that fails cannot be asked."""
+    here = Path(os.path.realpath(root))
+    return next((n for n, p in enumerate((here, *here.parents)) if os.path.lexists(p / ".git")), None)
 
 
 def own_archive(root):
@@ -118,7 +137,7 @@ def own_sources(root):
 
 
 def is_top(root):
-    """Whether `root` is the top of a Git checkout with a commit."""
+    """Whether `root` is the top of a Git checkout with a commit; raises where Git cannot say."""
     return _place(root) == ""
 
 
@@ -127,9 +146,9 @@ def losses(root):
     file, each merge held against every parent it has (a merge made from the side that lacks them drops the other's in
     silence). {"unread": why} where Git could not say, None where `root` is not the top of a checkout with a commit. Git's
     work alone, so that a caller can let it run beside its own."""
-    if not is_top(root):
-        return None
     try:
+        if not is_top(root):
+            return None
         # every commit with the parents it has, not Git's own choice of those that touched the file: asked for a path beside --parents,
         # it leaves out all that is older than an ancestor which a later merge takes in again
         shallow = git(root, "rev-parse", "--is-shallow-repository") == "true"

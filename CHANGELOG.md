@@ -43,6 +43,7 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   `--except ID` leaves out what came after `ID` in the actor's chain, also past a record another of its keys signed and one a source moved to its archive, or that HEAD holds, in its archive or its records file, and the checkout leaves out (Codex on #898), and the answer names what goes on after a record that is nowhere here, by whatever key the links between were signed (`after_a_gap`); signing again is refused where the store
   would grow past what a reader takes (Codex 726e018a9371, abf79755921c).
   A key does not end while HEAD names a source of its actor, in `sources.json` or a `store@1` record, that the checkout does not, be it left out or dropped there and not committed (Codex on #898).
+  Nor while Git cannot find what HEAD or a source's branch names: a broken ref is not a branch that is absent, and a repository Git cannot open is not a store without history (Codex on #898).
   A line brought under an ended key hides nothing: against a witness it is missing where a key that has not ended could have signed the record, and in a pull
   request it is refused unless the base's store read the record as `KEY_ENDED` already (findings of antigravity on #893).
 - **The words of §4 (when a schema counts) and §6 (what a weaker guard is) say what the inputs that change nothing do.** The rules are the same; strangers misread the
