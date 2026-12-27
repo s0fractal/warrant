@@ -20,4 +20,14 @@ The expectation was a quarter: it is twice that. As expected, most went to `enou
   and a decision of its own; best taken before the predicate is offered to in-toto's registry (SIG-8), for afterwards others hold to it.
 
 **What it cannot say.** The three cases are not independent of each other and the answers of one model still less, so no interval is given. The words now printed are not
-word for word those tried. A person or a policy engine was not asked, nor were the Markdown views.
+word for word those tried. A person or a policy engine was not asked.
+
+## The views: the roadmap's page is not taken for more
+
+The same six models, one goal of `warrant roadmap view` at a time, 36 answers ([views-answers.jsonl](views-answers.jsonl), `views.py count`). YES to one of two sentences the page
+does not show: **2 of 36** (0.06) on the page alone, 0 of 36 with two sentences beside it. The expectation was a third.
+
+**Decided by the plan** (under one in ten): nothing is added to the page.
+
+The two halves are not to be set against each other. This one's sentences were easier to doubt: "it was checked, when this page was made" is a stronger claim than "no later version has replaced it",
+and the page says "Completeness: UNATTESTED" itself. Whether a reader misjudges what ELIGIBLE means was not asked. `warrant claims view` was not tried: it names what is STALE.
