@@ -60,10 +60,12 @@ def after(recs, ids, until=()):
     return out
 
 
-def unread(snap, doc, trust, profile, public, rows):
-    """Of the sources `rows` (sources.with_sources) says were not read, those that may hold a record signed by `public`; `snap`: the store's own."""
+def unread(root, snap, doc, trust, profile, public, rows):
+    """Of the sources `rows` (sources.with_sources) says were not read, or not whole, those that may hold a record signed by `public`; `snap`: the store's own."""
     mine = {s["name"] for s in SRC.all_declared(snap, doc, trust, profile) if any(public in trust["keys"].get(a, []) for a in s["actors"])}
-    return SRC.unread([x for x in rows if x["name"] in mine])
+    rows = [x for x in rows if x["name"] in mine]
+    return SRC.unread(rows) + [f"{x['name']} (its branch here and origin's copy have parted, and one alone is read: bring them together)"
+                               for x in rows if x["commit"] and not x.get("why") and SRC.parted(root, x["ref"])]
 
 
 def _on_shelves(root, sources):
