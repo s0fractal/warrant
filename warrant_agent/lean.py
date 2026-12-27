@@ -38,6 +38,7 @@ import time
 from warrant import across as A
 from warrant import engine as E
 from warrant import graph as G
+from warrant import plain as PL
 from warrant import records as R
 from warrant import roadmap as RM
 from warrant import shapes as S
@@ -226,14 +227,14 @@ def _line(reports, x):
     out = [f"### {WORDS[x['state']]}: {on}",
            f"{x['by']} · {x['store']} · робота {x['work'][:12]}: {title(reports[x['store']], x['work'], 80)}"]
     if x["let_go"]:
-        return "\n".join([*out, f"- чому: {x['let_go']}"])
+        return PL.lines([*out, f"- чому: {x['let_go']}"])
     out += [f"- спирається на {x['target'][:12]}" + (f" ({x['in']})" if x["in"] and x["in"] != x["store"] else "")
             + (f": {x['now']['why']}" if x["now"] else ""),
             f"- робить: {x['do']}", f"- якщо впаде: {x['if_it_falls']}"]
     out += ["- слова опори відтоді змінилися: перечитай її"] if x["reworded"] else []
     out += [f"- до {x['until']}"] if x["until"] else []
     out += [f"- заперечень відтоді: {len(x['falls'])}"] if x["falls"] else []
-    return "\n".join(out)
+    return PL.lines(out)
 
 
 def text(reports, got):

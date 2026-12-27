@@ -21,6 +21,7 @@ from . import graph as G
 from . import sources as SRC
 from . import jcs as C
 from . import keys as K
+from . import plain as PL
 from . import records as R
 from .pins import git
 from .store import Refused, Snapshot, Store, dot_of, rules_file
@@ -224,16 +225,16 @@ def main(run, argv=None):
     try:
         return run(argv)
     except Failed as e:
-        print(f"REFUSED {e.code} {e}", file=sys.stderr)
+        print(f"REFUSED {e.code} {PL.line(e)}", file=sys.stderr)
         return 2
     except (Refused, R.Invalid) as e:
-        print(f"REFUSED STORE {e}", file=sys.stderr)
+        print(f"REFUSED STORE {PL.line(e)}", file=sys.stderr)
         return 2
     except ValueError as e:                      # what a file named on the command line, or one of the store's own, holds and cannot be read as
-        print(f"REFUSED INPUT {e}", file=sys.stderr)
+        print(f"REFUSED INPUT {PL.line(e)}", file=sys.stderr)
         return 2
     except OSError as e:                         # a file named on the command line that cannot be read or written
-        print(f"REFUSED IO {e}", file=sys.stderr)
+        print(f"REFUSED IO {PL.line(e)}", file=sys.stderr)
         return 2
 
 

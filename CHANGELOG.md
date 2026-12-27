@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A record's text no longer passes for a line of ours.** `show`, `roadmap view`, `claims view`, `review view`, `questions`, `leans` and the voices' `list`
+  printed a statement as it stood: one that held a line break could begin a line that reads as the command's own (`ELIGIBLE ...`), and an escape could
+  erase the line above it in a terminal. Every answer in text now gives a record's words the line they stand on: line breaks are spaces, and what a reader
+  would not see (controls, turns of direction, tags) is written out as `\u001b`. JSON output is as before.
+
 - **Claude Code plugin: the witness sees every line of a command.** It read a command line as one line, so a `git push`, a commit, a `rm -rf` or a test on the
   second line of a script, behind `sudo`, `time` or `timeout`, in a parenthesis, or beside a comment with an apostrophe left no record, though its policy says
   that it does. The guard beside it read such lines rightly but took a quoted `#` for a comment; both now use one reader. `git merge-base`, which only reads, is

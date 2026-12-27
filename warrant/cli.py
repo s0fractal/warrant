@@ -31,6 +31,7 @@ from . import sources as SRC
 from . import graph as G
 from . import home as H
 from . import jcs as C
+from . import plain as PL
 from . import records as R
 from . import rules as RU
 from . import tlog as T
@@ -320,7 +321,7 @@ def show_text(x):
         rows.append(f"  grounded: {'yes' if x['grounded'] else 'no: it, or something it rests on, is not yet effective and ELIGIBLE'}")
     for c in x["challenges"]:
         rows.append(f"  challenged by {c['actor']} ({'counted' if c['counted'] else 'not counted here'}): {c['statement']}")
-    return "\n".join(rows) + "\n" + _unread_text(x["envelope"])
+    return PL.lines(rows) + "\n" + _unread_text(x["envelope"])
 
 
 def _unread_text(x):
@@ -626,7 +627,7 @@ def render(st):
         rows.append((f["actor"], f"may attest {len(f['attest'])} · own pending {len(f['pending'])} · challenged {len(f['challenged'])}"
                                  f" · roles {', '.join(f['roles']) or 'none'}"))
         rows += [("", f"{x['version'][:12]}  {x['schema']}  {'; '.join(x['waiting'])}") for x in f["attest"]]
-    return "".join(f"{k.ljust(12)}{v}\n" for k, v in rows)
+    return PL.lines(f"{k.ljust(12)}{v}" for k, v in rows) + "\n"
 
 
 def home_cmd(a):
@@ -669,8 +670,9 @@ def render_home(out):
         ident = f"identity {r['identity'][:12]}" if r.get("identity") else "no identity"
         same = f" (same store as {', '.join(r['same'])})" if r.get("same") else ""
         rows.append(f"{r['name']:<12}{r.get('repository') or r.get('problem')} · {ident}{same} · {r.get('records', '?')} records"
-                    f" · {signer} · {r['path'] or 'at no location'}" + (f"\n{'':<12}{r['rules']}" if r.get("rules") else ""))
-    return "\n".join(rows) + "\n"
+                    f" · {signer} · {r['path'] or 'at no location'}")
+        rows += [f"{'':<12}{r['rules']}"] if r.get("rules") else []
+    return PL.lines(rows) + "\n"
 
 
 VOICE_NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}\Z")
@@ -701,7 +703,7 @@ def say(argv):
             CM.init(root, voices_name(root))
         filed = CM.say(root, a.target, a.statement, key)
     except CM.Refused as e:
-        print(f"REFUSED {e}", file=sys.stderr)
+        print(f"REFUSED {PL.line(e)}", file=sys.stderr)
         return 1
     print(json.dumps({"filed": filed, "actor": "key:" + key.public, "store": str(root / ".warrant")}, sort_keys=True))
     return 0
@@ -736,14 +738,14 @@ def main(argv=None):
         try:
             sys.stdout.write(json.dumps(across_cmd(a), sort_keys=True) + "\n")
         except (OSError, ValueError) as e:
-            print(f"REFUSED {e}", file=sys.stderr)
+            print(f"REFUSED {PL.line(e)}", file=sys.stderr)
             return 2
         return 0
     if a.cmd in ("status", "home"):
         try:
             st = status(a) if a.cmd == "status" else home_cmd(a)
         except (OSError, ValueError) as e:
-            print(f"REFUSED {e}", file=sys.stderr)
+            print(f"REFUSED {PL.line(e)}", file=sys.stderr)
             return 2
         human = render(st) if a.cmd == "status" else render_home(st)
         sys.stdout.write(json.dumps(st, indent=1, sort_keys=True) + "\n" if a.json else human)
@@ -808,7 +810,7 @@ def main(argv=None):
             out = _assess(a)
     except (OSError, ValueError) as e:      # a store's refusal and an invalid record are ValueErrors
 
-        print(f"REFUSED {e}", file=sys.stderr)
+        print(f"REFUSED {PL.line(e)}", file=sys.stderr)
         return 2
     if getattr(a, "id", False) is True and isinstance(out.get("record"), str):
         print(out["record"])                # --id: the new record's id alone, for a shell to keep

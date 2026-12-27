@@ -26,6 +26,7 @@ import sys
 from . import engine as E
 from . import graph as G
 from . import merkle as M
+from . import plain as PL
 from . import records as R
 from . import shapes as S
 from .pins import git
@@ -205,7 +206,7 @@ def run(argv=None):
         r = out["roots"]
         print(f"roots       records {r['records'][:12]} ({r['size']['records']}) · index {r['index'][:12]} ({r['size']['index']})")
         for L, w in sorted(out["witnesses"].items()):
-            print(f"witness     {w['actor']} {L[:12]}: " + (f"leaf {w['leaf'][:12]}" if w["leaf"] else
+            print(f"witness     {PL.line(w['actor'])} {L[:12]}: " + (f"leaf {w['leaf'][:12]}" if w["leaf"] else
                                                           f"FORKED ({len(w['forks'])}): two histories shown"))
     return 0
 

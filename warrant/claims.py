@@ -58,6 +58,7 @@ from . import chains as CH
 from . import engine as E
 from . import imports as IM
 from . import jcs as C
+from . import plain as PL
 from . import records as R
 from . import pins as P
 from .pins import blobs
@@ -445,7 +446,7 @@ def view(rep, root):
     for old in cfg["retired"]:
         n = sum(1 for L, lin in rep["lineages"].items() if lin["schema"] == CLAIM and recs[L]["body"]["source"] == old)
         lines += ["", f"Claims of the retired source {old} (history): {n} lineages."]
-    return "\n".join(lines) + "\n"
+    return PL.lines(lines) + "\n"
 
 
 def schema_guard(rep, state):
@@ -800,7 +801,7 @@ def _verify_cmd(repo, a, root):
 def _check_cmd(repo, root):
     rep, out = check(repo)
     for c, d in out:
-        print(f"{c} {d}")
+        print(PL.line(f"{c} {d}"))
     srcs = sources(config(root))
     n = len([1 for b in live(rep).values() if b["source"] in srcs])
     print(f"claims: {n} live of {', '.join(srcs)}; {len(out)} problem(s)")

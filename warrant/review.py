@@ -38,6 +38,7 @@ from . import bootstrap as B
 from . import chains as CH
 from . import engine as E
 from . import gate as GT
+from . import plain as PL
 from . import records as R
 from . import shapes as S
 from .repo import Failed, Repo, checker_problem, code_tree, dump, emit, env_root, identity, load_key, main
@@ -234,7 +235,7 @@ def view(rep):
         for v in lin["versions"]:
             out += _head_view(rep, v)
         out.append("")
-    return "\n".join(out) + "\n"
+    return PL.lines(out) + "\n"
 
 
 def _head_view(rep, v):

@@ -84,6 +84,7 @@ from warrant import anchor as AN
 from warrant import drift as D
 from warrant import envelope as EV
 from warrant import graph as G
+from warrant import plain as PL
 from warrant import rules as RU
 from warrant import shapes as S
 from warrant.store import Args
@@ -236,7 +237,7 @@ def selection_text(s):
         f"evolution: strengthenings={e['strengthenings']} weakenings_or_rewrites={e['weakenings_or_rewrites']} owner_waiting={e['owner_waiting']}",
         f"challenges: total={c['total']} reproduced={c['reproduced']} unconfirmed_owner_vetoes={c['unconfirmed_owner_vetoes']}",
     ]
-    return "\n".join(lines) + "\n"
+    return PL.lines(lines) + "\n"
 
 
 def reliance_basis(verdict_word, author, accepted_by, as_actor=None):
@@ -673,7 +674,7 @@ def releases_text(r, address):
     for x in r["releases"]:
         v = x["answered"][0]["version"][:12] if x["answered"] else "-"
         out.append(f"  {x['version']:<10} {word(x):<16} {who(x)}; version {v}; basis {basis(x)}")
-    return "\n".join(out) + "\n"
+    return PL.lines(out) + "\n"
 
 
 def _header(a):
@@ -690,16 +691,11 @@ def _rules_line(r):
     return f"{RU.line(r)}; the store's identity is {r['identity']} (--identity holds a later read to it)"
 
 
-def _said(s):
-    """A record's text on one line of ours: what breaks a line or turns its direction is shown as a space."""
-    return "".join(c if c.isprintable() else " " for c in s)
-
-
 def _lines(x):
-    out = ["", f"{x['verdict']}: {_said(x['statement']) or x['version'][:12]}", f"  {_said(x['why'])}"]
+    out = ["", f"{x['verdict']}: {x['statement'] or x['version'][:12]}", f"  {x['why']}"]
     if x.get("gate"):
         g = x["gate"]
-        out.append(f"  gate {_said(g['action'])}: {'ALLOWED' if g['allowed'] else 'REFUSED (' + g['reason'] + ')'}; provenance "
+        out.append(f"  gate {g['action']}: {'ALLOWED' if g['allowed'] else 'REFUSED (' + g['reason'] + ')'}; provenance "
                    f"{g['observed_tier']} (asked: {g['required_tier']}), operators besides the author's "
                    f"{g['observed_operators']}/{g['required_operators']}, families {g['observed_families']}/{g['required_families']}")
         if not g["allowed"] and g["reason"] in REFUSED:
@@ -740,11 +736,11 @@ def text(a):
     for x in a["answered"]:
         out.extend(_lines(x))
     if a["lineages"] > len(a["answered"]):
-        out.append(f"\n{a['lineages'] - len(a['answered'])} more lineage(s) match: name one by its id")
+        out += ["", f"{a['lineages'] - len(a['answered'])} more lineage(s) match: name one by its id"]
     if a["answered"]:
         v = a["answered"][0]["version"][:12]
-        out.append(f"\ncheck it yourself: git clone, then `python3 -m warrant show {v}` (signatures, guard, challenges)")
-    return "\n".join(out) + "\n"
+        out += ["", f"check it yourself: git clone, then `python3 -m warrant show {v}` (signatures, guard, challenges)"]
+    return PL.lines(out) + "\n"
 
 
 def _local_hint(text):

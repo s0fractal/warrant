@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import jcs as C
 from . import gate as GT
+from . import plain as PL
 from . import roadmap as RM
 from . import review as RV
 from .repo import Failed, Repo, dump, env_root, main
@@ -115,7 +116,7 @@ def run(argv=None):
     live = [x for x in rows if x["lines"]]
     for x in live[:a.limit]:
         top = ", ".join(f"{p} {k}" for p, k in list(x["files"].items())[:3])
-        print(f"{x['lines']:>6} lines  #{x['pr']} {x['version'][:12]} by {x['actor']}: {x['title'][:90]}\n              {top}")
+        print(PL.lines([f"{x['lines']:>6} lines  #{x['pr']} {x['version'][:12]} by {x['actor']}: {x['title'][:90]}", f"{'':<14}{top}"]))
     print(f"unread: {len(rows)} merge(s) nobody of another family read; HEAD holds lines of {len(live)}, {owed} of the {total} lines "
           f"{'under ' + ', '.join(sorted(a.path)) if a.path else 'outside the records'}")
     return 0

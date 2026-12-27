@@ -3,6 +3,7 @@ the core CLI says it as `warrant say` and `warrant init --voices`)."""
 import json
 import sys
 
+from warrant import plain as PL
 from warrant.store import Args
 from warrant.commons import (DEFAULT_STORE, DOC, NAME, SEEDS, STATEMENT_MAX, V3, Refused, init, is_commons,  # noqa: F401
                              say, seed, seed_named, voices)
@@ -27,7 +28,7 @@ def main(argv=None):
             print(json.dumps({"filed": say(a.store, a.target, a.statement, key), "actor": "key:" + key.public}))
         else:
             for i, actor, target, text in voices(a.store):
-                print(f"{i[:12]} {actor[:16]}… → {str(target)[:12]}: {text[:200]}")
+                print(f"{i[:12]} {actor[:16]}… → {PL.line(str(target)[:12])}: {PL.line(text[:200])}")
     except Refused as e:
         print(f"REFUSED {e}", file=sys.stderr)
         return 1

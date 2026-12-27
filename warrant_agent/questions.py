@@ -34,6 +34,7 @@ from pathlib import Path
 
 from warrant import jcs as C
 from warrant import graph as G
+from warrant import plain as PL
 from warrant import records as R
 from warrant import roadmap as RM
 from warrant.repo import Failed, Repo, dump, load_key, main as run_main
@@ -220,7 +221,7 @@ def _line(x):
     s = x["silence"]
     out.append(f"- *промовчати* → {'уже ' if x['silent'] else ''}з {s['from']}: {s['act']} (відкликати: {s['undo']})")
     out += [f"- {h['actor']} раніше передав твої слова, і це заперечено: «{h['words']}»" for h in x["heard"]]
-    return "\n".join(out)
+    return PL.lines(out)
 
 
 def _answered(x):
@@ -229,13 +230,13 @@ def _answered(x):
     for h in x["heard"]:
         quote = f"«{h['words']}» ({h['where']}) — " if h["words"] else ""
         out.append(f"- {h['actor']} зрозумів ({h['id'][:12]}): {quote}{h['reading']}" + (" **заперечено**" if h["disputed"] else ""))
-    return "\n".join(out)
+    return PL.lines(out)
 
 
 def text(q):
     parts = ["\n\n".join(_line(x) for x in q["waiting"]) or "Нових питань немає."]
     if q["returned"]:
-        parts.append("## Повернуто авторам\n" + "\n".join(
+        parts.append("## Повернуто авторам\n" + PL.lines(
             f"- {x['by']} · {x['store']} · {x['version'][:12]}: {x['why']}, {WHY[x['why']]}" for x in q["returned"]))
     if q["answered"]:
         parts.append("## Відповіли, ще не зроблено\n" + "\n\n".join(_answered(x) for x in q["answered"]))

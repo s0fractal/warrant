@@ -37,6 +37,7 @@ from pathlib import Path
 from . import engine as E
 from . import jcs as C
 from . import keys as K
+from . import plain as PL
 from . import records as R
 from . import shapes as S
 from .store import Args
@@ -496,7 +497,7 @@ def _verify_cmd(a):
         except Refused as e:
             results.append({"verdict": "REFUSED", "code": e.code, "why": str(e)})
     for r in results:
-        print(json.dumps(r, sort_keys=True) if a.json else _line(r))
+        print(json.dumps(r, sort_keys=True) if a.json else PL.line(_line(r)))
     return 0 if results and all(r["verdict"] == "VERIFIED" for r in results) else 1
 
 
@@ -553,10 +554,10 @@ def main(argv=None):
             return _blob_cmd(a, snap) if a.op == "blob" else _records_cmd(a, snap)
         return _export_cmd(a, snap, trust, repository, root)
     except Refused as e:
-        print(f"REFUSED {e.code} {e}", file=sys.stderr)
+        print(f"REFUSED {e.code} {PL.line(e)}", file=sys.stderr)
         return 2
     except (OSError, ValueError, KeyError) as e:
-        print(f"REFUSED IO {e}", file=sys.stderr)
+        print(f"REFUSED IO {PL.line(e)}", file=sys.stderr)
         return 2
 
 

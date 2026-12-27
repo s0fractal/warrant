@@ -26,6 +26,7 @@ from . import bootstrap as B
 from . import drift as D
 from . import graph as G
 from . import jcs as C
+from . import plain as PL
 from . import records as R
 from . import rules as RU
 from .gate import ACTOR_FAMILIES, Refused, actor_families_problem, due_for, first_parent, git, reverted_rules, schemas_due
@@ -408,7 +409,7 @@ def view(rep, away=None):
         lines += ["## Obligations that answer no goal", ""]
         lines += [_obligation_view(rep, O, olin, b, away)
                   for O, olin, b in sorted(loose, key=lambda x: (x[1]["state"] or "", recs[x[0]]["at"]))]
-    return "\n".join(lines) + "\n"
+    return PL.lines(lines) + "\n"
 
 
 def _residual(b):
@@ -473,13 +474,13 @@ def run(argv=None):
     if a.cmd == "due":
         own_rules(repo)
         if why := G.stranger(rep, trust, profile, a.actor):      # beside the answer: a waker asks many stores, some of which do not know its reviewer
-            print(f"NOTE {why}", file=sys.stderr)
+            print(f"NOTE {PL.line(why)}", file=sys.stderr)
         _print_due(due(rep, profile, a.actor), a.json)
         return 0
     if a.cmd == "check":
         bad = check(rep, families(repo.root))
         for x in bad:
-            print(f"PROBLEM {x}")
+            print(f"PROBLEM {PL.line(x)}")
         print(f"roadmap: {sum(1 for x in rep['lineages'].values() if x['schema'] in SCHEMAS)} lineages, {len(bad)} problem(s)")
         return 1 if bad else 0
     if a.cmd == "reconcile":
@@ -501,7 +502,7 @@ def run(argv=None):
                        ["waits for an acceptance"] if x.get("pending") else []),
                      *(["two versions: " + ", ".join(v[:12] for v in x["versions"])] if x.get("versions") else []),
                      *([_away(x["unreachable"])] if x.get("unreachable") else [])]
-            print(f"{x['kind']} {x['id'][:12]} {x['goal'] or '-'}: {x['text'][:100]}{reason}{' [' + ' '.join(waits) + ']' if waits else ''}")
+            print(PL.line(f"{x['kind']} {x['id'][:12]} {x['goal'] or '-'}: {x['text'][:100]}{reason}{' [' + ' '.join(waits) + ']' if waits else ''}"))
         if not a.json:
             seen = f"newest {time.strftime('%Y-%m-%d', time.gmtime(last))}" if merges else "none: only filed observations count"
             print(f"reconcile: {len(got)} item(s) to decide; {len(merges)} merge(s) read from Git, {seen}")
@@ -523,7 +524,7 @@ def _print_due(got, as_json):
     if as_json:
         dump({"due": got})
     for x in [] if as_json else got:
-        print(f"DUE {x['closure'][:12]} {x['schema']} {x['goal']}: {x['statement'][:100]}")
+        print(PL.line(f"DUE {x['closure'][:12]} {x['schema']} {x['goal']}: {x['statement'][:100]}"))
 
 
 def _obligation(rep, a):

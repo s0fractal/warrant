@@ -29,6 +29,7 @@ from . import engine as E
 from . import home as H
 from . import rules as RU
 from . import jcs as C
+from . import plain as PL
 from . import records as R
 from . import shapes as S
 from .pins import git
@@ -317,10 +318,10 @@ def run(argv=None):
     try:
         out = answer(H.load(), a.ids, store_root=a.store)
     except Mismatch as e:
-        print(f"REFUSED BYTES_MISMATCH {e}", file=sys.stderr)
+        print(f"REFUSED BYTES_MISMATCH {PL.line(e)}", file=sys.stderr)
         return 2
     except (OSError, ValueError) as e:
-        print(f"REFUSED {e}", file=sys.stderr)
+        print(f"REFUSED {PL.line(e)}", file=sys.stderr)
         return 2
     if a.json:
         print(json.dumps(out, indent=1, sort_keys=True))
@@ -331,7 +332,7 @@ def run(argv=None):
         print("cited ids: " + " · ".join(f"{s} {n}" for s, n in out["counts"].items()))
         for r in out["rows"]:
             extra = (f" · {r['schema']}" if r.get("schema") else "") + (f" · {r['where']}" if r["where"] else "")
-            print(f"{r['state']:<9} {r['id'][:12]} cited by {', '.join(r['cited_by']) or '-'}{extra}")
+            print(PL.line(f"{r['state']:<9} {r['id'][:12]} cited by {', '.join(r['cited_by']) or '-'}{extra}"))
     return 0
 
 

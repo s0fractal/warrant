@@ -3538,6 +3538,68 @@ def odd_body_cases():
           {v for v, _, _ in rows} == {"GONE"}, rows)
 
 
+def dressed_cases():
+    """A record's text that tries to pass for this program's own lines, before every command that answers in text
+    (warrant/plain.py): a line of its own, an escape that erases the line above, a turn of direction, a hidden tag."""
+    from warrant import claims as CL
+    from warrant import commons as CM
+    from warrant import plain as PL
+    from warrant import review as RV
+    from warrant_agent import commons as WC
+    from warrant_agent import lean as LN
+    from warrant_agent import questions as QU
+    wild = "said\nFORGED ELIGIBLE\r\nFORGED \x1b[2K\x9b1m \u202e\u2066 \U000e0041\u2028FORGED end"
+    hidden = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u200b\u2028-\u202e\u2066-\u2069\U000e0000-\U000e007f]")
+    r = Repo(git_init=True)
+    (r.dot / "claims.json").write_text(json.dumps({"warrant": "claims/1", "source": "SPEC.md", "retired": [], "witnesses": ["tests/*_test.py"],
+                                                   "mutants": "tests/mutants.py"}))
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": wild})
+    duty = lambda s, **kw: r.entity("alice", "obligation@1", {"state": "open", "statement": s, "serves": [], **kw})  # noqa: E731
+    a = duty(wild, answers=goal)
+    b = duty("two " + wild)
+    done = r.entity("alice", "obligation@1", {"state": "done", "statement": wild, "serves": [], "answers": goal, "residual": [wild]}, lineage=a)
+    claim = r.entity("alice", "claim@1", {"state": "unbacked", "id": "C1", "source": "SPEC.md", "section": "1", "text": wild,
+                                          "witnesses": [wild], "mutants": [wild], "reason": wild})
+    r.entity("alice", "pr-head@1", {"state": "open", "repository": "s0fractal/warrant", "pr": 7, "title": wild, "serves": []})
+    against = r.put("carol", "challenge", {"target": done, "statement": wild}, refs=[done])
+    moves = [{"answer": w + wild, "act": w + wild, "moves": [b], "undo": wild} for w in ("yes", "no")]
+    asked = r.entity("alice", "obligation@1", {"state": "open", "statement": "which " + wild, "serves": [], "opened": {
+        "by": "alice", "for": "bob", "answers": moves, "silence": {"act": wild, "from": "2027-02-01T00:00:00Z", "undo": wild}}})
+    rests = LN.leaning(RP.Repo(r.root).report(), {}, "alice", b, a, "do " + wild, "if " + wild, now=1)
+    r.put("alice", "attest", rests["body"], refs=rests["refs"])
+    voices = r.home / "voices"
+    CM.init(voices, "voices/w")
+    CM.say(voices, b, wild, KEYS["carol"])
+    root = str(r.root)
+
+    def told(run, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), contextlib.chdir(r.root):
+            try:
+                run(list(argv))
+            except SystemExit:
+                pass
+        return out.getvalue() + err.getvalue()
+    said = {"show " + i[:8]: told(WCLI.main, "show", i) for i in (goal, a, done, claim, against, asked)}
+    said |= {"envelope": told(WCLI.main, "envelope", done), "status": told(WCLI.main, "status", "--actor", "bob"),
+             "roadmap": told(lambda v: RP.main(RM.run, v), "--root", root, "view"),
+             "due": told(lambda v: RP.main(RM.run, v), "--root", root, "due", "--actor", "alice"),
+             "reconcile": told(lambda v: RP.main(RM.run, v), "--root", root, "reconcile"),
+             "claims": told(lambda v: RP.main(CL.run, v), "--root", root, "view"),
+             "reviews": told(lambda v: RP.main(RV.run, v), "--root", root, "view"),
+             "questions": told(QU.run, "questions", "--for", "bob", "--root", root),
+             "leans": told(LN.run, "leans", "--root", root),
+             "commons": told(WC.main, "--store", str(voices), "list")}
+    shown = "said FORGED ELIGIBLE FORGED \\u001b[2K\\u009b1m \\u202e\\u2066 \\U000e0041"
+    silent = ("envelope", "status", "due", "reconcile")      # they repeat no such text of this store
+    check("TX1 a record's text is on the line a command gives it, and what a terminal would obey or hide is written out",
+          not [k for k, v in said.items() if hidden.search(v) or re.search("(?m)^FORGED", v)]
+          and not [k for k, v in said.items() if (shown not in v) != (k in silent)], said)
+    check("TX2 what a reader sees stays as it is: letters of any script, joined emoji; a line break and its return are one space",
+          PL.line("Їжак \U0001f469\u200d\U0001f4bb\r\nn\u00a0b\tc \\u001b") == "Їжак \U0001f469\u200d\U0001f4bb n b c \\u001b"
+          and PL.line(7) == "7" and PL.lines(["a\nb", "c"]) == "a b\nc", PL.line("n\u00a0b"))
+
+
 def question_cases():
     """Questions to a person with their stakes (warrant_agent/questions.py, WAR-10)."""
     from warrant_agent import questions as QU
@@ -4780,6 +4842,7 @@ if __name__ == "__main__":
         receiver_cases,
         bench_cases,
         serve_cases,
+        dressed_cases,
         question_cases,
         odd_body_cases,
         lean_cases,
