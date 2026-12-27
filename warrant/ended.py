@@ -67,18 +67,21 @@ def _committed(root, snap):
 
 def unread(root, snap, doc, trust, profile, public, rows):
     """Of the sources `rows` (sources.with_sources) says were not read, or not whole, those that may hold a record signed by `public`; `snap`: the store's own.
-    One that HEAD alone names, in the sources.json or a record that this checkout leaves out, was not read either."""
+    One that HEAD names and this checkout does not was not read either: HEAD's sources.json and its records are assessed as they stand there, and once more
+    beside the checkout's, since either may have dropped what the other reads (Codex on #898). The rules are the checkout's: the end is written into those."""
     declared = SRC.all_declared(snap, doc, trust, profile)
     speaks = lambda s: any(public in trust["keys"].get(a, []) for a in s["actors"])      # noqa: E731
     mine = {s["name"] for s in declared if speaks(s)}
     try:
-        said, lines = RV.own_sources(root), _committed(root, snap)
+        said, lines = RV.own_sources(root), RV.own_lines(root)
     except (OSError, subprocess.CalledProcessError) as e:
         raise Refused(f"what this checkout's HEAD holds cannot be read ({RV.why(e)}): a source it names would be passed over") from None
-    held = SRC.all_declared(Snapshot(snap.raw + lines, snap.blobs, known=snap), {} if said is None else C.parse(said), trust, profile)
+    said = {} if said is None else C.parse(said)
+    held = {(s["ref"], *s["actors"]): s for raw in (lines, lines.union(snap.raw))
+            for s in SRC.all_declared(Snapshot(raw, snap.blobs, sort=True, known=snap), said, trust, profile)}
     here = {(s["ref"], a) for s in declared for a in s["actors"]}
     away = [f"{s['name']} (HEAD names it, and this checkout does not: bring {RV.SOURCES} and the records back, or commit that it is gone)"
-            for s in held if speaks(s) and not {(s["ref"], a) for a in s["actors"]} <= here]
+            for s in held.values() if speaks(s) and not {(s["ref"], a) for a in s["actors"]} <= here]
     rows = [x for x in rows if x["name"] in mine]
     return away + SRC.unread(rows) + [f"{x['name']} (its branch here and origin's copy have parted, and one alone is read: bring them together)"
                                for x in rows if x["commit"] and not x.get("why") and SRC.parted(root, x["ref"])]

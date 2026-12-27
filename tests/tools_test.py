@@ -6410,14 +6410,23 @@ def ended_own_shelf_cases():
         """HEAD names bob's branch as a source and the checkout does not; the end of `how`'s key: (its code, whether v3.json stands as it was, what it says)."""
         from warrant import ended as ENDED, subscriptions as SUB
         r = both()
-        r.attest("alice", r.put("bob", "schema", SUB.STORE_SCHEMA))
+        said = r.attest("alice", r.put("bob", "schema", SUB.STORE_SCHEMA))
         kept = list(r.store.lines())
-        if how == "record":
+        read = {"state": "read", "name": "bob", "actors": ["bob"], "where": ["refs/heads/stores/bob"], "roles": ["source"]}
+        if how in ("record", "dropped", "apart", "moved"):
             (r.dot / "sources.json").unlink()
-            r.put("alice", "entity", {"state": "read", "name": "bob", "actors": ["bob"], "where": ["refs/heads/stores/bob"], "roles": ["source"]}, SUB.SCHEMA)
+            if how != "apart":
+                first = r.put("alice", "entity", read, SUB.SCHEMA)
         r.commit("the source, declared")
         if how == "record":
             r.store.write_lines(kept)
+        elif how == "dropped":                           # a later version, which only this checkout holds, reads it no more
+            r.put("alice", "entity", dict(read, state="dropped"), SUB.SCHEMA, lineage=first)
+        elif how == "moved":                             # nor does one that reads another branch under the same name
+            r.put("alice", "entity", dict(read, where=["refs/heads/master"]), SUB.SCHEMA, lineage=first)
+        elif how == "apart":                             # HEAD holds the schema's acceptance, this checkout the declaration: neither reads it alone
+            r.put("alice", "entity", read, SUB.SCHEMA)
+            r.store.write_lines([x for x in r.store.lines() if x not in kept or R.rid(json.loads(x)["record"]) != said])
         elif how != "whole":
             git(r.root, "sparse-checkout", "set", "--no-cone", "/*", "!/.warrant/sources.json")
         if how == "gone":
@@ -6444,9 +6453,10 @@ def ended_own_shelf_cases():
             except Exception as e:                       # NOSONAR S112: a crash is what the case is about
                 code = type(e).__name__
         return code, (r.dot / "v3.json").read_bytes() == was, said
-    got = {how: unnamed(how) for how in ("whole", "sparse", "record", "alice", "gone", "broken")}
+    got = {how: unnamed(how) for how in ("whole", "sparse", "record", "dropped", "moved", "apart", "alice", "gone", "broken")}
     check("EN34 a source of the key's actor that HEAD names and the checkout does not stops the end, named in sources.json or in a record, and no other source does",
-          got == {"whole": (0, False, ""), "sparse": (2, True, "bob (HEAD names it, a"), "record": (2, True, "bob (HEAD names it, a"), "alice": (0, False, ""),
+          got == {"whole": (0, False, ""), "sparse": (2, True, "bob (HEAD names it, a"), "record": (2, True, "bob (HEAD names it, a"),
+                  **{how: (2, True, "bob (HEAD names it, a") for how in ("dropped", "moved", "apart")}, "alice": (0, False, ""),
                   "gone": (0, False, ""), "broken": (2, True, "unreadable")}, got)
 
     def gap(keys, drop=(1,)):
