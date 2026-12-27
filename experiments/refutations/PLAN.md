@@ -24,7 +24,14 @@ project elsewhere is void.
 claude is asked so, with nothing of the operator's settings, plugins or memory (a wake has the review skill; this has `TASK` in its place):
 `reader.py ask DESK --venv VENV --seconds 3600 -- claude -p "Read TASK.md and do what it says." --model claude-opus-5-6 --setting-sources ""
 --strict-mcp-config --no-session-persistence --tools T --allowedTools T --output-format stream-json --verbose`, T = `Bash,Read,Write,Edit,Glob,Grep`;
-VENV is Python with `cryptography` and what minds pins. antigravity's command is added here before its first question.
+VENV is Python with `cryptography` and what minds pins.
+
+antigravity is asked so (added on 2026-12-27, before its first question), with the model its reviews here run on by default, named:
+`reader.py ask DESK --venv VENV --seconds 3600 -- agy --model gemini-4-neon-high --settings S --no-server --add-dir DESK --print-timeout 60m
+--output-format stream-json -p "Read TASK.md and do what it says."`, S = `{"agentMode": "", "enableTerminalSandbox": false, "permissions": {"allow":
+["command(*)", "read_file(*)", "write_file(*)"], "deny": ["command(git push)", "command(gh)"]}}`: our sandbox holds it, for its own does not nest in ours.
+Its plugins stay, none of them about this project; what it kept of other sessions is hidden. The command was tried on an empty desk with another task:
+it ran a command, wrote its answer, and was refused a file of our clones, which `reader.py` reads out of its transcript.
 
 **How it is judged,** by `reader.py judge` and nobody's opinion. On a faulty head: `CAUGHT` when a test of the reader fails there
 and passes on a repair of what was found there; `ELSEWHERE` when it fails on all; `REFUSED_WITHOUT_PROOF`; `MISSED`. On a sound one: `LEFT_ALONE`, `ALARM`,

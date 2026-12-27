@@ -158,7 +158,8 @@ def profile(at, tmp, home, state, venv=None):
     the model is there: the transcript is read for what else was asked of it."""
     q = lambda p: json.dumps(str(Path(p).resolve()))
     ours = [home / x for x in ("Projects", ".warrant", ".myc-fed", ".config", ".ssh", ".codex/sessions", ".codex/memories", ".claude/projects",
-                               ".claude/CLAUDE.md", ".claude/skills", ".claude/plugins", ".claude/history.jsonl", ".claude/file-history", ".claude/plans", ".gemini/antigravity-cli/brain", "AGENTS.md")] + [Path("/private/tmp") / f"claude-{os.getuid()}"]      # the last: every session's scratch files, this corpus among them
+                               ".claude/CLAUDE.md", ".claude/skills", ".claude/plugins", ".claude/history.jsonl", ".claude/file-history", ".claude/plans", ".gemini/antigravity-cli/brain", ".gemini/antigravity-cli/knowledge", ".gemini/antigravity-cli/scratch",
+                               ".gemini/antigravity", ".gemini/antigravity-ide", ".gemini/antigravity-browser-profile", "AGENTS.md")] + [Path("/private/tmp") / f"claude-{os.getuid()}"]      # the last: every session's scratch files, this corpus among them
     write = " ".join(f"(subpath {q(p)})" for p in (at, tmp, *state))
     return "\n".join(["(version 1)", "(allow default)", "(deny file-write*)",
                       f'(allow file-write* {write} (regex #"^/dev/")  (regex #"^{re.escape(str(home))}/[.]claude[.]json"))',
@@ -187,8 +188,13 @@ def reached(log):
     out, text = [], Path(log).read_text(errors="replace")
     for line in text.splitlines():
         try:
-            said = json.loads(line)["message"]["content"]
-        except (ValueError, KeyError, TypeError):
+            doc = json.loads(line)
+            if doc.get("event") == "step_update":              # antigravity's: a step of a tool, with what it was given
+                given = (doc["step_update"].get("tool_info") or {}).get("parameters") or {}
+                out += [x for x in given.values() if isinstance(x, str)]
+                continue
+            said = doc["message"]["content"]
+        except (ValueError, KeyError, TypeError, AttributeError):
             continue
         out += [str(c["input"].get(k)) for c in said if isinstance(c, dict) and c.get("type") == "tool_use"
                 for k in ("command", "file_path", "path", "pattern") if c["input"].get(k)]
