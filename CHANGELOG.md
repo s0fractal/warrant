@@ -6,6 +6,16 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A mark of what a reader has seen holds only what counted then.** The browser's reader (and `warrant serve`) marked every line, one whose signature did
+  not hold too. An acceptance served spoiled at the mark and whole afterwards changed nothing "since the mark"; one served whole and then spoiled took
+  its lineage's reliance away and the watch still answered `silent`, exit 0. Now the first is what changed and the second is `not established`. A mark
+  made of a store with such lines reads some records as new once. A lineage opened no longer draws a line whose signature does not hold as its
+  actor's word.
+
+- **`site/reader.mjs` refuses what was typed wrong.** An empty `--config` (an unset shell variable) read the store under its own rules instead of the
+  reader's; a mistyped option was none at all. It reads its options as the other JavaScript commands do. Both found by reading what merged without a
+  second family (WAR-28).
+
 - **The browser's reader no longer says `ELIGIBLE` over a map of files that is spoiled.** An acceptance may name its files by a blob. The reader decoded it
   loosely, dropped a byte order mark and compared the files; the gate, `rely` and `warrant_verify` refuse such a map and say `STALE`. In the same way a
   spoiled copy of a source's first rules record in the store's own file gave the store that source's identity. Found by reading what merged without a

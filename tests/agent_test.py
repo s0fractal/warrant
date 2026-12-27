@@ -4164,6 +4164,22 @@ def changes_cases():
           "exactly (its snapshot digest), and with nothing new the page says nothing changed",
           refused == 403 and code == 303 and marked and past["snapshot"] == at_mark and "Нічого не змінилось" in quiet,
           (refused, code, marked))
+    from warrant.jcs import canon
+    # the store holds dave's word spoiled when the reader looks, and whole after: what was not counted was not seen
+    path, whole = r.dot / "records.jsonl", (r.dot / "records.jsonl").read_bytes()
+    word = r.put("dave", "attest", {"target": d, "verdict": "note"}, refs=[d])
+    said = (r.dot / "records.jsonl").read_bytes()
+    env = next(json.loads(x) for x in said.splitlines() if x + b"\n" not in whole.splitlines(keepends=True))
+    env["sig"]["ed25519"] = ("1" if env["sig"]["ed25519"][0] == "0" else "0") + env["sig"]["ed25519"][1:]
+    path.write_bytes(whole + canon(env) + b"\n")
+    late = SV.App(SV.Space({"w": str(r.root)}), "dave", KEYS["dave"], marks=CH.Marks(r.home / "seen-spoiled.json"))
+    late.seen({"token": late.token})
+    held = word in late.marks.get("dave", "w")
+    path.write_bytes(said)
+    shown = SV.App(SV.Space({"w": str(r.root)}), reader="dave", marks=late.marks).page_changes({})
+    path.write_bytes(whole)
+    check("CH20 a line whose signature did not hold when the reader looked is not marked as seen: whole, it is what changed",
+          not held and "змінилось для тебе ліній: 1" in shown, (held, shown[-600:]))
     r.t += 10
     note = r.put("eve", "attest", {"target": d, "verdict": "note"}, refs=[d])
     fresh = set(space.report("w")["_recs"]) - set(past["_recs"])

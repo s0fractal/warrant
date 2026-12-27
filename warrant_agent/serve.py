@@ -791,7 +791,7 @@ class App:
         if not ok:
             return 403, "the token of this run is missing or wrong"
         reports = self.reports()             # of a store the site cannot read now the reader was shown nothing: its earlier mark stands
-        marks = {n: self.marks.get(self.reader, n) if "_error" in reports[n] else set(Repo(r).read().lines) for n, r in self.space.roots.items()}
+        marks = {n: self.marks.get(self.reader, n) if "_error" in reports[n] else {x[0] for x in reports[n]["graph"]["nodes"]} for n in self.space.roots}      # what counted: a line whose signature did not hold was not seen
         self.marks.set(self.reader, {n: ids for n, ids in marks.items() if ids is not None})
         return 303, "/changes"
 

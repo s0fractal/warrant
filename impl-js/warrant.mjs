@@ -1319,17 +1319,19 @@ function receiverOf(text) {
 
 // {option: its value, or true for a flag} of a command line; `_`: what is no option. Refused, since each was read as
 // "nothing asked" and answered over a store nobody meant: an option the command has not, one given twice, one with no
-// value after it, an empty value (an unset shell variable).
-export function options(argv, valued, flags, rest = 0) {
+// value after it, an empty value (an unset shell variable). `many`: the options that may be repeated, each a list of its values, an
+// empty one among them for the command to name.
+export function options(argv, valued, flags, rest = 0, many = []) {
   const out = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], flag = flags.includes(a);
     if (!a.startsWith("--")) { out._.push(a); continue; }
-    if (!flag && !valued.includes(a)) throw new Refused(`${a} is no option of this command`);
-    if (Object.hasOwn(out, a)) throw new Refused(`${a} is given twice`);
+    if (!flag && !valued.includes(a) && !many.includes(a)) throw new Refused(`${a} is no option of this command`);
+    if (Object.hasOwn(out, a) && !many.includes(a)) throw new Refused(`${a} is given twice`);
     if (!flag && (i + 1 >= argv.length || argv[i + 1].startsWith("--"))) throw new Refused(`${a} is given no value`);
-    if (!flag && argv[i + 1] === "") throw new Refused(`${a} is given as an empty string: an unset variable?`);
-    out[a] = flag ? true : argv[++i];
+    if (!flag && argv[i + 1] === "" && !many.includes(a)) throw new Refused(`${a} is given as an empty string: an unset variable?`);
+    if (many.includes(a)) (out[a] ??= []).push(argv[++i]);
+    else out[a] = flag ? true : argv[++i];
   }
   if (out._.length !== rest) throw new Refused(`${rest} argument(s) expected beside the options, ${out._.length} given`);
   return out;

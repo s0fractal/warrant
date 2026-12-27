@@ -1083,9 +1083,13 @@ def command_line_cases():
         "a configuration that is not there": (JS, "assess", "--store", dot, "--config", cfg + "-none"),
         "verify with no package": (JS, "verify", "--config", cfg), "read.mjs: an empty --base": (READ, "--base", ""),
         "read.mjs: a mistyped --summary": (READ, "--base", "http://127.0.0.1:9/", "--sumary"), "read.mjs: no --base": (READ, "--summary"),
+        "reader.mjs: an empty --config": (READER, "--base", "http://127.0.0.1:9/", "--config", ""),
+        "reader.mjs: a --config with no value": (READER, "--base", "http://127.0.0.1:9/", "--config"),
+        "reader.mjs: a mistyped --config": (READER, "--base", "http://127.0.0.1:9/", "--confg", cfg), "reader.mjs: no --base": (READER, "--full"),
     }
     words = {"an empty --as-of": "empty string", "a mistyped option": "no option", "an option twice": "twice", "an --as-of with no value": "no value",
-             "an --as-of that swallows the next option": "no value", "a store that is not there": "not there", "read.mjs: a mistyped --summary": "no option"}
+             "an --as-of that swallows the next option": "no value", "a store that is not there": "not there", "read.mjs: a mistyped --summary": "no option",
+             "reader.mjs: an empty --config": "empty string", "reader.mjs: a --config with no value": "no value", "reader.mjs: a mistyped --config": "no option"}
     bad = {n: got for n, a in wrong.items() if not ((got := said(*a))[0] == 2 and got[1] and not got[1].startswith("crash") and words.get(n, "") in got[1])}
     check("J46 the JavaScript commands refuse, in words and with exit 2, an option that is empty, unknown, given twice, without its value or "
           "naming what is not there", not bad, bad)
@@ -1130,7 +1134,7 @@ def main():
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
     if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
-        return run_sections([command_line_cases, overlay_receiver_cases, vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, browser_sources_cases, readers_agree_cases, cards_agree_cases])
+        return run_sections([command_line_cases, overlay_receiver_cases, vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, browser_sources_cases, browser_admitted_marks_cases, readers_agree_cases, cards_agree_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -1143,6 +1147,7 @@ def main():
     browser_files_blob_cases()
     browser_others_cases()
     browser_changes_cases()
+    browser_admitted_marks_cases()
     browser_desk_cases()
     browser_frontier_cases()
     browser_envelope_cases()
@@ -2791,6 +2796,42 @@ def _floor_py(rep):
     return {L: (x["state"], x["reliance"], sorted(c for c, y in rep["challenges"].items()
                                                   if y["target"] in x["versions"] and y.get("counted") and y.get("stands")))
             for L, x in rep["lineages"].items()}
+
+
+def browser_admitted_marks_cases():
+    """What a reader marked as seen is what counted then: a line whose signature did not hold was not seen as the record it says it is."""
+    r = Repo()
+    a1 = r.entity("alice", "obligation@1", {"state": "open", "statement": "s", "serves": []})
+    a2 = r.entity("alice", "obligation@1", {"state": "done", "statement": "s", "serves": []}, lineage=a1)
+    r.attest("bob", a2)
+    path = r.dot / "records.jsonl"
+    whole = path.read_bytes()
+    lines = whole.splitlines(keepends=True)
+    at = next(k for k, x in enumerate(lines) if json.loads(x)["record"]["kind"] == "attest" and json.loads(x)["record"]["actor"] == "bob")
+    env = json.loads(lines[at])
+    env["sig"] = {k: v if k == "key" else ("1" if v[0] == "0" else "0") + v[1:] for k, v in env["sig"].items()}
+    broken = b"".join([*lines[:at], C.canon(env) + b"\n", *lines[at + 1:]])
+    srv, base = _serve(r.root)
+    got = {}
+    try:
+        for name, then, now in (("came to hold", broken, whole), ("holds no more", whole, broken), ("never held", broken, broken)):
+            path.write_bytes(then)
+            mark = r.home / "admitted.json"
+            _reader(base, "--write-mark", str(mark))
+            path.write_bytes(now)
+            _, out = _reader(base, "--mark", str(mark), "--watch", a1)
+            c = out.get("changes") or {}
+            if name == "never held":
+                drawn = [x["actor"] for v in _reader(base, "--lineage", a1)[1]["lineage"]["versions"] for x in v["said"]]
+            got[name] = ([x["lineage"] for x in c.get("listed", [])], c.get("new"), [x["gone"] for x in (c.get("mark") or {}).get("stores", [])],
+                         (out.get("watch") or {}).get("outcome"))
+    finally:
+        srv.shutdown()
+    check("J47 a record is marked as seen, and looked for later, only while its signature holds: an acceptance served spoiled and then whole changed "
+          "its lineage, one served whole and then spoiled is gone (the rest of its group of 16 counts as new) and no silence is said, and one never whole changed nothing",
+          got == {"came to hold": ([a1], 1, [0], "touched"), "holds no more": ([a1], len(whole.splitlines()) - 1, [1], "not established"),
+                  "never held": ([], 0, [0], "silent")}, got)
+    check("J47 ... and a lineage opened draws no word of a line whose signature does not hold", drawn == [], drawn)
 
 
 def browser_changes_cases():
