@@ -5880,6 +5880,7 @@ def ended_source_shelf_cases():
         git(r.root, "update-ref", "refs/heads/stores/bob", r.commit("bob's store"))
         shutil.rmtree(r.dot / "archive")
         r.store.write_lines(own)
+        r.commit("and out of this one")
         (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "bob", "actors": ["bob"], "ref": "refs/heads/stores/bob"}]}))
         code, out = cli(r.root, "end", KEYS["bob"].public, "--except", ids[but])
         said, at = json.loads(out or "{}"), {i: n for n, i in enumerate(ids)}
@@ -5897,6 +5898,7 @@ def ended_source_shelf_cases():
     r.store.write_lines(own)
     tip = r.commit("the archive of a source that speaks for carol holds a copy of bob's")
     shutil.rmtree(r.dot / "archive")
+    r.commit("and out of this one")
     doc = json.loads((r.dot / "v3.json").read_text())
     counts = {w: ENDED.end(r.root, r.store.snapshot(), doc, KEYS["bob"].public, (), None, [(tip, {w})])[1]["counts"] for w in ("carol", "bob")}
     check("EN24 what a source's archive holds of an actor it does not speak for counts for nobody", counts == {"carol": 0, "bob": 1}, counts)
@@ -5912,6 +5914,66 @@ def ended_source_shelf_cases():
     except Exception as e:                               # NOSONAR S112: a crash is what the case is about
         why = str(e)[:33] if isinstance(e, CLI.Refused) else type(e).__name__
     check("EN23 a source whose archive cannot be read stops the end", why == "a source's archive cannot be read", why)
+
+
+def ended_own_shelf_cases():
+    """Codex on #898: what this checkout leaves out of its files, and a gap before a link of the actor's other key."""
+    bob = KEYS["bob"].public
+
+    def shelf_left_out(at="", sparse=True, late=(), broken=False):
+        """Bob's four attests, the third shelved and committed in a store at `at` of a repository; his key ends but for the second and what followed.
+        `late`: shelved too, and not committed."""
+        r = Repo(git_init=True)
+        goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+        ids = [r.attest("bob", goal) for _ in range(4)]
+        line = {R.rid(json.loads(x)["record"]): x for x in r.store.lines()}
+        root = r.root / at
+        if at:
+            root.mkdir()
+            shutil.move(r.dot, root / ".warrant")
+        shelf, held = root / ".warrant" / "archive" / "a" / "records.jsonl", root / ".warrant" / "records.jsonl"
+        shelf.parent.mkdir(parents=True)
+        shelf.write_bytes(line[ids[2]])
+        held.write_bytes(b"".join(x for i, x in line.items() if i != ids[2]))
+        r.commit("the third is shelved")
+        if sparse:
+            git(r.root, "sparse-checkout", "set", "--no-cone", "/*", "!archive/")
+            assert not shelf.exists() and not git(r.root, "status", "--porcelain")
+        if late:
+            shelf.parent.mkdir(parents=True)
+            shelf.write_bytes(b"".join(line[ids[n]] for n in late))
+            held.write_bytes(b"".join(x for i, x in line.items() if i not in {ids[n] for n in (2, *late)}))
+        if broken:
+            blob = git(r.root, "rev-parse", "HEAD:./.warrant/archive/a/records.jsonl")
+            (r.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        before = (root / ".warrant" / "v3.json").read_bytes()
+        code, _ = cli(root, "end", bob, "--except", ids[1])
+        after = (root / ".warrant" / "v3.json").read_bytes()
+        return code, [ids.index(i) for i in json.loads(after)["trust"]["ended"][bob]] if before != after else None
+    got = [shelf_left_out(sparse=False), shelf_left_out(), shelf_left_out("part"), shelf_left_out(late=(3,)), shelf_left_out(late=(0,))]
+    check("EN25 a link that HEAD's own archive holds is followed also where the checkout leaves the file out, beside what lies there uncommitted",
+          got == [(0, [0])] * 5, got)
+    try:
+        got = shelf_left_out(broken=True)
+    except Exception as e:                               # NOSONAR S112: a crash is what the case is about
+        got = type(e).__name__
+    check("EN26 an archive of HEAD that Git cannot read stops the end", got == (2, None), got)
+
+    def gap(keys, drop=(1,)):
+        """The key of each of bob's attests by a letter, `a` the one that ends but for the first; those of `drop` are nowhere. (what counts, what is named)"""
+        r, other = Repo(), K.Key.from_seed_hex("0d" * 32)
+        r.trust["keys"]["bob"] = sorted([bob, other.public])
+        r.write_config()
+        goal, ids = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"}), []
+        for n, k in enumerate(keys):
+            r.t += 1
+            ids.append(r.append(R.record("attest", "bob", r.t, {"target": goal, "verdict": "accept", "n": n}, refs=[goal]), KEYS["bob"] if k == "a" else other))
+        r.store.write_lines([x for x in r.store.lines() if R.rid(json.loads(x)["record"]) not in {ids[n] for n in drop}])
+        said = json.loads(cli(r.root, "end", bob, "--except", ids[0])[1])
+        return [ids.index(i) for i in ids if i in json.loads((r.dot / "v3.json").read_text())["trust"]["ended"][bob]], [ids.index(i) for i in said["after_a_gap"]]
+    got = {k: gap(k) for k in ("aaaa", "aaba", "aabbaa", "aabaab")} | {"two": gap("aabaaba", (1, 4))}
+    check("EN27 the answer names the first record of the key that counts after a gap, whatever key signed the links between, and none after that one",
+          got == {"aaaa": ([2, 3], [2]), "aaba": ([3], [3]), "aabbaa": ([4, 5], [4]), "aabaab": ([3, 4], [3]), "two": ([3, 6], [3, 6])}, got)
 
 
 def writers_terms_cases():
@@ -7497,7 +7559,7 @@ if __name__ == "__main__":
         random_history_cases,
         roadmap_clause_cases,
         writer_reads_back_cases,
-        ended_mid_chain_cases, ended_source_shelf_cases, writers_terms_cases,
+        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, writers_terms_cases,
         roadmap_view_cases,
         sources_cases,
         source_blobs_cases,
