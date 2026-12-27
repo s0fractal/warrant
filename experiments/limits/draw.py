@@ -14,7 +14,7 @@ from pathlib import Path
 
 from warrant import records as R
 
-COMMIT, SIZE = "2149dc9f02dbdaee47aec1a30a450925ebb4cd8a", 80
+COMMIT, SIZE = "2149dc9f02dbdaee47aec1a30a450925ebb4cd8a", 160          # PLAN.md: the first 80, and the next 80 once, when the interval holds 0.10
 CLASSES = ("LIMIT", "DEFECT", "UNSHOWN", "OTHER")
 
 

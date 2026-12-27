@@ -1,0 +1,160 @@
+{"id": "439544c5d8435eeb3c15d8846f917fe03c3862a986a5e4d1ab4b909716af701c", "class": "DEFECT", "why": "a merged verdict is published a second time"}
+{"id": "51f4a68fc27d973099ded6416b6b49640befeaaca8cb1e9a19609e0a6ee17a6a", "class": "DEFECT", "why": "bytes of the remote record are not compared before \"done\""}
+{"id": "1c2c3002b1e244811d48bd9bdc96c95ee8bd53fdd29ae70e0b978af9db4d4d1f", "class": "DEFECT", "doubt": "LIMIT", "why": "hardlinks and symlinks compare equal; \"regular files only\" could have been said"}
+{"id": "a7f444b3e4ebf43acff45f5a6619f2e059c7bcef7bf97df5726bee51bd57d857", "class": "OTHER", "why": "the duty is to read a change; a fault found is no refutation of that sentence"}
+{"id": "2bd074d857c64f68d9f4c4acf9420f15915d3f1d9fc2562e5fb55ab0ca16c934", "class": "DEFECT", "why": "the retry skips the dispatch that failed"}
+{"id": "1427f0631df96a43d062e9574c16cf30339eec24d0e8419191f4d292c8962349", "class": "DEFECT", "why": "a reader the sentence covers by name of \"never\" says ELIGIBLE"}
+{"id": "0b8190e6061bd98d191d41705a77521b0c890bfd3a7b89497de409bfc03a70b9", "class": "DEFECT", "why": "the promised alarm does not ring"}
+{"id": "275436ff846fe96b4959ee538d90bf32169b24f623577632c31fa84959370896", "class": "DEFECT", "why": "an empty --root runs on the current directory"}
+{"id": "c57fa473d48a3e61c8569c898a4c1aa015432ee685a06d05ae0d212df921d9d4", "class": "LIMIT", "limit": "within", "why": "every result in JSON; the text output shortens the ids"}
+{"id": "d5f1b616fcd3b792a797b19869392a9c3323f05f766ce586c6c6f81520c8cdd8", "class": "DEFECT", "why": "a replaced closure is sent for review again"}
+{"id": "24e8641acac24e6f2dbfa6b0102ebad18ae9d2d4186773860f596de950a9b322", "class": "LIMIT", "limit": "assuming", "why": "nobody writes the file while it is read"}
+{"id": "53abccf203fdd80ef70d3f32fc5cc096982e7e45d3886499bbdf7095752bbd6a", "class": "DEFECT", "why": "a stale met goal is not listed, though stale acceptances are promised"}
+{"id": "67d430c1e0f3eac5461251236e0f4890c08d023674a37540fb9eaa8ac7a3b659", "class": "DEFECT", "why": "a failed replay is counted as covered"}
+{"id": "592789d9ab6480b1a1359e006fb7f35feb67820bfd8dfa50e89567c5a4e821a9", "class": "DEFECT", "why": "the wrong line is named"}
+{"id": "308e41ed7eed602e76beead915c1a76907dcb2a7009ad43ecc7043884f6b5739", "class": "DEFECT", "why": "non-UTF-8 JSON is accepted and a bound is passed by"}
+{"id": "3f49960733dccbe4ce96bf1138b641bc9c8464f929e43146b95103e8ca4143e8", "class": "OTHER", "why": "a claim record owed by the repository's procedure"}
+{"id": "3477f7f10cb74758073cfb571b08aaddce120a90af16d30e62da31295327ae8b", "class": "DEFECT", "why": "an empty member name switches the rule off"}
+{"id": "ff79ce494457ef69312c7f3ff5bb9ab7c676b8667849052284314f61ff9dab16", "class": "DEFECT", "why": "a size it admits crashes it"}
+{"id": "4ce5a57b30c2ad35a262fae807c25d0f2e3c7007eb1a9bc4351688ebc3692732", "class": "DEFECT", "doubt": "LIMIT", "why": "the cutoff is left out of the lens; \"at one as_of\" could have been said, but the lens is there to carry it"}
+{"id": "4e09185353f0a5274b33bb15ca7b8d11e6cce2aa5143a4d5dea18d085b9d16bc", "class": "LIMIT", "limit": "assuming", "why": "nobody writes the file while it is read"}
+{"id": "83e749bc2998f631a33946ff1b997e1a1d730d4febbc907bbc1b7dd420fe17bc", "class": "DEFECT", "why": "a partial replay ends the retries of an earlier one"}
+{"id": "e6be79061c1b8c894600d0d7faec951a1f22519b422dce351c17b456c294d9cd", "class": "DEFECT", "why": "an idle obligation is never listed"}
+{"id": "01cb8aa7c0de29e417379a752dea7387c0cc8fdfc5a47b6d4821b03e115b4af0", "class": "LIMIT", "limit": "assuming", "why": "one writer at a time between the check and the write"}
+{"id": "08a4f30b2a3db9926a350be0fd9c43e84193b22140c00cf03efe81e93062390b", "class": "DEFECT", "why": "the commands named are not there"}
+{"id": "02154e3f13a240d554c5684d1507fc28fbb6bc3cacaf4f41b587552fba60abb2", "class": "LIMIT", "limit": "within", "why": "lineages only; records without one are not reached across stores"}
+{"id": "1dfedf691e802c5292e3f60d16a1bc8a6a91a84585b40c2a73bd35fa8ce851ab", "class": "DEFECT", "why": "another refusal than the one named"}
+{"id": "70ecfde0c56e5c0c89b6967bcdfa08408bc0645c90fd487722c0803d407934d7", "class": "OTHER", "why": "an amendment of an earlier record"}
+{"id": "40fa7f5c0be13b82443e2823525745fa239422be8e33160687783d825245306a", "class": "DEFECT", "why": "the default act fails at 250 challenges"}
+{"id": "dacd1d7fc5fb5d11dbe9aff871491a40c6d973cce323e480503ee33e96d55d91", "class": "DEFECT", "why": "lone surrogates pass"}
+{"id": "2d5a5c7ff42fec8f1dd1f67413e2baf731553b8a1dfe0f2fea6291bba1c322f1", "class": "DEFECT", "why": "the package leaves the proof out"}
+{"id": "fec5a63f730cb879ee284d95ead206fc1aecd72eb07bb381a09406455c027037", "class": "DEFECT", "why": "duplicate keys pass, odd input crashes"}
+{"id": "aa766fe35a45852cc474ba4334b6bb27f9b9c0c20648dbd441cfe3c413312efa", "class": "DEFECT", "why": "a response the sentence covers says ELIGIBLE"}
+{"id": "794109c9e22b1d12553226c9d0f7a6c65d1c46b2c4dfe050078305228cb47b87", "class": "DEFECT", "doubt": "LIMIT", "why": "crashes on paths that are not UTF-8; \"with git's default quoting\" could have been said"}
+{"id": "c589d17da0f3d23554b77a00959eea6eaf65e7743aad98670ba4dc8fbb858e27", "class": "DEFECT", "why": "a read runs the repository's code"}
+{"id": "57eaba26c8484c6ee0c1d74599553c9c19abe4fe4304decd798080040a7e25aa", "class": "DEFECT", "why": "valid input is refused"}
+{"id": "4c58f74e777226d4e1740abf29cc2044990d9397b7ee8264b70589b130559db7", "class": "DEFECT", "why": "the bound is computed without lines that count"}
+{"id": "9989d4d28907edd71b315c9cfd4e83344c657a07e79a17c260c491fb0ff4971e", "class": "DEFECT", "why": "the hint is not given"}
+{"id": "ed7e961d85579b3f222ee7955e7bea01786a7642a14006b730ebf5d0026ae20c", "class": "DEFECT", "why": "the workflow cannot pass"}
+{"id": "9319a330f7981b3d757dc2353377099361cb101abebe8960132420ce5f93bf5c", "class": "DEFECT", "doubt": "LIMIT", "why": "two faults: one is 24's limit, the other drops the root from the text"}
+{"id": "48d865ded375c3ee0a3c31f9d2dfd4a031fba0ad451da0c962489938573e2051", "class": "DEFECT", "why": "the signature is not checked against the keys the identity names"}
+{"id": "3a1e06a6aa383b1c5212cd71ebb2c64105cf3ad0447408d95fc44a4d772618a4", "class": "DEFECT", "why": "the wrong commit is named"}
+{"id": "f55dae070b1b19943c02756fa0df232a6e2f4182d12c568be74a41d1f21c3227", "class": "DEFECT", "why": "a valid empty option is refused"}
+{"id": "1b06af858743267e8e91a8043989de1fdc60a4a35d35010119a3a43a8eb1f8fa", "class": "DEFECT", "why": "two readers differ on one reason"}
+{"id": "d08d4d7c023139f31995015d910d1aef4bdd5371d40028e9b2cf2c6dc7ec3d40", "class": "LIMIT", "limit": "assuming", "why": "nobody writes the file while it is resolved"}
+{"id": "237e7b8e19512280ee0d820bf937b035b3957b1ce357d1f7561a19bcdaba23cb", "class": "DEFECT", "why": "a verifier the sentence covers says ELIGIBLE"}
+{"id": "4e1062baf0e6345a3011fb01f0bc639d092e2539b6ef85988e005e0fb66750ee", "class": "DEFECT", "why": "the number is wrong"}
+{"id": "3a84a9d1d141f5c245044de2b87f6ef9208bc329c62b50e861d097400ee823d0", "class": "DEFECT", "why": "two proofs are joined on one line"}
+{"id": "68ae229db5c0ec8ef0bd667559bf77b01ebd10abdcb3d3c3d2d0ea7025a0e866", "class": "DEFECT", "why": "a deleted record passes as kept"}
+{"id": "12f81d922b64123b8e510dcfd83fd6927307e5170f8fc3f121ee3147f6b1aaef", "class": "LIMIT", "limit": "within", "why": "stores that read no sources"}
+{"id": "29d3dcc69d68233876bfc225c69cc5c9f3af414ff8390f4c1c7ababe387c239d", "class": "DEFECT", "why": "contradictory certificates settle a pact"}
+{"id": "a0d6f8880d30a31c4fdb7dec4a0e27620e4e39a373014ef631800c7db900ca1c", "class": "DEFECT", "why": "a goal is left out of the answer"}
+{"id": "7eb3c06eebe9970a6db0985bddb5caed33588ab94bec7d85bc277472dd654fd0", "class": "DEFECT", "doubt": "LIMIT", "why": "a verdict that came after the survey is lost; \"while nobody pushes\" could have been said, but the act deletes"}
+{"id": "17388319c1175c18488ed554e0533fcdbce3bdbd021f4cc16b443f8f30e02fdd", "class": "DEFECT", "doubt": "LIMIT", "why": "repository metadata is left out of the lens (as 18)"}
+{"id": "6c87c42c72c24ad18b3c20386af39275937cc73c19fad2c958e79161782c53f0", "class": "DEFECT", "why": "the binding of keys is skipped"}
+{"id": "cf617ada6c4837431f6a93b33f1b8fd35bba3719da5f19552c6c0a24ac9ffcb1", "class": "LIMIT", "limit": "within", "why": "stable releases; prereleases go out with an open brake"}
+{"id": "83b3c816ea3e9193587b86c73515356e3451b682f9ac5b72a307f916b61aa620", "class": "DEFECT", "doubt": "LIMIT", "why": "bursts of issues lose one; \"one at a time\" could have been said"}
+{"id": "da1681d50bd871e31b47b5edce9f7d44b992d3afb75842b74fe5d8cee83621aa", "class": "DEFECT", "why": "ignored bytes and the page are outside the lens"}
+{"id": "32a1c9d7e904d604ceb11c41118c374ea539f9ca69bfbccfb73340d775be1319", "class": "DEFECT", "why": "freshness is not checked at the ends of a range"}
+{"id": "d0da863d8de59d7c3585c617bd4b2351011ddef0a9c15939bb9d4cd1b8a6312f", "class": "DEFECT", "why": "a link leads outside, an error hides the answer"}
+{"id": "cf1a95c8d6432ce16e3e7b211236711b4f8cf5196f8cecf3c84f7d61a887d16b", "class": "UNSHOWN", "why": "the case never tries the kinds it takes"}
+{"id": "2cfdaf5fb762ccc0f3def7816940b8a7e410d595fc61ce772300905761f72541", "class": "DEFECT", "why": "the answer loses a goal"}
+{"id": "cd8a544da589a3dd5bacb8546c80caaf20a2ec9c5c522cae330573fb296ad288", "class": "DEFECT", "why": "blobs of another actor can vanish unseen"}
+{"id": "fd97d83f0329fa368918f2391ccf4309c10316eccb5c6b105745a08d57e6a3ad", "class": "DEFECT", "why": "one container over the bound passes"}
+{"id": "3db233da63d29a13963de2d55b4b578a2ff77fe1cfe33c9d5d86c1c7ece57987", "class": "DEFECT", "why": "readers the sentence covers say ELIGIBLE"}
+{"id": "1279696b3a3efad3f841c0953043d104b1696a74176fcca1e220c057109fd1a0", "class": "UNSHOWN", "why": "the witnesses pass while the sentence is false"}
+{"id": "72595e2154fd20b7adf6d381431e00bb53b0279e8cd3578ab3b63722bd0f1bb5", "class": "DEFECT", "doubt": "LIMIT", "why": "24's limit, and foreign changes outside the lens"}
+{"id": "8df992ff0f10e5491eb6aa4e1be137eac3e996af012d6b96207c5598ac421542", "class": "DEFECT", "why": "an old memo is read as done"}
+{"id": "21eb439d709763243e7b34d87576b7fcd62081f04ee6e667a3d476f2e92f4631", "class": "DEFECT", "why": "the configuration is outside the lens"}
+{"id": "4df591987fb74779a97690855be44aef09b82e992d3f72a3cbcb8b953c0487df", "class": "DEFECT", "why": "two names of one directory pass as two"}
+{"id": "c6be9748228beafcaeb1dcf02f2f824ca3d0b0c1fd0f0cfda1ec0271163811f6", "class": "DEFECT", "why": "the reader keeps an old answer"}
+{"id": "73cbdc60c2ccfc690831e16b1098b5697b0716b3d01b83a768bc048f72fc5770", "class": "DEFECT", "why": "requests are not forwarded"}
+{"id": "dee4755bfed3fc1bd926f12e547aa961ec15fd19d203da0a9ce49a7d72cd28de", "class": "DEFECT", "why": "a stale acceptance is made to stand"}
+{"id": "0db74349ef2a63b9691942d486cd94e69ff47575a19bd64ba26aa2ae5a4b9d02", "class": "DEFECT", "why": "unreviewed bytes are committed with the verdict"}
+{"id": "ebacc5284e1dd0cb27c7028961b5d2b36c1ecdd34004e7876bd26d532c114e94", "class": "DEFECT", "why": "the specification and the code differ"}
+{"id": "4fba13d5ad5e5aa25bcfa02f0371be9fea3543912a24f6437b4614b17fdcc6ac", "class": "DEFECT", "why": "the location is not bound to the identity"}
+{"id": "ea6300ecf5d5f41ab105f8519cc288568007d3a52029f0f5cdb38605513b8b54", "class": "DEFECT", "doubt": "LIMIT", "why": "a file turned into a link keeps its pin; \"regular files\" could have been said"}
+{"id": "ab988b3649507a8fc8d2730c7fa3da291dd77f9c47944e090bd9d8e2efa17e31", "class": "UNSHOWN", "why": "no case fails when the property is removed"}
+{"id": "fee61c1edcb81ebe82c2b580c250cb24f1eda323e9293d17ce8bff0f6c617f70", "class": "DEFECT", "why": "one odd entry ends the reading"}
+{"id": "66cbe6a589f9bcd63094fe8d199fa9773fd3692018521cd2625c4c314dbc17b8", "class": "DEFECT", "why": "an ended key hides a challenge"}
+{"id": "e746cedfe783f1f4663c0ef6e435aaf9d472b0f421d7c757b7620369dc966f0c", "class": "UNSHOWN", "why": "no case fails when the export is of another kind"}
+{"id": "a9f8bc27339f4ffed7bea0b44153c61134cdd277b0a3c2f448b06c6c07403e21", "class": "OTHER", "why": "an amendment of an earlier record"}
+{"id": "f969853774bf522f7026038d075439fd8aca805280c68720734f87f48f0f0d10", "class": "DEFECT", "why": "the agent's path still reads the cycle"}
+{"id": "6b453062c293e36d2a41d518bae55dc72efe3257c6175061350d4dcff959bf3f", "class": "DEFECT", "why": "a transient failure is kept for good"}
+{"id": "e6c5b813c0812680a7bb042abbf6a266b6f4c851b2b1728716c48f0ce19e7d6a", "class": "DEFECT", "why": "a short entry crashes the verifier"}
+{"id": "afdb64a123178d0e7bf16e206a98a5d4ec370830df7273b56229a4bf0245cf3e", "class": "DEFECT", "why": "a link leads outside"}
+{"id": "24b91d75f0658f6e5e2e215ebd852b69754e4dd509ee153a414d299788f201a9", "class": "DEFECT", "why": "a link leads outside"}
+{"id": "f7a02c52e8bb253bd9df0234f9b5bae2ea966bb590f5b74ce4d7050e6070cc38", "class": "DEFECT", "why": "two people of one name are added together"}
+{"id": "7cbee965fccb4ea12f762a78967161f5e8c44434bb29a9a0ba2152b9dde69344", "class": "UNSHOWN", "why": "the case passes on a crash"}
+{"id": "77961f396d64ac8bbc89459bff2ffb1691404a74e4126fa2e19b3de228dd1070", "class": "DEFECT", "why": "readers the sentence covers say ELIGIBLE"}
+{"id": "f91110a62e4454d9a10b910ee2f45526238f30eb1574b5c1d1ddd78dd4773a10", "class": "DEFECT", "why": "a pull request without the verdict counts as delivery"}
+{"id": "4a97c25271ba83cdef5b7cbeb3e83236d2dcc0ead131ef6e4a6d7a33969f7bcf", "class": "DEFECT", "why": "one reading overwrites another"}
+{"id": "286c99bfaf3f6f3990cff7758f5f6b5bff7436aee1e6b52dc2a682d1dba43ce5", "class": "LIMIT", "limit": "within", "why": "counted challenges of the first severity, and files not changed since"}
+{"id": "162dad2accdc1966a7307241e781d2fede6f93e0232dbd858f19f3e134a68da6", "class": "DEFECT", "why": "odd trust crashes one reader and not the other"}
+{"id": "c20bd26873acb6d57f89ce17ad325d1572afbea77d26b99b780598318c1e2fdf", "class": "DEFECT", "why": "the file named is not run over the directory named"}
+{"id": "57cc657ba6936e44b72c29362ca86ecd403afd7fb6d3fcc81729eea2beee7fdb", "class": "OTHER", "why": "witness ids clash with another branch"}
+{"id": "e65ebaba66f7304f1158882cdcdbc7ff3c2df1c7b2cb115008d9c725268d7fd5", "class": "UNSHOWN", "why": "the measurement counts what it should not"}
+{"id": "3f75f99210741a0fce411cd82c1f2e241417a7e12259d1b2b2e3d8e7835b9944", "class": "DEFECT", "why": "a directory others may write is accepted"}
+{"id": "338a305e15a4c01d8ee720576a994c20a46478ee19633d7a4e690a40789ea99a", "class": "OTHER", "why": "the duty is to read a change (as 3)"}
+{"id": "d8f56c39301bb2abe7edef5751d2f7d20ee57c2708f06e3afa61080b62b8d78f", "class": "UNSHOWN", "why": "no case fails when the traversal is removed"}
+{"id": "cd17b351089233f3ec6d47c5d59ad1acafd9ca45554bddfbdae80a7ffb5ea7b1", "class": "DEFECT", "why": "a revert erases a later change"}
+{"id": "4fba55d36065d06fd4f470ce10064092ed8295ba3035abaa0259b83d22b17661", "class": "DEFECT", "why": "the interpreter's tables are used, against the sentence"}
+{"id": "d155500b9064d53cb3b44774a8055d9e168dd232e7b7b4388b80c69b40935010", "class": "DEFECT", "why": "a typed acceptance can no longer be made"}
+{"id": "f3d17bcd1357115412c2a587472c4aed9614e773302e465343e5654a70313687", "class": "DEFECT", "why": "a write passes that no reader accepts"}
+{"id": "f77da51dbe3b8af38ebfae1b12bb400812f3ca022b376c726848a07e654a4ef3", "class": "DEFECT", "why": "an owed acceptance is hidden"}
+{"id": "30154b8b64e1f0ef30d1362a1744f2ab3fafa2f0db190f3565ef19d30f964a29", "class": "DEFECT", "why": "a valid relative path fails"}
+{"id": "d0de06ed04fc0a6604c0d4ff19de8d457755085251269d59aaf6015e311c484b", "class": "DEFECT", "why": "acceptances after the cut still count"}
+{"id": "e0e795a0faabbb29aaeef21246f1752c304774da0f2091330c2a26a8f7619124", "class": "LIMIT", "limit": "assuming", "why": "nobody changes the directory while it is read"}
+{"id": "1f63af34e0149d3d28f14ca52c4862e4065bb03e41997033cdf647c554e6d0ce", "class": "OTHER", "why": "the duty is to read a change (as 3)"}
+{"id": "9516c7d9a69f849ce23cb3fb1ab2387b6722e7fbf6204b28f7fb57c7478ac86d", "class": "DEFECT", "why": "a file of the branch switches the check off"}
+{"id": "86bc524b2f71f645fd623ced85c8eef58d27aa63d1d5335427779f47cbe4646c", "class": "DEFECT", "why": "the bounds promised are not held"}
+{"id": "fbbca8ccf84ec39ba23c8985c8520ec3f579c21728d1054796ed46182cc2a716", "class": "DEFECT", "why": "an uncounted schema decides"}
+{"id": "f4729a41b788ea9ebe1fff86520287c8538694e9264c7a4d9b86ba008b7ef34f", "class": "DEFECT", "doubt": "LIMIT", "why": "the target of a link is not pinned; \"regular files\" could have been said"}
+{"id": "9512115f6cc9e578c88b98c651e24e641f5aa2b90025f81b4cd940c7bc2de8c6", "class": "DEFECT", "why": "the join leaves the fork open"}
+{"id": "31bd83207675803debcab1d0f5be08b922eb75f7e61e7456e8fd797e27ec7e2b", "class": "DEFECT", "why": "the details are lost"}
+{"id": "ccc4e8145ed2f78c705f0563b17cff306196fd1c495d3b089977e1a46ddf6011", "class": "DEFECT", "why": "the checkout is outside the lens"}
+{"id": "78eb7170497560289912ef0cf942461841d9c6374b0eef7f0d2ae07b47df7d3c", "class": "LIMIT", "limit": "within", "why": "up to the cap of the traversal"}
+{"id": "57d2f813f57c56ddab79428526837f9a25b726188c0402022934e37b17be890d", "class": "DEFECT", "why": "an unaccepted closure counts as settled"}
+{"id": "548288f9013407ddefd75f0ccbfe359464e32bda964884027b55fbd73368c3d7", "class": "OTHER", "why": "the duty is to read a change (as 3)"}
+{"id": "dfd0f4fba66f1b6b0635ec9945653b1e7d722f403903a625d35199e9c97be087", "class": "LIMIT", "limit": "assuming", "why": "the temporary directory lies outside the checkout"}
+{"id": "02f479e2865928f8b2c7a083a39802c48cffc9ecc9d5477411032eb223cc7c5f", "class": "DEFECT", "why": "a stranger's branch name holds every wake"}
+{"id": "3180209109490ad6865cf35a0965b87dbefc91b8628e5d1196809f343ae36142", "class": "UNSHOWN", "why": "no case fails when the comparison is removed"}
+{"id": "92685628876cc3fc2bde81947ee08d3bd3ec7187b730175ad6004f100e5bf49a", "class": "DEFECT", "why": "the repetition the duty names is still there"}
+{"id": "7abab7c92b87c9bdc1ec2845fd9c38d1884b24adf8736d5faae31942cdb8d238", "class": "DEFECT", "why": "an item was not decided"}
+{"id": "7df0a6204953260ca8cb8499cd98e49211f3fdd088206b058d217e3162b5d469", "class": "DEFECT", "why": "a fork is not listed"}
+{"id": "0850cc08885abf8a403c6fde5d0919924e3e572875b4bad3c8de81337ca1bf2a", "class": "DEFECT", "why": "the dry run acts"}
+{"id": "fc0cd50ae7f734fe1fe350dc296a02ebb6b38ff68d14786bd7aa8e0721e188bf", "class": "DEFECT", "why": "the cursor given is refused"}
+{"id": "1ae0f9105b3166062d727da9e3a9df258b64cac849aa53ec463fa945f53af8c9", "class": "DEFECT", "why": "a local name decides the answer"}
+{"id": "e63e20721433132b4357130695277e69e849cc42a08ef17bd6e5b8d7c9d78bc9", "class": "DEFECT", "why": "the answer loses a statement"}
+{"id": "b08fc4dfdbdc0ad29284090d9aea044dd22518eb4e37f084be2725d77c64ba8d", "class": "DEFECT", "why": "an earlier refutation is blamed on a later acceptance"}
+{"id": "c52fb818c67a283f59d4d6b84c20500f587ff7de09eec46d84a245023a4d8328", "class": "LIMIT", "limit": "within", "why": "chains shorter than the interpreter's recursion"}
+{"id": "be0ea753eab2fe64ef64a4314ff0bba77e89a15f5d5f3ee0ceeaea239ee32187", "class": "DEFECT", "why": "a skipped run counts as done"}
+{"id": "e40988c77381a78bde9eff75165f472408757fe957de40f3c49c6f9a447805f3", "class": "DEFECT", "why": "an odd line in history crashes the gate"}
+{"id": "08dd0d867407a14dbdd418ffe52d6fb5653dfd8c1ce85e04aee28838301d47bf", "class": "DEFECT", "why": "a check that never ran counts as red by the work's fault"}
+{"id": "878060754ddd7688d98fa9fe6ceb5a4baf1690b2f379ba324bb808970d7e30f6", "class": "DEFECT", "why": "the schema cannot be admitted"}
+{"id": "2c1ebd61aef2abdc184f107f6412a9913ed46a82d76890255fb2a9aca2c27567", "class": "DEFECT", "why": "an empty pin switches the rule off"}
+{"id": "f1dfd9c80216b9126fd36faa5468d7fba61904919dac96d8a340fc827fb94b84", "class": "DEFECT", "why": "one party's demand overwrites another's"}
+{"id": "614a22a17b4c584ecf33e23af79875e9a7df94b43992deb2ac7dda070870413b", "class": "DEFECT", "why": "a form of mutant it should read crashes it"}
+{"id": "399efa30ebdeb751444748e32da8833818133a8f184be441358fdd5687cb934c", "class": "DEFECT", "why": "the number is wrong"}
+{"id": "1d076c6a19445b0389361e6b94ce7e1c48f434d3df15162fc4c34371aab9349f", "class": "DEFECT", "why": "an odd line crashes status"}
+{"id": "076be4c419ca22f62ab0b81a75936f213270d5c20da467636f3cbbf09770ece7", "class": "DEFECT", "why": "a write passes that no reader accepts"}
+{"id": "0920af2e44049b84652215270f8fd82001d3154812e9fbfc4ba40949defc2cb2", "class": "LIMIT", "limit": "within", "why": "stores that declare no sources by record"}
+{"id": "4744923d1d7ce5858f01b1f86faec672dc4da22cb33a339b440b4f5acc40d0c7", "class": "DEFECT", "why": "a merge outside the candidates passes"}
+{"id": "c421c383072c37f76cf3da9190dc1c0acde44d1eb7d6a412df3419374ab36c5d", "class": "DEFECT", "doubt": "LIMIT", "why": "the history at hand is outside the lens (as 18)"}
+{"id": "a50cc3468a106755ac992139fa5fd390b8482f96cb3dfa53dad9f7811e7fc434", "class": "DEFECT", "why": "dropped records hide the fork"}
+{"id": "1a7a5d6eb21c7f6031cc0a1a91b9bd02aed320791c8ea3ad233179783fc65f45", "class": "DEFECT", "why": "skips are counted as failures"}
+{"id": "bf09dd8453701eae68aa031d8124ce3d5fdd017f33c84e561578c9d598e2cfc9", "class": "DEFECT", "why": "readers the sentence covers say ELIGIBLE"}
+{"id": "ae304798acfdcf837af862a97eac79185a559b8ba677a030a17732d86c9055b2", "class": "DEFECT", "why": "bad signatures are not counted"}
+{"id": "e51aaef3b87d76233599ecfa34746695e946efff3dc65dc181719686a62d3a7b", "class": "DEFECT", "why": "half a keyword counts as covered"}
+{"id": "f033e77983f5651807f4acb5445591030ed165aff9ca3927c946bbde09f30ef4", "class": "DEFECT", "why": "a pipe blocks the reader"}
+{"id": "80330b9974cade8a89befd362e56cf84f34ba828062b838f9ec38762fa5be15c", "class": "DEFECT", "why": "the wrong item is marked"}
+{"id": "9b007eba43ddb5163c785dd4ba88b319c13df4d9fad726225f3072b434aa4d73", "class": "DEFECT", "doubt": "LIMIT", "why": "devices and pipes compare equal; \"files and links only\" could have been said"}
+{"id": "4421fa82abbfb3422eb51cd5ced59b809f448200689ee41f185496a91f6b9b48", "class": "DEFECT", "why": "the guard's own match is not read"}
+{"id": "f1c35a39b4f29ddac05fb4dbea69d7cc8c5d65dd341142179ccf747ce6751d81", "class": "DEFECT", "doubt": "LIMIT", "why": "one uncovered statement may replace another; \"while none is removed\" could have been said"}
+{"id": "c139760186c1c63a410fe4c662b9ed2903932e4b6ad7c45a0fcd970f7d2ad6bf", "class": "UNSHOWN", "why": "the case cannot fail"}
+{"id": "89aaf813e35e58b795e891438794d41de96367182a340b1406acd0a40a7b13b3", "class": "DEFECT", "why": "a relative root finds nothing"}
+{"id": "6ab735b8f4f23a19d8448656ab298e55b76265788e2c1f7bb8916fb11e6b564b", "class": "DEFECT", "why": "an accepted reason is not shown"}
+{"id": "a7bc70c767417e169ffb4341ecb45479ce5df679bff8e2b9b0145b2567b217a4", "class": "DEFECT", "doubt": "LIMIT", "why": "the target of a link is outside the digest; \"without links\" could have been said"}
+{"id": "9bf004204cb01dd79f7bc353c06ea3a7343436fd65fb440a840b5705878b7f9b", "class": "DEFECT", "why": "the skip is never tried again"}
+{"id": "0cb940274411f8d206b6ad438d535d47730142e6f1bbc3602213fca98563ef94", "class": "UNSHOWN", "why": "no case fails when the walk is cut"}
+{"id": "480e04b0858e09e119a4589c235e9dfff9d8d7c199ac1a00358a4c505a7943d5", "class": "DEFECT", "why": "one store gets two identities"}
