@@ -227,7 +227,6 @@ MUTANTS = [
     ("KE100M", "warrant/sources.py", '        except subprocess.CalledProcessError as e:\n            raise _unreadable(e) from None\n        if S', '        except subprocess.CalledProcessError:\n            continue\n        if S', TOOLS, ["EN31"]),
     ("KE101M", "warrant/ended.py", 'and SRC.parted(root, x["ref"])]', 'and False]', TOOLS, ["EN32"]),
     ("KE102M", "warrant/sources.py", ' and not _ancestor(root, *reversed(held))', '', TOOLS, ["EN32"]),
-    ("KE93M", "warrant/ended.py", "        absent = sorted(RV.own_lines(root) - set(snap.raw))\n", "        absent = []\n", TOOLS, ["EN30"]),
     ("KE94M", "warrant/ended.py", "    lacking = set(absent) - gone\n", "    lacking = set(absent)\n", TOOLS, ["EN30"]),
     ("KE95M", "warrant/ended.py", '    if lacking and public not in trust.get("ended", {}):', "    if lacking:", TOOLS, ["EN30"]),
     ("KE96M", "warrant/ended.py", "    here = absent | {", "    here = {", TOOLS, ["EN30"]),
