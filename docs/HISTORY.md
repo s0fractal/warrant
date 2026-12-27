@@ -111,5 +111,5 @@ one current path, and deletion of the superseded implementations.
 | `wrt-023/effects-gates` (b87ec4c), local draft | the effect/attempt distinction became the `observation` record. Frontier gates were not built. The draft is superseded |
 | Dogfood duties `ee86a1c5` (revalidation) and `e73729b1` (S3) in `dogfood/wrt-022` | still OPEN in that store. They were not discharged; the rebuild supersedes them |
 | PR #60 (WRT-008 fact derivation, deferred) | superseded |
-| Claude Code plugin (`integrations/claude-code-plugin`) | kept as a bridge for the owner's installed plugin. It records and verifies in the 0.x format through `warrant-verify` 0.12.0 |
+| Claude Code plugin (`integrations/claude-code-plugin`) | a bridge in the 0.x format until 2026-12-27; since its version 0.4.0 it files Warrant 3 records |
 | Governance records `.warrants/`, `trust-config.json`, `trust/` | kept as historical data until 2026-10-27, then removed from the tree (above). They verify with `warrant-verify` 0.12.0 |

@@ -472,7 +472,7 @@ def _end(a):
     snap, rows, _ = _sourced(store, own, trust, profile)
     away = ended.unread(root, own, SRC.config_doc(root), trust, profile, a.key, rows)
     if away:
-        raise Refused(f"a source that may hold what the key signed is not read here: {'; '.join(away)}. What it holds would no longer count")
+        raise Refused(f"cannot read a source that may hold records of this key: {'; '.join(away)}. Those records would stop counting, so nothing was written")
     doc, said, lines = ended.end(root, snap, rules_file(store),
                                  a.key, a.but, again, SRC.places(root, own, rows, trust, profile))
     ended.write(root, doc, lines)

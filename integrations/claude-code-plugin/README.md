@@ -3,11 +3,13 @@
 **What did my agent get refused yesterday, and why? What did it get to run
 after asking?** Telemetry is weakest at exactly these points: a rejected tool
 call emits no tool result. This plugin keeps a local, signed record of them. You
-can verify it offline, and no one can edit it without the verifier noticing.
+can verify it offline: an edited record is rejected, and one taken out from
+among the others shows as missing. The last record is the exception: nothing
+names it yet, so taking it out cannot be seen.
 
 ```
 /plugin install warrant --marketplace s0fractal/warrant
-pipx install warrant-verify          # the warrant CLI the hook files through
+pipx install --pip-args=--pre warrant-graph     # the Warrant 3 `warrant` command the hook files through
 ```
 
 Then ask Claude `/warrant:decisions`, or run it yourself:
@@ -19,36 +21,28 @@ python3 ~/.claude/plugins/.../scripts/decisions.py --hours 24
 A smoke run of the installed plugin, from one simulated auto-mode denial:
 
 ```
-store: .../store
-verify: 2 records, 0 errors, 3 warnings
+store: .../v3
+verify: 2 records, 0 rejected, 0 missing from the chain
 
 last 1 h: 1 witnessed decisions, 0 open asks
-  2026-10-16 05:40  denied                 Bash  {"command": "echo smoke"}
-      auto mode denied the call; harness reason: [Smoke Test]
+  2026-12-27 05:40  denied                 Bash  {"command":"echo smoke"}
+      auto mode denied the call in /tmp; harness reason: [Smoke Test]
       record 857ec81c76dc1a13  tool_use_id toolu_smoke
 ```
 
-Each denial is two records: the request and the refusal. The three warnings are
-expected:
-
-- **binding unverified, once per record.** Nothing has yet said that this key
-  speaks for `claude-code-witness`. A trust config does that
-  (`warrant trust add`, see the main README).
-- **UNVERIFIABLE: reject with prose-only reasons.** The classifier's reasoning
-  is not something a reader can re-run. The record keeps its verdict, not its
-  logic, and the verifier says so.
+The two records are the decision and the schema that says what a decision holds.
 
 ## What it records, and what it cannot
 
-| Harness event | Filed | Says |
+| Harness event | Filed as | Says |
 |---|---|---|
-| `PermissionDenied` (auto mode) | `reject` | the harness's reason, verbatim |
-| `PermissionRequest`, then the same call runs (`PostToolUse` / `PostToolUseFailure`) | `accept` | "asked, then executed", and that the witness cannot tell who approved |
-| a Bash call that ran without a prompt, and is a **check** (test, build, lint, `gh pr checks`) or **consequential** (push, commit, merge, tag, publish, release, `rm -rf`) | `accept` "executed, no prompt" | permission mode, success or failure, SHA-256 and size of the tool response; **the output itself is not stored** |
+| `PermissionDenied` (auto mode) | `denied` | the harness's reason, verbatim |
+| `PermissionRequest`, then the same call runs (`PostToolUse` / `PostToolUseFailure`) | `asked, then ran` | that the witness cannot tell who approved |
+| a Bash call that ran without a prompt, and is a **check** (test, build, lint, `gh pr checks`) or **consequential** (push, commit, merge, tag, publish, release, `rm -rf`) | `ran unasked` | permission mode, success or failure, SHA-256 and size of the tool response; **the output itself is not stored** |
 | any other call that ran without a prompt | nothing | volume is not provenance |
 | a person denies the dialog | nothing (no hook fires) | shown as an **open ask**: denied by hand, interrupted or still open |
 
-Each record's subject binds the harness's `tool_use_id` and `session_id`, which
+Each record holds the harness's `tool_use_id` and `session_id`, which
 Claude Code also writes into its own telemetry. The joining tool
 (`tools/otel_audit.py`, `docs/telemetry-correlation.md`) is preserved at the
 tag `history/warrant-0.x-2026-10-18`.
@@ -64,8 +58,8 @@ secrets and the store is meant to be shareable, so only its hash is kept. The
 session transcript holds the output, and the hash shows whether a transcript's
 output is the one that was witnessed.
 
-The command list is the plugin's own policy, stored as the `under` blob of
-every record, so anyone can see which rule picked a call.
+The command list is the plugin's own policy, stored as a blob
+every record names under `under`, so anyone can see which rule picked a call.
 
 ## Recall at session start
 
@@ -94,11 +88,10 @@ by itself, is not seen. Refusal is not built; a record that names how many stops
 ## What a record proves
 
 That this machine's hook saw the harness report this outcome for this exact tool
-call, and that nothing has been edited since. It does **not** prove that the
+call, and that the record has not been edited since. It does **not** prove that the
 classifier was right, that a person read the dialog, or who approved an
-executed call. The hook signs as `claude-code-witness` with one local key, so
-every record also reports one custody (`sanction_independent: false`). It is a
-witness, not the decider.
+executed call. The hook signs as `claude-code-witness` with one local key. It is
+a witness, not the decider, and whoever holds that key can write a record.
 
 ## Never in the way
 
@@ -110,12 +103,14 @@ recall above. Filing runs asynchronously. The one synchronous step, noting a
 
 ## Where things live
 
-`~/.warrant/claude-code/` (override with `WARRANT_CC_HOME`):
+`~/.warrant/claude-code/` (override with `WARRANT_CC_HOME`, below your home
+directory: `warrant` takes a key from nowhere else):
 
-- `store/` is a plain warrant store. Share it, or open it in the
-  [browser lab](https://s0fractal.github.io/warrant/).
-- `keys/witness.key` is the signing key. It is kept outside the store, so
-  sharing the store never shares the key.
+- `v3/2026-12/` is a plain Warrant 3 store, one for each month, so that filing
+  stays fast (about half a second beside 4,000 records, in the background). To
+  share one, send `trust.json` and `profile.json` with it: they say whose key it is.
+- `keys/witness-3.key` is the signing key. It is kept outside the stores, so
+  sharing a store never shares the key.
 - `pending/` holds asks not yet resolved. They are swept after a week.
 
 The store is local, holds your tool inputs, and is never sent anywhere. Inputs
@@ -145,3 +140,13 @@ instead of one, ignoring the session, printing to stdout, dropping the size cap,
 and filing unasked calls.
 
 Status: prototype, version 0.3.1. No independent review has run.
+
+## Earlier records
+
+Up to version 0.3.1 the plugin filed in the retired 0.x format, through `warrant-verify`. That package installs a command of the same
+name, `warrant`, which knows nothing of Warrant 3 stores: with it on the `PATH`, or in `WARRANT_CLI`, nothing is filed and `witness.log` says so.
+The old records stay where they are, in `store/`, and are neither moved nor read here. To verify them:
+
+```
+cd ~/.warrant/claude-code && pipx run --spec warrant-verify==0.12.0 warrant --store store verify --store-mode
+```

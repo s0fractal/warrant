@@ -75,7 +75,8 @@ def unread(root, snap, doc, trust, profile, public, rows):
     try:
         said, lines = RV.own_sources(root), RV.own_lines(root)
     except (OSError, subprocess.CalledProcessError) as e:
-        raise Refused(f"what this checkout's HEAD holds cannot be read ({RV.why(e)}): a source it names would be passed over") from None
+        raise Refused(f"cannot read what HEAD holds in this checkout ({RV.why(e)}). A source named there could be missed, so nothing was written. "
+                      "Repair the repository and run this again") from None
     said = {} if said is None else C.parse(said)
     held = {(s["ref"], *s["actors"]): s for raw in (lines, lines.union(snap.raw))
             for s in SRC.all_declared(Snapshot(raw, snap.blobs, sort=True, known=snap), said, trust, profile)}
@@ -96,16 +97,16 @@ def _on_shelves(root, sources):
         whose = "a source's archive"
         return sorted(held.union(*(RV.archive_at(root, commit, actors) for commit, actors in sources))), committed
     except (OSError, subprocess.CalledProcessError) as e:
-        raise Refused(f"{whose} cannot be read ({RV.why(e)}): what it holds would no longer count") from None
+        raise Refused(f"cannot read {whose} ({RV.why(e)}). The records there would stop counting, so nothing was written. "
+                      "Repair the repository and run this again") from None
 
 
 def _fits(snap, doc, listed):
     """Refused where the store's rules are a record and `doc`, whose list holds `listed` ids, is longer than its body may be."""
     size = len(C.canon(dict(doc, state="in force")))         # the body of the version of the rules that has to say this
     if size > R.BODY_MAX and any(e["record"]["schema"] == RULES for envs in snap.lines.values() for e in envs):
-        raise Refused(f"TOO_LONG: {listed} records count by this key alone, and with their ids the rules are {size} bytes: more than the body of the {RULES} "
-                      f"record that has to hold them may be ({R.BODY_MAX}), so no version of the rules could name it. --sign-again SEED, another key of "
-                      "the actor, signs them once more, and the list need not name them")
+        raise Refused(f"TOO_LONG: the list would name {listed} records, and the {RULES} record that has to hold it would be {size} bytes (at most {R.BODY_MAX}). "
+                      "Add --sign-again SEED with another key of the same actor: it signs those records once more, and the list can leave them out")
 
 
 def end(root, snap, doc, public, but=(), again=None, sources=()):
@@ -123,17 +124,17 @@ def end(root, snap, doc, public, but=(), again=None, sources=()):
     away = named - set(recs) - but                      # counted when the list was written, and not here now
     strange = sorted(i for i in but if i not in recs and i not in named and i not in absent)
     if strange:
-        raise Refused(f"the key signed no record {strange[0][:64]} here")
+        raise Refused(f"--except {strange[0][:64]}: this key signed no such record in this store")
     if away and but:
-        raise Refused(f"the list names {len(away)} record(s) that are not here ({min(away)[:12]}): whether the key signed them after what --except names cannot "
-                      "be said. Bring them back, or name them too")
+        raise Refused(f"{len(away)} record(s) of the key's list are not in this store ({min(away)[:12]}), so it is unknown whether they came after a record "
+                      "given to --except. Restore them, or give their ids with --except too")
     here = {i: e["record"] for i, e in read_lines(snap, [*archived, *lost])}                 # HEAD's lines whoever signed them: a link is a link
     gone = after(here, but) if but else set()
     kept = set(recs) - gone
     lacking = set(absent) - gone
     if lacking and public not in trust.get("ended", {}):
-        raise Refused(f"HEAD holds {len(lacking)} record(s) signed by the key that lie in no store here ({min(lacking)[:12]}): they would no longer count. "
-                      "Bring them back, or name them with --except")
+        raise Refused(f"{len(lacking)} record(s) signed by this key are committed in HEAD and missing from the checkout ({min(lacking)[:12]}). They would stop "
+                      "counting, so nothing was written. Restore .warrant/records.jsonl, or give their ids with --except")
     if public in trust.get("ended", {}):
         kept = kept & named | away
     if again is not None and (again.public == public or not any(E.may_sign(trust, a, again.public) for a in actors)):

@@ -6,6 +6,13 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **The Claude Code plugin files Warrant 3 records** (its version 0.4.0). It wrote the retired 0.x format through `warrant-verify`, whose command has the
+  same name as this package's: beside Warrant 3 it filed nothing, and said so in a log alone. One decision is one record now, a month has a store of its
+  own, and the report names a record edited or taken out. What was filed before stays where it is and is not read. Whoever set `WARRANT_CLI`
+  to `warrant-verify`'s command has to take that out.
+- **The README says what it is good for, by our own experiments, and what it is not.** It also said in two places that Warrant neither reads nor
+  writes in-toto, which it does. The refusals of `warrant end` say what failed, that nothing was written, and what to do. All of it after an outside
+  reading of the project (2026-12-27).
 - **The review waker gives no head up over a limit that cut a run short.** A run that ended at the reviewer's usage limit after it had
   left something in its worktree counted as a failed attempt: nobody rested, the next reviewer was not asked, and three such runs gave
   the head up (myc#52, myc#58). It is no attempt now, and what it left is kept in a worktree of its own. A retried wake of a pull

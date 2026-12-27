@@ -2981,7 +2981,7 @@ def whole_line_cases():
         except CLI.Refused as e:
             said.append(str(e)[:27])
     two_more = RP.Repo(w.root).file("bob", KEYS["bob"], (r for r in [R.record("attest", "bob", 0, {"target": target, "verdict": "accept"}, refs=[target])]))
-    check("LW3 a list of exceptions and the records to file are read once: an iterator is answered as a list is", said == ["the key signed no record ab"] * 2 and len(two_more) == 1, (said, two_more))
+    check("LW3 a list of exceptions and the records to file are read once: an iterator is answered as a list is", said == ["--except " + "ab" * 9] * 2 and len(two_more) == 1, (said, two_more))
     check("LW2 the lines weighed are the lines written, of an iterator too", now.canonical and {R.rid(first), R.rid(dict(first, at=first["at"] + 1, prev=R.rid(first)))} <= set(now.lines),
           len(now.lines))
 
@@ -6152,8 +6152,8 @@ def ended_source_shelf_cases():
         ENDED.end(r.root, lost, json.loads((r.dot / "v3.json").read_text()), KEYS["bob"].public, (), None, [(tip, {"bob"}), ("0" * 40, {"bob"})])
         why = "ended"
     except Exception as e:                               # NOSONAR S112: a crash is what the case is about
-        why = str(e)[:33] if isinstance(e, CLI.Refused) else type(e).__name__
-    check("EN23 a source whose archive cannot be read stops the end", why == "a source's archive cannot be read", why)
+        why = str(e)[:30] if isinstance(e, CLI.Refused) else type(e).__name__
+    check("EN23 a source whose archive cannot be read stops the end", why == "cannot read a source's archive", why)
 
 
 def ended_worlds_cases():
