@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **The review waker gives no head up over a limit that cut a run short.** A run that ended at the reviewer's usage limit after it had
+  left something in its worktree counted as a failed attempt: nobody rested, the next reviewer was not asked, and three such runs gave
+  the head up (myc#52, myc#58). It is no attempt now, and what it left is kept in a worktree of its own. A retried wake of a pull
+  request starts in a clean worktree, as a retried acceptance did: what a failed attempt signed in part is no part of the next verdict.
 - **`batch` refuses a call it did not understand.** `{"op": "context", "arg": {...}}` was answered as a call without arguments, and two calls of one id
   gave two answers under it. Every other request refused an unknown member already. Found by reading what merged without a second family (WAR-28).
 

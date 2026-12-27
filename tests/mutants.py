@@ -2631,7 +2631,10 @@ MUTANTS = [
     ("P52", "integrations/warrant-review/waker/waker.py", "        if t < until:", "        if False:", WAKER, ["C18"]),
     ("P53", "integrations/warrant-review/waker/waker.py", "LIMIT.match(lines[-1])", "any(LIMIT.search(x) for x in lines)", WAKER, ["C19"]),
     ("P54", "integrations/warrant-review/waker/waker.py", "        if rest is None and r.returncode != 0 and at_limit(", "        if rest is None and at_limit(", WAKER, ["C19"]),
-    ("P55", "integrations/warrant-review/waker/waker.py", "        limited = rest is not None and not left\n", "        limited = rest is not None\n", WAKER, ["C19"]),
+    ("P55", "integrations/warrant-review/waker/waker.py", "        limited = rest is not None\n", "        limited = rest is not None and not left\n", WAKER, ["C21"]),
+    ("P97", "integrations/warrant-review/waker/waker.py", "        if limited and left: ", "        if False: ", WAKER, ["C21"]),
+    ("P98", "integrations/warrant-review/waker/waker.py", "            attempt[\"worktree\"] = str(aside)\n", "", WAKER, ["C21"]),
+    ("P99", "integrations/warrant-review/waker/waker.py", "self.worktree(a, len(doc[\"attempts\"]))", "self.worktree(a)", WAKER, ["C22"]),
     ("P56", "integrations/warrant-review/waker/waker.py", "        f.seek(start)\n", "", WAKER, ["C19"]),
     ("P48", "integrations/warrant-review/waker/waker.py", "    denied = w.denied_of(x[\"pr\"])\n", "    denied = []\n", WAKER, ["W29"]),
     # a second acceptor while the first is at its usage limit
