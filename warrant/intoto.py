@@ -213,7 +213,7 @@ def verify_record(env, signers=(), trust=None):
          f"the receiver has ended that key of {r['actor']!r}, and this record is not among those of it that still count")
     return {"verdict": "VERIFIED", "record": i, "kind": r["kind"], "actor": r["actor"], "schema": r["schema"], "signer": K.key_id(signer),
             "subjects": [x["name"] for x in stmt["subject"]], "actor_key_bound": None if trust is None else True,
-            "not_established": "whether the record counts: a guard, a role, a challenge are the store's (warrant status)"}
+            "not_established": NOT_ESTABLISHED}
 
 
 def _receiver_ok(trust):
@@ -335,7 +335,7 @@ def verify(env, signers=(), trust=None):
     return {"verdict": "VERIFIED", "acceptance": p["acceptance"], "actor": actor, "target": p["target"],
             "schema": p["schema"], "subjects": [x["name"] for x in stmt["subject"]], "signer": K.key_id(signer),
             "signer_actor": keys.get(signer), "first_person": signer == p["actorKey"], "actor_key_bound": bound,
-            "not_established": "whether the acceptance counts: a guard, a role, a challenge are the store's (warrant status)"}
+            "not_established": NOT_ESTABLISHED}
 
 
 class _Twice(ValueError):
@@ -471,6 +471,12 @@ def _safe(text):
         return e
 
 
+# Said with every envelope that verifies, in these words: given an acceptance alone, each of six local models took it for more than it says;
+# given nearly these words beside it, one did (experiments/export-read).
+NOT_ESTABLISHED = ("whether it counts: whether the actor holds a role the reader asks for, whether enough others accepted, whether an objection stands, and whether "
+                   "a later version replaced it are judged over the whole store (warrant status), not from this file")
+
+
 def _line(r):
     if r["verdict"] != "VERIFIED":
         return f"REFUSED {r['code']} {r['why']}"
@@ -498,6 +504,8 @@ def _verify_cmd(a):
             results.append({"verdict": "REFUSED", "code": e.code, "why": str(e)})
     for r in results:
         print(json.dumps(r, sort_keys=True) if a.json else PL.line(_line(r)))
+    if not a.json and any(r["verdict"] == "VERIFIED" for r in results):
+        print(f"NOT ESTABLISHED {NOT_ESTABLISHED}")
     return 0 if results and all(r["verdict"] == "VERIFIED" for r in results) else 1
 
 

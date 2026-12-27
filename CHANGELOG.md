@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant intoto verify` says what it does not establish.** docs/INTOTO.md said that it did; only `--json` had it. Under its lines it now says that whether the
+  acceptance counts (role, number, objections, a later version) is judged over the store. Six local models that got the bare statement took it for more than it says in 28 of 54 answers,
+  and in 4 of 54 with such a sentence (experiments/export-read).
+
 - **`warrant status` names a state nobody can reach.** A schema may ask for an acceptor whose role nobody holds, or let one actor alone file what that
   actor may not accept: what waits there waits for ever, and nothing said so. `no way in` names each such state, why, and how many lineages wait there
   (`out_of_reach` in JSON). No verdict changes. In this ecosystem's stores it named four on its first day; one held 88 claims.

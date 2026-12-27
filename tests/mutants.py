@@ -3177,6 +3177,7 @@ MUTANTS = [
     ('IX69', 'warrant/shapes.py', 'HEX64 = re.compile(r"^[0-9a-f]{64}\\Z")', 'HEX64 = re.compile(r"^[0-9a-f]{64}$")', TOOLS, ['IT3']),
     ('IX70', 'warrant/intoto.py', '        return C.canon(a) == C.canon(b)', '        return a == b', TOOLS, ['IT3']),
     ('IX71', 'warrant/records.py', ' and sig["key"] == K.key_id(public)', '', TOOLS, ['IT3']),
+    ('IX121', 'warrant/intoto.py', '    if not a.json and any(r["verdict"] == "VERIFIED" for r in results):\n', '    if False:\n', TOOLS, ['IT29']),
     ('IX72', 'warrant/intoto.py', '    _receiver_ok(trust)\n    payload, sigs = _payload(env), env["signatures"]\n', '    payload, sigs = _payload(env), env["signatures"]\n    _receiver_ok(trust)\n', TOOLS, ['IT3']),
     ('IX73', 'warrant/records.py', 'isinstance(r, dict) and set(r) == set(MEMBERS)', 'isinstance(r, dict) and set(r) >= set(MEMBERS)', TOOLS, ['IT3']),
     ('IX74', 'warrant/records.py', 'need(r["warrant"] == VERSION and r["kind"] in KINDS,', 'need(r["kind"] in KINDS,', TOOLS, ['IT3']),

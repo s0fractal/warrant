@@ -7643,6 +7643,11 @@ def intoto_cases():
     (r.root / "env.jsonl").write_text(out)
     code2, out2 = cli(r.root, "intoto", "verify", "env.jsonl", "--receiver", ".warrant/v3.json", "--json")
     rep = [json.loads(x) for x in out2.splitlines() if x.strip()]
+    said = cli(r.root, "intoto", "verify", "env.jsonl", "--receiver", ".warrant/v3.json")[1].splitlines()
+    check("IT29 `warrant intoto verify` says once, under its lines, what a verified envelope does not establish, and with --json in each answer; the four things only the store tells are named",
+          sum(x.startswith("NOT ESTABLISHED ") for x in said) == 1 and said[-1] == f"NOT ESTABLISHED {I.NOT_ESTABLISHED}" and len(said) == len(out2.splitlines()) + 1
+          and all(json.loads(x)["not_established"] == I.NOT_ESTABLISHED for x in out2.splitlines())
+          and all(w in I.NOT_ESTABLISHED for w in ("a role", "enough others", "an objection stands", "a later version")), (said, out2[:300]))
     check("IT4 `warrant intoto export --all` writes one DSSE envelope per signed acceptance (a decline is none), and "
           "`warrant intoto verify --receiver` verifies it under the store's own trust, first person, actor key bound",
           code == 0 and len(envs) == 1 and envs[0]["payloadType"] == I.PAYLOAD_TYPE and code2 == 0
