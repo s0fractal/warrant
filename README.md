@@ -90,10 +90,10 @@ admitted under the rules it was published with; it does not mean stable.
 Warrant is designed for acceptance across model families: a change counts as reviewed when an actor of another family
 than its author's (another model vendor, or a person) accepts its exact head version. The merge gate does not refuse a
 change one family stands behind; it makes it wait. A change to no listed path merges after the solo window. One to the
-core modules (`watched` in `.warrant/merge.json`) merges after that window too, and its brake stays open for 72 hours: a
+core modules (`watched` in `.warrant/merge.json`) merges after that window too, and its brake stays open for an hour: a
 counted challenge filed in that time reverts it, unless the finding is marked P2 or P3 (then a next change repairs it)
 or a later change has touched the same lines (then the gate names the files and the revert is made by hand). One to the
-rules themselves (`constitutional`) waits 72 hours with no finding before it merges. `warrant envelope --min-families N`
+rules themselves (`constitutional`) waits an hour with no finding before it merges. `warrant envelope --min-families N`
 counts the families of the acceptors alone, not the author's: a change by Claude accepted by Codex counts as one family,
 and `--min-families 2` asks for two acceptors of two families.
 

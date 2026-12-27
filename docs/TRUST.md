@@ -83,7 +83,7 @@ text is [V3.md](V3.md); the open questions are its §12.
 
 - **Repository self-governance.** The merge gate merges a pull request on a
   recorded acceptance; one model family can merge alone (a change to the rules
-  after 72 hours), the owner holds no veto (docs/REPOSITORY.md), and a
+  after an hour, as any other), the owner holds no veto (docs/REPOSITORY.md), and a
   challenge that counts can revert a merge only while its lines have not
   changed again. Both are named in the roadmap, not hidden.
 - **One cryptographic dependency.** Ed25519 comes from `cryptography`; a defect
