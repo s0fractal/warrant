@@ -62,3 +62,37 @@ Expected were a half and one in six. The five models of the first run went from 
 
 **Decided by the plan** (more than half of version 1's share is left): where or how the predicate says it is changed and tried again, before the draft is shown to anybody as finished.
 The 0.07 of the first run was for the words after the whole statement and for six models; it was not a promise about the same words inside it, and docs/intoto/acceptance-v2.md is not to lean on it.
+
+## Where and how: the member as drafted was the least of four, and the list was no help (2026-12-28)
+
+180 answers ([wordings-answers.jsonl](wordings-answers.jsonl), `wordings.py count`). One answer of `gpt-oss:20b` could not be read, so by the rule none of its answers count; nine models are left. YES to the three
+sentences, of 81 for each form:
+
+| form | YES | share |
+|---|---|---|
+| version 1 | 48 | 0.59 |
+| the member as drafted, one sentence, among the others | **22** | 0.27 |
+| the same sentence, last in the document | 30 | 0.37 |
+| a list of four clauses, among the others | 36 | 0.44 |
+| the list, last in the document | 45 | 0.56 |
+| the words after the statement (the first run's) | 17 | 0.21 |
+
+Both guesses and the expectation were wrong: the list did worse than the sentence in either place, and the end of the document was no better a place than its middle.
+
+## Again: more than half is left, so the draft says so (2026-12-28)
+
+The drafted member beside version 1 on three more acceptances ([again-answers.jsonl](again-answers.jsonl), `again.py count`), 60 answers, `gpt-oss:20b` again left out: **38 of 81** on version 1, **26 of 81** on
+the draft. That is 0.68 of version 1's share, more than the half the plan asked for. The second run's 0.46 was the luck of the least of four.
+
+The pair over its three runs, nine acceptances, each model where its answers were read:
+
+| | version 1 | the draft with `notEstablished` |
+|---|---|---|
+| enough acceptances | 47 of 84 | 18 of 84 |
+| no standing objection | 49 of 84 | 31 of 84 |
+| no later version | 36 of 84 | 30 of 84 |
+| together | 132 of 252 (0.52) | 79 of 252 (0.31) |
+
+**Decided by the plan:** the member stays, for fewer took the export for more than it says in each of the three runs; docs/intoto/acceptance-v2.md says that the words do not reliably reach a reader. No other
+wording is tried without a reason other than the number. What they reach best is the count of acceptances, and least that a later version may have come. All the readers are small local models; what a
+person or a large model makes of the member was not asked.

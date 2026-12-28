@@ -13,8 +13,9 @@ It is [`acceptance-v1`](acceptance-v1.md), read whole with these four difference
 
    > What this document does not say: whether the acceptance counts. Whether the actor holds a role the reader asks for, whether enough others accepted, whether an objection stands, and whether a later version replaced this one are judged over the whole store, not from this document.
 
-   Like the other derived members it is compared, and another string is refused with `PREDICATE`. The words are those given to six models in
-   [`experiments/export-read`](../../experiments/export-read/RESULTS.md): with the statement alone they took it for more than it says in 28 of 54 answers, with these words beside it in 4.
+   Like the other derived members it is compared, and another string is refused with `PREDICATE`. The words do not reliably
+   reach a reader: in three runs of [`experiments/export-read`](../../experiments/export-read/RESULTS.md) small local models took version 1 for more than it says in 132 of 252 answers, and this one
+   still in 79 of 252. Who relies on an acceptance asks the store (`warrant verify`), whatever the document says of itself.
 4. **Members it does not name.** Checks 4 and 8 ask that the thirteen members are there and are right. Another member of the predicate is ignored, as in-toto's parsing rules
    ask, so a later minor version may add one. Version 1 refuses it. What A signed stays closed: another member in `record`, in its signature or in `targetRecord` is refused as before.
    A member added later must follow in-toto's monotonic principle: a reader that ignores it never allows what a reader that knows it would deny.
