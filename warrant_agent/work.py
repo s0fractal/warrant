@@ -303,16 +303,13 @@ def act(api, cfg, req):
 
 def _not_moved(api, now, records, new):
     """Why the records of a preview, whose signer's head moved since, may not be filed as `new` on the head as it is, or None: each may
-    be alone (api._not_rechained), none opens what the signer opened since, and none names another by the id it would lose."""
+    be alone (api._not_rechained), and none names another by the id it would lose."""
     since = api._chain_since(now, new[0], records[0]["prev"])
     lost = [R.rid(r) for r in records]
     for k, r in enumerate(records):
         why = api._not_rechained(r, since)
         if why:
             return why
-        for i, x in since:
-            if r["lineage"] is None and x["lineage"] is None and x["schema"] == r["schema"] == RV.PR_HEAD and [x["body"].get(m) for m in ("repository", "pr")] == [r["body"].get(m) for m in ("repository", "pr")]:
-                return f"{i} opened the review of #{r['body'].get('pr')} already"
         said = C.canon(dict(r, prev=None)).decode()
         if any(i in said for i in lost[:k]):
             return "it names a record filed with it, whose id would change"

@@ -244,6 +244,32 @@ def meaning_cases():
           and "spent on no grant: 0h00m09s" in F.text(f), F.text(f))
     w.spend(a, None)
     check("FL20 a run under way without a limit leaves nothing that could be promised", F.left(w.node(a)) is None, w.node(a))
+
+    w = Flow()
+    p, S = w.purpose("a short one", serves=[w.aim]), w.source(100)
+    a = w.grant(S, 10000)
+    b = w.grant(a, 8000, state="passed", to="bob", serves=p)
+    c = w.grant(b, 5000, state="passed", actor="bob", to="carol", serves=p)
+    w.spend(b, None, limit=30)
+    w.spend(c, None, limit=40)
+    before = F.left(w.node(a))
+    w.purpose("a short one", state="closed", lineage=p)
+    ended = w.node(a)
+    w.spend(c, None)
+    check("FL25 (rule 8, 9) what still runs under a grant that ended is held against the nearest one above that lives, through all that ended between",
+          (before, ended["held"], F.left(ended), F.left(w.node(a))) == (20, 70, 30, None), (before, ended, w.node(a)))
+    w = Flow()
+    a = w.grant(w.source(100), 10000)
+    bare = [R.record("entity", "carol", 0, dict(b, cycle=W1, currency="s", what="work", by="alice"), "spend@1", refs=[b["grant"]] if "grant" in b else [])
+            for b in ({"state": "measured", "amount": 12, "grant": a}, {"state": "measured", "amount": 5}, {"state": "running", "grant": a})]
+    for x in bare:
+        Repo(w.root).file("carol", KEYS["carol"], [x])
+    f = None
+    with contextlib.suppress(KeyError):
+        f = w.figure()
+    n = f and F.find(f, a)
+    check("FL26 what a record may leave out it may leave out: it reads as said to be nothing",
+          n is not None and (n["spent"], n["held"], [x["amount"] for x in f["apart"]]) == (12, None, [5]), f)
     again = [json.dumps(w.figure()) for _ in range(2)]
     told = None
     with contextlib.suppress(Refused):

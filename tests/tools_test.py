@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from world import KEYS, LOG, LOG_KEY, ROLES, ROOT, Repo, check, entry_of, git, logged, run_sections
+from world import KEYS, LOG, LOG_KEY, ROLES, ROOT, Repo, check, entry_of, git, logged, moved_to_source, run_sections
 
 from warrant import across as A
 from warrant import chains as CH
@@ -6403,6 +6403,31 @@ def no_fork_cases():
     check("NF4 nor by two versions written at one time after one", str(got).startswith("LINEAGE_FORK") and r.store.lines() == was, got)
 
 
+def source_fork_cases():
+    """A version that only a source holds has one next version too (Codex on #906): without the source, its first next version counts for nothing."""
+    r = Repo(git_init=True)
+    base = r.store.lines()
+    ob = r.entity("alice", "obligation@1", {"state": "open", "statement": "one", "serves": []})
+    moved_to_source(r, base, "alice")
+    real, inner = RP.Repo.file, []
+
+    def revise(s):
+        return cli(r.root, "roadmap", "revise", "--obligation", ob, "--statement", s, "--actor", "alice", "--key", str(r.seed("alice")))[0]
+
+    def slow(self, *a, **k):
+        if not inner:
+            inner.append(None)
+            inner[0] = revise("two")
+        return real(self, *a, **k)
+    with mock.patch.object(RP.Repo, "file", slow):
+        code = revise("three")
+    said, lin = cli.err, RP.Repo(r.root).report()["lineages"][ob]
+    after = revise("three"), RP.Repo(r.root).report()["lineages"][ob]
+    check("NF5 of two versions written after one that a source holds, the second is refused, and run again it follows the first",
+          (inner, code, "LINEAGE_FORK" in said, lin["verdict"], len(lin["versions"]), after[0], after[1]["verdict"], len(after[1]["versions"]))
+          == ([0], 2, True, "OK", 2, 0, "OK", 3), (inner, code, said, lin, after))
+
+
 def begun_twice_cases():
     """What two sessions begin at once has one beginning: the second reads the first, or files nothing."""
     from warrant.store import Refused
@@ -8358,7 +8383,7 @@ if __name__ == "__main__":
         random_history_cases,
         roadmap_clause_cases,
         writer_reads_back_cases,
-        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, no_fork_cases, begun_twice_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
+        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, no_fork_cases, source_fork_cases, begun_twice_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
 
 
         roadmap_view_cases,

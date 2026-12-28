@@ -349,7 +349,7 @@ def run(argv):
     repo = Repo(a.root)
     rep = repo.report()
     if a.cmd == "ask":
-        rec = asking(rep, a.actor, C.parse(Path(a.file).read_text()), now)    # NOSONAR S8707: the operator's argument
+        rec = asking(rep, a.actor, C.parse(Path(a.file).read_text()), repo.next_at(a.actor))    # NOSONAR S8707: the operator's argument
         if a.check:
             print("OK")
             return 0
@@ -357,7 +357,12 @@ def run(argv):
         rec = _hearing(repo, rep, a, now)
     if not a.key:
         raise Failed("SEED", "--key names the seed that signs it")
-    dump({"filed": repo.file(a.actor, load_key(a.key, repo.root), [rec])})
+
+    def unfit(signed):
+        """The question as it is signed: its day of silence is counted from that date, which may be later than the one it was made at."""
+        why = problem(rep, signed[0]["body"]["opened"], signed[0]["at"])
+        return [f"{why}: {WHY[why]}"] if why else []
+    dump({"filed": repo.file(a.actor, load_key(a.key, repo.root), [rec], unfit=unfit if a.cmd == "ask" else None)})
     return 0
 
 

@@ -645,7 +645,9 @@ def act_hands_cases():
     kept = repo.store.file.read_bytes() == was
     check("HA2 without `rechain` such an act is CHAIN_MOVED and nothing is written; with it, it is filed", err(plain) == "CHAIN_MOVED" and kept
           and "ok" in act(act="review-open", records=late, rechain=True), plain)
-    twice = (refused("filed already", again), refused("opened the review of #9", twin))
+    was = repo.store.file.read_bytes()
+    second = act(act="review-open", records=twin, rechain=True)
+    twice = (refused("filed already", again), (err(second), "BEGUN_TWICE" in second.get("message", ""), repo.store.file.read_bytes() == was) == ("INVALID_RECORD", True, True))
     check("HA3 the same act twice files nothing twice, and a second review of a pull request the signer opened since is refused",
           bool(nine) and twice == (True, True), (nine, twice))
     check("HA4 an acceptance, which names what its signer had seen, is not moved by an act either", "seen" in accept[-1]["body"] and refused("had seen", accept, "accept") is True, accept)
@@ -669,6 +671,46 @@ def act_hands_cases():
     check("HA6 records of one act that name one another are not moved, for the first's id would change; two that do not go on in one chain, or neither does",
           named is True and len(ok(apart).get("filed", [])) == 2 and [x["prev"] for x in ok(apart).get("rechained", [])][1:] == ok(apart).get("filed", [])[:1] and not repo.report()["chains"]["forks"], (named, apart))
     check("HA7 rechain is a boolean, and goes with the records of a preview", (err(act(act="review-open", records=late, rechain=1)), err(act(act="review-open", pr=14, title="x", rechain=True))) == ("BAD_REQUEST",) * 2, None)
+
+
+def begun_cases():
+    """What two agents prepared side by side has one beginning too, though neither moved the other's chain (Codex on #906)."""
+    r = Repo(git_init=True)
+    r.t = int(time.time()) - 1000
+    r.entity("dave", "goal@1", {"key": "G1", "state": "open", "text": "long ago"})
+    r.commit("a checkout")
+    who = {a: cfg_of(r, a) for a in ("bob", "carol")}
+
+    def ask(a, op, **kw):
+        return api.call(who[a], op, dict(kw, workspace="w"))
+
+    def both(prepare, file):
+        """What the first is told, then the second: each prepared before either filed."""
+        ready, out = [prepare(a) for a in ("bob", "carol")], []
+        for a, x in zip(("bob", "carol"), ready):
+            was = r.store.lines()
+            got = file(a, x)
+            out.append("filed" if "ok" in got else str(got["message"]).split(":")[0] + ("" if r.store.lines() == was else ", and wrote"))
+        return out
+
+    def begin(schema, body):
+        return both(lambda a: ok(ask(a, "prepare", kind="entity", schema=schema, body=dict(body, **({"text": a} if schema == "goal@1" else {}))))["record"],
+                    lambda a, x: ask(a, "commit", record=x))
+    opened = both(lambda a: ok(ask(a, "act", act="review-open", pr=7, title=a))["records"], lambda a, x: ask(a, "act", act="review-open", records=x))
+    apart = both(lambda a: ok(ask(a, "act", act="review-open", pr=len(a), title=a))["records"], lambda a, x: ask(a, "act", act="review-open", records=x))
+    head = ask("bob", "act", act="review-head", pr=7)
+    check("BG1 of two agents that prepared the opening of one pull request the second files nothing, and the first files its head; two pull requests are both opened",
+          (opened, apart, "ok" in head) == (["filed", "BEGUN_TWICE"], ["filed", "filed"], True), (opened, apart, head))
+    owed = {"state": "open", "statement": "one duty", "serves": []}
+    got = begin("goal@1", {"key": "G2", "state": "open"}), begin("obligation@1", owed)
+    check("BG2 nor does commit file the same goal or the same duty a second time", got == (["filed", "BEGUN_TWICE"],) * 2, got)
+    old = begin("goal@1", {"key": "G1", "state": "open"})
+    check("BG3 what stood when both prepared was there for them to see, and keeps the first from nothing", old == ["filed", "BEGUN_TWICE"], old)
+    r.entity("dave", "pr-head@1", {"state": "open", "repository": "s0fractal/warrant", "pr": 70, "title": "long ago", "serves": []})
+    late = begin("pr-head@1", {"state": "open", "repository": "s0fractal/warrant", "pr": 70, "title": "t", "serves": []})
+    [one] = ok(ask("bob", "act", act="review-open", pr=71, title="one"))["records"]
+    pair = ask("bob", "act", act="review-open", records=[one, dict(one, prev=R.rid(one), body=dict(one["body"], title="two"))])
+    check("BG4 but a review has one opening, however long ago, and one act holds no two of it", late == ["BEGUN_TWICE"] * 2 and "BEGUN_TWICE" in pair.get("message", ""), (late, pair))
 
 
 def reading_cases():
@@ -3767,10 +3809,25 @@ def question_cases():
     text = QU.text(read(after, person="bob"))
     check("QU12 the queue reads as text for a chat: acts, silence in force, what was returned", all(
         s in text for s in ("**yes** → one", "уже з 2099-02-01T00:00:00Z", "SAME_ACT", "Відповіли, ще не зроблено", "**заперечено**")), text)
-    now, bob = int(time.time()), dict(doc, question="how long?")
+    now, bob = RP.Repo(r.root).next_at("alice"), dict(doc, question="how long?")
     soon, late = (filed(dict(bob, silence=dict(silence, **{"from": utc(now + d)})), "--check") for d in (-3600, 86400 + 600))
     check("QU13 `ask` signs no silence that would act before he could have read the question, and one a day off it does",
           soon[0] == 2 and "SILENCE_TOO_SOON" in soon[1] and late == (0, "OK\n"), (soon, late))
+    clock, real = now - 7200, QU.asking
+    with mock.patch.object(time, "time", lambda: clock):
+        said = [filed(dict(bob, silence=dict(silence, **{"from": utc(at + 86400 + 600)})), *args) for at, args in ((clock, ("--check",)), (clock, ()), (now, ("--check",)))]
+
+    def slow(*x):
+        """The chain goes on by an hour between the question's making and its signing."""
+        rec = real(*x)
+        r.store.extend([R.record("attest", "alice", now + 3600, {"target": aim, "verdict": "observe"}, refs=[aim])], KEYS["alice"], r.trust)
+        return rec
+    with mock.patch.object(QU, "asking", slow):
+        was = len(r.store.lines())
+        moved = filed(dict(bob, silence=dict(silence, **{"from": utc(now + 86400 + 600)})))
+    check("QU16 the day of silence is counted from the date the question is signed with, which is its asker's last record's where that is later than the clock, "
+          "also when it moved meanwhile", [x[0] for x in said] == [2, 2, 0] and moved[0] == 2 and "SILENCE_TOO_SOON" in moved[1] and len(r.store.lines()) == was + 1, (said, moved))
+
     def fresh(**kw):
         code, out = filed(dict(bob, **kw))
         return json.loads(out)["filed"][0] if code == 0 else out
@@ -4911,7 +4968,7 @@ if __name__ == "__main__":
         admission_cases,
         reading_cases,
         shared_view_cases,
-        many_hands_cases, act_hands_cases,
+        many_hands_cases, act_hands_cases, begun_cases,
         init_cases,
         memory_cases,
         roadmap_parity_cases,

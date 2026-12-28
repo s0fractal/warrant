@@ -267,17 +267,21 @@ def weigh(dot, snap, data, trust, profile, joined=None, beside=None):
         _read_back(snap, data, *own, joined, beside)
 
 
-def _no_fork(snap, beside, records, trust, profile):
+def _no_fork(snap, beside, records, trust, profile, joined=None):
     """Refused where one of `records` succeeds a version that already has a successor which counts: another writer filed it after this one read
-    the store. Two of them fork the lineage for good (docs/V3.md §3), and what was one obligation has no state from then on."""
+    the store. Two of them fork the lineage for good (docs/V3.md §3), and what was one obligation has no state from then on. Read with the sources
+    beside the store (`joined`): the version succeeded may be a source's, and without it its next version, filed here, counts for nothing."""
     nexts = [r["lineage"] for r in records if r["lineage"] is not None]
     after = set(nexts)
     if len(nexts) > len(after):
         raise Refused("LINEAGE_FORK: two of the records are the next version of one. Nothing was written: chain the second on the first")
-    if profile is None or not after or not any(e[0]["record"]["lineage"] in after for s in (snap, beside) if s for e in s.lines.values()):
+    if profile is None or not after:
         return
     from .engine import View
     whole = Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap
+    whole = joined(whole, trust, profile) if joined else whole
+    if not any(e[0]["record"]["lineage"] in after for e in whole.lines.values()):
+        return
     view = View(whole, trust, profile)
     for i in sorted({*view.root_of, *view.schema_root}):
         if view.recs[i]["lineage"] in after:
@@ -386,7 +390,7 @@ class Store:
             why = admit(snap, chained) if admit else []
             if why:
                 raise Inadmissible(why)
-            _no_fork(snap, beside, chained, trust, profile or (own[1] if own else None))
+            _no_fork(snap, beside, chained, trust, profile or (own[1] if own else None), joined)
             weigh(None if beside else self.root, snap, data, trust, profile, joined, beside)
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out

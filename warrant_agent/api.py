@@ -53,6 +53,7 @@ from warrant import rules as RU
 from warrant import shapes as S
 from warrant import sources as SRC
 from warrant import verify as V
+from warrant.repo import begun_twice
 from warrant.store import Inadmissible, Refused, Snapshot, weigh
 
 from . import AGENT_API, adapter_id
@@ -626,6 +627,17 @@ def _not_rechained(r, since):
     return None
 
 
+def _begun(records, view):
+    """Why `records`, as they were prepared, may not begin what they begin, or None: another began it since (repo.ONE_THING), whoever it was
+    and on whatever chain. A review has one opening, however long ago (Codex on #906)."""
+    for k, r in enumerate(records):
+        since = [(i, x) for i, x in view.recs.items() if x["schema"] == RV.PR_HEAD or x["at"] >= r["at"]]
+        for i, x in [*since, *((R.rid(x), x) for x in records[:k])]:
+            if begun_twice(r, x):
+                return f"BEGUN_TWICE: {i} begins the same {r['schema']} already: go on from it"
+    return None
+
+
 def _sign(ws, snap, trust, profile, actor, records, rechain, refusals, moved):
     """(ids, records as signed) of `records`, one chain assessed at `snap`, signed by the workspace's signer and written
     at once; under the writers' lock they are assessed again when the store or a record is no longer what was assessed.
@@ -649,9 +661,13 @@ def _sign(ws, snap, trust, profile, actor, records, rechain, refusals, moved):
         try:
             if joined is not None:                # a version may go on from one that only a source holds
                 now = joined(now, trust, profile)
+            view = now.reading.view(now, trust, profile)
+            twice = _begun(records, view)
+            if twice:
+                return [twice]
             if now.digest == snap.digest and signed == records:      # the very bytes assessed before, sources and all: the same answer
                 return []
-            return refusals(now, now.reading.view(now, trust, profile), trust, profile, recs)
+            return refusals(now, view, trust, profile, recs)
         except (Refused, R.Invalid) as e:
             return [f"the store cannot be assessed: {e}"]
     try:

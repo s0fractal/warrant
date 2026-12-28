@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "885fcaa4eea116ba68ca3aadd81bb9deea51216562aa2bef7e91b9017c3224bc",
-    "warrant/store.py": "0cc6bc3c67ccfdb02fc5777ebfeee19e5fb41c770a02aa8d49ff55fea497ba08",
+    "warrant/store.py": "752b7b898bacacbaf476af83c4f1e89c1532bf64d387fd7220993ff35abd0ff4",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
@@ -2369,17 +2369,21 @@ def weigh(dot, snap, data, trust, profile, joined=None, beside=None):
         _read_back(snap, data, *own, joined, beside)
 
 
-def _no_fork(snap, beside, records, trust, profile):
+def _no_fork(snap, beside, records, trust, profile, joined=None):
     """Refused where one of `records` succeeds a version that already has a successor which counts: another writer filed it after this one read
-    the store. Two of them fork the lineage for good (docs/V3.md §3), and what was one obligation has no state from then on."""
+    the store. Two of them fork the lineage for good (docs/V3.md §3), and what was one obligation has no state from then on. Read with the sources
+    beside the store (`joined`): the version succeeded may be a source's, and without it its next version, filed here, counts for nothing."""
     nexts = [r["lineage"] for r in records if r["lineage"] is not None]
     after = set(nexts)
     if len(nexts) > len(after):
         raise Refused("LINEAGE_FORK: two of the records are the next version of one. Nothing was written: chain the second on the first")
-    if profile is None or not after or not any(e[0]["record"]["lineage"] in after for s in (snap, beside) if s for e in s.lines.values()):
+    if profile is None or not after:
         return
     from .engine import View
     whole = Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap
+    whole = joined(whole, trust, profile) if joined else whole
+    if not any(e[0]["record"]["lineage"] in after for e in whole.lines.values()):
+        return
     view = View(whole, trust, profile)
     for i in sorted({*view.root_of, *view.schema_root}):
         if view.recs[i]["lineage"] in after:
@@ -2488,7 +2492,7 @@ class Store:
             why = admit(snap, chained) if admit else []
             if why:
                 raise Inadmissible(why)
-            _no_fork(snap, beside, chained, trust, profile or (own[1] if own else None))
+            _no_fork(snap, beside, chained, trust, profile or (own[1] if own else None), joined)
             weigh(None if beside else self.root, snap, data, trust, profile, joined, beside)
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out

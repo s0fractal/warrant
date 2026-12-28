@@ -55,8 +55,8 @@ ONE_THING = {"pr-head@1": ("repository", "pr"), "claim@1": ("source", "id"), "go
 ONE_EACH = {"anchor@1", "public-anchor@1", "rules@1", "snapshot@1"}
 
 
-def _begun_twice(r, other):
-    """Whether `other`, filed after the store was read, begins what `r` is about to begin."""
+def begun_twice(r, other):
+    """Whether `other` begins what `r` is about to begin."""
     if any(x["kind"] != "entity" or x["lineage"] is not None for x in (r, other)) or r["schema"] != other["schema"]:
         return False
     names = ONE_THING.get(r["schema"])
@@ -111,7 +111,11 @@ class Repo:
         """The id the actor's next record is chained on when `file` files it: a source's branch of its chain is not here."""
         return E.head(self._both(self.store.snapshot(), into), self.config()[0], actor)["id"]
 
-    def file(self, actor, key, records, into=None):
+    def next_at(self, actor):
+        """The second the actor's next record would be dated: never before the head of its chain, whatever the clock says."""
+        return max(int(time.time()), E.head(self.store.snapshot(), self.config()[0], actor)["at"] or 0)
+
+    def file(self, actor, key, records, into=None, unfit=None):
         """Append `records` (dicts as records.record makes them, actor and prev filled here) signed by `key` as
         `actor`, each dated now, or at the actor's head or the latest date they bring (chains.join_records) when
         that is later; the ids. `into`: the .warrant directory of another store (a
@@ -131,8 +135,8 @@ class Repo:
         def admit(snap, chained):
             """Another writer began the same thing between this tool's reading and its write: two lineages would claim to be it."""
             late = [] if seen is None else [e[0]["record"] for i, e in snap.lines.items() if i not in seen]
-            return [f"BEGUN_TWICE: another writer filed the same {r['schema']} meanwhile. Nothing was written: run this again, on what the store holds now"
-                    for r in chained if any(_begun_twice(r, x) for x in late)][:1]
+            return (unfit(chained) if unfit else []) + [f"BEGUN_TWICE: another writer filed the same {r['schema']} meanwhile. Nothing was written: run this again, on what the store holds now"
+                    for r in chained if any(begun_twice(r, x) for x in late)][:1]
         ids = dest.extend([dict(r, actor=actor, at=at, prev=None) for r in records], key, trust, expect_head=h["id"] or "", admit=admit,
                           beside=None if into is None else here, known=here, profile=profile, joined=SRC.joined(self.root))
         self._seen = None

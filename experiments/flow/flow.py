@@ -76,13 +76,15 @@ def flow(rep, cycle, outside=None):
         raise Refused(f"{cycle!r} is no cycle: an ISO week, as 2027-W02")
     recs, basis, roles = rep["_recs"], rep["_basis"], rep["_profile"]["roles"]
     root_of = {v: L for L, lin in rep["lineages"].items() for v in lin["versions"]}
+    optional = {s["name"]: {k: None for k, t in s["fields"].items() if t.endswith("?")} for s in SCHEMAS}      # a record may leave these out (docs/V3.md §4)
     now, waiting = {}, {}                   # {lineage: (record, why it does not hold or None)} by schema; what has no version in force
     for L, lin in rep["lineages"].items():
         v = lin["effective"]
         if v is None or basis.get(v) != "SIGNED":
             waiting[L] = "no version of it is in force"
         else:
-            now.setdefault(lin["schema"], {})[L] = (recs[v], None if lin["reliance"] == "ELIGIBLE" else f"it is {lin['reliance']}")
+            r = dict(recs[v], body={**optional.get(lin["schema"], {}), **recs[v]["body"]})
+            now.setdefault(lin["schema"], {})[L] = (r, None if lin["reliance"] == "ELIGIBLE" else f"it is {lin['reliance']}")
     purposes, sources, grants, spends = (now.get(s["name"], {}) for s in SCHEMAS)
     living = _living(purposes, root_of, outside or {})
 
@@ -170,11 +172,13 @@ def flow(rep, cycle, outside=None):
         passed = sum(k["in"] for k in nodes)
         inflow = passed + spent if given is None else given
         blind = [x for x in mine if x["amount"] is None]
+        # what runs on here, and under a grant that no longer lives: that one keeps nothing of its own to hold it with
+        held = [x["limit"] for x in blind] + [k["held"] for k in nodes if not k["live"]]
         P = root_of.get(b.get("serves")) if n in grants else None
         return {"id": n, "text": purposes[P][0]["body"]["text"] if P in purposes else b.get("text", ""), "currency": currency[n], "live": given is not None,
                 "why": why, "to": b.get("to"), "share_bp": b.get("share_bp"), "until": b["until"], "in": inflow, "passed": passed, "meant": inflow - passed,
                 "spent": spent, "reserve": inflow - passed - spent, "not_measured": len(blind),
-                "held": None if any(x["limit"] is None for x in blind) else sum(x["limit"] for x in blind), "grants": nodes}
+                "held": None if None in held else sum(held), "grants": nodes}
     figure = []
     for S in sorted(sources):
         why = not_flowing(S)
