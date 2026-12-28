@@ -878,25 +878,34 @@ def reverted_rules(root, commit, also=()):
     return frozenset(out)
 
 
+def _rules_file(root, commit):
+    """What .warrant/v3.json at `commit` says, or None: absent, no regular file (a link, an executable), no JSON, or JSON with no canonical bytes (a float,
+    a lone surrogate)."""
+    try:
+        doc = C.parse(files_at(root, commit, [RULES_FILE])[RULES_FILE])
+        C.canon(doc)
+    except (KeyError, ValueError, Refused):
+        return None
+    return doc
+
+
 def rules_at(root, commit, also=()):
     """warrant.graph.rules of the store and the file at `commit`: whether .warrant/v3.json there is what the store's own signed
     rules@1 records lead to, read under no rules but theirs. {"state": "OTHER"} for a file that cannot be read."""
-    try:
-        doc = C.parse(files_at(root, commit, [RULES_FILE])[RULES_FILE])
-    except (KeyError, ValueError):
+    doc = _rules_file(root, commit)
+    if doc is None:
         return {"state": "OTHER", "why": f"{RULES_FILE} cannot be read as canonical JSON"}
     return G.rules(store_at(root, commit)[0], doc, void=reverted_rules(root, commit, also))
 
 
-def _genesis(root, b, head, rep, now, why):
+def _genesis(root, b, head, rep, L, now, why, void):
     """[(code, detail)] of a head that brings the first rules@1 version to a base that records none: it must record the
-    base's file, and the head's file must be the base's, canonically: the genesis records the rules and changes none."""
-    try:
-        same = C.canon(C.parse(files_at(root, head, [RULES_FILE])[RULES_FILE])) == C.canon(b.v3)
-    except (KeyError, ValueError):
-        same = False
+    base's file, and the head's file must be the base's, canonically: the genesis records the rules and changes none. It is
+    the only version not void: a first one that says other rules, put right by a second, would be the store's identity for good."""
+    file = _rules_file(root, head)
     body = {k: v for k, v in rep["_recs"][now]["body"].items() if k != "state"} if now else None
-    if why or now is None or not same or body is None or C.canon(body) != C.canon(b.v3):
+    alone = [v for v in rep["lineages"][L]["path"] if v not in void] == [now]
+    if why or not alone or file is None or C.canon(file) != C.canon(b.v3) or C.canon(body) != C.canon(b.v3):
         return [why or ("RULES_GENESIS", f"the first {RULES} version is the base's {RULES_FILE} unchanged, in a pull "
                         "request that changes nothing else of the rules (the analysis session on #400)")]
     return []
@@ -917,7 +926,8 @@ def rules_reasons(root, b, head, rep, revert=()):
     if not hasattr(b, "_rules"):                    # once per base: every pull request is judged against it
         b._unled = rules_at(root, b.commit)["why"]
         b._void = reverted_rules(root, b.commit)
-        b._rules = rules_in_force(assess_snapshot(b, store_at(root, b.commit)[0]), b._void)
+        rep0 = assess_snapshot(b, store_at(root, b.commit)[0])
+        b._rules, b._versions = rules_in_force(rep0, b._void), set(rep0["versions"])
     if b._unled and not (is_ancestor(root, b.commit, head) and rules_at(root, head, revert)["state"] == "CURRENT"):
         # whoever put the file there gave the keys and roles this head would be judged by (G16)
         return [("BASE_RULES", f"nothing is judged under the base's {RULES_FILE}: {b._unled}. A head that holds the base and "
@@ -928,13 +938,17 @@ def rules_reasons(root, b, head, rep, revert=()):
     void = b._void | reverted_rules(root, head, revert) if revert else b._void
     L, now, why = rules_in_force(rep, void)
     if before is None:                              # no rules recorded at the base: v3.json is governed as before,
-        return [] if L is None else _genesis(root, b, head, rep, now, why)       # unless the head brings the first
+        return [] if L is None else _genesis(root, b, head, rep, L, now, why, void)       # unless the head brings the first
     if why or now is None:
         return [why or ("RULES_UNRECORDED", f"no {RULES} version is in force at the head under the base's rules")]
-    try:
-        file = C.canon(C.parse(files_at(root, head, [RULES_FILE])[RULES_FILE]))
-    except (KeyError, ValueError):                  # no JSON, or JSON with no canonical bytes (a float, a lone surrogate)
+    leaf = rep["lineages"][L]["leaf"]
+    if leaf != rep["lineages"][L]["effective"] and leaf not in b._versions:
+        return [("RULES_WAITS", f"the head brings {RULES} version {leaf[:12]}, whose guard is not met: a version of the rules is in force as it is filed. "
+                 "Once merged no other version could follow the one in force")]
+    file = _rules_file(root, head)
+    if file is None:
         return [("RULES_PROJECTION", f"{RULES_FILE} at the head cannot be read as canonical JSON")]
+    file = C.canon(file)
     body = {k: v for k, v in rep["_recs"][now]["body"].items() if k != "state"}
     out = []
     if C.canon(body) != file:

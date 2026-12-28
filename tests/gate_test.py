@@ -2361,6 +2361,44 @@ def rules_cases():
     check("RC30 a head whose .warrant/v3.json nests past any limit, or parses and has no canonical bytes (a float, a lone "
           "surrogate), refuses its pull request (RULES_PROJECTION) and never stops the gate's run over the others",
           set(map(str, foreign.values())) == {str({"RULES_PROJECTION"})}, foreign)
+    def no_file(how):
+        def put(p):
+            f = p.r.dot / "v3.json"
+            if how == "link":
+                text = f.read_text()
+                (p.r.root / "rules.json").write_text(text)
+                f.unlink()
+                f.symlink_to("../rules.json")
+            else:
+                f.chmod(0o755)
+        return put
+
+    def seen(**k):
+        try:
+            return rcodes(PR(**k).assess())
+        except GT.Refused as e:
+            return str(e)
+    shapes = {(how, at): seen(before_base=genesis, before_x=no_file(how)) if at else seen(before_x=lambda p, how=how: (genesis(p), no_file(how)(p)))
+              for how in ("link", "run") for at in (True, False)}
+    check("RC45 a .warrant/v3.json that is a link or an executable is no file of the rules: the pull request is refused with the rule's own code, "
+          "beside a genesis too, and nothing is raised",
+          shapes == {(how, at): {"RULES_PROJECTION" if at else "RULES_GENESIS"} for how in ("link", "run") for at in (True, False)}, shapes)
+
+    def waits(p):
+        p.w = p.r.put("bob", "entity", dict(doc_of(p.r), state="in force"), RULES, lineage=p.g, guard=R.guard(1, ["nobody/ever"]))
+    brought = seen(before_base=genesis, before_x=waits)
+    held = seen(before_base=lambda p: (genesis(p), waits(p)))
+    check("RC46 a rules version whose guard nobody has met is not brought to the base, where no version could follow the one in force again (RULES_WAITS); "
+          "a base that holds one already refuses nobody for it", (brought, held) == ({"RULES_WAITS"}, set()), (brought, held))
+
+    def forged(p):
+        said = doc_of(p.r)
+        p.r.put("alice", "schema", SCHEMA)
+        first = p.r.put("alice", "entity", dict(said, repository="x/y", state="in force"), RULES)
+        p.r.put("bob", "entity", dict(said, state="in force"), RULES, lineage=first)
+    begun = seen(before_x=genesis), seen(before_x=forged)
+    check("RC47 the first rules version is the base's file: one that says other rules, put right by a second in the same pull request, is refused, for it "
+          "would be the store's identity for good (RULES_GENESIS)", begun == (set(), {"RULES_GENESIS"}), begun)
     good = PR(before_base=genesis)
     head = git(good.r.root, "rev-parse", "HEAD")
 
