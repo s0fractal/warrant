@@ -33,6 +33,7 @@ from warrant import anchor as AN
 from warrant import engine as E
 from warrant import graph as G
 from warrant import jcs as C
+from warrant import store as ST
 from warrant import keys as K
 from warrant import merkle as M
 from warrant import pins as P
@@ -3326,6 +3327,8 @@ def refused_code(fn):
         return None
     except RP.Failed as e:
         return e.code
+    except ST.Refused as e:                        # the store's own last word: an answer too, not a crash of the case
+        return f"REFUSED {e}"
 
 
 def main():
