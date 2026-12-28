@@ -23,6 +23,7 @@ import flow as F                            # noqa: E402  (it puts the repositor
 from warrant import graph as G              # noqa: E402
 from warrant import plain as PL             # noqa: E402
 from warrant import records as R            # noqa: E402
+from warrant import sources as SRC          # noqa: E402
 from warrant.repo import Failed, Repo, load_key       # noqa: E402
 from warrant.store import Refused           # noqa: E402
 
@@ -57,7 +58,7 @@ def may_start(rep, cycle, outside, grant, by, limit, now):
         return f"{L[:12]} was given to {n['to']}, not to {by}"
     if n["currency"] != "s":
         return f"{L[:12]} is in {n['currency']}, and this launcher measures seconds"
-    room = F.left(n)
+    room = F.room(f, L)
     if room is None or limit > room:
         return (f"{L[:12]} has {F.amount(max(room, 0), 's')} left in {cycle}, less than {F.amount(limit, 's')}" if room is not None else
                 f"a run without a limit is under way on {L[:12]}")
@@ -76,7 +77,7 @@ def _turned(cycle, now):
 def file(repo, meter, key, body, lineage=None, admit=None):
     trust, profile, _ = repo.config()
     r = dict(F.entity("spend@1", body, lineage), actor=meter, at=int(time.time()))
-    return repo.store.extend([r], key, trust, profile=profile, no_earlier=True, admit=admit)[0]
+    return repo.store.extend([r], key, trust, profile=profile, no_earlier=True, admit=admit, joined=SRC.joined(repo.root))[0]
 
 
 def launch(root, meter, key, by, what, command, grant=None, limit=None, unplanned=None, others=(), grace=GRACE):
@@ -98,6 +99,7 @@ def launch(root, meter, key, by, what, command, grant=None, limit=None, unplanne
         why = _turned(cycle, now)
         if why or grant is None:
             return [why] if why else []
+        snap = SRC.joined(repo.root)(snap, trust, profile)      # a run that only a source holds is under way too
         rep = dict(G.reported(snap.reading.view(snap, trust, profile)), _profile=profile)
         why = may_start(rep, cycle, outside, grant, by, limit, now)
         if not why:
