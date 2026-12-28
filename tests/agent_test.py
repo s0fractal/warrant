@@ -1798,6 +1798,23 @@ def rely_cases():
                "branch": RL.address("https://github.com/o/n/tree/dev"),
                "short": [RL.address(a) for a in ("o/n.js", "o/n/tree/dev", "host.org/n", "https://host.org/n", "o/n/x")], "done": RL.answer(url, "pkg==1.0")["answered"][0],
                "releases": RL.releases(url, "pkg")}
+        many = Repo()
+        two = many.entity("alice", "obligation@1", {"state": "open", "statement": "release", "serves": [], "refs": ["pkg==2.0"]})
+        one = many.entity("alice", "obligation@1", {"state": "done", "statement": "release", "serves": [], "refs": ["pkg==1.0"]}, lineage=two)
+        many.attest("bob", one)
+        many.entity("eve", "obligation@1", {"state": "done", "statement": "release", "serves": [], "refs": ["pkg==9.9"]}, lineage=one)
+        for n in range(3):
+            opened = many.entity("alice", "obligation@1", {"state": "open", "statement": f"look at it, {n}", "serves": []})
+            looked = many.entity("alice", "obligation@1", {"state": "done", "statement": f"look at it, {n}", "serves": [], "refs": ["pkg==1.0"]}, lineage=opened)
+        against = many.put("bob", "challenge", {"statement": "it broke", "target": looked}, refs=[looked])
+        many.attest("bob", looked)
+        still = many.entity("alice", "obligation@1", {"state": "open", "statement": "the first", "serves": [], "refs": ["pkg==0.1"]})
+        many.entity("alice", "obligation@1", {"state": "done", "statement": "the first", "serves": []}, lineage=still)
+        (many.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+            {"name": "the-checker", "ref": "refs/heads/stores/x", "actors": ["carol"]}]}))
+        shutil.copytree(many.dot, r.root / "many" / ".warrant")
+        got["many"] = RL.releases(url + "many/", "pkg", anchors=["http://127.0.0.1:1/"], allow={"127.0.0.1"})
+        got["page"] = RL.releases_text(got["many"], "github.com/o/n")
         vf = r.root / "operators.json"
         vf.write_text(json.dumps({"warrant": "operators/1", "actors": {"alice": {"operator": "ann", "keys": [KEYS["alice"].public]},
                                                                          "bob": {"operator": "ann", "family": "qwen", "keys": [KEYS["bob"].public]}}}))
@@ -1873,6 +1890,14 @@ def rely_cases():
           and page.startswith("pkg 3.0 (latest): WAITING, accepted by no one\n")
           and "  1.0        RELY             accepted by bob;" in page and "it does not mean stable" in page
           and 'warrant-agent rely github.com/o/n "pkg==3.0"' in page, (order, words, page))
+    now = [(x["version"], sorted({y["verdict"] for y in x["answered"]})) for x in got["many"]["releases"]]
+    check("A56b a release that no version now names is not answered by its lineage's acceptance, and a record outside every lineage makes no newest release; one the "
+          "version in force names stays while a version without it waits",
+          now[:1] == [("1.0", ["DO NOT RELY", "RELY", "WAITING"])] and [v for v, _ in now] == ["1.0", "0.1"] and got["many"]["latest"] == "1.0", now)
+    check("A56c the page says why for each answer on the newest release, a challenge above all, and which source and which anchor it could not read",
+          against[:12] in got["page"] and "NOT READ: the-checker" in got["page"] and "anchors in http://127.0.0.1:1/" in got["page"], got["page"])
+    check("A56d what the reader is told to install is the reader, whatever package was asked about", "pip install --pre warrant-graph\n" in got["page"]
+          and "install --pre \"pkg" not in got["page"] + page, got["page"])
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         rc_local = RL.main([".", "all"])

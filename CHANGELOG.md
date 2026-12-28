@@ -45,6 +45,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **The gate takes a version of the rules only as one in force.** A `rules@1` version whose guard nobody had met could be merged, and after it no version could follow the one in force:
   the rules were stuck for good. One with a guard is refused (`RULES_GUARD`), and a reader at a distance, Python's and the browser's, who took it for the rules in force, does so no more. So is a first version that says other rules than the base's file and is put right by a second in the same pull request
   (`RULES_GENESIS`): the first one is the store's identity. A `.warrant/v3.json` that is a link or an executable is refused with the rule's own code, not as an error of the gate.
+- **`rely --releases` answers for what the store names now.** A release that a later version of its lineage no longer named was answered by that version's acceptance; a record outside
+  every lineage made itself the newest release; and of several answers on the newest one the page gave one reason, not the challenge. It now says too which source or anchor it could not
+  read, and tells its reader to install `warrant-graph`, not the package asked about.
 - **`drift` names the last acceptance.** Of several that no longer hold it showed the one with the least id, an old one as well as the last, with files that had not changed since.
 - **The Claude Code plugin files Warrant 3 records** (its version 0.4.0). It wrote the retired 0.x format through `warrant-verify`, whose command has the
   same name as this package's: beside Warrant 3 it filed nothing, and said so in a log alone. One decision is one record now, a month has a store of its
