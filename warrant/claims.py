@@ -554,7 +554,7 @@ def shelve(dest, here=None, keep=KEEP):
     whose files change is accepted again at each merge, so its older acceptances name bytes no checkout holds: on
     2026-12-15 they were 12 000 of the 16 145 records every reader of this repository fetched, 42 MB of 46, and no
     lineage's reliance or pin rested on them. Nothing is withdrawn: a shelf is a store anyone can read. A record another one
-    cites (in `dest` or in snapshot `here`), what was signed last and any record that is not an acceptance stay. The shelf
+    cites (in `dest` or in snapshot `here`), what was signed last (with `keep` at 2 or more what it is chained on too, or it would be no head) and any record that is not an acceptance stay. The shelf
     is written before the store, so a run cut off between the two leaves a line in both, never in neither."""
     with dest.locked():
         lines, by, cited = dest.lines(), {}, set()
@@ -625,7 +625,7 @@ def replay(repo, key, into=None):
         # its whole chain, shelves included: a record whose successor is shelved is no loose tip
         beside = repo.view().snap
         whole = Snapshot([*beside.raw, *dest.lines(), *shelved(dest)], {}, sort=True)
-        joins = CH.join_records(E.View(whole, *repo.config()[:2]), CHECKER, repo.head(CHECKER, into))
+        joins = CH.join_records(E.View(whole, *repo.config()[:2]), CHECKER, repo.head(CHECKER, into), adds=bool(recs))
         if joins:
             print(f"claims checker: {len(joins)} loose tip(s) of its chain taken in")
         recs = joins + recs

@@ -39,6 +39,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 - **A schema is held to the same rule.** The word that first puts a schema in force is refused where a merge left two next versions of one thing waiting under it; a next version of a schema
   nobody holds is not filed; and a schema that counts by a migration keeps its name against a second one, which was taken and left everything filed under the first out.
+  Nor does that word open one review twice where a merge left two openings waiting. And `review open` or an agent's act takes in the one tip of its signer's chain that a source holds
+  ahead of the store: it told of none, went on beside it, and so forked the chain it had just called whole.
 - **The Claude Code plugin files Warrant 3 records** (its version 0.4.0). It wrote the retired 0.x format through `warrant-verify`, whose command has the
   same name as this package's: beside Warrant 3 it filed nothing, and said so in a log alone. One decision is one record now, a month has a store of its
   own, and the report names a record edited or taken out. What was filed before stays where it is and is not read. Whoever set `WARRANT_CLI`
