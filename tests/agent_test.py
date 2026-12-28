@@ -821,6 +821,9 @@ def begun_cases():
     late = [str(ask(a, "commit", record=dict(x, refs=refs)).get("message")).split(":")[0] for a, x in ready.items() for refs in ([], [first])]
     [one] = ok(ask("bob", "act", act="review-open", pr=71, title="one"))["records"]
     pair = ask("bob", "act", act="review-open", records=[one, dict(one, prev=R.rid(one), body=dict(one["body"], title="two"))])
+    first = R.record("entity", "bob", int(time.time()), dict(owed, statement="twice"), "obligation@1", prev=E.head(r.store.snapshot(), r.trust, "bob")["id"])
+    said = [ask("bob", "act", act="review-open", records=[first, dict(first, prev=R.rid(first), refs=refs)]) for refs in ([], [R.rid(first)])]
+    check("BG8 one act begins no duty twice either, unless the second names the first", "BEGUN_TWICE" in said[0].get("message", "") and "ok" in said[1], said)
     check("BG4 but a review has one opening, however long ago, and one act holds no two of it", late == ["BEGUN_TWICE"] * 4 and "BEGUN_TWICE" in pair.get("message", ""), (late, pair))
 
 
@@ -922,7 +925,7 @@ def odd_line_cases(cfg, target):
 def source_branch_cases():
     """A branch of the signer's chain that only a source holds: an act takes it in before what it files (Codex 9512115f6cc9)."""
     from warrant import chains as CH
-    from world import git
+    from world import git, moved_to_source
     got, alone = [], []
     for here in (0, 1):                                    # the lower id here, or the higher
         r = Repo(git_init=True)
@@ -960,6 +963,20 @@ def source_branch_cases():
     check("RD41 a record prepared is one commit takes, whichever branch of its signer's chain lies in a source alone", alone == [(True, True)] * 2, alone)
     check("RD40 an act takes in the branch of its signer's chain that only a source holds, whichever branch is the head of "
           "both read together", got == [(1, 2, 0, [])] * 2, got)
+    ahead = []
+    for n, state in ((1, "open"), (2, "head")):            # the source holds the one tip: no loose one, until the act goes on beside it
+        r = Repo(git_init=True)
+        if state == "head":
+            r.entity("carol", "pr-head@1", {"state": "open", "repository": "s0fractal/warrant", "pr": n, "title": "t", "serves": []})
+        base = r.store.lines()
+        r.entity("carol", "obligation@1", {"state": "open", "statement": "carry", "serves": []})
+        moved_to_source(r, base, "carol")
+        cfg, repo, had = cfg_of(r, "carol"), RP.Repo(r.root), len(base)
+        shown = ok(api.call(cfg, "act", {"workspace": "w", "act": "review-" + state, "pr": n, **({"title": "t"} if state == "open" else {})}))
+        done = ok(api.call(cfg, "act", {"workspace": "w", "act": "review-" + state, "records": shown.get("records")}))
+        ahead.append((shown.get("joined"), shown.get("loose"), len(done.get("filed", ())), len(CH.loose(repo.view(), "carol")), len(r.store.lines()) - had))
+    check("RD43 so is the one tip of a chain that lies ahead in a source: an act takes it in before it goes on beside it, and a head, which takes in none, says so",
+          ahead == [(1, 0, 2, 0, 2), (0, 1, 1, 1, 1)], ahead)
 
 
 def repeated_reading_cases():

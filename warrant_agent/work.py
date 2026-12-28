@@ -294,7 +294,7 @@ def act(api, cfg, req):
     if req.get("records") is not None:
         return _file(api, ws, own, snap, view, trust, profile, actor, req["records"], rechain)
     rep = repo.report(snap)
-    loose, built = CH.join_records(view, actor, E.head(own, trust, actor)["id"]), _built(api, ws, repo, rep, view, snap, actor, req)
+    loose, built = CH.join_records(view, actor, E.head(own, trust, actor)["id"], adds=True), _built(api, ws, repo, rep, view, snap, actor, req)
     # as the CLI does (warrant.review run): none with a head; of many, the oldest that one act can file with the rest
     joins = [] if req["act"] == "review-head" else loose[:MAX_ACT - len(built)]
     records = _chained(own, trust, actor, [*joins, *built])

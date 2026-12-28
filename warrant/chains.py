@@ -66,13 +66,15 @@ def loose(view, actor, head=VIEWS):
     return [i for _, i in tips(view, actor) if i not in t]
 
 
-def join_records(view, actor, head):
+def join_records(view, actor, head, adds=False):
     """One `joined` attest per loose tip of the actor (records.record dicts, chained by the filer), when it has any.
+    `adds`: whether other records are filed after these. One tip that a source alone holds is no loose one until then, and is one the moment
+    the actor's chain here goes on beside it (Codex on #906).
     `head`: the id the filer chains them on, the actor's head in the store it files in, or None where that store holds nothing of the actor's
     and a source holds all of it: every tip is then to be named (Codex on #906). Where a source holds a branch
     this store does not, that is not the head of the view, and the tips to name are those `head` does not reach: a join
     that named its own `prev` left the source's branch out (Codex 9512115f6cc9). Dated a second after its latest tip at least. The filer may date them later, never earlier: of tips of one second the head is
     the one with the greatest id, so a join of that second could leave a branch as head, and be filed for ever again."""
-    names = loose(view, actor, head) if loose(view, actor) else []
+    names = loose(view, actor, head) if adds or loose(view, actor) else []
     after = tips(view, actor)[-1][0] + 1 if names else 0
     return [R.record("attest", actor, after, {"verdict": JOINED, "target": i}, refs=[i]) for i in names]

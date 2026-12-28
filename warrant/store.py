@@ -272,6 +272,20 @@ def _after(snap, beside, data):
     return Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
 
 
+ONE_OPENING = "pr-head@1"          # a review has one history: no second opening of it counts for anything, whoever knew of the first
+OPENS = ("repository", "pr")       # what an opening of a review is of
+
+
+def _openings(view):
+    """{what a review is of: the roots that open it}, of the reviews with more than one: the tools and the gate go on from neither."""
+    of = {}
+    for root in view.lineages:
+        r = view.recs[root]
+        if r["schema"] == ONE_OPENING and all(r["body"].get(k) is not None for k in OPENS):       # one that names no review opens none
+            of.setdefault(C.canon([r["body"][k] for k in OPENS]), []).append(root)
+    return {k: sorted(roots) for k, roots in of.items() if len(roots) > 1}
+
+
 def _schemas_said(snap, beside, records, trust, profile, joined):
     """The schemas a word among `records` is of, which it may put in force; a source may hold the schema."""
     said = {r["body"]["target"] for r in records if r["kind"] == "attest" and r["schema"] is None}
@@ -283,7 +297,7 @@ def _schemas_said(snap, beside, records, trust, profile, joined):
 
 def _all_counted(snap, beside, records, data, trust, profile, joined=None):
     """Refused where a reader would list one of `records` as a problem, or read a schema as having no version in force, or a thing as having two next
-    versions, that has one now or is not there yet. The first was told to its writer as filed and counted for nobody, or for all the day its schema or its
+    versions, or a review two openings, that has one now or is not there yet. The first was told to its writer as filed and counted for nobody, or for all the day its schema or its
     predecessor came: two openings of one review, two next versions of one duty. The others have no state from then on, for good (docs/V3.md §3): another writer
     filed the other after this one read the store, a merge left two that waited for what is written here, or it is the word given to a second schema that forks
     them. One reading before and one after, each with the sources and the blobs beside the store, as a reader reads it (Codex on #906)."""
@@ -302,7 +316,8 @@ def _all_counted(snap, beside, records, data, trust, profile, joined=None):
         return {(i, why) for code, i, why in v.problems if code == "SCHEMA_CONFLICT"}
     view, ids = read(data), ids | {R.rid(r) for r in records}
     forked, against = {root: lin["forks"] for root, lin in view.lineages.items() if lin["forks"]}, conflicts(view)
-    was = read([]) if forked or against else None            # what a merge forked before keeps nobody from filing something else
+    twice = _openings(view)
+    was = read([]) if forked or against or twice else None            # what a merge forked before keeps nobody from filing something else
     against -= conflicts(was) if was else set()
     if against:
         raise Refused(f"SCHEMA_CONFLICT: with this {', '.join(f'{i[:12]}: {why}' for i, why in sorted(against))}, and the schema would count for nothing from then on. "
@@ -315,6 +330,11 @@ def _all_counted(snap, beside, records, data, trust, profile, joined=None):
             p, nexts = forks[0]
             raise Refused(f"LINEAGE_FORK: {p[:12]} would have two next versions, {' and '.join(x[:12] for x in nexts[:2])}, and its lineage {root[:12]} no state for good. "
                           "Nothing was written: run this again, on what the store holds now")
+    had = _openings(was) if twice else {}
+    for k, roots in sorted(twice.items()):
+        if had.get(k) != roots:
+            raise Refused(f"BEGUN_TWICE: {' and '.join(x[:12] for x in roots[:2])} would open one review, {'#'.join(str(x) for x in C.parse(k))}, and no tool nor the gate "
+                          "would go on from either. Nothing was written")
 
 
 def _read_back(snap, data, trust, profile, joined=None, beside=None):
