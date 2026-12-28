@@ -45,3 +45,20 @@ does not show: **2 of 36** (0.06) on the page alone, 0 of 36 with two sentences 
 
 The two halves are not to be set against each other. This one's sentences were easier to doubt: "it was checked, when this page was made" is a stronger claim than "no later version has replaced it",
 and the page says "Completeness: UNATTESTED" itself. Whether a reader misjudges what ELIGIBLE means was not asked. `warrant claims view` was not tried: it names what is STALE.
+
+## Version 2 as first drafted: it helps, and not enough (2026-12-28)
+
+Ten local models read three other acceptances in both versions ([versions-answers.jsonl](versions-answers.jsonl), `versions.py count`); an eleventh, `internlm2:7b`, was left out by the rule, for its answers
+end in a token that is no JSON. Nobody erred on a control. YES to one of the three sentences the document does not show:
+
+| | version 1 | the draft with `notEstablished` |
+|---|---|---|
+| enough acceptances | 16 of 30 | 7 of 30 |
+| no standing objection | 17 of 30 | 11 of 30 |
+| no later version | 13 of 30 | 13 of 30 |
+| together | 46 of 90 (0.51) | 31 of 90 (0.34) |
+
+Expected were a half and one in six. The five models of the first run went from 21 to 9 of 45; the five new ones, all small, from 25 to 22 of 45, and one of them (command-r7b) from 0 to 3 of 9.
+
+**Decided by the plan** (more than half of version 1's share is left): where or how the predicate says it is changed and tried again, before the draft is shown to anybody as finished.
+The 0.07 of the first run was for the words after the whole statement and for six models; it was not a promise about the same words inside it, and docs/intoto/acceptance-v2.md is not to lean on it.

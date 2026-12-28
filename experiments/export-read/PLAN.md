@@ -60,3 +60,19 @@ The words that worked stood after the statement, at the end of what the model re
 **Expected, so that it can be wrong:** a half on `v1`, one in six on `v2`: worse than the 0.07 of the words at the end.
 
 **What it cannot say.** As above; and the draft differs from version 1 in the spelling of the time too, so what `v2` changes is the change of both.
+
+## Where and how, registered on 2026-12-28 after "Version 2" was read and before the first question of this one
+
+The member as drafted did not do it: 31 of 90 against 46 of 90, more than half (RESULTS.md). "No later version" was taken as shown 13 times with it and 13 times without. Two guesses: one long sentence
+names four things and the last of them is lost; or words between the members are read less than words at the end.
+
+**What they read.** Three more acceptances, asked about in neither run ([wordings.py](wordings.py)), each in six forms: the statement of version 1 (`v1`); the same with the member as drafted (`words`),
+as a list of four short clauses (`list`), and each of the two under a name that stands after both records (`words-late`, `list-late`); and the first run's `noted`, the words after the statement.
+
+**Who is asked.** The ten models that were read in "Version 2" (`internlm2:7b` writes a token of its own after its JSON, and by the rule its answers were not read). 180 answers.
+
+**What is decided.** The form of the four with the lowest share of YES to the three sentences is the draft's next one, if it is at half of `v1`'s or less; between forms within three answers of
+each other, the list before the words and `notEstablished` before `unestablished`. The least of four looks better than it is, so it is asked about again beside `v1`, on three more acceptances,
+and stays only if it is at half or less there too. If none of the four is, and `noted` is not either, the words do not reach these readers, and the draft says that instead of claiming it.
+
+**Expected, so that it can be wrong:** the list at a quarter of `v1`, in either place; the place matters less than the form.
