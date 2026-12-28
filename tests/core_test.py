@@ -917,11 +917,25 @@ def canon_cases():
     edges = [{"\U00010000": 1, "\ue000": 2, "\uffff": 3, "a": 4}, {"\ue000": {"\U0001f600": [1]}}, "\ud800",
              {"\udc00": 1}, 2**53, -(2**53), 1.0, {1: 2}, (1, 2), deep, empty256, empty257, {"a": empty256},
              [True, 1, "1"], {"": None}]
+    objects = {}
+    for _ in range(C.MAX_DEPTH):                      # the 257th an object
+        objects = {"a": objects}
+    edges.append(objects)
     parted = [v for v in sample + edges if both(v)[0] != both(v)[1]]
     check("K40 canon's one-call path writes what its token path writes: 3000 seeded values and each edge (a key outside "
           "the BMP beside U+E000..U+FFFF ones, a lone surrogate as text or key, an integer past 2^53-1, a float, a key "
           "that is no string, a tuple, nesting past MAX_DEPTH) give the same bytes or the same refusal",
           not parted and both(edges[0])[0] == tokens(edges[0]), parted[:3])
+
+    def under(n, f):                                  # `f` asked from `n` frames down
+        return under(n - 1, f) if n else f()
+    had, deepest = [], empty256
+    for left in (450, 200):                           # what the interpreter still allows where it is asked
+        try:
+            had.append(under(sys.getrecursionlimit() - left, lambda: C.canon(deepest) == tokens(deepest)))
+        except RecursionError:
+            had.append("stack")
+    check("K47 the bytes of a value nested to the limit do not hang on how deep the caller stands (antigravity, reading #519)", had == [True, True], had)
 
 
 STEP = {"name": "step@1", "fields": {"state": "str", "n": "int"}, "states": {"open": None, "done": None}, "closed": ["done"],
