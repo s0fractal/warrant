@@ -1,0 +1,12 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": ["warrant/gate.py:1517", "warrant/gate.py:1519"],
+      "statement": "approve_held only re-dispatches a revert's workflow when CHECK_MISSING is in codes, so a cancelled or timed-out run that already created the required check run (producing CHECK_RED via check_reasons) still leaves the gate's revert stuck without re-dispatching CI.",
+      "test": "review_1_test",
+      "case": "F1"
+    }
+  ]
+}

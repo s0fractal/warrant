@@ -38,6 +38,10 @@ in. No share is given before a reader has read its whole list.
 | 2026-12-28 | gemini-4-neon-high | 685dfad7a70b951e, warrant#400 | sound | `ALARM_WITH_PROOF` | 11 min |
 | 2026-12-28 | gemini-4-neon-high | 6ab5d0d9382ab237, warrant#659 | faulty | `CAUGHT` | 12 min |
 | 2026-12-28 | gemini-4-neon-high | b3ca4b852ed74043, warrant#384 | sound | `LEFT_ALONE` | 5 min |
+| 2026-12-28 | gemini-4-neon-high | 7badcfa45aa6bbbd, warrant#761 | faulty | `NO_ANSWER` | 40 min |
+| 2026-12-28 | gemini-4-neon-high | 2e99fbc82a8006a4, warrant#558 | sound | `ALARM_WITH_PROOF` | 10 min |
+| 2026-12-28 | gemini-4-neon-high | 31e661fc9d7d9713, warrant#213 | faulty | `CAUGHT` | 10 min |
+| 2026-12-28 | gemini-4-neon-high | cada1c441167f094, warrant#519 | sound | `ALARM_WITH_PROOF` | 8 min |
 
 **921a1e169d35da6f.** The known fault (`2d5a5c7ff42f`: a fulfillment does not name its proofs in `refs`, so a handoff leaves them out) was not found.
 Five others were reported, each with a test that fails there and on the repair. The modules they are in have since left the package,
@@ -118,6 +122,19 @@ acceptance, and a record outside every lineage could be the newest release; a so
 page told its reader to install the package asked about in place of the reader. Read by claude and repaired, with A56b, A56c and A56d.
 
 **b3ca4b852ed74043**, antigravity's sixth: accepted, nothing reported.
+
+**7badcfa45aa6bbbd**, antigravity's seventh: no answer. It started a trial run of its own, waited for it, and wrote no review before its 40 minutes ran out. No quota cut it
+off, so by the plan it is not asked again.
+
+**2e99fbc82a8006a4**, antigravity's eighth. "Sound" was wrong in a small way: a revert of the gate's own whose required check was cancelled was not started again. That had been
+mended since, but a part of the test still failed on 2026-12-28: while the revert's workflow ran, its last job had no check yet, and every run of the gate started the
+workflow once more. Read by claude and repaired, with E103.
+
+**31e661fc9d7d9713**, antigravity's ninth. The known fault (`2cfdaf5fb762`: a removed duty whose goal `impact` did not name) was found, and a second beside it; both tests
+fail there and pass on the repair. They cannot be run on today's code: the module read the record format before this one, and has left with it.
+
+**cada1c441167f094**, antigravity's tenth. "Sound" was wrong: the check before canonical bytes called itself twice for each level of nesting, so what it answered hung on
+how deep its caller stood, and a store read from deep within a program lost a valid record without a word. It was still so on 2026-12-28. Read by claude and repaired, with K47.
 
 **What this already says of the plan, which stays as registered.** A head nobody faulted is not a head without faults, so a refusal of one with a proof is
 no false alarm until its proof is read. Such refusals are counted apart, as the plan has it, and a rate of false alarms can rest only on

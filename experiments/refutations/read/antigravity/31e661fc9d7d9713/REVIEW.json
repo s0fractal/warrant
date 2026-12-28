@@ -1,0 +1,24 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": [
+        "warrant_agent/graph.py:371-372",
+        "tools/graph.py:303"
+      ],
+      "statement": "When a question's opening transition is removed while a surviving duty still answers that question, the head graph holds a `missing` placeholder node that shadows the base question node in `impact`, dropping its `scope` and `text` and omitting its goal from `tools/graph.py impact`.",
+      "test": "review_1_test",
+      "case": "F1"
+    },
+    {
+      "severity": "P2",
+      "where": [
+        "warrant_agent/graph.py:366"
+      ],
+      "statement": "When a removed duty is still referenced by another surviving record in head, its `missing` placeholder node shadows the base duty node in `impact`, replacing the removed duty's `statement` with `None`.",
+      "test": "review_2_test",
+      "case": "F2"
+    }
+  ]
+}
