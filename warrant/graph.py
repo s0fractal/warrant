@@ -796,8 +796,10 @@ def _followed(vs, rec, root, void):
 
 
 def _is_rules(r):
+    """Whether record `r` is a version of the rules. One with a guard is none: it says of itself that it waits, and a reader who took it for the rules in
+    force would read under what one author wrote and nobody accepted."""
     b = r.get("body") if isinstance(r, dict) else None
-    return isinstance(b, dict) and r.get("kind") == "entity" and r.get("schema") == RULES and b.get("state") == "in force"
+    return isinstance(b, dict) and r.get("kind") == "entity" and r.get("schema") == RULES and b.get("state") == "in force" and r.get("guard") is None
 
 
 def _signed_under(body, i, env):

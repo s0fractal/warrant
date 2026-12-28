@@ -50,7 +50,7 @@ MEANS = {
     "RULES_CHAIN": ("The head's rules do not go on from the base's.", AUTHOR, _RULES),
     "RULES_SIGNER": ("The rules version is signed by a key that it takes away itself.", AUTHOR, "Another holder of the role signs it."),
     "RULES_VETO": ("The rules version is challenged.", AUTHOR, "Answer the challenge with a new rules version."),
-    "RULES_WAITS": ("The head brings a rules version that still waits for someone's word.", AUTHOR, "File the rules version without a guard: the pull request is what accepts it."),
+    "RULES_GUARD": ("The head brings a rules version with a guard, as if it had to wait for someone's word.", AUTHOR, "File the rules version without a guard: the pull request is what accepts it."),
     "RULES_FORK": ("The rules have two next versions.", AUTHOR, _RULES),
     "RULES_TWO": ("The head holds two lineages of rules.", AUTHOR, _RULES),
     "RULES_GENESIS": ("The first rules record does not say what the base's rules are.", AUTHOR, _RULES),

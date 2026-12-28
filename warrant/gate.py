@@ -937,14 +937,14 @@ def rules_reasons(root, b, head, rep, revert=()):
         return [why]
     void = b._void | reverted_rules(root, head, revert) if revert else b._void
     L, now, why = rules_in_force(rep, void)
+    guarded = [] if L is None else [v for v in rep["lineages"][L]["path"] if v not in b._versions and rep["_recs"][v].get("guard")]
+    if guarded:
+        return [("RULES_GUARD", f"the head brings {RULES} version {guarded[0][:12]} with a guard: a version of the rules is in force as it is filed, and one that waits "
+                 "would leave the version in force without a next one for good")]
     if before is None:                              # no rules recorded at the base: v3.json is governed as before,
         return [] if L is None else _genesis(root, b, head, rep, L, now, why, void)       # unless the head brings the first
     if why or now is None:
         return [why or ("RULES_UNRECORDED", f"no {RULES} version is in force at the head under the base's rules")]
-    leaf = rep["lineages"][L]["leaf"]
-    if leaf != rep["lineages"][L]["effective"] and leaf not in b._versions:
-        return [("RULES_WAITS", f"the head brings {RULES} version {leaf[:12]}, whose guard is not met: a version of the rules is in force as it is filed. "
-                 "Once merged no other version could follow the one in force")]
     file = _rules_file(root, head)
     if file is None:
         return [("RULES_PROJECTION", f"{RULES_FILE} at the head cannot be read as canonical JSON")]

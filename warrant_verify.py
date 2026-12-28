@@ -37,7 +37,7 @@ DIGESTS = {
     "warrant/ots.py": "29632b5a395621128305aeea09a2a4d94e8ab44cf071a9c8c25c828a37b17f67",
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
-    "warrant/graph.py": "b36bb4c8d9dda4ad26f28317db217aabdcc3839abd255561eba5c3cd92973aab",
+    "warrant/graph.py": "56b48d48fa32e89d56b6affb48c8e19945941478c9ab3ffb9d4465a134d335ac",
     "warrant/store.py": "7679cb2bcc6569346887dedb8840b7c2a1d84100fe58e20f6c4e75f836acbc9e",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
@@ -2093,8 +2093,10 @@ def _followed(vs, rec, root, void):
 
 
 def _is_rules(r):
+    """Whether record `r` is a version of the rules. One with a guard is none: it says of itself that it waits, and a reader who took it for the rules in
+    force would read under what one author wrote and nobody accepted."""
     b = r.get("body") if isinstance(r, dict) else None
-    return isinstance(b, dict) and r.get("kind") == "entity" and r.get("schema") == RULES and b.get("state") == "in force"
+    return isinstance(b, dict) and r.get("kind") == "entity" and r.get("schema") == RULES and b.get("state") == "in force" and r.get("guard") is None
 
 
 def _signed_under(body, i, env):

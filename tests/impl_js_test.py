@@ -2547,10 +2547,11 @@ def browser_rules_file_cases():
         base, ids = json.loads((r.dot / "v3.json").read_text()), []
         docs = []
         for after, who, key, change, *form in bodies:
+            guard = form.pop() if form and isinstance(form[-1], dict) else None
             doc = json.loads(json.dumps(base))
             change(doc)
             docs.append(doc)
-            rec = R.record("entity", who, r.t, dict(doc, state="in force"), GT.RULES, None if after is None else ids[after], [], None)
+            rec = R.record("entity", who, r.t, dict(doc, state="in force"), GT.RULES, None if after is None else ids[after], [], guard)
             r.t += 1
             i, line = R.line(rec, KEYS[key], *form)
             r.store.add_lines([line])
@@ -2581,7 +2582,7 @@ def browser_rules_file_cases():
 
     def ending(value):                               # what a body calls `ended` may be any JSON value
         return lambda d: d["trust"].update(ended=value)
-    g = (None, "bob", "bob", same)
+    g, waits = (None, "bob", "bob", same), R.guard(1, ["pr/acceptor"])
     stores = dict([
         store("none", []), store("one", [g], 0), store("file changed", [g], more), store("a float in it", [g], lambda d: d.update(x=1.5)),
         store("two versions", [g, (0, "bob", "bob", rekey)], 1), store("older", [g, (0, "bob", "bob", rekey)], 0),
@@ -2594,6 +2595,8 @@ def browser_rules_file_cases():
         store("by a key the rules ended", [g, (0, "bob", "bob", ends), (1, "bob", "bob", more)], 1),
         store("by the key beside it", [g, (0, "bob", "bob", ends), (1, "bob", "dave", more)], 2),
         *(store(f"a genesis whose `ended` is {v!r}", [(None, "bob", "bob", ending(v))], lambda d: d["trust"].pop("ended")) for v in (1, None, "x", [KEYS["bob"].public], [], {KEYS["bob"].public: 1})),
+        store("one that waits", [g, (0, "bob", "bob", rekey, waits)], 0), store("one that waits, served", [g, (0, "bob", "bob", rekey, waits)], 1),
+        store("one beside it", [g, (0, "bob", "bob", rekey, waits), (0, "bob", "bob", more)], 2), store("a genesis that waits", [(None, "bob", "bob", same, waits)], 0),
         store("a profile of no roles", [(None, "bob", "bob", odd), (0, "bob", "bob", same)], 1)])
     py = {k: RU.of(r.dot, r.store.snapshot()) for k, r in stores.items()}
     js, servers = {}, []
@@ -2621,7 +2624,8 @@ def browser_rules_file_cases():
           js == py and set(states.values()) == {"UNRECORDED", "CURRENT", "OLDER", "OTHER", "FORK", "TWO"}
           and states["by the key taken out"] == states["by the new key"] == "CURRENT" and py["by the new key"]["number"] == 3
           and {x for k, x in states.items() if k.startswith("a genesis whose")} == {"UNRECORDED"}
-          and states["by a key the rules ended"] == states["by the key beside it"] == "CURRENT" and py["by a key the rules ended"]["number"] == 2,
+          and states["by a key the rules ended"] == states["by the key beside it"] == "CURRENT" and py["by a key the rules ended"]["number"] == 2
+          and [states[k] for k in ("one that waits", "one that waits, served", "one beside it", "a genesis that waits")] == ["CURRENT", "OTHER", "CURRENT", "UNRECORDED"],
           {k: (py[k], js.get(k)) for k in py if js.get(k) != py[k]} or states)
     check("J29 a rules record only a source holds is not the store's own; a store read beside the main one carries why its file is refused",
           foreign == "UNRECORDED" and others == [py["file changed"]["why"], None], (foreign, others))

@@ -43,7 +43,7 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   And the last check of `commit` and `act`, under the writers' lock, reads the sources as the first did: the next version of a lineage that only a source holds was refused as `LINEAGE_BROKEN`.
 
 - **The gate takes a version of the rules only as one in force.** A `rules@1` version whose guard nobody had met could be merged, and after it no version could follow the one in force:
-  the rules were stuck for good. It is refused (`RULES_WAITS`). So is a first version that says other rules than the base's file and is put right by a second in the same pull request
+  the rules were stuck for good. One with a guard is refused (`RULES_GUARD`), and a reader at a distance, Python's and the browser's, who took it for the rules in force, does so no more. So is a first version that says other rules than the base's file and is put right by a second in the same pull request
   (`RULES_GENESIS`): the first one is the store's identity. A `.warrant/v3.json` that is a link or an executable is refused with the rule's own code, not as an error of the gate.
 - **`drift` names the last acceptance.** Of several that no longer hold it showed the one with the least id, an old one as well as the last, with files that had not changed since.
 - **The Claude Code plugin files Warrant 3 records** (its version 0.4.0). It wrote the retired 0.x format through `warrant-verify`, whose command has the

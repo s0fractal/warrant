@@ -363,7 +363,7 @@ async function ownIds(lines, store, backend) {
   return own;
 }
 
-const isRules = (r) => r?.kind === "entity" && r.schema === RULES && isPlain(r.body) && r.body.state === "in force";
+const isRules = (r) => r?.kind === "entity" && r.schema === RULES && isPlain(r.body) && r.body.state === "in force" && (r.guard ?? null) === null;   // a guarded version waits: it is no rules
 
 // Whether the store's .warrant/v3.json, as it was served, is what its own rules@1 records lead to: warrant/rules.py
 // `rules`, the same answer {state, identity, version, number, why} (impl_js_test J29). The file is signed by nobody, so

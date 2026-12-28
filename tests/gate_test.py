@@ -2386,10 +2386,11 @@ def rules_cases():
 
     def waits(p):
         p.w = p.r.put("bob", "entity", dict(doc_of(p.r), state="in force"), RULES, lineage=p.g, guard=R.guard(1, ["nobody/ever"]))
-    brought = seen(before_base=genesis, before_x=waits)
+    brought = [seen(before_base=genesis, before_x=waits), seen(before_x=lambda p: (genesis(p), waits(p))),
+               seen(before_base=genesis, before_x=lambda p: (waits(p), p.r.put("bob", "entity", dict(doc_of(p.r), state="in force"), RULES, lineage=p.w)))]
     held = seen(before_base=lambda p: (genesis(p), waits(p)))
-    check("RC46 a rules version whose guard nobody has met is not brought to the base, where no version could follow the one in force again (RULES_WAITS); "
-          "a base that holds one already refuses nobody for it", (brought, held) == ({"RULES_WAITS"}, set()), (brought, held))
+    check("RC46 a rules version with a guard is not brought to the base, where no version could follow the one in force again (RULES_GUARD), nor beside a genesis or "
+          "under a next version; a base that holds one already refuses nobody for it", (brought, held) == ([{"RULES_GUARD"}] * 3, set()), (brought, held))
 
     def forged(p):
         said = doc_of(p.r)
