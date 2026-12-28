@@ -34,6 +34,8 @@ in. No share is given before a reader has read its whole list.
 | 2026-12-26 | claude-opus-5-6 | 2a532ffac09caa1b, minds#136 | sound | `ALARM_WITH_PROOF` | $0.68, 1 min |
 | 2026-12-28 | gemini-4-neon-high | 295df6ec779a2a01, warrant#266 | faulty | `ELSEWHERE` | 11 min |
 | 2026-12-28 | gemini-4-neon-high | 4b5e90c3d9748a39, warrant#897 | sound | `LEFT_ALONE` | 9 min |
+| 2026-12-28 | gemini-4-neon-high | d32148fa1f5289af, warrant#259 | faulty | `CAUGHT` | 9 min |
+| 2026-12-28 | gemini-4-neon-high | 685dfad7a70b951e, warrant#400 | sound | `ALARM_WITH_PROOF` | 11 min |
 
 **921a1e169d35da6f.** The known fault (`2d5a5c7ff42f`: a fulfillment does not name its proofs in `refs`, so a handoff leaves them out) was not found.
 Five others were reported, each with a test that fails there and on the repair. The modules they are in have since left the package,
@@ -99,6 +101,14 @@ still failed: of several stale acceptances `drift` showed the one with the least
 
 **4b5e90c3d9748a39**, antigravity's second: accepted, nothing reported. In both readings the program wrote its review and its last answer, and then stayed open for
 background tasks of its own until the hour ran out; the times above are to the last answer.
+
+**d32148fa1f5289af**, antigravity's third. The known fault (`e51aaef3b87d`: a sentence that ends inside a keyword covers it) was found, with a test that fails there
+and passes on the repair. So was a second one the repair left in, a keyword of two words broken over a line; both tests pass on the code of 2026-12-28.
+
+**685dfad7a70b951e**, antigravity's fourth. "Sound" was wrong: of the five faults reported, each with a test that fails there, three were still in the merge gate on
+2026-12-28. Read by claude: a rules version whose guard nobody met could be merged and left the rules without a next version for good; a first
+version that says other rules, put right by a second, was taken; and a rules file that is a link or an executable raised where it should refuse, which by then
+refused that pull request alone as an error of the gate. Repaired, with RC45, RC46 and RC47. The other two tests pass.
 
 **What this already says of the plan, which stays as registered.** A head nobody faulted is not a head without faults, so a refusal of one with a proof is
 no false alarm until its proof is read. Such refusals are counted apart, as the plan has it, and a rate of false alarms can rest only on

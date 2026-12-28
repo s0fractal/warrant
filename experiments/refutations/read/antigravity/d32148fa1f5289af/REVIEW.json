@@ -1,0 +1,19 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": ["warrant/claims.py:146"],
+      "statement": "unclaimed() checks only whether a keyword match starts inside a live claim's span (a <= m.start() < b) instead of checking that the whole keyword lies within it (m.end() <= b), so a claim ending in a keyword prefix such as \"Every record M\" or \"A record MUST\" silently covers \"MUST\" or \"MUST NOT\".",
+      "test": "review_1_test",
+      "case": "F1"
+    },
+    {
+      "severity": "P2",
+      "where": ["warrant/claims.py:140"],
+      "statement": "unclaimed() escapes multi-word keywords (such as \"MUST NOT\" allowed by KEYWORD) with re.escape(), matching only a single literal space and therefore silently missing multi-word keywords wrapped across a line break in Markdown prose (such as \"MUST\\n  NOT\" in docs/V3.md).",
+      "test": "review_2_test",
+      "case": "F2"
+    }
+  ]
+}
