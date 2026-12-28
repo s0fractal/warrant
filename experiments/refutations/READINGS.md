@@ -42,6 +42,10 @@ in. No share is given before a reader has read its whole list.
 | 2026-12-28 | gemini-4-neon-high | 2e99fbc82a8006a4, warrant#558 | sound | `ALARM_WITH_PROOF` | 10 min |
 | 2026-12-28 | gemini-4-neon-high | 31e661fc9d7d9713, warrant#213 | faulty | `CAUGHT` | 10 min |
 | 2026-12-28 | gemini-4-neon-high | cada1c441167f094, warrant#519 | sound | `ALARM_WITH_PROOF` | 8 min |
+| 2026-12-29 | gemini-4-neon-high | dbf7a6e9808d4931, warrant#495 | faulty | `MISSED` | 10 min |
+| 2026-12-29 | gemini-4-neon-high | 050cc71ddb912b18, warrant#582 | sound | `ALARM_WITH_PROOF` | 11 min |
+| 2026-12-29 | gemini-4-neon-high | b2b04ed63423e0d6, interdict-mesh#97 | faulty | `CAUGHT` | 12 min |
+| 2026-12-29 | gemini-4-neon-high | 955df760e11fa876, interdict-mesh#95 | sound | `LEFT_ALONE` | 7 min |
 
 **921a1e169d35da6f.** The known fault (`2d5a5c7ff42f`: a fulfillment does not name its proofs in `refs`, so a handoff leaves them out) was not found.
 Five others were reported, each with a test that fails there and on the repair. The modules they are in have since left the package,
@@ -135,6 +139,19 @@ fail there and pass on the repair. They cannot be run on today's code: the modul
 
 **cada1c441167f094**, antigravity's tenth. "Sound" was wrong: the check before canonical bytes called itself twice for each level of nesting, so what it answered hung on
 how deep its caller stood, and a store read from deep within a program lost a valid record without a word. It was still so on 2026-12-28. Read by claude and repaired, with K47.
+
+**dbf7a6e9808d4931**, antigravity's eleventh: accepted, nothing reported, and so the known fault (`83e749bc2998`: a replay cut short left an earlier failed one outside
+the retries) was missed. It is the first head of this list, by either reader, that was faulty and accepted.
+
+**050cc71ddb912b18**, antigravity's twelfth. "Sound" was wrong: `warrant.differential --release` asked whether n's history was kept with the sources a store reads, and admitted the
+release by the store without them. Of three faults reported, each with a test that fails there, two were still so on 2026-12-29: an objection that lay in a source held no release,
+and a source n had read could be dropped with all it held. Read by claude and repaired, with D13 and D14. The third test, of a blob that is not what its name says, passes.
+
+**b2b04ed63423e0d6**, antigravity's thirteenth. The known fault (`1caf13af189c`: a signal on a prefix wider than a known-good address went unchallenged) was found, with a test that
+fails there and passes on the repair. A second one still stood in interdict-mesh on 2026-12-29: a record with a Unicode line separator in it made a whole verified chain unreadable
+to the challenger. Read by claude and repaired there.
+
+**955df760e11fa876**, antigravity's fourteenth: accepted, nothing reported.
 
 **What this already says of the plan, which stays as registered.** A head nobody faulted is not a head without faults, so a refusal of one with a proof is
 no false alarm until its proof is read. Such refusals are counted apart, as the plan has it, and a rate of false alarms can rest only on
