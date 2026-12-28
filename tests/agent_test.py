@@ -293,6 +293,21 @@ def operations():
             got.append((err(api.call(cfg_of(full), "handoff", {"workspace": "w", "op": "import", "package": pkg})), files() == was))
     check("A13b a package that would make the store too large for its reader, by its lines or by its blobs, is refused and leaves no file; one that fits is taken",
           got == [("RESOURCE_LIMIT", True), ("RESOURCE_LIMIT", True), (None, False)], got)
+    got = []
+    for pkg, limit in ((exp["package"], size - 1), (laden, size + 3999), (laden, size + 4000)):
+        dst = Repo()
+        dst.entity("alice", "obligation@1", {"state": "open", "statement": "its own", "serves": []})
+        held = lambda: sorted((str(p), p.read_bytes()) for p in dst.dot.rglob("*") if p.is_file() and p.name not in (".lock", "v3.json"))   # noqa: B023, E731
+        was, bound = held(), cfg_of(dst, limits={"store_bytes": limit, "context_bytes": 65536, "read_bytes": 4096})
+        got.append((err(api.call(bound, "handoff", {"workspace": "w", "op": "import", "package": pkg})), held() == was, err(api.call(bound, "context", {"workspace": "w"}))))
+    here = sum(map(len, dst.store.lines())) + 4000
+    word = ok(api.call(cfg_of(dst), "prepare", {"workspace": "w", "kind": "attest", "target": obl, "body": {"verdict": "seen"}}))["record"]
+    line = len(R.line(word, KEYS["bob"])[1])
+    for limit in (here + line - 1, here + line):
+        bound, was = cfg_of(dst, limits={"store_bytes": limit, "context_bytes": 65536, "read_bytes": 4096}), held()
+        got.append((err(api.call(bound, "commit", {"workspace": "w", "record": word})), held() == was, err(api.call(bound, "context", {"workspace": "w"}))))
+    check("A13c nor does an import, or a record of its own, leave a store larger than the workspace reads: it would be the last thing done in it; at the very bound both are taken",
+          got == [("RESOURCE_LIMIT", True, None), ("RESOURCE_LIMIT", True, None), (None, False, None)] + [("RESOURCE_LIMIT", True, None), (None, False, None)], got)
     src = Repo()                  # Codex AMEND 1 on #220: a challenge counted by a replay travels with that replay
     o = src.entity("alice", "obligation@1", {"state": "open", "statement": "task", "serves": []})
     d = src.entity("alice", "obligation@1", {"state": "done", "statement": "task", "serves": []}, lineage=o)
@@ -780,8 +795,9 @@ def reading_cases():
     extend, moved = ST.Store.extend, {}
 
     def overtaken(store, *a, **k):              # alice files between the assessment and bob's lock
-        with mock.patch.object(ST.Store, "extend", extend):
-            repo.entity("alice", "obligation@1", {"state": "open", "statement": "meanwhile", "serves": []})
+        repo.t += 1
+        other = R.record("entity", "alice", repo.t, {"state": "open", "statement": "meanwhile", "serves": []}, "obligation@1", prev=E.head(repo.store.snapshot(), repo.trust, "alice")["id"])
+        repo.store.add_lines([R.line(other, KEYS["alice"])[1]])       # her line as it lands: what her own tool assesses is not counted here
         return extend(store, *a, **k)
     for op, first, then in (("commit", ("prepare", {"kind": "attest", "target": target, "body": {"verdict": "seen"}}), lambda x: {"record": x["record"]}),
                             ("act", ("act", {"act": "accept", "target": target}), lambda x: {"act": "accept", "records": x["records"]})):
@@ -3870,6 +3886,14 @@ def question_cases():
             except Exception as e:  # noqa: BLE001 - what the asker would meet instead of a reason
                 broke.append((at, odd, repr(e)))
     check("QU17 a question with a member of any other type is refused with a reason, never by a crash", not broke and refused > 150, (refused, broke[:4]))
+    put = {"state": "open", "key": "G7", "text": "which?", "opened": {"by": "alice", **{k: v for k, v in bob.items() if k in ("for", "answers", "silence")}}}
+    r.t = max(x["at"] for x in space.report("w")["_recs"].values())
+    aimed = r.entity("alice", "goal@1", put)
+    again = [filed(dict(bob, question="which now?", revises=aimed, **kw)) for kw in ({}, {"goal": aim}, {"serves": [a]})]
+    leaf = space.report("w")["lineages"][aimed]["leaf"]
+    body = space.report("w")["_recs"][leaf]["body"]
+    check("QU22 a question a goal puts is put again as a goal, with the goal's own members; what a goal does not have is refused, not lost",
+          [x[0] for x in again] == [0, 2, 2] and leaf != aimed and (body["text"], body["key"]) == ("which now?", "G7") and body["opened"]["for"] == bob["for"], (again, body))
     twin = r.home / "twin" / r.root.name
     twin.mkdir(parents=True)
     errs = []

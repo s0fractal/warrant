@@ -13,11 +13,16 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   the obligation (or claim, or schema) had two heads from then on, no state, and no way back, for a version names one predecessor. The second to write is now refused as
   `LINEAGE_FORK`, under the writers' lock, and run again it follows the first. Two branches that each hold a version still fork when they meet, as they must.
   Under a quorum two next versions of a schema may still wait side by side; the word that would let a second one count, and take the schema out of force, is refused
-  as `SCHEMA_CONFLICT`, also when a source holds the schema, and so is a schema under which a version nobody counted would fork what stands. The next version of a thing whose
-  schema still waits is held to who may write one once it counts. A second opening of a review is refused by `prepare` already, not by `commit` alone.
+  as `SCHEMA_CONFLICT`, also when a source holds the schema, and so is a schema under which a version nobody counted would fork what stands. A second opening of a review is refused by `prepare` already, not by `commit` alone.
   Nor do they begin one thing twice: two `review open` of one pull request, at once or one after the other, left it with two histories and no way to file its head. The second is refused, and so is a
   claim, goal, obligation or witness's snapshot that another writer began after the command had read the store (`BEGUN_TWICE`). One begun beside an older of the same key on
   purpose names that one in `refs`; `prepare` writes it there.
+- **What no reader would count is not filed.** A record under a schema that still waits for its second author, under one nobody knows, or with a body or a guard its schema does
+  not take was written, its writer was told so with an id, and every reader left it out as `INVALID`; two openings of one review, or two next versions of one duty, waited there
+  to count together the day the schema did. It is refused now, with the reader's own reason. File the schema, have it backed, then file under it. Lines that a merge or an import
+  brings are read as before. `ask` that revises a question a goal puts writes a goal, not an obligation's members under a goal's name.
+- **No write is a workspace's last.** An import, or a record, that left the store larger than the workspace's `store_bytes` was taken, and every call after it refused. It is refused
+  before anything is written (`RESOURCE_LIMIT`). And `join` takes in every branch of a chain that lies whole in a source; it left one out.
 - **What the agent interface prepares it can commit.** `prepare` chained a record on the head of its signer's chain as read with the store's sources, `commit` holds
   it to the store's own: an actor whose newer branch lay in a source was told `CHAIN_MOVED` every time, with `rechain` too. `act` already read it rightly.
   And the last check of `commit` and `act`, under the writers' lock, reads the sources as the first did: the next version of a lineage that only a source holds was refused as `LINEAGE_BROKEN`.

@@ -1189,7 +1189,10 @@ def anchor_init_cases():
     a.entity("alice", "obligation@1", {"state": "open", "statement": "i", "serves": []})
     a.commit("i")
     w = Path(tempfile.mkdtemp(dir=TMP)) / "witness"
-    ids = AN.init(w, "carol", KEYS["carol"], "s0fractal/witness")
+    try:
+        ids = AN.init(w, "carol", KEYS["carol"], "s0fractal/witness")
+    except ST.Refused as e:                       # a store that could not take its own rules
+        return check("AN7 `warrant anchor init` makes a witness's store of its own", False, str(e))
     rw = RP.Repo(w)
     rep = rw.report()
     ident = G.identity(rep, rw.store.snapshot())["identity"]

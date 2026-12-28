@@ -129,9 +129,9 @@ class Repo:
         try:
             return self.store.append(r, key, self.trust, known=self.known, profile=self.profile)
         except Refused as e:
-            if not str(e).startswith("LINEAGE_FORK"):
+            if not str(e).startswith(("LINEAGE_FORK", "INVALID")):
                 raise
-        # no writer forks a lineage: a store holds a fork when two branches that each wrote a next version are united, line by line
+        # no writer forks a lineage or files what no reader counts: a store holds either when branches are united, line by line
         i, line = R.line(dict(r, prev=E.head(self.store.snapshot(), self.trust, r["actor"])["id"]), key)
         self.store.add_lines([line])
         return i
