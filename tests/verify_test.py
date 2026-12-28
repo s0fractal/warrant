@@ -2958,14 +2958,17 @@ def two_witnesses_cases():
     r, d, _, s1, _, _ = witness_repo()
     rp = RP.Repo(r.root)
     seen = git(r.root, "rev-parse", "HEAD")
-    s2 = SN.witness(rp, "bob", KEYS["bob"])
+    told = "WT35 an actor's snapshots are the leaves of its own snapshot@1 lineages, and an actor who witnessed nothing has none"
+    try:
+        s2 = SN.witness(rp, "bob", KEYS["bob"])
+    except ValueError as e:                     # bob's first taken for the next of carol's
+        return check(told, False, str(e))
     r.put("carol", "attest", {"verdict": "accept", "target": s2}, SN.NAME, refs=[s2])      # carol's, under that name, no snapshot
     r.entity("carol", "obligation@1", {"state": "open", "statement": "carol's own", "serves": []})
     r.commit("bob witnesses it too")
     rep = rp.report()
     own = {a: SN.leaves(rep, a) for a in ("carol", "bob", "alice")}
-    check("WT35 an actor's snapshots are the leaves of its own snapshot@1 lineages, and an actor who witnessed nothing has none",
-          own == {"carol": [s1], "bob": [s2], "alice": []}, own)
+    check(told, own == {"carol": [s1], "bob": [s2], "alice": []}, own)
     frame = [R.rid(x["record"]) for x in SN.prove(rp, s1, [d])["lines"]]
     s3 = SN.witness(rp, "carol", KEYS["carol"], seen)
     s4 = SN.witness(rp, "bob", KEYS["bob"])
