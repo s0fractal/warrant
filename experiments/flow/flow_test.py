@@ -18,7 +18,7 @@ import run as L                                      # noqa: E402
 from warrant import records as R                     # noqa: E402
 from warrant.repo import Repo                        # noqa: E402
 from warrant.store import Refused, Store                    # noqa: E402
-from world import KEYS, check, run_sections          # noqa: E402
+from world import KEYS, check, git, run_sections          # noqa: E402
 
 W1, W2, W3 = "2027-W01", "2027-W02", "2027-W03"
 ROLES = {"schema/author": ["dave"], F.OWNER: ["dave"], F.METER: ["carol"], "challenger": ["dave"]}      # dave is the person, carol the launcher, alice and bob agents
@@ -259,6 +259,20 @@ def meaning_cases():
     w.spend(c, None)
     check("FL25 (rule 8, 9) what still runs under a grant that ended is held against the nearest one above that lives, through all that ended between",
           (before, ended["held"], F.left(ended), F.left(w.node(a))) == (20, 70, 30, None), (before, ended, w.node(a)))
+    told, at = {}, F.ends(W1) - 1000
+    for how in ("runs", "took it", "no limit"):                   # a run of 80 under a share of 80, cut to 10 while it ran
+        w = Flow()
+        a = w.grant(w.source(100), 10000)
+        b = w.grant(a, 8000, state="passed", to="bob")
+        w.spend(b, 80 if how == "took it" else None, limit=80 if how == "runs" else None)
+        w.grant(a, 1000, state="passed", to="bob", lineage=b)
+        c = w.grant(a, 9000, state="passed", to="carol")          # and all that this freed passed on
+        told[how] = [three(w.node(b)), three(w.node(c)), [L.may_start(Repo(w.root).report(), W1, {}, c, "carol", n, at) is None for n in (20, 21)]]
+        d = w.grant(c, 10000, state="passed", actor="carol", to="dave")
+        told[how].append([L.may_start(Repo(w.root).report(), W1, {}, d, "dave", n, at) is None for n in (20, 21)])
+    check("FL27 (rule 9) a share cut while a run held it is not promised again, to the giver nor to those it passes the rest on to, while the run goes on and once it took it",
+          told == {"runs": [(10, 0, 0, 10), (90, 0, 0, 90)] + [[True, False]] * 2, "took it": [(10, 0, 80, -70), (90, 0, 0, 90)] + [[True, False]] * 2,
+                   "no limit": [(10, 0, 0, 10), (90, 0, 0, 90)] + [[False, False]] * 2}, told)
     w = Flow()
     a = w.grant(w.source(100), 10000)
     bare = [R.record("entity", "carol", 0, dict(b, cycle=W1, currency="s", what="work", by="alice"), "spend@1", refs=[b["grant"]] if "grant" in b else [])
@@ -386,6 +400,23 @@ def launch_cases():
         late.append((said, [(x["state"], x["amount"], x.get("exit")) for x in (rep["_recs"][n["effective"]]["body"] for n in rep["lineages"].values() if n["schema"] == "spend@1")]))
     check("FR11 nor does it start when writing the promise down took it past the week or past the grant's end; the promise is settled at nothing",
           all(isinstance(x, str) and y == [("measured", 0, None)] for x, y in late) and "before the limit would" in late[1][0] and not mark.exists(), late)
+    own = Flow()
+    g = own.grant(own.source(100, cycle=c0, until=c2), 10000, until=c2)
+    git(own.root, "init", "-q", "-b", "main")
+    base = Repo(own.root).store.lines()
+    own.spend(g, None, limit=80, cycle=c0)
+    git(own.root, "add", ".warrant")
+    git(own.root, "commit", "-qm", "the meter's")
+    git(own.root, "branch", "stores/carol")
+    Repo(own.root).store.write_lines(base)
+    (own.root / ".warrant" / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "meter", "actors": ["carol"], "ref": "refs/heads/stores/carol"}]}))
+    said = []
+    for limit in (21, 20):
+        try:
+            said.append(L.launch(own.root, "carol", KEYS["carol"], "alice", "x", [*py, "pass"], g, limit)[0])
+        except Refused as e:
+            said.append(str(e))
+    check("FR12 a run under way that only a source of the store holds is held too", "left in" in str(said[0]) and said[1] == 0, said)
     seed = w.root.parent / "carol.seed"
     seed.write_text(KEYS["carol"].seed_hex())
     argv = ["--root", str(w.root), "--meter", "carol", "--key", str(seed), "--by", "alice", "--what", "x"]

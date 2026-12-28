@@ -172,8 +172,8 @@ def flow(rep, cycle, outside=None):
         passed = sum(k["in"] for k in nodes)
         inflow = passed + spent if given is None else given
         blind = [x for x in mine if x["amount"] is None]
-        # what runs on here, and under a grant that no longer lives: that one keeps nothing of its own to hold it with
-        held = [x["limit"] for x in blind] + [k["held"] for k in nodes if not k["live"]]
+        # what runs on here, and what a grant under this one has promised or spent beyond its own: all of it, where that one no longer lives
+        held = [x["limit"] for x in blind] + [_over(k) for k in nodes]
         P = root_of.get(b.get("serves")) if n in grants else None
         return {"id": n, "text": purposes[P][0]["body"]["text"] if P in purposes else b.get("text", ""), "currency": currency[n], "live": given is not None,
                 "why": why, "to": b.get("to"), "share_bp": b.get("share_bp"), "until": b["until"], "in": inflow, "passed": passed, "meant": inflow - passed,
@@ -246,6 +246,23 @@ def find(figure, G):
 def left(n):
     """What may still be promised on a node: what is meant for it, less what was spent and what the runs under way may take. None: one has no limit."""
     return None if n["held"] is None else n["reserve"] - n["held"]
+
+
+def _over(n):
+    """What the runs under a node may take, or took, beyond what it has: its giver holds it. None: one has no limit."""
+    rest = left(n)
+    return None if rest is None else max(0, -rest)
+
+
+def room(figure, G):
+    """What a run on grant G may still be promised: what is left on it, less what its giver is over by for others than it, and so on up. None: a run on
+    the way up has no limit. A share cut while a run held it is held above; shared out again there, the same time would be promised twice."""
+    def down(n, above):
+        """[the room of G], met at `n` or under it; `above`: the room of the giver of `n`."""
+        rest = left(n)
+        rest = None if rest is None or above is None else rest - max(0, -(above + _over(n)))
+        return [rest] if n["id"] == G else [x for k in n["grants"] for x in down(k, rest)]
+    return next((x for n in figure["sources"] for x in down(n, 0)), None)
 
 
 def beside(repos):

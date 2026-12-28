@@ -26,7 +26,7 @@ An agent drafts and the person says yes (`warrant attest ID`, in the store's dir
 6. **What comes back feeds a later cycle.** Grants taken from each other in a circle give nothing. (FL13, FL14)
 7. **A purpose is reached, not circled.** Every path of `serves` that counts ends at a purpose a person named. (FL15)
 8. **Dead ground gives nothing new.** When a purpose ends or is objected to, the grants on it stop, with all under them; what was spent stays in sight. (FL16, FL17, FL23)
-9. **Not measured is not zero.** It is said, and its limit is held; under a grant that ended, against the nearest one above that lives. (FL18, FL19, FL20, FL25)
+9. **Not measured is not zero.** It is said, and its limit is held; what a grant's runs may take beyond what it has, for it ended or its share was cut, is held above it, and nobody there is promised it again. (FL18, FL19, FL20, FL25, FL27)
 
 ## Use
 
