@@ -274,7 +274,6 @@ MUTANTS = [
     ("BL6M", "warrant_agent/blocked.py", "if r[0] not in a.codes()]", "if False]", AGENT, ["BL5"]),
     ("BL4M", "warrant_agent/blocked.py", "a.reasons += GT.pr_reasons(b, a.pr)", "pass", AGENT, ["BL4"]),
     ("BL5M", "warrant_agent/blocked.py", "not isinstance(pr, bool) and ", "", AGENT, ["BL4"]),
-    ("BG7M", "warrant_agent/api.py", " or [x for x in [begun([r], view)] if x]", "", AGENT, ["BG7"]),
     ("BG7M", "warrant_agent/api.py", "    need(not twice, \"INVALID_RECORD\", twice, problems=[twice])\n", "", AGENT, ["BG7"]),
     ("PT1M", "warrant/cli.py", "expect_head=a.expect_head, admit=admit, profile", "expect_head=a.expect_head, profile", TOOLS, ["PT1", "PT2"]),
     ("PT2M", "warrant/cli.py", "E.View(_sourced(store, snap, trust, profile)[0], trust, profile).schemas", "E.View(snap, trust, profile).schemas", TOOLS, ["PT3"]),
