@@ -267,29 +267,6 @@ def weigh(dot, snap, data, trust, profile, joined=None, beside=None):
         _read_back(snap, data, *own, joined, beside)
 
 
-def _no_fork(snap, beside, records, trust, profile, joined=None):
-    """Refused where one of `records` succeeds a version that already has a successor which counts: another writer filed it after this one read
-    the store. Two of them fork the lineage for good (docs/V3.md §3), and what was one obligation has no state from then on. Read with the sources
-    beside the store (`joined`): the version succeeded may be a source's, and without it its next version, filed here, counts for nothing."""
-    nexts = [r["lineage"] for r in records if r["lineage"] is not None]
-    after = set(nexts)
-    if len(nexts) > len(after):
-        raise Refused("LINEAGE_FORK: two of the records are the next version of one. Nothing was written: chain the second on the first")
-    if profile is None or not after:
-        return
-    from .engine import View
-    whole = Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap
-    whole = joined(whole, trust, profile) if joined else whole
-    if not any(e[0]["record"]["lineage"] in after for e in whole.lines.values()):
-        return
-    view = View(whole, trust, profile)
-    for i in sorted((*view.root_of, *view.schema_root)):
-        x = view.recs[i]
-        if x["lineage"] in after:
-            raise Refused(f"LINEAGE_FORK: {x['lineage'][:12]} already has a next version, {i[:12]}. A second one would fork it for good. "
-                          "Nothing was written: run this again, on what the store holds now")
-
-
 def _no_new_conflict(snap, beside, records, data, trust, profile, joined=None):
     """Refused where `records` would leave a schema with no version in force that has one now: two next versions of one, or two first ones of one
     name, may both wait for a second author, and it is the word given to the second that forks them for good (Codex on #906)."""
@@ -321,20 +298,29 @@ def _after(snap, beside, data):
     return Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
 
 
-def _not_dropped(snap, beside, records, data, trust, profile, joined=None):
-    """Refused where a reader would leave one of `records` out for what its schema says, or for having none that counts. Such a record was told to its writer as
-    filed and was there for nobody; and one filed under a schema that still waits for its second author could not be held to rules nobody can read yet: two
-    openings of one review, or two next versions of one duty, all counted the moment the schema did (Codex on #906)."""
+def _all_counted(snap, beside, records, data, trust, profile, joined=None):
+    """Refused where a reader would list one of `records` as a problem, or read a thing as having two next versions that has one now. The first was told to its
+    writer as filed and counted for nobody, or for all the day its schema or its predecessor came: two openings of one review, two next versions of one duty.
+    The second has no state from then on, for good (docs/V3.md §3): another writer filed the other after this one read the store, or a merge left two that
+    waited for what is written here. All read with the sources beside the store, as a reader reads it (Codex on #906)."""
     if profile is None or not any(r["kind"] == "entity" or (r["kind"] != "schema" and r["schema"] is not None) for r in records):
         return
-    after = _after(snap, beside, data)
-    if joined:
-        after = joined(after, trust, profile)
-    view = after.reading.view(after, trust, profile)
-    for r in records:
-        why = view.bad.get(R.rid(r), "")
-        if why.startswith("INVALID"):
-            raise Refused(f"{why}. No reader would count the record, so nothing was written")
+
+    def read(lines):
+        s = _after(snap, beside, lines)
+        s = joined(s, trust, profile) if joined else s
+        return s.reading.view(s, trust, profile)
+    view, ids = read(data), {R.rid(r) for r in records}
+    for code, i, why in view.problems:
+        if i in ids:
+            raise Refused(f"{code}: {why}. A reader would list the record as a problem, so nothing was written")
+    torn = {root: lin["forks"] for root, lin in view.lineages.items() if lin["forks"]}
+    had = read([]).lineages if torn else {}                  # what a merge forked before keeps nobody from filing something else
+    for root, forks in sorted(torn.items()):
+        if root not in had or had[root]["forks"] != forks:
+            p, nexts = forks[0]
+            raise Refused(f"LINEAGE_FORK: {p[:12]} would have two next versions, {' and '.join(x[:12] for x in nexts[:2])}, and its lineage no state for good. "
+                          "Nothing was written: run this again, on what the store holds now")
 
 
 def _read_back(snap, data, trust, profile, joined=None, beside=None):
@@ -368,10 +354,9 @@ def takes(dot, snap, records, data, trust, profile, joined=None, beside=None):
     own = None if profile is not None else _own_terms(dot)
     terms = profile if own is None else own[1]
     joined = _once(joined) if joined else None
-    _no_fork(snap, beside, records, trust, terms, joined)
     _no_new_conflict(snap, beside, records, data, trust, terms, joined)
     weigh(None if beside else dot, snap, data, trust, profile, joined, beside)
-    _not_dropped(snap, beside, records, data, trust, terms, joined)
+    _all_counted(snap, beside, records, data, trust, terms, joined)
 
 
 class Store:

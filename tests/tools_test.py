@@ -1944,7 +1944,7 @@ def carried_head_case():
     def head(who):
         try:
             RV.run(["--root", str(r.root), "head", "--pr", "3", "--actor", who, "--key", str(r.seed(who))])
-        except RP.Failed as e:
+        except (RP.Failed, ValueError) as e:
             return str(e)
         rep = rp.report()
         leaf = rep["_recs"][rep["lineages"][top]["leaf"]]
@@ -2174,26 +2174,26 @@ def roadmap_cases():
     g = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "goal"})
     o = r.entity("alice", "obligation@1", {"state": "open", "statement": "old words", "answers": g, "serves": []})
     tool = lambda *argv: RP.main(RM.run, ["--root", str(r.root), *argv])           # noqa: E731
-    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
         by_other = tool("revise", "--obligation", o, "--statement", "x", "--actor", "bob", "--key", str(r.seed("bob")))
         by_root = tool("revise", "--obligation", o, "--statement", "new words", "--actor", "alice", "--key", str(r.seed("alice")))
     rep = rp.report()
     lin = rep["lineages"][o]
     check("P03 `revise` files an open version with the new statement by the lineage's root actor, and refuses anyone else",
-          by_other == 2 and by_root == 0 and lin["state"] == "open" and len(lin["versions"]) == 2
+          by_other == 2 and "only that actor revises it" in said.getvalue() and by_root == 0 and lin["state"] == "open" and len(lin["versions"]) == 2
           and rep["_recs"][lin["effective"]]["body"]["statement"] == "new words", (by_other, by_root, lin))
     lines = (r.dot / "records.jsonl").read_bytes()
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
         closed = tool("close", "--obligation", o, "--established", "x", "--actor", "bob", "--key", str(r.seed("bob")))
     check("P03b `close` by anyone but the lineage's root actor is refused before it is signed: the assessment would exclude it",
           closed == 2 and "only that actor closes it" in said.getvalue() and (r.dot / "records.jsonl").read_bytes() == lines, (closed, said.getvalue()))
-    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
         by_holder = tool("release", "--obligation", o, "--reason", "r", "--actor", "alice", "--key", str(r.seed("alice")))
         by_owner = tool("release", "--obligation", o, "--reason", "no longer wanted", "--actor", "dave", "--key", str(r.seed("dave")))
     rep = rp.report()
     lin = rep["lineages"][o]
     check("P04 `release` files the released version by a roadmap/owner, its reason as the residual, and refuses the holder",
-          by_holder == 2 and by_owner == 0 and lin["state"] == "released"
+          by_holder == 2 and "only the owner releases" in said.getvalue() and by_owner == 0 and lin["state"] == "released"
           and rep["_recs"][lin["effective"]]["body"].get("residual") == ["no longer wanted"], (by_holder, by_owner, lin))
 
     r = Repo()
@@ -6406,7 +6406,7 @@ def no_fork_cases():
         got = r.store.append(R.record("schema", "alice", r.t + 1, dict(B.SCHEMAS[2], name="one@1"), lineage=schema), KEYS["alice"], r.trust, profile=r.profile)
     except Refused as e:
         got = str(e)
-    check("NF3 nor does a schema fork so", got.startswith("LINEAGE_FORK"), (got, r.report()["problems"]))
+    check("NF3 nor does a schema fork so", got.startswith("SCHEMA_CONFLICT") and "forks" in got, (got, r.report()["problems"]))
     fresh = r.entity("alice", "goal@1", {"state": "open", "key": "G3", "text": "g"})      # no version after it yet
     was = r.store.lines()
     try:
@@ -6498,11 +6498,13 @@ def schema_role_cases():
         seen.append((root, [wrote(r, a, "entity", dict(duty, statement=first, state="open" if a == "alice" else "released"), schema="duty@1", lineage=root) for a in (first, then)]))
     odd = wrote(r, "alice", "entity", dict(duty, statement="odd"), schema="duty@1")
     stranger = wrote(r, "carol", "entity", dict(duty, statement="carol's"), schema="duty@1", lineage=odd)
+    hers = R.record("entity", "carol", r.t, dict(duty, statement="carol's"), schema="duty@1", lineage=odd)
+    r.store.add_lines([R.line(hers, KEYS["carol"])[1]])                      # a merge brings it all the same
     own = wrote(r, "alice", "entity", dict(duty, statement="her own"), schema="duty@1", lineage=odd)
     lins = RP.Repo(r.root).report()["lineages"]
-    check("NF10 of the author's next version of a duty and its owner's release the second is refused, whichever it is; what no role lets count keeps nobody from his own",
+    check("NF10 of the author's next version of a duty and its owner's release the second is refused, whichever it is; what no role lets count is not filed, and brought by a merge keeps nobody from his own",
           len(known) == 64 and all(len(a) == 64 and b.startswith("LINEAGE_FORK") and lins[root]["leaf"] == a for root, (a, b) in seen)
-          and len(stranger) == 64 and lins[odd]["leaf"] == own, (seen, stranger, own, known))
+          and stranger.startswith("LINEAGE_NOT_AUTHOR") and lins[odd]["leaf"] == own, (seen, stranger, own, known))
     wider = wrote(r, "alice", "schema", dict(body, name="duty@1", successors=dict(body["successors"], open=["schema/author", "witness"])), lineage=waiting)
     r.trust, r.profile = (json.loads((r.dot / "v3.json").read_text())[k] for k in ("trust", "profile"))
     r.profile["roles"]["witness"] = ["carol"]
@@ -6678,6 +6680,76 @@ def put_cases():
         got.append((code, rep["versions"].get(i.strip(), {}).get("guard"), said[0], ch in rep["_recs"].get(said[1].strip(), {"body": {}})["body"].get("seen", {}).get("challenges", [])))
     check("PT3 a schema that only a source holds gives `put` its guard, and an acceptance of what a source holds says what was seen of it, as where the store holds them",
           got == [(0, "PENDING", 0, True)] * 2, (got, cli.err))
+
+
+def listed_cases():
+    """What a reader would list as a problem is not filed, and what a command says of an actor or a branch is so (Codex on #906)."""
+    from warrant.store import Refused
+    r = Repo(git_init=True)
+    duty = {"state": "open", "statement": "one", "serves": []}
+
+    def put(actor, *argv):
+        with mock.patch.dict(os.environ, WARRANT_KEY=KEYS[actor].seed_hex()):
+            was = r.store.lines()
+            code, out = cli(r.root, *argv, "--actor", actor)
+            return code, cli.err.split(":")[0].removeprefix("REFUSED ").strip(), r.store.lines() == was
+    at = max(e[0]["record"]["at"] for e in r.store.snapshot().lines.values()) + 5
+    root = R.record("entity", "bob", at, duty, "obligation@1")
+    i = R.rid(root)
+    entity = ("put", "--kind", "entity", "--schema", "obligation@1")
+    later = [json.dumps(dict(duty, state="released", residual=[n])) for n in "ab"]
+    got = [put("dave", *entity, "--lineage", i, "--at", str(at + 1), x) for x in later]
+    check("LP1 the next version of what nobody holds is not filed: it would count the moment that one comes", got == [(2, "LINEAGE_BROKEN", True)] * 2, got)
+    waiting = [R.record("entity", "dave", at + n, json.loads(x), "obligation@1", lineage=i) for n, x in enumerate(later, 1)]
+    r.store.add_lines([R.line(x, KEYS["dave"])[1] for x in waiting])          # a merge brings both all the same
+    was = r.store.lines()
+    try:
+        said = RP.Repo(r.root).file("bob", KEYS["bob"], [root])
+    except Refused as e:
+        said = str(e).split(":")[0], r.store.lines() == was
+    other = RP.Repo(r.root).file("bob", KEYS["bob"], [dict(root, body=dict(duty, statement="another"))])
+    check("LP2 nor is that one filed where two next versions of it wait: it would have no state for good; another is", said == ("LINEAGE_FORK", True) and len(other) == 1, (said, other))
+    ahead = int(time.time()) + 10**8                                         # a clock that ran ahead dated the last version
+    got = {}
+    for sourced in (False, True):
+        for way in ("early", "put", "tool"):                                 # a store for each: once dave has filed, his own chain dates his next
+            r = Repo(git_init=True)
+            base = r.store.lines()
+            late = r.put("bob", "entity", duty, "obligation@1", at=ahead)
+            if sourced:
+                moved_to_source(r, base, "bob")
+            if way == "tool":
+                with contextlib.suppress(Refused):                           # then the state below is not "released"
+                    RP.Repo(r.root).file("dave", KEYS["dave"], [R.record("entity", "dave", 0, json.loads(later[0]), "obligation@1", lineage=late)])
+            else:
+                said = put("dave", *entity, "--lineage", late, *(("--at", str(ahead - 1)) if way == "early" else ()), later[0])
+            rep = RP.Repo(r.root).report()
+            got[way, sourced] = said if way == "early" else (rep["lineages"][late]["state"], [p for p in rep["problems"] if p[0].startswith("LINEAGE")])
+    for name, sourced, where in (("LP3", False, "it follows"), ("LP7", True, "it follows, where only a source holds that one")):
+        check(f"{name} a next version is dated no earlier than the one {where}, by `put` and by the tools, whatever this machine's clock says; asked to, `put` refuses",
+              [got[way, sourced] for way in ("early", "put", "tool")] == [(2, "LINEAGE_BACKDATED", True), ("released", []), ("released", [])], got)
+    r = Repo(git_init=True)
+    one = r.entity("bob", "obligation@1", duty)
+    [r.entity("bob", "obligation@1", dict(duty, statement=x), lineage=one) for x in "xy"]                  # forked by a merge
+    split = [root for root, lin in RP.Repo(r.root).report()["lineages"].items() if lin["verdict"] == "FORK"]
+    filed = put("carol", *entity, json.dumps(dict(duty, statement="hers")))
+    third = put("dave", *entity, "--lineage", one, later[0])
+    check("LP8 nor does one forked already take a third next version", third == (2, "LINEAGE_FORK", True), third)
+    check("LP6 a lineage a merge forked keeps nobody from filing something else", split == [one] and filed[0] == 0, (split, filed))
+    opened = {"by": "alice", "for": "guest", "answers": [{"answer": "yes", "act": "run"}, {"answer": "no", "act": "skip"}],
+              "silence": {"from": "2099-02-01T00:00:00Z", "act": "wait", "undo": "ask again"}}
+    q = r.entity("alice", "obligation@1", dict(duty, opened=opened))
+    guest, typo = (cli(r.root, "status", "--actor", who)[1] for who in ("guest", "guset"))
+    check("LP4 one of whom something is asked is not told that nothing can wait for him, and is shown it; a mistyped name is told so",
+          "nothing can wait" not in guest and "asked 1" in guest and f"{q[:12]}  obligation@1  asked of guest" in guest and "nothing can wait" in typo, (guest, typo))
+    r = Repo(git_init=True)
+    base, t = r.store.lines(), r.t + 10
+    r.put("alice", "entity", {"state": "open", "key": "G", "text": "there"}, "goal@1", at=t + 60)
+    moved_to_source(r, base, "alice")
+    r.put("alice", "entity", {"state": "open", "key": "G2", "text": "here"}, "goal@1", at=t)
+    got = [put("alice", "join", "--at", str(t + n)) for n in (1, 61)]
+    check("LP5 `join --at` before the branch it is to take in is refused, not told as joined; after it, it joins",
+          [x[0] for x in got] == [2, 0] and got[0][2] and not CH.forks(RP.Repo(r.root).view())["open"], got)
 
 
 def odd_name_cases():
@@ -8594,7 +8666,7 @@ if __name__ == "__main__":
         random_history_cases,
         roadmap_clause_cases,
         writer_reads_back_cases,
-        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, no_fork_cases, schema_fork_cases, schema_role_cases, source_fork_cases, begun_twice_cases, put_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
+        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, no_fork_cases, schema_fork_cases, schema_role_cases, source_fork_cases, begun_twice_cases, put_cases, listed_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
 
 
         roadmap_view_cases,
