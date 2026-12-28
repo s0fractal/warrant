@@ -6403,6 +6403,47 @@ def no_fork_cases():
     check("NF4 nor by two versions written at one time after one", str(got).startswith("LINEAGE_FORK") and r.store.lines() == was, got)
 
 
+def schema_fork_cases():
+    """No write of one actor takes a schema out of force: neither the word that lets a second next version of it count, nor a second schema of its name (Codex on #906)."""
+    from warrant import bootstrap as B
+    from warrant.store import Refused
+    r = Repo(roles=dict(ROLES, **{"schema/author": ["alice", "bob"]}))
+    r.profile["quorum"] = {"schema/author": 2}
+    r.write_config()
+    for i in r.schemas.values():
+        r.attest("bob", i)
+    [body] = [s for s in B.SCHEMAS if s["name"] == "goal@1"]
+    root = r.schemas["goal@1"]
+
+    def wrote(actor, kind, says, **kw):
+        r.t += 1
+        try:
+            return r.store.append(R.record(kind, actor, r.t, says, **kw), KEYS[actor], r.trust, profile=r.profile)
+        except Refused as e:
+            return str(e)
+
+    def back(i, verdict="accept"):
+        return wrote("bob", "attest", {"target": i, "verdict": verdict}, refs=[i])
+    one, two = (wrote("alice", "schema", dict(body, fields=dict(body["fields"], **{f: "str?"})), lineage=root) for f in ("label", "note"))
+    other = wrote("alice", "schema", dict(body, closed=[]))
+    waited = [i in r.report()["schemas_pending"] for i in (one, two, other)]
+    first, seen, was = back(one), back(two, "seen"), r.store.lines()
+    second, third = back(two), back(other)
+    unmoved = r.store.lines() == was
+    onward = wrote("alice", "schema", dict(body, fields=dict(body["fields"], label="str?", more="str?")), lineage=one)
+    went = back(onward)
+    check("NF6 two next versions of a schema may wait side by side; once one is in force the word that would let the other count is refused, and so is one for a second "
+          "schema of the name, and the one in force goes on", waited == [True] * 3 and len(first) == len(seen) == len(went) == 64 and second.startswith("SCHEMA_CONFLICT")
+          and third.startswith("SCHEMA_CONFLICT") and unmoved and r.report()["schemas"]["goal@1"] == onward, (waited, first, seen, second, third, unmoved, went))
+    r.t += 1
+    merged = [R.line(R.record("schema", "alice", r.t, dict(body, fields=dict(body["fields"], **{f: "str?"})), lineage=onward), KEYS["alice"]) for f in ("x", "y")]
+    r.store.add_lines([x for _, x in merged] + [R.line(R.record("attest", "bob", r.t, {"target": i, "verdict": "accept"}, refs=[i]), KEYS["bob"])[1] for i, _ in merged])      # as a merge of two branches brings them
+    r.known = None
+    torn = [p for p in r.report()["problems"] if p[0] == "SCHEMA_CONFLICT"]
+    mine = wrote("alice", "schema", dict(body, name="mine@1"))
+    check("NF7 where a merge has forked one schema, another is filed all the same", len(torn) == 1 and len(mine) == 64, (torn, mine))
+
+
 def source_fork_cases():
     """A version that only a source holds has one next version too (Codex on #906): without the source, its first next version counts for nothing."""
     r = Repo(git_init=True)
@@ -8383,7 +8424,7 @@ if __name__ == "__main__":
         random_history_cases,
         roadmap_clause_cases,
         writer_reads_back_cases,
-        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, no_fork_cases, source_fork_cases, begun_twice_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
+        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, no_fork_cases, schema_fork_cases, source_fork_cases, begun_twice_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
 
 
         roadmap_view_cases,

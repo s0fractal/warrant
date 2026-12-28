@@ -17,7 +17,7 @@ import flow as F                                     # noqa: E402
 import run as L                                      # noqa: E402
 from warrant import records as R                     # noqa: E402
 from warrant.repo import Repo                        # noqa: E402
-from warrant.store import Refused                    # noqa: E402
+from warrant.store import Refused, Store                    # noqa: E402
 from world import KEYS, check, run_sections          # noqa: E402
 
 W1, W2, W3 = "2027-W01", "2027-W02", "2027-W03"
@@ -302,7 +302,7 @@ def launch_cases():
                 return L.launch(w.root, meter, KEYS[meter], by, "a case", command or [*py, sound], grant, limit, grace=1, **kw)
             except Refused as e:
                 return str(e)
-            except (OSError, TypeError) as e:          # what no caller of the launcher is to meet
+            except (OSError, TypeError, IndexError) as e:          # what no caller of the launcher is to meet
                 return "BROKE", repr(e)
 
     def spends():
@@ -367,6 +367,25 @@ def launch_cases():
         dated = str(e)
     check("FR10 a week that turned while the store was read, or that the meter's own chain is past, starts nothing and is charged nothing",
           all(isinstance(x, str) and "ended before the work could begin" in x for x in [*turned, dated]) and not mark.exists() and len(spends()) == n, (turned, dated, n))
+    write, took_to_write = Store.write_lines, [0]
+
+    def slow_write(*x, **k):
+        clock[0] += took_to_write[0]
+        return write(*x, **k)
+    late = []
+    for took, unplanned in ((62, None), (2, None), (62, "nobody planned it")):
+        own = Flow()                        # its chain is dated ahead of the clock from here on
+        ends_first = own.grant(own.source(1000, cycle=c0, until=c2), 5000, until=c0)
+        clock[0], took_to_write[0] = turn - 61, took
+        with mock.patch.object(L.time, "time", lambda: clock[0]), mock.patch.object(Store, "write_lines", slow_write):
+            try:
+                said = L.launch(own.root, "carol", KEYS["carol"], "alice", "x", touch, None if unplanned else ends_first, None if unplanned else 60, unplanned=unplanned)
+            except Refused as e:
+                said = str(e)
+        rep = Repo(own.root).report()
+        late.append((said, [(x["state"], x["amount"], x.get("exit")) for x in (rep["_recs"][n["effective"]]["body"] for n in rep["lineages"].values() if n["schema"] == "spend@1")]))
+    check("FR11 nor does it start when writing the promise down took it past the week or past the grant's end; the promise is settled at nothing",
+          all(isinstance(x, str) and y == [("measured", 0, None)] for x, y in late) and "before the limit would" in late[1][0] and not mark.exists(), late)
     seed = w.root.parent / "carol.seed"
     seed.write_text(KEYS["carol"].seed_hex())
     argv = ["--root", str(w.root), "--meter", "carol", "--key", str(seed), "--by", "alice", "--what", "x"]

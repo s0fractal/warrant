@@ -61,9 +61,16 @@ def may_start(rep, cycle, outside, grant, by, limit, now):
     if room is None or limit > room:
         return (f"{L[:12]} has {F.amount(max(room, 0), 's')} left in {cycle}, less than {F.amount(limit, 's')}" if room is not None else
                 f"a run without a limit is under way on {L[:12]}")
-    if now + limit > F.ends(n["until"]):
-        return f"{L[:12]} ends with {n['until']}, before the limit would"
-    return None
+    return _outruns(L, n["until"], limit, now)
+
+
+def _outruns(L, until, limit, now):
+    return f"{L[:12]} ends with {until}, before the limit would" if now + limit > F.ends(until) else None
+
+
+def _turned(cycle, now):
+    """Why work counted to `cycle` may not begin at `now`, or None."""
+    return None if F.cycle_of(now) == cycle else f"{cycle} ended before the work could begin: nothing was started. Run it again, in {F.cycle_of(now)}"
 
 
 def file(repo, meter, key, body, lineage=None, admit=None):
@@ -84,28 +91,35 @@ def launch(root, meter, key, by, what, command, grant=None, limit=None, unplanne
         raise Refused(f"{meter} is no meter of this store ({F.METER})")
     cycle, outside = F.cycle_of(time.time()), F.beside(others)
     grant = grant if grant is None else grant_of(repo.report(), grant)
+    until = []                              # the last cycle of the grant, as the store had it when the promise was let in
 
     def admit(snap, signed):                # under the writers' lock: two launchers never promise the same hour
         now = max(time.time(), signed[0]["at"])                 # the reading and the lock may have taken long: what counts is when it starts
-        if F.cycle_of(now) != cycle:
-            return [f"{cycle} ended before the work could begin: nothing was started. Run it again, in {F.cycle_of(now)}"]
-        if grant is None:
-            return []
-        view = snap.reading.view(snap, trust, profile)
-        why = may_start(dict(G.reported(view), _profile=profile), cycle, outside, grant, by, limit, now)
+        why = _turned(cycle, now)
+        if why or grant is None:
+            return [why] if why else []
+        rep = dict(G.reported(snap.reading.view(snap, trust, profile)), _profile=profile)
+        why = may_start(rep, cycle, outside, grant, by, limit, now)
+        if not why:
+            until.append(rep["_recs"][rep["lineages"][grant]["effective"]]["body"]["until"])
         return [why] if why else []
     body = {"state": "running", "grant": grant, "cycle": cycle, "currency": "s", "limit": limit, "what": what, "by": by, "unplanned": unplanned}
     first = file(repo, meter, key, body, admit=admit)
-    began, status = time.monotonic(), None
+    began, status = None, None
 
     def told(*_):
         raise KeyboardInterrupt
     before = signal.signal(signal.SIGTERM, told)
     try:
+        now = time.time()                   # to write the promise down took time too: a run that may no longer begin takes none of it
+        why = _turned(cycle, now) or (_outruns(grant, until[0], limit, now) if grant is not None else None)
+        if why:
+            raise Refused(why)
+        began = time.monotonic()
         status = _run(command, limit, grace)
     finally:                                # also when it could not begin, and when the launcher itself is told to end
         signal.signal(signal.SIGTERM, before)
-        file(repo, meter, key, dict(body, state="measured", amount=math.ceil(time.monotonic() - began), exit=status), first)
+        file(repo, meter, key, dict(body, state="measured", amount=0 if began is None else math.ceil(time.monotonic() - began), exit=status), first)
     return status, first
 
 

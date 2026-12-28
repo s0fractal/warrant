@@ -289,6 +289,24 @@ def _no_fork(snap, beside, records, trust, profile, joined=None):
                           "Nothing was written: run this again, on what the store holds now")
 
 
+def _no_new_conflict(snap, beside, records, data, trust, profile, joined=None):
+    """Refused where `records` would leave a schema with no version in force that has one now: two next versions of one, or two first ones of one
+    name, may both wait for a second author, and it is the word given to the second that forks them for good (Codex on #906)."""
+    whole = Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap
+    schemas = {r["body"]["target"] for r in records if r["kind"] == "attest" and r["schema"] is None}
+    if profile is None or not any(r["kind"] == "schema" for r in [*records, *(e[0]["record"] for i, e in whole.lines.items() if i in schemas)]):
+        return
+    from .engine import View
+
+    def conflicts(lines):
+        s = Snapshot(lines, {}, sort=True, known=snap)
+        return {tuple(p[1:]) for p in View(joined(s, trust, profile) if joined else s, trust, profile).problems if p[0] == "SCHEMA_CONFLICT"}
+    new = conflicts([*whole.raw, *data]) - conflicts(whole.raw)
+    if new:
+        raise Refused(f"SCHEMA_CONFLICT: with this {', '.join(f'{x[:12]}: {why}' for x, why in sorted(new))}, and the schema would count for nothing from then on. "
+                      "Nothing was written: another version of it is in force")
+
+
 def _read_back(snap, data, trust, profile, joined=None, beside=None):
     """Refused where a reader would not read the store `snap` with the lines `data` in it: a line it rejects, or a limit that refuses the whole."""
     from .engine import readable
@@ -391,6 +409,7 @@ class Store:
             if why:
                 raise Inadmissible(why)
             _no_fork(snap, beside, chained, trust, profile or (own[1] if own else None), joined)
+            _no_new_conflict(snap, beside, chained, data, trust, profile or (own[1] if own else None), joined)
             weigh(None if beside else self.root, snap, data, trust, profile, joined, beside)
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out

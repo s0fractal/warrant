@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "885fcaa4eea116ba68ca3aadd81bb9deea51216562aa2bef7e91b9017c3224bc",
-    "warrant/store.py": "752b7b898bacacbaf476af83c4f1e89c1532bf64d387fd7220993ff35abd0ff4",
+    "warrant/store.py": "8dceeb55b471cf678170e1bd57fb7085a6e6671cf943904ff6a6453e35d8e719",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
@@ -2391,6 +2391,24 @@ def _no_fork(snap, beside, records, trust, profile, joined=None):
                           "Nothing was written: run this again, on what the store holds now")
 
 
+def _no_new_conflict(snap, beside, records, data, trust, profile, joined=None):
+    """Refused where `records` would leave a schema with no version in force that has one now: two next versions of one, or two first ones of one
+    name, may both wait for a second author, and it is the word given to the second that forks them for good (Codex on #906)."""
+    whole = Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap
+    schemas = {r["body"]["target"] for r in records if r["kind"] == "attest" and r["schema"] is None}
+    if profile is None or not any(r["kind"] == "schema" for r in [*records, *(e[0]["record"] for i, e in whole.lines.items() if i in schemas)]):
+        return
+    from .engine import View
+
+    def conflicts(lines):
+        s = Snapshot(lines, {}, sort=True, known=snap)
+        return {tuple(p[1:]) for p in View(joined(s, trust, profile) if joined else s, trust, profile).problems if p[0] == "SCHEMA_CONFLICT"}
+    new = conflicts([*whole.raw, *data]) - conflicts(whole.raw)
+    if new:
+        raise Refused(f"SCHEMA_CONFLICT: with this {', '.join(f'{x[:12]}: {why}' for x, why in sorted(new))}, and the schema would count for nothing from then on. "
+                      "Nothing was written: another version of it is in force")
+
+
 def _read_back(snap, data, trust, profile, joined=None, beside=None):
     """Refused where a reader would not read the store `snap` with the lines `data` in it: a line it rejects, or a limit that refuses the whole."""
     from .engine import readable
@@ -2493,6 +2511,7 @@ class Store:
             if why:
                 raise Inadmissible(why)
             _no_fork(snap, beside, chained, trust, profile or (own[1] if own else None), joined)
+            _no_new_conflict(snap, beside, chained, data, trust, profile or (own[1] if own else None), joined)
             weigh(None if beside else self.root, snap, data, trust, profile, joined, beside)
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out

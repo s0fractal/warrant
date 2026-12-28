@@ -44,7 +44,8 @@ python3 experiments/flow/run.py --root STORE --meter launcher --key METER_SEED -
 - The launcher measures the time from start to end on a clock that on some systems stands still while the machine sleeps, and nothing else: not tokens, not money, not whether the time was well spent. Tokens come when the tool itself reports them.
 - The meter's seed is a file. An agent of the same user can read it, and `--by` is what the caller says. It keeps an honest agent's account out of its own hands; it does not hold off one that forges.
 - What leaves the command's process group (a daemon) outlives the limit.
-- A run is counted to the week it began in. When the week turns between reading the store and the start, nothing is started: run it again.
+- A run is counted to the week it began in. When the week turns, or the grant's end comes too near, before the work has started, nothing is started, and a promise already
+  written down is settled at 0 s: run it again.
 - Each grant is taken from one thing. Several grants may serve one purpose, so what flows into a purpose is a sum over grants; the figure does not draw that sum yet.
 - Any trusted actor can file a version that withdraws or closes what another filed. That can stop work, never widen it.
 - It buys nothing and moves no money.
