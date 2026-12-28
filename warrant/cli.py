@@ -121,6 +121,8 @@ def join(a):
     recs = CH.join_records(E.View(_sourced(store, here, trust, profile)[0], trust, profile), a.actor, h)
     if not recs:
         return []
+    if a.at is not None and a.at < recs[0]["at"]:         # dated so, it would leave the branch the head, and be told as joined
+        raise Refused(f"--at {a.at} is not after the branch to be joined: {recs[0]['at']} at the least. Nothing was written")
     at = a.at if a.at is not None else max(int(time.time()), recs[0]["at"])
     return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h or "", profile=profile,
                     joined=lambda *terms: _sourced(store, *terms)[0])
@@ -154,6 +156,21 @@ def schema_of(a, name):
         return named[-1][1] if named else None
 
 
+def last_at(a, lineage):
+    """The date of the version `lineage`, which a next one is never dated before, though the clock that dated it ran ahead of this one; 0 where nothing
+    here holds it, and without rules a source is not read."""
+    if lineage is None:
+        return 0
+    store = store_dir(a)
+    snap = Store(store).snapshot()
+    if lineage not in snap.lines:
+        try:
+            snap = _sourced(store, snap, *receiver(a, store)[:2])[0]
+        except Refused:
+            return 0
+    return snap.lines[lineage][0]["record"]["at"] if lineage in snap.lines else 0
+
+
 def put(a, kind, body, schema=None, lineage=None, refs=(), guard=None):
     if kind == "schema" and E._schema_problem(body):     # it would lie in the store for good and never count
         raise Refused(f"SCHEMA_NOT_COUNTED: {E._schema_problem(body)}")
@@ -166,7 +183,7 @@ def put(a, kind, body, schema=None, lineage=None, refs=(), guard=None):
                 guard = s["states"].get(body.get("state"))
             refs = sorted(set(refs) | R.body_refs(s.get("fields") or {}, body))
     key, trust = signer(a, kind)
-    at = a.at if a.at is not None else int(time.time())
+    at = a.at if a.at is not None else max(int(time.time()), last_at(a, lineage))
     r = R.record(kind, a.actor, at, body, schema=schema, lineage=lineage, refs=refs, guard=guard)
     try:
         profile = receiver(a, store_dir(a))[1]
@@ -561,7 +578,7 @@ def status(a):
             "lineages": {k: dict(sorted(v.items())) for k, v in sorted(lineages.items())},
             "reliance": dict(sorted(reliance.items())), "ungrounded": G.ungrounded(rep, view.recs), "out_of_reach": out_of_reach(rep, trust, profile, view.recs),
             "frontier": G.frontier(rep, profile, a.actor, view.recs) if a.actor else None,
-            "stranger": G.stranger(rep, trust, profile, a.actor) if a.actor else None, "brakes": brakes, "removed": gone, "shown": shown,
+            "stranger": G.stranger(rep, trust, profile, a.actor, view.recs) if a.actor else None, "brakes": brakes, "removed": gone, "shown": shown,
             "sources": srcs}
 
 
@@ -680,9 +697,10 @@ def render(st):
     if st.get("stranger"):
         rows.append(("nobody", st["stranger"]))
     elif f:
-        rows.append((f["actor"], f"may attest {len(f['attest'])} · own pending {len(f['pending'])} · challenged {len(f['challenged'])}"
+        rows.append((f["actor"], f"may attest {len(f['attest'])} · own pending {len(f['pending'])} · challenged {len(f['challenged'])} · asked {len(f['asked'])}"
                                  f" · roles {', '.join(f['roles']) or 'none'}"))
         rows += [("", f"{x['version'][:12]}  {x['schema']}  {'; '.join(x['waiting'])}") for x in f["attest"]]
+        rows += [("", f"{x['version'][:12]}  {x['schema']}  asked of {f['actor']}") for x in f["asked"]]
     return PL.lines(f"{k.ljust(12)}{v}" for k, v in rows) + "\n"
 
 

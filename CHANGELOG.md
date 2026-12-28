@@ -31,6 +31,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   same when they are written alike: `true` and `1` are two.
   `act` offers no batch the write would refuse either, one write begins nothing twice, and a claim is one by its id, whichever specification it is of: `claims file` with one
   id twice, or run at once for two specifications, left a claim with two histories.
+- **Nothing is filed that a reader would list as a problem.** The next version of a record nobody holds yet, of another's lineage, or dated before the version it follows, was
+  written and counted for nobody, or for everybody the day its predecessor came: two such versions left an obligation with no state. All of them are refused with the reader's own
+  word, and so is a record that would bring two next versions of one thing into force. A next version is dated no earlier than the one it follows, whatever this machine's clock says.
+  `join --at` before the branch it takes in is refused, where it said "joined" and joined nothing. `status --actor` shows what is asked of an actor, and no longer tells a guest with
+  a question waiting that nothing can wait for them.
 - **What the agent interface prepares it can commit.** `prepare` chained a record on the head of its signer's chain as read with the store's sources, `commit` holds
   it to the store's own: an actor whose newer branch lay in a source was told `CHAIN_MOVED` every time, with `rechain` too. `act` already read it rightly.
   And the last check of `commit` and `act`, under the writers' lock, reads the sources as the first did: the next version of a lineage that only a source holds was refused as `LINEAGE_BROKEN`.
