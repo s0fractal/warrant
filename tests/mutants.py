@@ -3164,6 +3164,7 @@ MUTANTS = [
     ("SX30", "warrant/roadmap.py", ' and r["actor"] in may:', ':', "tests/envelope_test.py", ["SX3"]),
     ("SX31", "warrant/roadmap.py", ' and r["actor"] in may:', ' and r["actor"] != "eve":', TOOLS, ["P06p"]),
     ("SX32", "warrant/roadmap.py", '.get(role, [])} | {MERGE_GATE}', '.get(role, [])}', TOOLS, ["P06p"]),
+    ("P03IM", "warrant/roadmap.py", "    _whole(a)\n", "", TOOLS, ["P03i"]),
     ("SX33", "warrant_agent/lean.py", 'L in RM.merges_seen(rep)', 'any(r["body"].get("verdict") == "merged" and r["body"]["target"] in rep["lineages"][L]["versions"] for r in rep["_recs"].values())', AGENT, ["LE7"]),
     ("SX21", "warrant/envelope.py", '    now = _resolve_horizon_now(as_of)\n', '    now = max(rep["as_of"], _resolve_horizon_now(as_of))\n', "tests/envelope_test.py", ["SX1", "SX2", "EV16"]),
     ("SX22", "warrant/envelope.py", ' and D.counted(seen, r)]', ' and r["body"].get("verdict") == _ACCEPT and r["actor"] in rep["versions"].get(eff, {}).get("accepted_by", ())]', "tests/envelope_test.py", ["EV16"]),

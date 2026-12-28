@@ -36,6 +36,7 @@ from .store import Args
 
 GOAL, OBLIGATION, OBLIGATION2, PR_HEAD = "goal@1", "obligation@1", "obligation@2", "pr-head@1"
 OBLIGATIONS = (OBLIGATION, OBLIGATION2)
+IDS = ("evidence", "requires", "serves")        # the options that take records' ids
 SCHEMAS = (GOAL, *OBLIGATIONS)
 MERGE_GATE = "merge-gate"          # the actor of the gate's receipts (warrant.receipt), where the store's trust binds it
 UNREACHABLE_DAYS = 14
@@ -452,11 +453,13 @@ def run(argv=None):
     o = sub.add_parser("oblige")
     o.add_argument("--goal", required=True, help="the goal's key, or its id where two goals carry one key")
     o.add_argument("--statement", required=True)
-    o.add_argument("--serves", action="append", default=[])
+    o.add_argument("--serves", action="append", default=[], metavar="ID", help="the whole id of a record it serves")
     c = sub.add_parser("close")
     c.add_argument("--obligation", required=True)
-    for f in ("evidence", "ref", "established", "residual", "requires"):
-        c.add_argument(f"--{f}", action="append", default=[])
+    for f, what in (("evidence", "the whole id of a record that shows it"), ("ref", "a place in words: a pull request, a version, an address"),
+                    ("established", "a sentence: what is shown now"), ("residual", "a sentence: what is not"),
+                    ("requires", "the whole id of a lineage that must stand for this closure to stand")):
+        c.add_argument(f"--{f}", action="append", default=[], help=what, **({"metavar": "ID"} if f in IDS else {}))
     rv = sub.add_parser("revise")
     rv.add_argument("--obligation", required=True)
     rv.add_argument("--statement", required=True)
@@ -467,6 +470,7 @@ def run(argv=None):
         p.add_argument("--actor", required=True)
         p.add_argument("--key", required=True)
     a = ap.parse_args(argv)
+    _whole(a)
     repo = Repo(root)
     rep = repo.report()
     D.reading(rep, repo.root)        # reliance as status reads it: the gate beside a checkout, else PINS_NOT_CHECKED (Codex 2e8f6421)
@@ -539,6 +543,15 @@ def _obligation(rep, a):
     schema = OBLIGATION2 if OBLIGATION2 in rep["schemas"] else OBLIGATION
     return R.record("entity", a.actor, 0, {"state": "open", "statement": a.statement, "answers": g, "serves": sorted(a.serves)},
                     schema, refs=[g, *a.serves])
+
+
+def _whole(a):
+    """Refused where an option that takes ids was given a sentence or a prefix: the store would say it of `refs`, which nobody wrote."""
+    for f in IDS:
+        for x in getattr(a, f, None) or []:
+            if not re.fullmatch("[0-9a-f]{64}", x):
+                raise Failed("ID", f"--{f} takes the whole id of a record, 64 hex digits, not {x[:40]!r}"
+                             + (". What is shown is said with --established, a place with --ref" if f == "evidence" else ""))
 
 
 def _lineage(rep, a):

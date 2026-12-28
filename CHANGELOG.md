@@ -6,6 +6,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant roadmap close` says which of its options takes what.** A sentence given to `--evidence`, which takes records' ids, was refused as "refs is a sorted list of distinct
+  hex64", a member nobody had written. It is refused by the option's name now, with where the sentence goes (`--established`), and `--help` says it of each.
 - **An agent can ask why a pull request is not merged.** `warrant_blocked {workspace, pr}` (and `blocked` of the Python API and `warrant-agent`) gives the merge gate's own reading of it now, each
   reason in words: what it means, who can change it (its author, a reviewer, the owner, time, GitHub) and by what act, and from when silence alone would merge it. `warrant_explain` knows
   every code the gate can give.
