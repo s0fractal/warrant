@@ -294,6 +294,19 @@ def operations():
     check("A13b a package that would make the store too large for its reader, by its lines or by its blobs, is refused and leaves no file; one that fits is taken",
           got == [("RESOURCE_LIMIT", True), ("RESOURCE_LIMIT", True), (None, False)], got)
     got = []
+    for change in (lambda b: b, lambda b: b + min(dst.store.lines(), key=len), lambda b: b[:-1]):           # as written, one line twice, no last end of line
+        dst = Repo()
+        o = dst.entity("alice", "obligation@1", {"state": "open", "statement": "its own", "serves": []})
+        rec = ok(api.call(cfg_of(dst), "prepare", {"workspace": "w", "kind": "attest", "target": o, "body": {"verdict": "seen"}}))["record"]
+        whole = sum(map(len, dst.store.lines())) + len(R.line(rec, KEYS["bob"])[1])
+        dst.store.file.write_bytes(change(dst.store.file.read_bytes()))
+        was = dst.store.file.read_bytes()
+        for limit in (whole - 1, whole):
+            bound = cfg_of(dst, limits={"store_bytes": limit, "context_bytes": 65536, "read_bytes": 4096})
+            got.append((err(api.call(bound, "commit", {"workspace": "w", "record": rec})), dst.store.file.read_bytes() == was, dst.store.file.stat().st_size <= whole))
+    check("A13d the size asked about is that of the file as it will be written, each line once and ended, whatever it held twice or without its end",
+          got == [("RESOURCE_LIMIT", True, True), (None, False, True)] * 3, got)
+    got = []
     for pkg, limit in ((exp["package"], size - 1), (laden, size + 3999), (laden, size + 4000)):
         dst = Repo()
         dst.entity("alice", "obligation@1", {"state": "open", "statement": "its own", "serves": []})

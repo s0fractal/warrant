@@ -55,7 +55,7 @@ from warrant import rules as RU
 from warrant import shapes as S
 from warrant import sources as SRC
 from warrant import verify as V
-from warrant.repo import begun_twice
+from warrant.repo import begun, begun_twice
 from warrant.store import Inadmissible, Refused, Snapshot, weigh
 
 from . import AGENT_API, adapter_id
@@ -580,12 +580,12 @@ def prepare(cfg, req):
     at = max(int(time.time()), h["at"] or 0, (view.recs.get(lineage) or {}).get("at", 0))     # never backdated
     try:
         r = R.record(kind, actor, at, body, schema=schema, lineage=lineage, refs=refs, guard=guard, prev=h["id"])
-        seen = [i for i, x in view.recs.items() if begun_twice(r, x)]          # it begins beside them knowingly: commit holds it to that (_begun)
+        seen = [i for i, x in view.recs.items() if begun_twice(r, x)]          # it begins beside them knowingly: commit holds it to that (repo.begun)
         if seen:
             r = R.record(kind, actor, at, body, schema=schema, lineage=lineage, refs=[*refs, *seen], guard=guard, prev=h["id"])
     except (R.Invalid, TypeError) as e:
         raise AgentError("INVALID_RECORD", str(e)) from None
-    why = _refusals(snap, view, trust, profile, r) or [x for x in [_begun([r], view)] if x]        # a second opening of a review: nothing commit would take
+    why = _refusals(snap, view, trust, profile, r) or [x for x in [begun([r], view)] if x]        # a second opening of a review: nothing commit would take
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
     out = {"record": r, "id": R.rid(r), "bytes": len(R.line(r)[1]), "next": "commit with this record, unchanged"}
     if preview:       # as if committed: a key of this call alone signs it, trusted for the signer in this reading only
@@ -635,18 +635,6 @@ def _not_rechained(r, since):
     return None
 
 
-def _begun(records, view):
-    """Why `records` may not begin what they begin, or None: another began it (repo.ONE_THING), whoever it was and on whatever chain, and the
-    record does not name it in `refs`, as one prepared with that before its author does. No date tells what an author had seen: a record is
-    dated when it is prepared and stands in the store later (Codex on #906). A review has one opening, named or not."""
-    for k, r in enumerate(records):
-        for i, x in [*view.recs.items(), *((R.rid(x), x) for x in records[:k])]:
-            if begun_twice(r, x) and (r["schema"] == RV.PR_HEAD or i not in r["refs"]):
-                return (f"BEGUN_TWICE: {i} begins the same {r['schema']} already: go on from it"
-                        + ("" if r["schema"] == RV.PR_HEAD else ". One that begins beside it all the same names it in refs, as prepare does"))
-    return None
-
-
 def _sign(ws, snap, trust, profile, actor, records, rechain, refusals, moved):
     """(ids, records as signed) of `records`, one chain assessed at `snap`, signed by the workspace's signer and written
     at once; under the writers' lock they are assessed again when the store or a record is no longer what was assessed.
@@ -673,7 +661,7 @@ def _sign(ws, snap, trust, profile, actor, records, rechain, refusals, moved):
             if joined is not None:                # a version may go on from one that only a source holds
                 now = joined(now, trust, profile)
             view = now.reading.view(now, trust, profile)
-            twice = _begun(records, view)
+            twice = begun(records, view)
             if twice:
                 return [twice]
             if now.digest == snap.digest and signed == records:      # the very bytes assessed before, sources and all: the same answer

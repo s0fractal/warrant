@@ -137,7 +137,7 @@ def seen_body(a, body):
         trust, profile = receiver(a, store)[:2]
     except Refused:                  # no rules to read the store by (--trust alone): it names no horizon
         return body
-    return G.with_seen(E.View(Store(store).snapshot(), trust, profile).report(), body)
+    return G.with_seen(E.View(_sourced(store, Store(store).snapshot(), trust, profile)[0], trust, profile).report(), body)
 
 
 def schema_of(a, name):
@@ -147,7 +147,7 @@ def schema_of(a, name):
     snap = Store(store).snapshot()
     try:
         trust, profile = receiver(a, store)[:2]
-        return E.View(snap, trust, profile).schemas.get(name)
+        return E.View(_sourced(store, snap, trust, profile)[0], trust, profile).schemas.get(name)
     except Refused:
         rows = [e[0]["record"] for e in snap.lines.values()]
         named = sorted((r["at"], r["body"]) for r in rows if r.get("kind") == "schema" and (r.get("body") or {}).get("name") == name)
@@ -172,8 +172,14 @@ def put(a, kind, body, schema=None, lineage=None, refs=(), guard=None):
         profile = receiver(a, store_dir(a))[1]
     except Refused:                                  # --trust alone, and no rules beside the store
         profile = None
-    return Store(store_dir(a)).append(r, key, trust, expect_head=a.expect_head, profile=profile,
-                                      joined=lambda *terms: _sourced(store_dir(a), *terms)[0])
+    store = store_dir(a)
+
+    def admit(now, recs):          # under the writers' lock, on the store as a reader of it reads it
+        from .repo import begun
+        why = begun(recs, E.View(_sourced(store, now, trust, profile)[0], trust, profile)) if profile is not None else None
+        return [why] if why else []
+    return Store(store).append(r, key, trust, expect_head=a.expect_head, admit=admit, profile=profile,
+                               joined=lambda *terms: _sourced(store, *terms)[0])
 
 
 LOOP_HELP = {
