@@ -129,7 +129,7 @@ class Repo:
         try:
             return self.store.append(r, key, self.trust, known=self.known, profile=self.profile)
         except Refused as e:
-            if not str(e).startswith(("LINEAGE_", "INVALID")):
+            if not str(e).startswith(("LINEAGE_", "INVALID")) and "A reader would list the record as a problem" not in str(e):
                 raise
         # no writer forks a lineage or files what no reader counts: a store holds either when branches are united, line by line
         i, line = R.line(dict(r, prev=E.head(self.store.snapshot(), self.trust, r["actor"])["id"]), key)
