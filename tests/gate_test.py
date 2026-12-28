@@ -2249,7 +2249,11 @@ def revert_ci_cases():
 
     class Hub:
         def __init__(self, *runs):                 # each run: (check run id, workflow run id, status, conclusion)
-            self.runs, self.calls = runs, []
+            self.runs, self.calls, self.going = runs, [], []
+
+        def but(self, *going):                     # workflow runs whose required job has no check run yet: (head, status)
+            self.going = going
+            return self
 
         def api(self, path, method="GET", body=None, pages=False):
             self.calls.append((path, method))
@@ -2262,7 +2266,9 @@ def revert_ci_cases():
                                     "app": {"slug": GT.ACTIONS_APP}, "check_suite": {"id": 1000 + wid}}
                                    for c in req for cid, wid, st, co in self.runs],
                     "workflow_runs": [{"check_suite_id": 1000 + wid, "path": c["workflow"], "head_sha": head}
-                                      for c in req for _, wid, _, _ in self.runs]}
+                                      for c in req for _, wid, _, _ in self.runs]
+                    + [{"check_suite_id": 2000 + n, "path": c["workflow"], "head_sha": at, "status": st}
+                       for c in req for n, (at, st) in enumerate(self.going)]}
 
         def dispatch(self, workflow, ref):
             self.calls.append(("dispatch", workflow, ref))
@@ -2280,6 +2286,10 @@ def revert_ci_cases():
         "older success, latest cancelled": (Hub((5, 5, "completed", "success"), (9, 9, "completed", "cancelled")), red, want),
         "a re-run of an older run cancelled": (Hub((5, 9, "completed", "success"), (12, 5, "completed", "cancelled")), red, want),
         "an older cancel, latest passed": (Hub((5, 5, "completed", "cancelled"), (9, 9, "completed", "success")), revert, []),
+        "its other jobs still run": (Hub().but((head, "in_progress")), revert, []),
+        "cancelled, and queued again": (Hub((9, 9, "completed", "cancelled")).but((head, "queued")), red, []),
+        "a run ended with no check": (Hub().but((head, "completed")), revert, want),
+        "a run of another head": (Hub().but(("f" * 40, "in_progress")), revert, want),
         "code": (Hub(), as_({}, "CHECK_MISSING"), []),
         "verdicts": (Hub(), as_({"verdicts": ["v"]}, "CHECK_MISSING"), []),
     }

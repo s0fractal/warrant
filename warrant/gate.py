@@ -695,13 +695,15 @@ def latest_check(c, checks, head):
 def stalled(required, checks, head):
     """The workflows of the required checks whose latest check run at `head` is missing or ended without checking
     (cancelled, skipped, ...): what the gate's revert dispatches again. Read by the same choice of run as the check
-    itself, so the retry and the gate's reading never disagree (Codex 7325d8e5: a workflow run's id is no attempt's)."""
+    itself, so the retry and the gate's reading never disagree (Codex 7325d8e5: a workflow run's id is no attempt's). Not one with a run still going: a
+    job that needs others has no check run until they end, so its check reads missing all that time (antigravity, reading #558)."""
+    going = {w.get("path") for w in checks.get("workflow_runs", []) if w.get("head_sha") == head and (w.get("status") or "completed") != "completed"}
     out = set()
     for c in required:
         last = latest_check(c, checks, head)
         if last is None or (last.get("status") == "completed" and last.get("conclusion") in ENDED_WITHOUT_CHECK):
             out.add(c["workflow"])
-    return sorted(out)
+    return sorted(out - going)
 
 
 def checks_completed(required, checks, head):
