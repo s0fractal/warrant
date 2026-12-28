@@ -6531,6 +6531,39 @@ def schema_role_cases():
     second = back(r, two[1])
     check("NF12 two next versions of a schema that a source holds: the word for the second is refused as for one of the store's own", len(first) == 64 and second.startswith("SCHEMA_CONFLICT")
           and r.store.lines() == was and RP.Repo(r.root).report()["schemas"]["goal@1"] == two[0], (first, second))
+    r, project = Repo(roles=dict(ROLES, migrator=["carol"])), dict(goal, name="project@1")                         # a schema that counts by a migration: the map that vouches for it is a blob
+    moved, line = R.line(R.record("schema", "alice", r.t, project), None)
+    r.store.add_lines([line])
+    h = r.blob(JCS.canon({"map": [[moved, ["11" * 32], []]]}))
+    r.put("carol", "attest", {"target": h, "verdict": "migrated"}, R.MIGRATION, refs=[h])
+    under = r.put("bob", "entity", {"key": "one", "text": "go", "state": "open"}, "project@1")
+    was = r.store.lines()
+    got = wrote(r, "alice", "schema", dict(project, fields=dict(project["fields"], more="str?")))
+    check("NF15 a schema that counts by a migration keeps its name as a signed one does", got.startswith("SCHEMA_CONFLICT") and r.store.lines() == was
+          and under in RP.Repo(r.root).report()["lineages"], got)
+    r = Repo()
+    was = r.store.lines()
+    got = [wrote(r, "alice", "schema", goal, lineage=x) for x in ("1" * 64, r.schemas["goal@1"])]
+    w = world()                                                                 # where it takes two authors, the word that would put it in force is the one refused
+    got += [back(w, wrote(w, "alice", "schema", dict(goal, name="project@1"), lineage="1" * 64)), w.report()["problems"]]
+    check("NF16 a next version of a schema nobody holds is not filed, nor put in force by a second author's word; of one in force it is", got[0].startswith("LINEAGE_BROKEN")
+          and len(got[1]) == 64 and len(r.store.lines()) == len(was) + 1 and got[2].startswith("LINEAGE_BROKEN") and got[3] == [], got)
+
+    def first_word(both):
+        r = Repo(roles=dict(ROLES, **{"schema/author": ["alice", "bob"]}))
+        r.profile["quorum"] = {"schema/author": 2}
+        r.write_config()
+        ob = {"state": "open", "statement": "carry", "serves": []}
+        root = R.record("entity", "eve", r.t, ob, "obligation@1")
+        i, line = R.line(root, KEYS["eve"])
+        lines = [line, R.line(R.record("entity", "eve", r.t + 1, dict(ob, statement="again"), "obligation@1", lineage=i, prev=i), KEYS["eve"])[1],
+                 R.line(R.record("entity", "dave", r.t + 2, dict(ob, state="released"), "obligation@1", lineage=i), KEYS["dave"])[1]]
+        r.store.add_lines(lines if both else lines[:2])
+        r.t += 3
+        was, got = r.store.lines(), back(r, r.schemas["obligation@1"])
+        return got[:12] if got.startswith("LINEAGE_FORK") else len(got), r.store.lines() == was, (r.report()["lineages"].get(i) or {}).get("verdict")
+    got = first_word(False), first_word(True)
+    check("NF17 nor does the first word that puts a schema in force bring a thing in with two next versions; with one it does", got == ((64, False, "OK"), ("LINEAGE_FORK", True, None)), got)
 
 
 def source_fork_cases():
