@@ -59,6 +59,7 @@ MISREADINGS = {
     "§6 what is met last is effective": (" && (eff.get(U) === null || at.get(u) > at.get(eff.get(U)))", ""),
     "11 the end rejects a record signed again with another key": ("by.some((k) => !ended.has(k) || ended.get(k).has(i))", "by.every((k) => !ended.has(k) || ended.get(k).has(i))"),
     "11 what an ended key signed counts, named or not": ("!ended.has(k) || ended.get(k).has(i))", "true)"),
+    "12 the list of an ended key names what does not count": ("!ended.has(k) || ended.get(k).has(i))", "!ended.has(k) || !ended.get(k).has(i))"),
     "11 nothing an ended key signed counts, named or not": ("!ended.has(k) || ended.get(k).has(i))", "!ended.has(k))"),
     "§6 a fork has an effective version": ("if (at.has(u) && (", "if ((!at.has(u)) || ("),
     "§3 a version of the same second is backdated": ("if (r.at < this.recs.get(p).at)", "if (r.at <= this.recs.get(p).at)"),

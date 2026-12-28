@@ -35,6 +35,7 @@ import gzip
 import hashlib
 import http.server
 import io
+import itertools
 import json
 import os
 import random
@@ -47,7 +48,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from world import ROLES, ROOT, Repo, check, finish, run_sections
+from world import KEYS, ROLES, ROOT, Repo, check, finish, run_sections
 
 from warrant import bootstrap as B          # noqa: E402
 from warrant import differential as DF      # noqa: E402
@@ -1060,6 +1061,18 @@ def overlay_receiver_cases():
     js, py = json.loads(p.stdout or "[]"), [OV.receiver(*c)[0] for c in cases]
     check("J45 a reader's composed trust is the same in both languages, and each key it takes comes with its source's end",
           js == py and sum("ended" in t for t in py) > 20 and any(t.get("ended", {}).get(k["b"]) == ids[1:2] for t in py), [x for x in zip(js, py) if x[0] != x[1]][:2] or p.stderr[-300:])
+    # question 12 of experiments/strangers-read/ended, whole: every input it was asked on, against its reference
+    i, line = R.line(R.record("schema", "bob", 1, B.SCHEMAS[0]), KEYS["bob"])
+    key, right, grid, cases = KEYS["bob"].public, [], list(itertools.product((0, 1), repeat=5)), []
+    for own, *said in grid:
+        both = {n: trust({"bob": [key]}, {key: [i] if names else []} if ends else None) for n, ends, names in (("x", *said[:2]), ("y", *said[2:]))}
+        cases.append((trust({"bob" if own else "alice": [key if own else k["a"]]}), {"roles": {}}, both))
+        right.append(bool(own) or not any(ends and not names for ends, names in (said[:2], said[2:])))
+    p = subprocess.run([NODE, "--input-type=module", "-e", code], input=json.dumps(cases), capture_output=True, text=True)
+    told = [[i in E.View(ST.Snapshot([line], {}), t, {"warrant": "profile/3", "roles": {}}).recs for t in ts]
+            for ts in ([OV.receiver(*c)[0] for c in cases], json.loads(p.stdout or "[]"))]
+    check("J48 what a source's end of a key does to a record is what §10 says on every input the readers were asked: a source that names the record takes nothing from it",
+          told == [right, right], [[g for g, a, b in zip(grid, x, right) if a != b] for x in told])
 
 
 def command_line_cases():

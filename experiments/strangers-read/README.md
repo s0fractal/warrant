@@ -93,6 +93,10 @@ read the new ones. Both plans were committed before they were asked. By truth va
 - **A departure from the plan and an error in it:** for 13 no two readers wrote one wrong program, so by the first plan its words would have stayed; the second plan says why they did
   not. It counts 5 and 7 readers where compare.py counts 7 and 8 past the controls of 13 and 12; the table is right.
 - **The mistakes are held by tests:** three as misreadings of impl-js (`11 …` of tests/misreadings.py; the vectors already refused all three), four where the rule lives elsewhere (mutants KE46M to KE49M).
+- **Two shared mistakes were missed at first.** Codex found one on 2026-12-28 in the second round's answers: DeepSeek and Granite, both right on the control, took a source that names the
+  record as a reason to reject it (12, wrong on 10 of 32 inputs). Both rounds counted together show another: Gemma and gpt-oss let a version of the rules pass whose own trust only
+  drops the key that signed it (13). `compare.py` groups one round's answers at a time and was read for the first round alone. They are now held too: `12 …` of tests/misreadings.py,
+  every input of 12 in both languages (impl_js_test J48; KE125M, KE126M), and KE127M for 13.
 
 ## What each input does, said outright, 2026-12-26 (`plain/`)
 
