@@ -76,3 +76,10 @@ each other, the list before the words and `notEstablished` before `unestablished
 and stays only if it is at half or less there too. If none of the four is, and `noted` is not either, the words do not reach these readers, and the draft says that instead of claiming it.
 
 **Expected, so that it can be wrong:** the list at a quarter of `v1`, in either place; the place matters less than the form.
+
+## Again, registered on 2026-12-28 after "Where and how" was read and before the first question of this one
+
+The least of the four was the member as drafted: 22 of 81 against 48 of 81 on `v1`, half or less. The list did worse, against the expectation. By the plan above it is asked about once more
+beside `v1` ([again.py](again.py)): three more acceptances, the same ten models, 60 answers. At half of `v1`'s share or less it stays as drafted; at more, the draft says that the words do not
+reliably reach a reader. Nothing else is tried after this without a reason other than the number. The share over the three runs of this pair is written down whichever way it falls, for the
+first of them said more than half and the second less.
