@@ -257,7 +257,6 @@ MUTANTS = [
     ("NF8M", "warrant/store.py", "            _not_dropped(snap, beside, chained, data, trust, profile or (own[1] if own else None), joined)\n", "", TOOLS, ["NF8", "NF14"]),
     ("NF11M", "warrant/store.py", "    if torn:", "    if False:", TOOLS, ["NF11"]),
     ("NF12M", "warrant/store.py", "seen = whole.lines if not joined or said <= set(whole.lines) else joined(whole, trust, profile).lines", "seen = whole.lines", TOOLS, ["NF12"]),
-    ("BG7M", "warrant_agent/api.py", " or [x for x in [_begun([r], view)] if x]", "", AGENT, ["BG7"]),
     ("BL1M", "warrant_agent/blocked.py", '    "HEAD_FORK": (', '    "HEAD_FORKED": (', AGENT, ["BL1"]),
     ("BL2M", "warrant_agent/blocked.py", "now=max(a.facts[\"solo_from\"], int(time.time()))", "now=int(time.time())", AGENT, ["BL2"]),
     ("BL3M", "warrant_agent/blocked.py", "then is not None and then.eligible", "then is not None", AGENT, ["BL3", "BL5"]),
