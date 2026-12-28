@@ -30,6 +30,7 @@ from . import plain as PL
 from . import records as R
 from . import rules as RU
 from .gate import ACTOR_FAMILIES, Refused, actor_families_problem, due_for, first_parent, git, reverted_rules, schemas_due
+from . import shapes as S
 from .repo import Failed, Repo, dump, emit, env_root, load_key, main
 from .sources import RECORDS
 from .store import Args
@@ -549,7 +550,7 @@ def _whole(a):
     """Refused where an option that takes ids was given a sentence or a prefix: the store would say it of `refs`, which nobody wrote."""
     for f in IDS:
         for x in getattr(a, f, None) or []:
-            if not re.fullmatch("[0-9a-f]{64}", x):
+            if not S.hex64(x):
                 raise Failed("ID", f"--{f} takes the whole id of a record, 64 hex digits, not {x[:40]!r}"
                              + (". What is shown is said with --established, a place with --ref" if f == "evidence" else ""))
 
