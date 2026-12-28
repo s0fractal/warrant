@@ -37,6 +37,7 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   it to the store's own: an actor whose newer branch lay in a source was told `CHAIN_MOVED` every time, with `rechain` too. `act` already read it rightly.
   And the last check of `commit` and `act`, under the writers' lock, reads the sources as the first did: the next version of a lineage that only a source holds was refused as `LINEAGE_BROKEN`.
 
+- **`drift` names the last acceptance.** Of several that no longer hold it showed the one with the least id, an old one as well as the last, with files that had not changed since.
 - **The Claude Code plugin files Warrant 3 records** (its version 0.4.0). It wrote the retired 0.x format through `warrant-verify`, whose command has the
   same name as this package's: beside Warrant 3 it filed nothing, and said so in a log alone. One decision is one record now, a month has a store of its
   own, and the report names a record edited or taken out. What was filed before stays where it is and is not read. Whoever set `WARRANT_CLI`

@@ -900,6 +900,21 @@ def drift_cases():
           text.startswith("CHANGED ") and {"verdict": "CHANGED", "path": "lib/code.py", "detail": f"since {x[:12]}"} in d1.get("files", [])
           and "lib/code.py" in text.splitlines()[1] and "STALE" in text.splitlines()[0], (text, d1))
     r, L = drift_repo()
+    words = lambda: [i for i, x in RP.Repo(r.root).report()["_recs"].items() if x["kind"] == "attest" and x["actor"] == CL.CHECKER]   # noqa: E731
+    for n in range(2, 40):                       # until the last word is not the least id, which the order of ids would show
+        (r.root / "lib" / "code.py").write_text(f"X = {n}\n")
+        accepted, had = r.commit(f"the mutated file changes, {n}"), set(words())
+        with mock.patch("time.time", return_value=time.time() + 100 * n):
+            CL.replay(RP.Repo(r.root), CHECKER_KEY)
+        r.commit("accepted again")
+        if min(words()) in had:
+            break
+    (r.root / "lib" / "code.py").write_text("X = 'last'\n")
+    last = r.commit("and once more")
+    d, _ = gated(r, L)
+    check("DR90 of several stale acceptances the answer names the last, and what changed since it",
+          d.get("commit") == accepted and [f["detail"] for f in d["files"] if f["path"] == "lib/code.py"] == [f"since {last[:12]}"], (d, accepted, last))
+    r, L = drift_repo()
     git(r.root, "mv", "lib/code.py", "lib/moved.py")
     (r.root / "tests" / "mutants.py").write_text(HARNESS.replace("warrant/engine.py", "lib/moved.py"))
     r.commit("the mutated file moves, its bytes unchanged")

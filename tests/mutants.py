@@ -258,6 +258,7 @@ MUTANTS = [
     ("BT15M", "warrant/repo.py", "if any(begun_twice(r, x) for x in chained[:k])]", "if False]", TOOLS, ["BT8"]),
     ("BT16M", "warrant/repo.py", '"claim@1": ("id",)', '"claim@1": ("source", "id")', TOOLS, ["BT9"]),
     ("PRV5M", "warrant_agent/work.py", "    api._taken(ws, own, view, trust, profile, records)\n", "", AGENT, ["PRV4"]),
+    ("DR90M", "warrant/drift.py", "sorted(rep[\"_recs\"].items(), key=lambda x: (-x[1][\"at\"], x[0]))", "sorted(rep[\"_recs\"].items())", TOOLS, ["DR90"]),
     ("PRV3M", "warrant_agent/api.py", "    _taken(ws, own, view, trust, profile, [r])\n", "", AGENT, ["PRV3"]),
     ("PRV4M", "warrant_agent/api.py", "    ws.holds(st, lines)\n    try:\n        takes(", "    try:\n        takes(", AGENT, ["PRV3"]),
     ("BT8M", "warrant/repo.py", 'return r["actor"] == other["actor"] and (', "return (", TOOLS, ["BT3"]),
