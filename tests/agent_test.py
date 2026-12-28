@@ -5018,6 +5018,23 @@ def harvest_cases():
           and ch[0]["lineage"] == o3 and ch[0]["from"] == ["open", "ELIGIBLE"] and ch[0]["to"] == ["done", "ELIGIBLE"]
           and rec_bytes_after == rec_bytes_before, prv)
 
+    forked = Repo()
+    body = {"state": "open", "statement": "first", "serves": []}
+    root = forked.entity("bob", "obligation@1", body)
+    leaf = forked.entity("bob", "obligation@1", dict(body, statement="second"), lineage=root)
+    was, whole = forked.store.lines(), forked.store.file.stat().st_size
+
+    def tried(parent, **more):
+        """What `prepare` says of a next version of `parent`, and what `commit` says of what it gave."""
+        out = api.call(cfg_of(forked, **more), "prepare", {"workspace": "w", "kind": "entity", "schema": "obligation@1", "lineage": parent, "body": dict(body, statement="third")})
+        if err(out):
+            return err(out), (out.get("message") or "").split(":")[0]
+        return "prepared", err(api.call(cfg_of(forked), "commit", {"workspace": "w", "record": ok(out)["record"]}))
+    got = [tried(root), tried(leaf, limits={"store_bytes": whole, "context_bytes": 65536, "read_bytes": 4096})[0]]
+    kept = forked.store.lines() == was
+    check("PRV3 `prepare` offers nothing the write would refuse on the store as it is: no second next version of one, and none this workspace has no room for",
+          (got, kept, tried(leaf)) == ([("INVALID_RECORD", "LINEAGE_FORK"), "RESOURCE_LIMIT"], True, ("prepared", None)), (got, kept))
+
     prv_bad = api.call(cfg, "prepare", {"workspace": "w", "kind": "attest", "target": o3_done,
                                         "body": {"verdict": "accept"}, "preview": "yes"})
     prv_off = api.call(cfg, "prepare", {"workspace": "w", "kind": "attest", "target": o3_done,
