@@ -28,6 +28,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **`warrant put` holds to what the other tools do.** It opened a review a second time, which left it with two histories and no way to file its head, and began a goal, a claim or a duty that
   stood already; it is refused as `BEGUN_TWICE`, and what is begun beside another knowingly names it with `--ref`. A schema that only a source holds gives `put` its least guard, and
   `attest` says what it saw against a target a source holds.
+- **`prepare` asks what the write will ask.** It offered a second next version of an obligation and told its caller to commit it unchanged, which `commit` refused. Both go by one
+  function now (`store.takes`), and by the workspace's bound. What a source took in after a command had read it is another's beginning too (`BEGUN_TWICE`), and two bodies are the
+  same when they are written alike: `true` and `1` are two.
 - **What the agent interface prepares it can commit.** `prepare` chained a record on the head of its signer's chain as read with the store's sources, `commit` holds
   it to the store's own: an actor whose newer branch lay in a source was told `CHAIN_MOVED` every time, with `rechain` too. `act` already read it rightly.
   And the last check of `commit` and `act`, under the writers' lock, reads the sources as the first did: the next version of a lineage that only a source holds was refused as `LINEAGE_BROKEN`.

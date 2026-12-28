@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "885fcaa4eea116ba68ca3aadd81bb9deea51216562aa2bef7e91b9017c3224bc",
-    "warrant/store.py": "fb717480a1ed3c56e54b1fedf07328aee5b74ea6325b03bb9a57434ad6323e31",
+    "warrant/store.py": "dcb5c5857133be2ef2d9cad2e01bef9f2542444b2603fce65a4e1c49f330fefd",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
@@ -2452,6 +2452,30 @@ def _read_back(snap, data, trust, profile, joined=None, beside=None):
         raise Refused(f"no reader would read the store with this record in it: {e}") from None
 
 
+def _once(joined):
+    """`joined`, asked once of the same bytes under the same rules: each asking reads every source through Git."""
+    had = {}
+
+    def ask(snap, trust, profile):
+        k = C.canon([snap.digest, snap.canonical, trust, profile])
+        if k not in had:
+            had[k] = joined(snap, trust, profile)
+        return had[k]
+    return ask
+
+
+def takes(dot, snap, records, data, trust, profile, joined=None, beside=None):
+    """Refused where the store `snap` at `dot` is not to take `records`, whose lines are `data`: what every write is held to, and what a tool that only
+    prepares a record asks, so that it offers none the write would refuse (Codex on #906)."""
+    own = None if profile is not None else _own_terms(dot)
+    terms = profile if own is None else own[1]
+    joined = _once(joined) if joined else None
+    _no_fork(snap, beside, records, trust, terms, joined)
+    _no_new_conflict(snap, beside, records, data, trust, terms, joined)
+    weigh(None if beside else dot, snap, data, trust, profile, joined, beside)
+    _not_dropped(snap, beside, records, data, trust, terms, joined)
+
+
 class Store:
     def __init__(self, root):
         self.root = Path(root)
@@ -2540,10 +2564,7 @@ class Store:
             why = admit(snap, chained) if admit else []
             if why:
                 raise Inadmissible(why)
-            _no_fork(snap, beside, chained, trust, profile or (own[1] if own else None), joined)
-            _no_new_conflict(snap, beside, chained, data, trust, profile or (own[1] if own else None), joined)
-            weigh(None if beside else self.root, snap, data, trust, profile, joined, beside)
-            _not_dropped(snap, beside, chained, data, trust, profile or (own[1] if own else None), joined)
+            takes(self.root, snap, chained, data, trust, profile, joined, beside)
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out
 

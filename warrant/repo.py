@@ -62,8 +62,13 @@ def begun_twice(r, other):
         return False
     names = ONE_THING.get(r["schema"])
     if names is None:
-        return r["actor"] == other["actor"] and (r["schema"] in ONE_EACH or r["body"] == other["body"])
-    return all(r["body"].get(n) == other["body"].get(n) for n in names)
+        return r["actor"] == other["actor"] and (r["schema"] in ONE_EACH or _same(r["body"], other["body"]))
+    return all(_same(r["body"].get(n), other["body"].get(n)) for n in names)
+
+
+def _same(a, b):
+    """Whether two values are written alike: in Python True == 1, and a body that says one does not say the other."""
+    return a is b or C.canon(a) == C.canon(b)
 
 
 def begun(records, view):
@@ -83,7 +88,7 @@ class Repo:
         self.root = (Path(root) if root is not None else default_root()).resolve()  # a relative --root, once (Codex 89aaf813e35e)
         self.dot = dot_of(self.root)
         self.store = Store(self.dot)
-        self._seen = None                               # the store's records as first read since this object last filed: what a tool decides by
+        self._seen = None                               # the records, a source's among them, as first read since this object last filed: what a tool decides by
 
     def config(self):
         """(trust, profile, repository name) of .warrant/v3.json."""
@@ -99,10 +104,10 @@ class Repo:
         """The snapshot `view` and `report` go by: the store with the sources it names beside it. What is compared with a report, or looked up for
         a record of one, is taken from here: `store.snapshot()` is the store's own records alone, and lacks what a source brought."""
         trust, profile, _ = self.config()
-        own = self.store.snapshot()
+        whole = SRC.joined(self.root)(self.store.snapshot(), trust, profile)
         if self._seen is None:
-            self._seen = frozenset(own.lines)
-        return SRC.with_sources(self.root, own, SRC.config_doc(self.root), trust=trust, profile=profile)[0]
+            self._seen = frozenset(whole.lines)
+        return whole
 
     def view(self, snap=None):
         """The store under its receiver; read now (no `snap`), with the sources .warrant/sources.json names beside it."""
@@ -146,8 +151,8 @@ class Repo:
         seen = self._seen if into is None else None
 
         def admit(snap, chained):
-            """Another writer began the same thing between this tool's reading and its write: two lineages would claim to be it."""
-            late = [] if seen is None else [e[0]["record"] for i, e in snap.lines.items() if i not in seen]
+            """Another began the same thing between this tool's reading and its write, here or in a source: two lineages would claim to be it."""
+            late = [] if seen is None else [e[0]["record"] for i, e in SRC.joined(self.root)(snap, trust, profile).lines.items() if i not in seen]
             return (unfit(chained) if unfit else []) + [f"BEGUN_TWICE: another writer filed the same {r['schema']} meanwhile. Nothing was written: run this again, on what the store holds now"
                     for r in chained if any(begun_twice(r, x) for x in late)][:1]
         ids = dest.extend([dict(r, actor=actor, at=at, prev=None) for r in records], key, trust, expect_head=h["id"] or "", admit=admit,
