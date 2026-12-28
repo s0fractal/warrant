@@ -2194,14 +2194,14 @@ def roadmap_cases():
         by_root = tool("revise", "--obligation", o, "--statement", "new words", "--actor", "alice", "--key", str(r.seed("alice")))
     rep = rp.report()
     lin = rep["lineages"][o]
-    said, was = [], r.store.lines()
+    told, was = [], r.store.lines()
     who = ("--actor", "alice", "--key", str(r.seed("alice")))
     for argv in (("close", "--obligation", o, "--evidence", "it was seen to work"), ("close", "--obligation", o, "--requires", o[:12]),
                  ("oblige", "--goal", "G1", "--statement", "s", "--serves", o[:12])):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
-            said.append((tool(*argv, *who), f"REFUSED ID {argv[-2]} takes the whole id of a record" in err.getvalue(), "--established" in err.getvalue()))
+            told.append((tool(*argv, *who), f"REFUSED ID {argv[-2]} takes the whole id of a record" in err.getvalue(), "--established" in err.getvalue()))
     check("P03i an option that takes ids refuses a sentence or a prefix by the option's name, and says where a sentence goes; nothing is filed",
-          said == [(2, True, True), (2, True, False), (2, True, False)] and r.store.lines() == was, said)
+          told == [(2, True, True), (2, True, False), (2, True, False)] and r.store.lines() == was, told)
     check("P03 `revise` files an open version with the new statement by the lineage's root actor, and refuses anyone else",
           by_other == 2 and "only that actor revises it" in said.getvalue() and by_root == 0 and lin["state"] == "open" and len(lin["versions"]) == 2
           and rep["_recs"][lin["effective"]]["body"]["statement"] == "new words", (by_other, by_root, lin))
