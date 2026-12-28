@@ -38,7 +38,7 @@ from . import jcs as C
 from . import records as R
 from . import sources
 from .gate import PRERELEASE
-from .store import Args, Refused, Store, dot_of, read_inside, rules_file
+from .store import Args, Refused, Snapshot, Store, dot_of, read_inside, rules_file
 
 FORMAT = "differential/1"
 IDENTITY = ("assessment", "code")            # what names the engine, not what it found
@@ -114,17 +114,35 @@ def receiver(root):
     return dot, rules_file(dot)
 
 
-def head_report(root):
+def as_read(root):
+    """(the store's own snapshot, that with the sources it names, its rules): a challenge that lies in a source stands against a release too
+    (antigravity, reading #582)."""
     dot, doc = receiver(root)
-    return E.assess(Store(dot).snapshot(), doc["trust"], doc["profile"], None)
+    own = Store(dot).snapshot()
+    return own, sources.with_sources(root, own, sources.config_doc(root), trust=doc["trust"], profile=doc["profile"])[0], doc
+
+
+def head_report(root):
+    _, snap, doc = as_read(root)
+    return E.assess(snap, doc["trust"], doc["profile"], None)
+
+
+def _laid(snap, at):
+    """The directory `at` as a store of `snap`: n reads a store's own records alone, so the sources are laid beside them for it."""
+    st = Store(at).init()
+    st.write_lines(snap.raw)
+    for b in snap.blobs.values():
+        st.put_blob(b)
+    return at
 
 
 def published(python, root, script, *args, run=subprocess.run):
     """What `script` prints as JSON, run by the warrant-graph N_PYTHON imports on this store and its receiver."""
-    dot, doc = receiver(root)
+    own, snap, doc = as_read(root)
     if os.sep in str(python):                                   # a path names it from here, not from where it runs
         python = os.path.abspath(python)                        # (Codex finding 30154b8b64e1); a bare name: PATH
-    with tempfile.TemporaryDirectory() as away:                 # its directory: nothing of the checkout to import
+    with tempfile.TemporaryDirectory() as away, tempfile.TemporaryDirectory() as beside:       # its directory: nothing of the checkout to import
+        dot = dot_of(root) if snap is own else _laid(snap, Path(beside).resolve() / ".warrant")
         r = run([str(python), "-I", "-c", script, str(dot), json.dumps({"trust": doc["trust"], "profile": doc["profile"]}),
                  *args], capture_output=True, cwd=away, check=False, timeout=3600)
     if r.returncode:
@@ -214,6 +232,24 @@ def tag_blobs(root, ref):
     return out
 
 
+def _named(snap, doc, rules):
+    """The sources a store reads, in its sources.json `doc` and by its own records under its `rules`."""
+    return [s for s in sources.all_declared(snap, doc, rules["trust"], rules["profile"]) if s["ref"]]
+
+
+def _at_tag(root, ref):
+    """The sources the store at `ref` read."""
+    held = {}
+    for name in ("v3.json", "sources.json"):
+        if git_bytes(root, "ls-tree", ref, f".warrant/{name}"):
+            held[name] = C.parse(git_bytes(root, "show", f"{ref}:.warrant/{name}"))
+    doc = held.get("sources.json", {})
+    if "v3.json" not in held:
+        return sources.declared(doc)
+    lines = [x + b"\n" for x in git_bytes(root, "show", f"{ref}:.warrant/records.jsonl").split(b"\n") if x.strip()]
+    return _named(Snapshot(lines, tag_blobs(root, ref), sort=True), doc, held["v3.json"])
+
+
 def rewritten(root, ref):
     """{records: [line], blobs: [name], sources?: [unavailable name]}: what the store at `ref` (n's tag) holds that
     this checkout's store does not. The store is the repository's as it is read: its own records with those its
@@ -222,7 +258,7 @@ def rewritten(root, ref):
     clone lacks, or whose store holds a blob not named by its hash, is named unavailable, never read as empty. A blob
     is kept only by a copy, here or in a source, whose bytes are the tag's: a file of its name with other bytes is lost
     history too (Codex a38145f2 on the 3.0.0a9 closure)."""
-    dot = dot_of(root)
+    dot, doc = receiver(root)
     then = {x for x in git_bytes(root, "show", f"{ref}:.warrant/records.jsonl").split(b"\n") if x.strip()}
     now = {x for x in (dot / "records.jsonl").read_bytes().split(b"\n") if x.strip()}
     blobs = tag_blobs(root, ref)
@@ -232,11 +268,25 @@ def rewritten(root, ref):
             if p.name in blobs and p.is_file() and not p.is_symlink():
                 copies.setdefault(p.name, []).append(p.read_bytes())
     unavailable = []
-    for src in sources.declared(sources.config_doc(root)):
+
+    def held_by(src):
+        """(commit or None, its actors' lines, its blobs) of a source; None too of one that is not the store it is named as."""
         try:
             commit, lines, held, _ = sources.read(root, src)
+            return (None, [], {}) if sources._other(root, src, commit) else (commit, lines, held)
         except Refused:
-            commit, lines, held = None, [], {}
+            return None, [], {}
+    sound = {name: data for name, had in copies.items() for data in had if C.digest(data) == name}       # a file under another's name is named lost, below
+    named = _named(Snapshot([x + b"\n" for x in now], sound, sort=True), sources.config_doc(root), doc)
+    for src in _at_tag(root, ref):              # one that n read and this store reads no longer, or not for all its actors: what it holds is n's history too
+        if not any(src["ref"] == s["ref"] and set(src["actors"]) <= set(s["actors"]) for s in named):
+            commit, lines, held = held_by(src)
+            if commit is None:
+                unavailable.append(src["name"])
+            then |= {x.rstrip(b"\n") for x in lines}
+            blobs = {**held, **blobs}
+    for src in named:
+        commit, lines, held = held_by(src)
         if commit is None:
             unavailable.append(src["name"])
         now |= {x.rstrip(b"\n") for x in lines}

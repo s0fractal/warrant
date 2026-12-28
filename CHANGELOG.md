@@ -45,6 +45,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **The gate takes a version of the rules only as one in force.** A `rules@1` version whose guard nobody had met could be merged, and after it no version could follow the one in force:
   the rules were stuck for good. One with a guard is refused (`RULES_GUARD`), and a reader at a distance, Python's and the browser's, who took it for the rules in force, does so no more. So is a first version that says other rules than the base's file and is put right by a second in the same pull request
   (`RULES_GENESIS`): the first one is the store's identity. A `.warrant/v3.json` that is a link or an executable is refused with the rule's own code, not as an error of the gate.
+- **A release is admitted by the store as it is read.** `warrant.differential --release` had n assess the store's own records alone: an objection that lay in a source the store names did
+  not hold a release, and a source n read could be dropped with its history. The sources are read with it now, those of `store@1` records too.
 - **A record nested deep is read alike wherever it is asked.** Its canonical bytes were checked by a function calling itself for each level, so a program already deep in its own
   calls had a valid record of up to 256 levels rejected, and the store read without it. The levels are walked now, a fifth faster too.
 - **The gate does not start a revert's checks twice.** While the workflow of its revert still ran, the required job that waits for the others had no check yet, which read as missing, and

@@ -3297,6 +3297,70 @@ def impact_cases():
           and isinstance(got, dict) and got["gone"] and got["schema"] == "obligation@1" and got["state"] == "open", got)
 
 
+def release_sources_cases():
+    """What a release is admitted by is the store as it is read, its sources with it (antigravity, reading #582)."""
+    from warrant import subscriptions as SUB
+
+    def here(cmd, **k):                             # the script run by this package, as n's own would run it
+        return subprocess.run([sys.executable, "-c", *cmd[3:]], capture_output=True, cwd=k["cwd"], check=False, env=dict(os.environ, PYTHONPATH=str(ROOT)))
+    got = {}
+    for where in ("here", "source"):
+        r = Repo(git_init=True)
+        o = r.entity("alice", "obligation@1", {"state": "open", "statement": "release 1.0", "serves": []})
+        done = r.entity("alice", "obligation@1", {"state": "done", "statement": "release 1.0", "serves": [], "refs": ["warrant-graph==1.0"]}, lineage=o)
+        r.attest("bob", done)
+        said, base = [len(DF.release_duties("py", r.root, "1.0", run=here))], r.store.lines()
+        r.put("alice", "challenge", {"target": done, "statement": "hold it", "report": r.blob(b"why")}, refs=[done])
+        if where == "source":
+            moved_to_source(r, base, "alice")
+        said.append(len(DF.release_duties("py", r.root, "1.0", run=here)))
+        n = DF.published_report("py", r.root, run=here)
+        got[where] = said, DF.head_report(r.root)["lineages"][o]["reliance"], n["lineages"][o]["reliance"], n["snapshot"] == DF.head_report(r.root)["snapshot"]
+    check("D13 an objection that lies in a source of the store stands against its release, as one here does, by n's reading and by this one's",
+          got == {w: ([1, 0], "CHALLENGED", "CHALLENGED", True) for w in ("here", "source")}, got)
+
+    got = {}
+    for how in ("sources.json", "a store@1 record"):
+        r = Repo(git_init=True)
+        base = r.store.lines()
+        for who in ("carol", "eve"):
+            r.entity(who, "obligation@1", {"state": "open", "statement": f"{who}'s", "serves": []})
+        theirs = [x for x in r.store.lines() if x not in base]
+        ref = "refs/heads/stores/both"
+        git(r.root, "update-ref", ref, r.commit("a source"))
+        r.store.write_lines(base)
+        to = {"name": "both", "ref": ref, "actors": ["carol", "eve"]}
+        names = lambda *actors: (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [dict(to, actors=list(actors))]}))      # noqa: B023, E731
+        if how == "sources.json":
+            names("carol", "eve")
+        else:
+            r.put("alice", "schema", SUB.STORE_SCHEMA)
+            r.put("alice", "entity", {"state": "read", "where": [ref], "name": "both", "actors": ["carol", "eve"]}, schema=SUB.SCHEMA)
+        r.commit("n")
+        git(r.root, "tag", "v0.2")
+        kept, lost = r.store.lines(), lambda: {k: len(v) for k, v in DF.rewritten(r.root, "v0.2").items()}                                   # noqa: B023
+        seen = [lost()]
+        (r.dot / "sources.json").unlink(missing_ok=True)
+        r.store.write_lines(base)                                                    # named no longer; a store@1 record of n's is itself lost with it
+        seen.append(lost())
+        names("carol")
+        seen.append(lost())
+        (r.dot / "sources.json").unlink()
+        r.store.write_lines(sorted({*kept, *theirs}))                                # brought home
+        seen.append(lost())
+        names("carol", "eve")
+        r.store.write_lines(base)
+        git(r.root, "update-ref", "-d", ref)
+        seen.append(lost().get("sources"))
+        (r.dot / "sources.json").unlink()
+        seen.append(lost().get("sources"))
+        got[how] = seen
+    whole = {"records": 0, "blobs": 0}
+    check("D14 what n read in a source is n's history: a source named no longer, or for fewer of its actors, is lost with what it holds, unless that was brought home; one that is gone is named",
+          got == {"sources.json": [whole, dict(whole, records=2), dict(whole, records=1), whole, 1, 1],
+                  "a store@1 record": [whole, dict(whole, records=4), dict(whole, records=3), whole, 1, 1]}, got)
+
+
 def differential_cases():
     """warrant.differential (roadmap G12): the published release n and this package on one store."""
     r = Repo(git_init=True)
@@ -8784,6 +8848,7 @@ if __name__ == "__main__":
         home_cases,
         impact_cases,
         differential_cases,
+        release_sources_cases,
         ledger_cases,
         canary_cases,
         foreign_json_cases,
