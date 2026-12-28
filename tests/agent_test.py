@@ -698,13 +698,18 @@ def begun_cases():
         return out
 
     def begin(schema, body, **kw):
-        return both(lambda a: ok(ask(a, "prepare", kind="entity", schema=schema, body=dict(body, **({"text": a} if schema == "goal@1" else {}))))["record"],
+        return both(lambda a: ask(a, "prepare", kind="entity", schema=schema, body=dict(body, **({"text": a} if schema == "goal@1" else {}))).get("ok", {}).get("record"),
                     lambda a, x: ask(a, "commit", record=x), **kw)
     opened = both(lambda a: ok(ask(a, "act", act="review-open", pr=7, title=a))["records"], lambda a, x: ask(a, "act", act="review-open", records=x))
     apart = both(lambda a: ok(ask(a, "act", act="review-open", pr=len(a), title=a))["records"], lambda a, x: ask(a, "act", act="review-open", records=x))
     head = ask("bob", "act", act="review-head", pr=7)
     check("BG1 of two agents that prepared the opening of one pull request the second files nothing, and the first files its head; two pull requests are both opened",
           (opened, apart, "ok" in head) == (["filed", "BEGUN_TWICE"], ["filed", "filed"], True), (opened, apart, head))
+    late = [ask("carol", "prepare", kind="entity", schema="pr-head@1", body={"state": "open", "repository": "s0fractal/warrant", "pr": 7, "title": "x", "serves": []}),
+            ask("carol", "act", act="review-open", pr=7, title="x")]
+    new = ask("carol", "prepare", kind="entity", schema="pr-head@1", body={"state": "open", "repository": "s0fractal/warrant", "pr": 8, "title": "x", "serves": []})
+    check("BG7 a second opening of a review that stands in the store is not even prepared: no commit would take it; the first of another is",
+          all("ok" not in x and w in str(x.get("message")) for x, w in zip(late, ("BEGUN_TWICE", "is open already"))) and "ok" in new, (late, new))
     owed = {"state": "open", "statement": "one duty", "serves": []}
     got = [begin("goal@1", {"key": f"G2{t}", "state": "open"}, turned=t) for t in (False, True)] + [begin("obligation@1", dict(owed, statement=f"duty {t}"), turned=t) for t in (False, True)]
     check("BG2 nor does commit file the same goal or the same duty a second time, whichever of the two was prepared first", got == [["filed", "BEGUN_TWICE"]] * 4, got)
@@ -714,11 +719,13 @@ def begun_cases():
     check("BG3 what stood when both prepared was there for them to see, and keeps the first from nothing: its record names what it begins beside",
           old == [["filed", "BEGUN_TWICE"]] * 2 and sorted((t, sorted(x)) for t, _, x in goals) == [
               ("bob", [stood["long ago"]]), ("carol", sorted([stood["long ago"], stood["bob"]])), ("long ago", [])], (old, goals))
-    r.entity("dave", "pr-head@1", {"state": "open", "repository": "s0fractal/warrant", "pr": 70, "title": "long ago", "serves": []})
-    late = begin("pr-head@1", {"state": "open", "repository": "s0fractal/warrant", "pr": 70, "title": "t", "serves": []})
+    opening = {"state": "open", "repository": "s0fractal/warrant", "pr": 70, "title": "t", "serves": []}
+    ready = {a: ok(ask(a, "prepare", kind="entity", schema="pr-head@1", body=dict(opening, title=a)))["record"] for a in who}
+    first = r.entity("dave", "pr-head@1", dict(opening, title="long ago"))
+    late = [str(ask(a, "commit", record=dict(x, refs=refs)).get("message")).split(":")[0] for a, x in ready.items() for refs in ([], [first])]
     [one] = ok(ask("bob", "act", act="review-open", pr=71, title="one"))["records"]
     pair = ask("bob", "act", act="review-open", records=[one, dict(one, prev=R.rid(one), body=dict(one["body"], title="two"))])
-    check("BG4 but a review has one opening, however long ago, and one act holds no two of it", late == ["BEGUN_TWICE"] * 2 and "BEGUN_TWICE" in pair.get("message", ""), (late, pair))
+    check("BG4 but a review has one opening, however long ago, and one act holds no two of it", late == ["BEGUN_TWICE"] * 4 and "BEGUN_TWICE" in pair.get("message", ""), (late, pair))
 
 
 def reading_cases():

@@ -580,7 +580,7 @@ def prepare(cfg, req):
             r = R.record(kind, actor, at, body, schema=schema, lineage=lineage, refs=[*refs, *seen], guard=guard, prev=h["id"])
     except (R.Invalid, TypeError) as e:
         raise AgentError("INVALID_RECORD", str(e)) from None
-    why = _refusals(snap, view, trust, profile, r)
+    why = _refusals(snap, view, trust, profile, r) or [x for x in [_begun([r], view)] if x]        # a second opening of a review: nothing commit would take
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
     out = {"record": r, "id": R.rid(r), "bytes": len(R.line(r)[1]), "next": "commit with this record, unchanged"}
     if preview:       # as if committed: a key of this call alone signs it, trusted for the signer in this reading only
@@ -637,7 +637,8 @@ def _begun(records, view):
     for k, r in enumerate(records):
         for i, x in [*view.recs.items(), *((R.rid(x), x) for x in records[:k])]:
             if begun_twice(r, x) and (r["schema"] == RV.PR_HEAD or i not in r["refs"]):
-                return f"BEGUN_TWICE: {i} begins the same {r['schema']} already: go on from it. One that begins beside it all the same names it in refs, as prepare does"
+                return (f"BEGUN_TWICE: {i} begins the same {r['schema']} already: go on from it"
+                        + ("" if r["schema"] == RV.PR_HEAD else ". One that begins beside it all the same names it in refs, as prepare does"))
     return None
 
 
