@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "b36bb4c8d9dda4ad26f28317db217aabdcc3839abd255561eba5c3cd92973aab",
-    "warrant/store.py": "7679cb2bcc6569346887dedb8840b7c2a1d84100fe58e20f6c4e75f836acbc9e",
+    "warrant/store.py": "ed46a4d7b7870c8aaeb55f23cc80963b8b6f4624e11d89d4004da3426a4af45e",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
@@ -2371,59 +2371,53 @@ def weigh(dot, snap, data, trust, profile, joined=None, beside=None):
         _read_back(snap, data, *own, joined, beside)
 
 
-def _no_new_conflict(snap, beside, records, data, trust, profile, joined=None):
-    """Refused where `records` would leave a schema with no version in force that has one now: two next versions of one, or two first ones of one
-    name, may both wait for a second author, and it is the word given to the second that forks them for good (Codex on #906)."""
-    whole = Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap
-    said = {r["body"]["target"] for r in records if r["kind"] == "attest" and r["schema"] is None}
-    if profile is None:
-        return
-    seen = whole.lines if not joined or said <= set(whole.lines) else joined(whole, trust, profile).lines       # a source may hold the schema the word is of
-    if not any(r["kind"] == "schema" for r in [*records, *(seen[i][0]["record"] for i in said if i in seen)]):
-        return
-    from .engine import View
-
-    def read(lines):
-        s = Snapshot(lines, {}, sort=True, known=snap)
-        v = View(joined(s, trust, profile) if joined else s, trust, profile)
-        return {tuple(p[1:]) for p in v.problems if p[0] == "SCHEMA_CONFLICT"}, {root: bool(lin["forks"]) for root, lin in v.lineages.items()}
-    (had, before), (has, after) = read(whole.raw), read([*whole.raw, *data])
-    new = has - had
-    if new:
-        raise Refused(f"SCHEMA_CONFLICT: with this {', '.join(f'{x[:12]}: {why}' for x, why in sorted(new))}, and the schema would count for nothing from then on. "
-                      "Nothing was written: another version of it is in force")
-    torn = sorted(root for root, forks in after.items() if forks and before.get(root) is False)        # a schema that lets more actors write a next version counts what they wrote
-    if torn:
-        raise Refused(f"LINEAGE_FORK: under the schema this puts in force, {', '.join(x[:12] for x in torn[:5])} would have two next versions and no state for good. Nothing was written")
-
-
 def _after(snap, beside, data):
     """The store `snap`, with what is read beside it, as the lines `data` would leave it."""
     return Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
 
 
+def _schemas_said(snap, beside, records, trust, profile, joined):
+    """The schemas a word among `records` is of, which it may put in force; a source may hold the schema."""
+    said = {r["body"]["target"] for r in records if r["kind"] == "attest" and r["schema"] is None}
+    at = [x.lines for x in (snap, beside) if x]
+    if joined and any(not any(i in x for x in at) for i in said):
+        at.append(joined(_after(snap, beside, []), trust, profile).lines)
+    return {i for i in said if any(i in x and x[i][0]["record"]["kind"] == "schema" for x in at)}
+
+
 def _all_counted(snap, beside, records, data, trust, profile, joined=None):
-    """Refused where a reader would list one of `records` as a problem, or read a thing as having two next versions that has one now. The first was told to its
-    writer as filed and counted for nobody, or for all the day its schema or its predecessor came: two openings of one review, two next versions of one duty.
-    The second has no state from then on, for good (docs/V3.md §3): another writer filed the other after this one read the store, or a merge left two that
-    waited for what is written here. All read with the sources beside the store, as a reader reads it (Codex on #906)."""
-    if profile is None or not any(r["kind"] == "entity" or (r["kind"] != "schema" and r["schema"] is not None) for r in records):
+    """Refused where a reader would list one of `records` as a problem, or read a schema as having no version in force, or a thing as having two next
+    versions, that has one now or is not there yet. The first was told to its writer as filed and counted for nobody, or for all the day its schema or its
+    predecessor came: two openings of one review, two next versions of one duty. The others have no state from then on, for good (docs/V3.md §3): another writer
+    filed the other after this one read the store, a merge left two that waited for what is written here, or it is the word given to a second schema that forks
+    them. One reading before and one after, each with the sources and the blobs beside the store, as a reader reads it (Codex on #906)."""
+    if profile is None:
         return
+    ids = _schemas_said(snap, beside, records, trust, profile, joined)
+    if not ids and all(r["kind"] in ("attest", "challenge") and r["schema"] is None for r in records):
+        return                                               # a word on a version, or against one, forks nothing and is of no schema
 
     def read(lines):
         s = _after(snap, beside, lines)
         s = joined(s, trust, profile) if joined else s
         return s.reading.view(s, trust, profile)
-    view, ids = read(data), {R.rid(r) for r in records}
+
+    def conflicts(v):
+        return {(i, why) for code, i, why in v.problems if code == "SCHEMA_CONFLICT"}
+    view, ids = read(data), ids | {R.rid(r) for r in records}
+    forked, against = {root: lin["forks"] for root, lin in view.lineages.items() if lin["forks"]}, conflicts(view)
+    was = read([]) if forked or against else None            # what a merge forked before keeps nobody from filing something else
+    against -= conflicts(was) if was else set()
+    if against:
+        raise Refused(f"SCHEMA_CONFLICT: with this {', '.join(f'{i[:12]}: {why}' for i, why in sorted(against))}, and the schema would count for nothing from then on. "
+                      "Nothing was written: another version of it is in force")
     for code, i, why in view.problems:
         if i in ids:
             raise Refused(f"{code}: {why}. A reader would list the record as a problem, so nothing was written")
-    torn = {root: lin["forks"] for root, lin in view.lineages.items() if lin["forks"]}
-    had = read([]).lineages if torn else {}                  # what a merge forked before keeps nobody from filing something else
-    for root, forks in sorted(torn.items()):
-        if root not in had or had[root]["forks"] != forks:
+    for root, forks in sorted(forked.items()):
+        if root not in was.lineages or was.lineages[root]["forks"] != forks:
             p, nexts = forks[0]
-            raise Refused(f"LINEAGE_FORK: {p[:12]} would have two next versions, {' and '.join(x[:12] for x in nexts[:2])}, and its lineage no state for good. "
+            raise Refused(f"LINEAGE_FORK: {p[:12]} would have two next versions, {' and '.join(x[:12] for x in nexts[:2])}, and its lineage {root[:12]} no state for good. "
                           "Nothing was written: run this again, on what the store holds now")
 
 
@@ -2458,7 +2452,6 @@ def takes(dot, snap, records, data, trust, profile, joined=None, beside=None):
     own = None if profile is not None else _own_terms(dot)
     terms = profile if own is None else own[1]
     joined = _once(joined) if joined else None
-    _no_new_conflict(snap, beside, records, data, trust, terms, joined)
     weigh(None if beside else dot, snap, data, trust, profile, joined, beside)
     _all_counted(snap, beside, records, data, trust, terms, joined)
 
