@@ -74,7 +74,7 @@ def file(repo, meter, key, body, lineage=None, admit=None):
 
 def launch(root, meter, key, by, what, command, grant=None, limit=None, unplanned=None, others=(), grace=GRACE):
     """Run `command` under a grant, or unplanned and saying why; (its exit status, the spend's first record)."""
-    repo, now = Repo(root), time.time()
+    repo = Repo(root)
     if (grant is None) == (not (unplanned or "").strip()):
         raise Refused("name the grant it is done under (--grant), or say why there is none (--unplanned)")
     if grant is not None and limit is None:
@@ -82,15 +82,20 @@ def launch(root, meter, key, by, what, command, grant=None, limit=None, unplanne
     trust, profile, _ = repo.config()
     if meter not in profile["roles"].get(F.METER, []):
         raise Refused(f"{meter} is no meter of this store ({F.METER})")
-    cycle, outside = F.cycle_of(now), F.beside(others)
+    cycle, outside = F.cycle_of(time.time()), F.beside(others)
     grant = grant if grant is None else grant_of(repo.report(), grant)
 
-    def admit(snap, _):                     # under the writers' lock: two launchers never promise the same hour
+    def admit(snap, signed):                # under the writers' lock: two launchers never promise the same hour
+        now = max(time.time(), signed[0]["at"])                 # the reading and the lock may have taken long: what counts is when it starts
+        if F.cycle_of(now) != cycle:
+            return [f"{cycle} ended before the work could begin: nothing was started. Run it again, in {F.cycle_of(now)}"]
+        if grant is None:
+            return []
         view = snap.reading.view(snap, trust, profile)
         why = may_start(dict(G.reported(view), _profile=profile), cycle, outside, grant, by, limit, now)
         return [why] if why else []
     body = {"state": "running", "grant": grant, "cycle": cycle, "currency": "s", "limit": limit, "what": what, "by": by, "unplanned": unplanned}
-    first = file(repo, meter, key, body, admit=admit if grant is not None else None)
+    first = file(repo, meter, key, body, admit=admit)
     began, status = time.monotonic(), None
 
     def told(*_):

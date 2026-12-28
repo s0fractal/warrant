@@ -143,7 +143,8 @@ installer let through none of 72 bad packages; models that were told no and coul
 | `act` | `{workspace, act, ...}` then `{workspace, act, records}` | `review-open {pr, title, serves?}`, `review-head {pr, commit?, answers?, awaits?, awaits_family?}`, `close {obligation, established, evidence? or pr, residual?, refs?, requires?}`, `accept {target}`: the records the act files, built as `warrant.review` and `warrant.roadmap` build them (a chain fork of the signer joined first), chained on its head and checked; with `records` (that list, unchanged), all signed and appended under one lock and one write, or none (`CHAIN_MOVED` if the head moved, unless `rechain: true`: below) |
 
 `prepare` fills in the signer, the time, `prev`, `target` (in the body and in `refs`) and the
-references the schema's typed fields name; for an entity with no `guard`, the schema's minimal guard
+references the schema's typed fields name; for a goal, an obligation or a claim begun beside an earlier one of the same key, words or place, that one
+in `refs` too (`commit` refuses one that names it not: `BEGUN_TWICE`); for an entity with no `guard`, the schema's minimal guard
 for its state; for an acceptance (an attest of verdict `accept`) with no `seen` and no schema, what
 this view held of its target: `seen` {`root`, the snapshot its report read; `challenges`, the counted
 challenges against the target in it} (`warrant.graph.with_seen`; `warrant attest` fills it the same
@@ -290,7 +291,7 @@ warrant-agent heard --question ID --words "ну ок" --where "chat, 2026-12-22"
   record or, when he spoke in a chat, on the question with his `words` and `where`. He disputes a reading («Я казав не це», a
   challenge of his) and his words stand; a quotation he disputes puts the question back in the queue.
 - **What it does not establish:** that the act described will be the act done, that an `undo` works, or that acts worded apart
-  differ. No guard counts an answer: it is his word, not an acceptance. agent_test QU1–QU15; mutants QN1–QN26.
+  differ. No guard counts an answer: it is his word, not an acceptance. agent_test QU1–QU17; mutants QN1–QN26, QU16M–QU21M.
 
 ### Going on before it is settled (`/leans`)
 

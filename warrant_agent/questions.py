@@ -250,6 +250,8 @@ def text(q):
 
 def _full(rep, prefix):
     """The one record of the store an id or a prefix of 8 or more digits names."""
+    if not isinstance(prefix, str):
+        raise Failed("RECORD", f"{repr(prefix)[:40]} is no id of a record")
     hit = [i for i in rep["_recs"] if i == prefix or len(prefix) >= 8 and i.startswith(prefix)]
     if len(hit) != 1:
         raise Failed("RECORD", f"{prefix} names {len(hit)} records of this store")
@@ -269,9 +271,13 @@ def _revised(rep, actor, prefix):
 def asking(rep, actor, doc, now):
     """The record `ask` files at `now` for `doc` {question, for, answers, silence, goal?, serves?, revises?}, refused (its
     reason a key of WHY) when it could not be put to a person. A new version keeps the goal and the works it does not name."""
+    if not isinstance(doc, dict):
+        raise Failed("QUESTION", "a question is an object")
     extra = set(doc) - {"question", "for", "answers", "silence", "goal", "serves", "revises"}
     if extra or not _text(doc.get("question")) or not _text(doc.get("for")) or doc["for"] == actor:
         raise Failed("QUESTION", f"a question names `question` and `for`, someone else; unknown members: {sorted(extra)}")
+    if not isinstance(doc.get("serves", []), list):
+        raise Failed("QUESTION", "`serves` is a list of ids")
     answers = _answers(doc)
     if answers is None:
         raise Failed("NO_ANSWERS", WHY["NO_ANSWERS"])
@@ -282,7 +288,7 @@ def asking(rep, actor, doc, now):
         raise Failed(why, WHY[why])
     lineage = _revised(rep, actor, doc["revises"]) if "revises" in doc else None
     was = rep["_recs"][lineage]["body"] if lineage else {}
-    goal = _full(rep, doc["goal"]) if doc.get("goal") else was.get("answers")
+    goal = _full(rep, doc["goal"]) if doc.get("goal") is not None else was.get("answers")
     serves = sorted({_full(rep, x) for x in doc["serves"]} if "serves" in doc else was.get("serves", []))
     body = {"state": "open", "statement": doc["question"], "answers": goal, "serves": serves, "opened": opened}
     schema = RM.OBLIGATION2 if RM.OBLIGATION2 in rep["schemas"] else RM.OBLIGATION

@@ -575,6 +575,9 @@ def prepare(cfg, req):
     at = max(int(time.time()), h["at"] or 0, (view.recs.get(lineage) or {}).get("at", 0))     # never backdated
     try:
         r = R.record(kind, actor, at, body, schema=schema, lineage=lineage, refs=refs, guard=guard, prev=h["id"])
+        seen = [i for i, x in view.recs.items() if begun_twice(r, x)]          # it begins beside them knowingly: commit holds it to that (_begun)
+        if seen:
+            r = R.record(kind, actor, at, body, schema=schema, lineage=lineage, refs=[*refs, *seen], guard=guard, prev=h["id"])
     except (R.Invalid, TypeError) as e:
         raise AgentError("INVALID_RECORD", str(e)) from None
     why = _refusals(snap, view, trust, profile, r)
@@ -628,13 +631,13 @@ def _not_rechained(r, since):
 
 
 def _begun(records, view):
-    """Why `records`, as they were prepared, may not begin what they begin, or None: another began it since (repo.ONE_THING), whoever it was
-    and on whatever chain. A review has one opening, however long ago (Codex on #906)."""
+    """Why `records` may not begin what they begin, or None: another began it (repo.ONE_THING), whoever it was and on whatever chain, and the
+    record does not name it in `refs`, as one prepared with that before its author does. No date tells what an author had seen: a record is
+    dated when it is prepared and stands in the store later (Codex on #906). A review has one opening, named or not."""
     for k, r in enumerate(records):
-        since = [(i, x) for i, x in view.recs.items() if x["schema"] == RV.PR_HEAD or x["at"] >= r["at"]]
-        for i, x in [*since, *((R.rid(x), x) for x in records[:k])]:
-            if begun_twice(r, x):
-                return f"BEGUN_TWICE: {i} begins the same {r['schema']} already: go on from it"
+        for i, x in [*view.recs.items(), *((R.rid(x), x) for x in records[:k])]:
+            if begun_twice(r, x) and (r["schema"] == RV.PR_HEAD or i not in r["refs"]):
+                return f"BEGUN_TWICE: {i} begins the same {r['schema']} already: go on from it. One that begins beside it all the same names it in refs, as prepare does"
     return None
 
 

@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import base64
 import contextlib
+import copy
 import datetime
 import hashlib
 import io
@@ -684,28 +685,35 @@ def begun_cases():
     def ask(a, op, **kw):
         return api.call(who[a], op, dict(kw, workspace="w"))
 
-    def both(prepare, file):
-        """What the first is told, then the second: each prepared before either filed."""
-        ready, out = [prepare(a) for a in ("bob", "carol")], []
-        for a, x in zip(("bob", "carol"), ready):
+    def both(prepare, file, turned=False):
+        """What the first is told, then the second: each prepared before either filed, a second apart, and filed in that order or `turned`."""
+        ready, out, clock = [], [], time.time()
+        for n, a in enumerate(("bob", "carol")):
+            with mock.patch.object(api.time, "time", lambda n=n: clock + n):
+                ready.append((a, prepare(a)))
+        for a, x in ready[::-1] if turned else ready:
             was = r.store.lines()
             got = file(a, x)
             out.append("filed" if "ok" in got else str(got["message"]).split(":")[0] + ("" if r.store.lines() == was else ", and wrote"))
         return out
 
-    def begin(schema, body):
+    def begin(schema, body, **kw):
         return both(lambda a: ok(ask(a, "prepare", kind="entity", schema=schema, body=dict(body, **({"text": a} if schema == "goal@1" else {}))))["record"],
-                    lambda a, x: ask(a, "commit", record=x))
+                    lambda a, x: ask(a, "commit", record=x), **kw)
     opened = both(lambda a: ok(ask(a, "act", act="review-open", pr=7, title=a))["records"], lambda a, x: ask(a, "act", act="review-open", records=x))
     apart = both(lambda a: ok(ask(a, "act", act="review-open", pr=len(a), title=a))["records"], lambda a, x: ask(a, "act", act="review-open", records=x))
     head = ask("bob", "act", act="review-head", pr=7)
     check("BG1 of two agents that prepared the opening of one pull request the second files nothing, and the first files its head; two pull requests are both opened",
           (opened, apart, "ok" in head) == (["filed", "BEGUN_TWICE"], ["filed", "filed"], True), (opened, apart, head))
     owed = {"state": "open", "statement": "one duty", "serves": []}
-    got = begin("goal@1", {"key": "G2", "state": "open"}), begin("obligation@1", owed)
-    check("BG2 nor does commit file the same goal or the same duty a second time", got == (["filed", "BEGUN_TWICE"],) * 2, got)
-    old = begin("goal@1", {"key": "G1", "state": "open"})
-    check("BG3 what stood when both prepared was there for them to see, and keeps the first from nothing", old == ["filed", "BEGUN_TWICE"], old)
+    got = [begin("goal@1", {"key": f"G2{t}", "state": "open"}, turned=t) for t in (False, True)] + [begin("obligation@1", dict(owed, statement=f"duty {t}"), turned=t) for t in (False, True)]
+    check("BG2 nor does commit file the same goal or the same duty a second time, whichever of the two was prepared first", got == [["filed", "BEGUN_TWICE"]] * 4, got)
+    old = [begin("goal@1", {"key": "G1", "state": "open"}, turned=t) for t in (False, True)]
+    goals = [(x["body"]["text"], i, x["refs"]) for i, x in RP.Repo(r.root).report()["_recs"].items() if x["body"].get("key") == "G1"]
+    stood = {t: i for t, i, _ in goals}
+    check("BG3 what stood when both prepared was there for them to see, and keeps the first from nothing: its record names what it begins beside",
+          old == [["filed", "BEGUN_TWICE"]] * 2 and sorted((t, sorted(x)) for t, _, x in goals) == [
+              ("bob", [stood["long ago"]]), ("carol", sorted([stood["long ago"], stood["bob"]])), ("long ago", [])], (old, goals))
     r.entity("dave", "pr-head@1", {"state": "open", "repository": "s0fractal/warrant", "pr": 70, "title": "long ago", "serves": []})
     late = begin("pr-head@1", {"state": "open", "repository": "s0fractal/warrant", "pr": 70, "title": "t", "serves": []})
     [one] = ok(ask("bob", "act", act="review-open", pr=71, title="one"))["records"]
@@ -3838,6 +3846,23 @@ def question_cases():
     gone = [filed(dict(bob, revises=x)) for x in (a, closed, others_own, h2, "")]
     check("QU14 a new version keeps the goal and the works it does not name; what is no open question of his own is not made one",
           kept == [(aim, [a]), (aim, [b])] and [x[0] for x in gone] == [2] * 5 and all("REVISES" in x[1] for x in gone[:4]), (kept, gone, first, second, third))
+    whole, rep, broke, refused = dict(bob, goal=aim, serves=[a], revises=second), space.report("w"), [], 0
+    paths = [(), *((k,) for k in whole), ("answers", 0), *(("answers", 0, k) for k in ("answer", "act", "moves")), ("answers", 0, "moves", 0), ("serves", 0), *(("silence", k) for k in silence)]
+    for at in paths:
+        for odd in (None, 12, 1.5, True, "", "a" * 8, [], ["a"] * 8, [None], [[]], {}, {"a": 1}):
+            x = copy.deepcopy(whole) if at else odd
+            if at:
+                place = x
+                for k in at[:-1]:
+                    place = place[k]
+                place[at[-1]] = odd
+            try:
+                QU.asking(rep, "alice", x, now)
+            except QU.Failed:
+                refused += 1
+            except Exception as e:  # noqa: BLE001 - what the asker would meet instead of a reason
+                broke.append((at, odd, repr(e)))
+    check("QU17 a question with a member of any other type is refused with a reason, never by a crash", not broke and refused > 150, (refused, broke[:4]))
     twin = r.home / "twin" / r.root.name
     twin.mkdir(parents=True)
     errs = []

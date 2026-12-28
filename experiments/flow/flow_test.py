@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / "tests")]
@@ -344,6 +345,28 @@ def launch_cases():
     first = L.file(Repo(w.root), "carol", KEYS["carol"], {"state": "running", "grant": a, "cycle": c0, "currency": "s", "limit": 450, "what": "lost", "by": "alice"})
     said = go(limit=60)
     check("FR8 a run that never came back holds its limit: the next one is not promised the same time", isinstance(said, str) and "left in" in said and w.node(a, c0)["not_measured"] == 1, (first, said))
+    turn, clock, read = F.ends(c0), [0.0], F.beside
+
+    def slow(others):
+        clock[0] = turn + 1
+        return read(others)
+    mark.unlink(missing_ok=True)
+    n, turned = len(spends()), []
+    for kw in ({}, {"grant": None, "limit": None, "unplanned": "nobody planned it"}):
+        clock[0] = turn - 61
+        with mock.patch.object(L.time, "time", lambda: clock[0]), mock.patch.object(F, "beside", slow):
+            turned.append(go(touch, **kw))
+    ahead = Flow()
+    ahead_of = ahead.grant(ahead.source(1000, cycle=c0, until=c2), 5000, until=c2)
+    trust, profile, _ = Repo(ahead.root).config()
+    Repo(ahead.root).store.extend([dict(F.entity("spend@1", {"state": "measured", "grant": None, "cycle": c2, "currency": "s", "limit": None, "what": "x", "by": "alice", "unplanned": "x", "amount": 1,
+                                                             "exit": 0}), actor="carol", at=turn + 5)], KEYS["carol"], trust, profile=profile, no_earlier=True)
+    try:
+        dated = L.launch(ahead.root, "carol", KEYS["carol"], "alice", "x", touch, ahead_of, 60)
+    except Refused as e:
+        dated = str(e)
+    check("FR10 a week that turned while the store was read, or that the meter's own chain is past, starts nothing and is charged nothing",
+          all(isinstance(x, str) and "ended before the work could begin" in x for x in [*turned, dated]) and not mark.exists() and len(spends()) == n, (turned, dated, n))
     seed = w.root.parent / "carol.seed"
     seed.write_text(KEYS["carol"].seed_hex())
     argv = ["--root", str(w.root), "--meter", "carol", "--key", str(seed), "--by", "alice", "--what", "x"]
