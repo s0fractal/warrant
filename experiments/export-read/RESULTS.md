@@ -22,6 +22,20 @@ The expectation was a quarter: it is twice that. As expected, most went to `enou
 **What it cannot say.** The three cases are not independent of each other and the answers of one model still less, so no interval is given. The words now printed are not
 word for word those tried. A person or a policy engine was not asked.
 
+## Where the words could stand, 2026-12-28
+
+`acceptance-v1` has its verifiers ignore a member of the statement beside `subject` and `predicate` (docs/intoto/acceptance-v1.md §5.3), so the words might have gone there with no change of the
+format. One statement, signed three ways and given to Warrant and to the Go readers of tests/interop_go:
+
+| a member `notEstablished` | Warrant | in-toto's Go statement (attestation v1.2.0, protojson) | go-witness v0.12.0 |
+|---|---|---|---|
+| none | verified | verified | verified |
+| in the statement, beside the predicate | verified | **refused: unknown field** | verified |
+| in the predicate | **refused: `PREDICATE`** | verified | verified |
+
+So the statement is closed to it: in-toto's own library would refuse every export. The predicate is the one place, and that is a new type, `acceptance-v2`. It is not made here: nobody outside holds
+the first one yet, and the one who would gain is a reader who gets the statement from in-toto's registry. It is the first step of offering it there (SIG-8), and not before.
+
 ## The views: the roadmap's page is not taken for more
 
 The same six models, one goal of `warrant roadmap view` at a time, 36 answers ([views-answers.jsonl](views-answers.jsonl), `views.py count`). YES to one of two sentences the page
