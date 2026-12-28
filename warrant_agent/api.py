@@ -23,6 +23,8 @@ the writers' lock, after the write) is not parsed again (warrant.store.Reading).
   explain    {word}                                    the static glossary
   find       {workspace, schema?, kind?, actor?, where?, text?, state?, leaves?, limit?}   records by what they say
   inbox      {actor?}                                  what waits for the actor in every workspace (warrant_agent.work)
+  blocked    {workspace, pr}                           why a pull request is not merged: the gate's reasons in words, who
+                                                       can change each and by what act (warrant_agent.blocked)
   whatif     {workspace, without?, accept?, actor?}   what would change without some records or with acceptances
   next       {workspace, actor?, limit?}               which waiting acceptance of the actor changes the most
   remote     {url, op: status|find|context, under?, ...}   another agent's store read by its HTTPS address
@@ -57,6 +59,7 @@ from warrant.repo import begun_twice
 from warrant.store import Inadmissible, Refused, Snapshot, weigh
 
 from . import AGENT_API, adapter_id
+from . import blocked as BL
 from . import gate as GT
 from . import glossary as GL
 from . import lean as LN
@@ -723,6 +726,10 @@ def inbox(cfg, req):
     return W.inbox(_this, cfg, req)
 
 
+def blocked(cfg, req):
+    return BL.blocked(_this, cfg, req)
+
+
 def act(cfg, req):
     return W.act(_this, cfg, req)
 
@@ -778,10 +785,10 @@ def next_(cfg, req):
 
 OPERATIONS_ = {"workspace": workspace, "context": context, "read": read, "graph": graph, "across": across,
                "handoff": handoff, "prepare": prepare, "commit": commit, "explain": explain,
-               "find": find, "inbox": inbox, "act": act, "remote": remote,
+               "find": find, "inbox": inbox, "blocked": blocked, "act": act, "remote": remote,
                "whatif": whatif, "next": next_, "batch": batch}
-# across asks each workspace for `graph`; find and inbox for `context`; act for `prepare`, and `commit` to file
-assert set(OPERATIONS_) == set(OPERATIONS) | {"workspace", "explain", "across", "find", "inbox", "act", "remote",
+# across asks each workspace for `graph`; find, inbox and blocked for `context`; act for `prepare`, and `commit` to file
+assert set(OPERATIONS_) == set(OPERATIONS) | {"workspace", "explain", "across", "find", "inbox", "blocked", "act", "remote",
                                               "whatif", "next", "batch"}
 assert set(GL.TERMS) >= set(CODES) | set(A.REFERENCE_STATES)
 

@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **An agent can ask why a pull request is not merged.** `warrant_blocked {workspace, pr}` (and `blocked` of the Python API and `warrant-agent`) gives the merge gate's own reading of it now, each
+  reason in words: what it means, who can change it (its author, a reviewer, the owner, time, GitHub) and by what act, and from when silence alone would merge it. `warrant_explain` knows
+  every code the gate can give.
 - **Two sessions of one actor no longer fork what they change at once.** Each read the store, wrote the next version after the same one, and was told it was filed:
   the obligation (or claim, or schema) had two heads from then on, no state, and no way back, for a version names one predecessor. The second to write is now refused as
   `LINEAGE_FORK`, under the writers' lock, and run again it follows the first. Two branches that each hold a version still fork when they meet, as they must.

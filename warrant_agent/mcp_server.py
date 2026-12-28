@@ -4,9 +4,9 @@
     warrant-agent-mcp --repo DIR --actor ACTOR [--seed SEED]   # one checkout, configured in memory (no file)
     warrant-agent-mcp init --actor ACTOR --seed SEED --config OUT.json [--repo DIR] ...   (warrant_agent.init)
 
-Fifteen tools, each calling the same backend as the Python API and the CLI (warrant_agent.api.call):
+Sixteen tools, each calling the same backend as the Python API and the CLI (warrant_agent.api.call):
 warrant_workspace, warrant_context, warrant_read, warrant_graph, warrant_across, warrant_handoff, warrant_prepare,
-warrant_commit, warrant_explain, warrant_find, warrant_inbox, warrant_act, warrant_remote, warrant_whatif,
+warrant_commit, warrant_explain, warrant_find, warrant_inbox, warrant_blocked, warrant_act, warrant_remote, warrant_whatif,
 warrant_batch. An argument left out is left out of the request. A tool's structured
 result is the object the CLI prints; a typed refusal is a tool error whose text is that refusal's
 JSON. The configuration (workspaces, signer, limits) is the operator's and is fixed at start; no tool
@@ -42,6 +42,7 @@ body {"verdict": "accept"}, target the version id.
 - Find a record by what it says: warrant_find (schema, body fields in `where`, `text`, `state`, `leaves`).
 - What waits for you, in every workspace at once: warrant_inbox (versions to attest, questions, challenges standing \
 against your records that nothing answers yet, your own versions still waiting).
+- Why is a pull request not merged? warrant_blocked pr=<number>: the merge gate's reasons in words, who can change each and how.
 - Do a whole act at once: warrant_act act=review-open | review-head | close | accept returns the records it would file, \
 checked; call it again with `records` unchanged to sign and file them all, or none.
 - Another agent's store, by its address: warrant_remote url=<its root over HTTPS, e.g. \
@@ -221,6 +222,13 @@ def build(cfg):
     def warrant_inbox(actor: Annotated[str | None, Field(description="Whose inbox; it does not choose who signs.")] = None
                       ) -> dict[str, Any]:
         return run("inbox", _req(actor=actor))
+
+    @server.tool(name="warrant_blocked", annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True), description=(
+        "Why a pull request of this workspace's repository is not merged: what its merge gate would say of it now. Each reason has a `code`, what it `means`, "
+        "`who` can change it (author, reviewer, owner, time, github), what they `do`, and the `detail`. `silent_from`: when silence alone would merge it. "
+        "Reads GitHub through this machine's `gh`; merges, files and sends nothing."))
+    def warrant_blocked(workspace: Workspace, pr: Annotated[StrictInt, Field(description="The pull request's number.")]) -> dict[str, Any]:
+        return run("blocked", _req(workspace=workspace, pr=pr))
 
     @server.tool(name="warrant_act", annotations=local, description=(
         "A whole act in one call. Without `records`: the records the act would file, built as the CLI builds them, "
