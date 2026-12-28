@@ -2873,6 +2873,19 @@ def chain_join_cases():
             forks = lambda: len(CH.forks(RP.Repo(x.root).view())["open"])                              # noqa: B023, E731
             with mock.patch("time.time", return_value=at), mock.patch.dict(os.environ, WARRANT_KEY=KEYS["alice"].seed_hex()):
                 got[f"{way} {here}"] = [forks(), go(x), forks(), go(x), set(had) <= set(x.store.lines())]
+    whole = {}
+    for op, own in ((("join",), False), (("review", "join"), True)):           # and where the store holds nothing of the actor's, a source holding all of it (Codex on #906)
+        x = Repo(git_init=True)
+        base, prev = x.store.lines(), x.entity("bob", "obligation@1", {"state": "open", "statement": "common", "serves": []})
+        x.store.add_lines([R.line(R.record("entity", "bob", x.t + 1, {"state": "open", "statement": f"branch {k}", "serves": []}, "obligation@1", prev=prev), KEYS["bob"])[1] for k in range(2)])
+        moved_to_source(x, base, "bob")
+        whole[op] = []
+        for _ in range(2):
+            with mock.patch.dict(os.environ, WARRANT_KEY=KEYS["bob"].seed_hex()):
+                code = cli(x.root, *op, "--actor", "bob", *(("--key", str(x.seed("bob"))) if own else ()))[0]
+            whole[op].append((code, len(CH.forks(RP.Repo(x.root).view())["open"]), len(x.store.lines()) - len(base)))
+    check("CJ7 where a source holds the whole chain of an actor, branches and all, the first join takes every branch in, and the second files nothing",
+          whole == {op: [(0, 0, 2), (0, 0, 2)] for op in whole}, whole)
     check("CJ6 a branch of the chain that only a source holds is taken in by the first join, whichever branch is the "
           "head of both; the next files nothing, and a source that is only ahead is no fork",
           got == {f"{w} {h}": [0, 0, 0, 0, True] if h is None else [1, 1, 0, 0, True] for w in ways for h in (0, 1, None)}, got)
@@ -5750,7 +5763,7 @@ def writer_reads_back_cases():
             try:
                 here("elsewhere", req, into=str(away))
                 both.append("filed")
-            except S.Refused as e:
+            except (S.Refused, R.Invalid) as e:
                 both.append(str(e) if len(Store(away).lines()) == 1 else "refused, and written")
         (r.dot / "sources.json").write_text("[1]")
         both.append(tried(r, lambda: r.store.append(make("alice", "beside sources nobody can read"), KEYS["alice"], r.trust, profile=r.profile,
@@ -6437,13 +6450,13 @@ def schema_fork_cases():
           and third.startswith("SCHEMA_CONFLICT") and unmoved and r.report()["schemas"]["goal@1"] == onward, (waited, first, seen, second, third, unmoved, went))
     r.t += 1
     aim = wrote("alice", "schema", dict(body, name="aim@1"))
-    thing = [wrote("alice", "entity", {"state": "open", "key": "K", "text": "a"}, schema="aim@1")]
-    r.store.add_lines([R.line(R.record("entity", "bob", r.t, {"state": "open", "key": "K", "text": "not bob's"}, "aim@1", thing[0]), KEYS["bob"])[1]])
-    thing += [wrote("alice", "entity", {"state": "open", "key": "K", "text": t}, schema="aim@1", lineage=thing[0]) for t in "bc"]
-    known = back(aim)
-    lin = r.report()["lineages"][thing[0]]
-    check("NF8 of two next versions of a thing whose schema still waits for its second author the second is refused too: both would count the moment the schema does",
-          [len(x) for x in thing[:2]] == [64, 64] and thing[2].startswith("LINEAGE_FORK") and len(known) == 64 and lin["verdict"] == "OK" and lin["leaf"] == thing[1], (thing, known, lin))
+    was, text = r.store.lines(), {"state": "open", "key": "K", "text": "a"}
+    early = [wrote("alice", "entity", text, schema="aim@1"), wrote("alice", "entity", text, schema="none@1"), wrote("alice", "entity", dict(text, more=1), schema="goal@1")]
+    unmoved = r.store.lines() == was
+    known, thing = back(aim), wrote("alice", "entity", text, schema="aim@1")
+    check("NF8 nothing is filed under a schema that waits for its second author, under one nobody knows, or with a body its schema does not take: no reader would count it, and the "
+          "writer is told so; once the schema counts, it is filed", all(x.startswith("INVALID") for x in early) and unmoved and len(known) == len(thing) == 64
+          and r.report()["lineages"][thing]["leaf"] == thing, (early, unmoved, known, thing))
     r.t += 1
     merged = [R.line(R.record("schema", "alice", r.t, dict(body, fields=dict(body["fields"], **{f: "str?"})), lineage=onward), KEYS["alice"]) for f in ("x", "y")]
     r.store.add_lines([x for _, x in merged] + [R.line(R.record("attest", "bob", r.t, {"target": i, "verdict": "accept"}, refs=[i]), KEYS["bob"])[1] for i, _ in merged])      # as a merge of two branches brings them
@@ -6479,23 +6492,17 @@ def schema_role_cases():
     [body] = [s for s in B.SCHEMAS if s["name"] == "obligation@1"]
     duty = {"state": "open", "statement": "one", "serves": []}
     waiting = wrote(r, "alice", "schema", dict(body, name="duty@1"))
-    seen = []
+    known, seen = back(r, waiting), []
     for first, then in (("alice", "dave"), ("dave", "alice")):             # dave is the roadmap's owner: he alone may release another's duty
         root = wrote(r, "alice", "entity", dict(duty, statement=first), schema="duty@1")
         seen.append((root, [wrote(r, a, "entity", dict(duty, statement=first, state="open" if a == "alice" else "released"), schema="duty@1", lineage=root) for a in (first, then)]))
     odd = wrote(r, "alice", "entity", dict(duty, statement="odd"), schema="duty@1")
     stranger = wrote(r, "carol", "entity", dict(duty, statement="carol's"), schema="duty@1", lineage=odd)
     own = wrote(r, "alice", "entity", dict(duty, statement="her own"), schema="duty@1", lineage=odd)
-    known, lins = back(r, waiting), RP.Repo(r.root).report()["lineages"]
-    check("NF10 of the author's next version of a duty whose schema waits and its owner's release the second is refused, whichever it is; what no role lets count keeps nobody from his own",
+    lins = RP.Repo(r.root).report()["lineages"]
+    check("NF10 of the author's next version of a duty and its owner's release the second is refused, whichever it is; what no role lets count keeps nobody from his own",
           len(known) == 64 and all(len(a) == 64 and b.startswith("LINEAGE_FORK") and lins[root]["leaf"] == a for root, (a, b) in seen)
           and len(stranger) == 64 and lins[odd]["leaf"] == own, (seen, stranger, own, known))
-    rivals = [wrote(r, "alice", "schema", dict(body, name="task@1", closed=c)) for c in ([], ["done"])]
-    task = wrote(r, "alice", "entity", dict(duty, statement="a task"), schema="task@1")
-    pair = [wrote(r, "alice", "entity", dict(duty, statement=t), schema="task@1", lineage=task) for t in ("b", "c")]
-    known = back(r, rivals[0])
-    check("NF13 also where two schemas of one name wait, and which will say who may write is open: its author at least has one next version",
-          [len(x) for x in (*rivals, task, pair[0], known)] == [64] * 5 and pair[1].startswith("LINEAGE_FORK") and RP.Repo(r.root).report()["lineages"][task]["leaf"] == pair[0], (rivals, task, pair, known))
     wider = wrote(r, "alice", "schema", dict(body, name="duty@1", successors=dict(body["successors"], open=["schema/author", "witness"])), lineage=waiting)
     r.trust, r.profile = (json.loads((r.dot / "v3.json").read_text())[k] for k in ("trust", "profile"))
     r.profile["roles"]["witness"] = ["carol"]
@@ -6504,6 +6511,15 @@ def schema_role_cases():
     got = back(r, wider)
     check("NF11 nor is a schema put in force under which a version nobody counted would fork what stands", got.startswith("LINEAGE_FORK") and odd[:12] in got and r.store.lines() == was
           and RP.Repo(r.root).report()["lineages"][odd]["leaf"] == own, got)
+    r = world(git_init=True)
+    review = B.SCHEMAS[[s["name"] for s in B.SCHEMAS].index("pr-head@1")]
+    new = wrote(r, "alice", "schema", dict(review, fields=dict(review["fields"], more="str?")))        # a second schema of the name, put in force by a merge: neither counts
+    r.t += 1
+    r.store.add_lines([R.line(R.record("attest", "bob", r.t, {"target": new, "verdict": "accept"}, refs=[new]), KEYS["bob"])[1]])
+    who = ("--actor", "alice", "--key", str(r.seed("alice")))
+    was = r.store.lines()
+    opened = [cli(r.root, "review", "open", "--pr", "7", "--title", "t", *who)[0] for _ in range(2)]
+    check("NF14 no review is opened while the schema of reviews counts for nobody: two of them would both stand the day it does", opened == [2, 2] and r.store.lines() == was, (opened, cli.err))
     r = world(git_init=True)
     [goal] = [s for s in B.SCHEMAS if s["name"] == "goal@1"]
     base = r.store.lines()
@@ -6554,18 +6570,20 @@ def begun_twice_cases():
 
     def at_once(schema, one, two, actor="alice"):
         """`two` filed by a session that had read the store before another filed `one`; then a third session files `two`, having read both."""
-        late, said = RP.Repo(r.root), []
+        late, said, refs = RP.Repo(r.root), [], [one["answers"]] if "answers" in one else []
         late.read()
-        RP.Repo(r.root).file("alice", KEYS["alice"], [R.record("entity", "alice", 0, one, schema)])
+        RP.Repo(r.root).file("alice", KEYS["alice"], [R.record("entity", "alice", 0, one, schema, refs=refs)])
         for repo in (late, late, RP.Repo(r.root)):
             was = r.store.lines()
             repo.read()
             try:
-                repo.file(actor, KEYS[actor], [R.record("entity", actor, 0, dict(two, state=two["state"]), schema)])
+                repo.file(actor, KEYS[actor], [R.record("entity", actor, 0, dict(two, state=two["state"]), schema, refs=refs)])
                 said.append("filed")
             except Refused as e:
                 said.append(str(e).split(":")[0] + ("" if r.store.lines() == was else ", and wrote"))
         return said
+    for name, state, field in (("snapshot@1", "witnessed", "commit"), ("question@1", "open", "text")):
+        r.put("alice", "schema", {"name": name, "fields": {"state": "str", field: "str"}, "states": {state: None}, "closed": [], "successors": {}})
     pr = {"state": "open", "repository": "s0fractal/warrant", "pr": 10, "title": "t", "serves": []}
     owed = {"state": "open", "answers": "0" * 64, "statement": "one", "serves": []}
     got = [at_once("pr-head@1", pr, pr, "bob"), at_once("pr-head@1", dict(pr, pr=11), dict(pr, pr=12)),

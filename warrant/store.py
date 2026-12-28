@@ -277,19 +277,14 @@ def _no_fork(snap, beside, records, trust, profile, joined=None):
         raise Refused("LINEAGE_FORK: two of the records are the next version of one. Nothing was written: chain the second on the first")
     if profile is None or not after:
         return
-    from .engine import SCHEMA_AUTHOR, View
+    from .engine import View
     whole = Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap
     whole = joined(whole, trust, profile) if joined else whole
     if not any(e[0]["record"]["lineage"] in after for e in whole.lines.values()):
         return
     view = View(whole, trust, profile)
-    waits, coming = {}, {r["schema"] for r in records if r["kind"] == "entity" and r["schema"] not in view.schemas}
-    if coming:              # the schema still waits: who may write its next version is read as it will be once it counts, and where even that is open, its author
-        then = View(whole, trust, dict(profile, quorum=dict(profile.get("quorum", {}), **{SCHEMA_AUTHOR: 1})))
-        mine = {(r["actor"], r["schema"], r["lineage"]) for r in records if r["schema"] in coming - set(then.schemas)}
-        waits = {i: then.recs[i] for i in then.root_of if then.recs[i]["schema"] in coming}
-        waits.update((i, e[0]["record"]) for i, e in whole.lines.items() if mine and (e[0]["record"]["actor"], e[0]["record"]["schema"], e[0]["record"]["lineage"]) in mine)
-    for i, x in sorted({**waits, **{i: view.recs[i] for i in (*view.root_of, *view.schema_root)}}.items()):
+    for i in sorted((*view.root_of, *view.schema_root)):
+        x = view.recs[i]
         if x["lineage"] in after:
             raise Refused(f"LINEAGE_FORK: {x['lineage'][:12]} already has a next version, {i[:12]}. A second one would fork it for good. "
                           "Nothing was written: run this again, on what the store holds now")
@@ -321,10 +316,31 @@ def _no_new_conflict(snap, beside, records, data, trust, profile, joined=None):
         raise Refused(f"LINEAGE_FORK: under the schema this puts in force, {', '.join(x[:12] for x in torn[:5])} would have two next versions and no state for good. Nothing was written")
 
 
+def _after(snap, beside, data):
+    """The store `snap`, with what is read beside it, as the lines `data` would leave it."""
+    return Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
+
+
+def _not_dropped(snap, beside, records, data, trust, profile, joined=None):
+    """Refused where a reader would leave one of `records` out for what its schema says, or for having none that counts. Such a record was told to its writer as
+    filed and was there for nobody; and one filed under a schema that still waits for its second author could not be held to rules nobody can read yet: two
+    openings of one review, or two next versions of one duty, all counted the moment the schema did (Codex on #906)."""
+    if profile is None or not any(r["kind"] == "entity" or (r["kind"] != "schema" and r["schema"] is not None) for r in records):
+        return
+    after = _after(snap, beside, data)
+    if joined:
+        after = joined(after, trust, profile)
+    view = after.reading.view(after, trust, profile)
+    for r in records:
+        why = view.bad.get(R.rid(r), "")
+        if why.startswith("INVALID"):
+            raise Refused(f"{why}. No reader would count the record, so nothing was written")
+
+
 def _read_back(snap, data, trust, profile, joined=None, beside=None):
     """Refused where a reader would not read the store `snap` with the lines `data` in it: a line it rejects, or a limit that refuses the whole."""
     from .engine import readable
-    after = Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
+    after = _after(snap, beside, data)
     refused = [after.rejected[h] for h in (hashlib.sha256(x).hexdigest() for x in data) if h in after.rejected]
     if refused:
         raise Refused(f"no reader would read the record back: {refused[0]}")
@@ -425,6 +441,7 @@ class Store:
             _no_fork(snap, beside, chained, trust, profile or (own[1] if own else None), joined)
             _no_new_conflict(snap, beside, chained, data, trust, profile or (own[1] if own else None), joined)
             weigh(None if beside else self.root, snap, data, trust, profile, joined, beside)
+            _not_dropped(snap, beside, chained, data, trust, profile or (own[1] if own else None), joined)
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out
 

@@ -468,11 +468,13 @@ def handoff(cfg, req):
         trust, profile = ws.receiver()
         joined = SRC.joined(ws.repo) if ws.repo is not None else None
         try:                                    # before a blob is put: a package that would stop every reader of the store leaves it as it was
-            weigh(st.root, st.snapshot(), lines, trust, profile, joined, pkg_snap)
-            for data in blobs.values():
-                st.put_blob(data)
-            before = set(st.lines())
-            st.add_lines(lines, readable=(trust, profile, joined))
+            with st.locked():
+                ws.holds(st, lines, blobs)
+                weigh(st.root, st.snapshot(), lines, trust, profile, joined, pkg_snap)
+                for data in blobs.values():
+                    st.put_blob(data)
+                before = set(st.lines())
+                st.add_held(lines, readable=(trust, profile, joined))
         except Refused as e:
             raise AgentError("RESOURCE_LIMIT", str(e)) from None
         return {"added": len(set(lines) - before), "blobs": len(blobs), "digest": pkg_snap.digest}
@@ -653,11 +655,13 @@ def _sign(ws, snap, trust, profile, actor, records, rechain, refusals, moved):
         raise AgentError("NO_SIGNER", f"the signer's seed cannot be read: {type(e).__name__}") from None
     need(E.may_sign(trust, actor, key.public), "SIGNER_NOT_TRUSTED",
          f"the signer's key {key.id[:12]} is not one this workspace's trust binds to {actor!r}")
+    st = ws.open()
     signed, joined = records, SRC.joined(ws.repo) if ws.repo is not None else None
 
     def admit(now, recs):        # under the writers' lock: no other writer moves the store between this and the write
         nonlocal signed
         signed = recs
+        ws.holds(st, [R.line(r, key)[1] for r in recs])
         if recs[0]["prev"] != records[0]["prev"]:      # only when asked to: without `rechain` extend has refused it by now
             why = moved(now, recs)
             if why:
@@ -675,7 +679,7 @@ def _sign(ws, snap, trust, profile, actor, records, rechain, refusals, moved):
         except (Refused, R.Invalid) as e:
             return [f"the store cannot be assessed: {e}"]
     try:
-        ids = ws.open().extend(records, key, trust, expect_head=None if rechain else records[0]["prev"] or "", admit=admit, known=snap,
+        ids = st.extend(records, key, trust, expect_head=None if rechain else records[0]["prev"] or "", admit=admit, known=snap,
                                no_earlier=rechain, profile=profile, joined=joined)
     except Inadmissible as e:
         raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None

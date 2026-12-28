@@ -14,6 +14,7 @@ from . import engine as E
 from . import records as R
 
 JOINED = "joined"
+VIEWS = object()            # the head of the view, where no record is given for it: None says that there is none
 
 
 def _mine(view, actor):
@@ -28,12 +29,14 @@ def tips(view, actor, mine=None):
     return E.tips_of(_mine(view, actor) if mine is None else mine)
 
 
-def taken_in(view, actor, head=None):
+def taken_in(view, actor, head=VIEWS):
     """The ids the actor's head, or the record given for it, reaches: through `prev` and through the targets of its own
-    `joined` attests."""
+    `joined` attests. A head that is none reaches nothing."""
     mine = _mine(view, actor)
     ts = tips(view, actor, mine)
-    seen, todo = set(), [head or ts[-1][1]] if ts else []
+    if head is VIEWS:
+        head = ts[-1][1] if ts else None
+    seen, todo = set(), [head] if ts and head else []
     while todo:
         i = todo.pop()
         while i in mine and i not in seen:
@@ -57,7 +60,7 @@ def forks(view):
     return out
 
 
-def loose(view, actor, head=None):
+def loose(view, actor, head=VIEWS):
     """The actor's tips its head, or the record given for it, does not take in, oldest first."""
     t = taken_in(view, actor, head)
     return [i for _, i in tips(view, actor) if i not in t]
@@ -65,7 +68,8 @@ def loose(view, actor, head=None):
 
 def join_records(view, actor, head):
     """One `joined` attest per loose tip of the actor (records.record dicts, chained by the filer), when it has any.
-    `head`: the id the filer chains them on, the actor's head in the store it files in. Where a source holds a branch
+    `head`: the id the filer chains them on, the actor's head in the store it files in, or None where that store holds nothing of the actor's
+    and a source holds all of it: every tip is then to be named (Codex on #906). Where a source holds a branch
     this store does not, that is not the head of the view, and the tips to name are those `head` does not reach: a join
     that named its own `prev` left the source's branch out (Codex 9512115f6cc9). Dated a second after its latest tip at least. The filer may date them later, never earlier: of tips of one second the head is
     the one with the greatest id, so a join of that second could leave a branch as head, and be filed for ever again."""

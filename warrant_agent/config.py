@@ -108,11 +108,22 @@ class Workspace:
             st = Store(dot_of(self.repo) if self.repo is not None else self.store)
         except Refused as e:
             raise AgentError("BAD_REQUEST", f"workspace {self.name!r}: {e}") from None
-        size = (st.file.stat().st_size if st.file.is_file() else 0) + \
-            (sum(p.stat().st_size for p in st.blobs.iterdir()) if st.blobs.is_dir() else 0)
+        size = held(st)
         need(size <= self.limits["store_bytes"], "RESOURCE_LIMIT",
              f"the store holds {size} bytes; this workspace admits {self.limits['store_bytes']}")
         return st
+
+    def holds(self, st, lines, blobs=()):
+        """Refused where the store `st` with `lines` and `blobs` ({name: bytes}) in it is more than this workspace reads: a write that fits no
+        next reading would be this workspace's last. Asked under the writers' lock, so that nothing comes between."""
+        size = held(st) + sum(map(len, set(lines) - set(st.lines()))) + sum(len(blobs[h]) for h in blobs if not (st.blobs / h).is_file())
+        need(size <= self.limits["store_bytes"], "RESOURCE_LIMIT",
+             f"the store would hold {size} bytes; this workspace admits {self.limits['store_bytes']}. Nothing was written")
+
+
+def held(st):
+    """The bytes of the store `st` on the disk: its records and its blobs."""
+    return (st.file.stat().st_size if st.file.is_file() else 0) + (sum(p.stat().st_size for p in st.blobs.iterdir()) if st.blobs.is_dir() else 0)
 
 
 class Config:
