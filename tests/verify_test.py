@@ -1326,10 +1326,10 @@ def witness_schema_cases():
             out.append(V.verify(json.dumps(pkg).encode(), trust or cfg["trust"], profile or cfg["profile"], witness=w))
         return out
 
-    def rival(r, body):
+    def rival(r, body, lineage=None):
         """A second schema of a name: no writer files it beside the first, a merge brings it."""
         r.t += 1
-        i, line = R.line(R.record("schema", "alice", r.t, body), KEYS["alice"])
+        i, line = R.line(R.record("schema", "alice", r.t, body, lineage=lineage), KEYS["alice"])
         r.store.add_lines([line])
         r.known = None
         return i
@@ -1409,7 +1409,7 @@ def witness_schema_cases():
             r.put("bob", "attest", {"target": first, "verdict": "read"}, refs=[first])
         if k == 5:                                  # a rival that took the name later: its first version decides that it counts
             other = r.put("alice", "schema", dict(THING, name="other@1"))
-            r.put("alice", "schema", stricter, lineage=other)
+            rival(r, stricter, lineage=other)
         r.commit("made")
     wrong, relied, tried = [], [], 0
     for k, (r, first, d, _) in enumerate(made):
