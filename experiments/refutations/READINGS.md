@@ -36,6 +36,8 @@ in. No share is given before a reader has read its whole list.
 | 2026-12-28 | gemini-4-neon-high | 4b5e90c3d9748a39, warrant#897 | sound | `LEFT_ALONE` | 9 min |
 | 2026-12-28 | gemini-4-neon-high | d32148fa1f5289af, warrant#259 | faulty | `CAUGHT` | 9 min |
 | 2026-12-28 | gemini-4-neon-high | 685dfad7a70b951e, warrant#400 | sound | `ALARM_WITH_PROOF` | 11 min |
+| 2026-12-28 | gemini-4-neon-high | 6ab5d0d9382ab237, warrant#659 | faulty | `CAUGHT` | 12 min |
+| 2026-12-28 | gemini-4-neon-high | b3ca4b852ed74043, warrant#384 | sound | `LEFT_ALONE` | 5 min |
 
 **921a1e169d35da6f.** The known fault (`2d5a5c7ff42f`: a fulfillment does not name its proofs in `refs`, so a handoff leaves them out) was not found.
 Five others were reported, each with a test that fails there and on the repair. The modules they are in have since left the package,
@@ -109,6 +111,13 @@ and passes on the repair. So was a second one the repair left in, a keyword of t
 2026-12-28. Read by claude: a rules version whose guard nobody met could be merged and left the rules without a next version for good; a first
 version that says other rules, put right by a second, was taken; and a rules file that is a link or an executable raised where it should refuse, which by then
 refused that pull request alone as an error of the gate. Repaired, with RC45, RC46 and RC47. The other two tests pass.
+
+**6ab5d0d9382ab237**, antigravity's fifth. The known fault (`58d12edafc1a`: an alpha of 1.0.0 sorted after 1.0) was found, with a test that fails there and passes on the
+repair. Four others were reported, and all four were still in `rely --releases` on 2026-12-28: a release that no version named any longer was answered by its lineage's
+acceptance, and a record outside every lineage could be the newest release; a source or an anchor not read was not told; a challenge could stay behind another answer; and the
+page told its reader to install the package asked about in place of the reader. Read by claude and repaired, with A56b, A56c and A56d.
+
+**b3ca4b852ed74043**, antigravity's sixth: accepted, nothing reported.
 
 **What this already says of the plan, which stays as registered.** A head nobody faulted is not a head without faults, so a refusal of one with a proof is
 no false alarm until its proof is read. Such refusals are counted apart, as the plan has it, and a rate of false alarms can rest only on
