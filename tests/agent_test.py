@@ -1186,7 +1186,7 @@ def roadmap_parity_cases():
         try:
             os.chdir(tools.home)
             with contextlib.redirect_stdout(out):
-                code = WCLI.main(["attest", "--store", "repo/.warrant", "--actor", actor, "--key", str(tools.seed(actor)), target])
+                code = WCLI.main(["attest", "--store", "repo/.warrant", "--actor", actor, "--key", str(tools.seed(actor)), str(target)])          # a closure that was refused is an exit code, no id
         finally:
             os.chdir(old)
         return code
