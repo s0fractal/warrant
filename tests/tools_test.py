@@ -3096,7 +3096,7 @@ def cli_cases():
           filed == 0 and got in rep["challenges"] and not rep["challenges"][got]["counted"], (filed, out[-200:]))
     before = r.store.lines()
     other, _ = file("entity", {"state": "open", "statement": "s", "serves": []}, "--schema", "obligation@1")
-    check("K11 ... and refuses any other kind under such a name, writing nothing", other != 0 and r.store.lines() == before, other)
+    check("K11 ... and refuses any other kind under such a name, writing nothing", other != 0 and "does not bind this key" in cli.err and r.store.lines() == before, (other, cli.err))
 
 
 def home_cases():
@@ -6600,6 +6600,44 @@ def begun_twice_cases():
     check("BT4 of any other, two that differ are both filed, and one asked twice is not", got == [apart, twice], got)
 
 
+def put_cases():
+    """`warrant put` and `warrant attest` file what a reader of the store, its sources beside it, would (Codex on #906)."""
+    r = Repo(git_init=True)
+    who = lambda a: ("--actor", a, "--key", str(r.seed(a)))                                          # noqa: E731
+
+    def by(a, op, *argv):
+        with mock.patch.dict(os.environ, WARRANT_KEY=KEYS[a].seed_hex()):
+            return cli(r.root, op, "--actor", a, "--id", *argv)
+    put = lambda a, schema, body, *more: by(a, "put", "--kind", "entity", "--schema", schema, *more, json.dumps(body))   # noqa: E731
+    opened = cli(r.root, "review", "open", "--pr", "7", "--title", "one", *who("bob"))[0]
+    was, pr = r.store.lines(), {"state": "open", "repository": "s0fractal/warrant", "title": "two", "serves": []}
+    first = next(i for i, x in RP.Repo(r.root).report()["_recs"].items() if x["schema"] == "pr-head@1")
+    second = [(put("carol", "pr-head@1", dict(pr, pr=7), *more)[0], "BEGUN_TWICE" in cli.err) for more in ((), ("--ref", first))]
+    kept = r.store.lines() == was
+    head = cli(r.root, "review", "head", "--pr", "7", *who("bob"))[0]
+    check("PT1 `put` opens no review a second time, whoever asks and whatever it names; of another pull request it does, and the head of the first is filed",
+          (opened, second, kept, head, put("carol", "pr-head@1", dict(pr, pr=8))[0]) == (0, [(2, True)] * 2, True, 0, 0), (opened, second, kept, head, cli.err))
+    goal = {"state": "open", "key": "G1", "text": "one"}
+    one = put("carol", "goal@1", goal)[1].strip()
+    blind = put("bob", "goal@1", dict(goal, text="two"))[0], "--ref" in cli.err
+    knowing = put("bob", "goal@1", dict(goal, text="two"), "--ref", one)[0]
+    check("PT2 nor does it begin another thing twice unless the record names the first, and it says so", (blind, knowing) == ((2, True), 0), (blind, knowing, cli.err))
+    got = []
+    for sourced in (False, True):
+        r = Repo(git_init=True)
+        o = r.entity("alice", "obligation@1", {"state": "open", "statement": "s", "serves": []})
+        d = r.entity("alice", "obligation@1", {"state": "done", "statement": "s", "serves": []}, lineage=o)
+        ch = r.put("alice", "challenge", {"target": d, "statement": "counterexample"}, refs=[d])
+        if sourced:
+            moved_to_source(r, [], "alice")
+        code, i = put("bob", "goal@1", {"state": "met", "key": "G", "text": "one"})
+        said = by("bob", "attest", d)
+        rep = RP.Repo(r.root).report()
+        got.append((code, rep["versions"].get(i.strip(), {}).get("guard"), said[0], ch in rep["_recs"].get(said[1].strip(), {"body": {}})["body"].get("seen", {}).get("challenges", [])))
+    check("PT3 a schema that only a source holds gives `put` its guard, and an acceptance of what a source holds says what was seen of it, as where the store holds them",
+          got == [(0, "PENDING", 0, True)] * 2, (got, cli.err))
+
+
 def odd_name_cases():
     """A directory's name is handed to Git whole and as a name (Codex on #898)."""
     from warrant import removed as RMV
@@ -8564,7 +8602,7 @@ if __name__ == "__main__":
         random_history_cases,
         roadmap_clause_cases,
         writer_reads_back_cases,
-        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, no_fork_cases, schema_fork_cases, schema_role_cases, source_fork_cases, begun_twice_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
+        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, no_fork_cases, schema_fork_cases, schema_role_cases, source_fork_cases, begun_twice_cases, put_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
 
 
         roadmap_view_cases,

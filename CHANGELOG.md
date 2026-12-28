@@ -23,6 +23,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   brings are read as before. `ask` that revises a question a goal puts writes a goal, not an obligation's members under a goal's name.
 - **No write is a workspace's last.** An import, or a record, that left the store larger than the workspace's `store_bytes` was taken, and every call after it refused. It is refused
   before anything is written (`RESOURCE_LIMIT`). And `join` takes in every branch of a chain that lies whole in a source; it left one out.
+- **`warrant put` holds to what the other tools do.** It opened a review a second time, which left it with two histories and no way to file its head, and began a goal, a claim or a duty that
+  stood already; it is refused as `BEGUN_TWICE`, and what is begun beside another knowingly names it with `--ref`. A schema that only a source holds gives `put` its least guard, and
+  `attest` says what it saw against a target a source holds.
 - **What the agent interface prepares it can commit.** `prepare` chained a record on the head of its signer's chain as read with the store's sources, `commit` holds
   it to the store's own: an actor whose newer branch lay in a source was told `CHAIN_MOVED` every time, with `rechain` too. `act` already read it rightly.
   And the last check of `commit` and `act`, under the writers' lock, reads the sources as the first did: the next version of a lineage that only a source holds was refused as `LINEAGE_BROKEN`.

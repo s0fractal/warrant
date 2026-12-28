@@ -51,6 +51,7 @@ class Failed(Exception):
 # what makes two new lineages of a schema one thing begun twice, by whomever; of a schema not named here, the same body by the same actor
 ONE_THING = {"pr-head@1": ("repository", "pr"), "claim@1": ("source", "id"), "goal@1": ("key",), "obligation@1": ("answers", "statement"),
              "obligation@2": ("answers", "statement")}
+ONE_OPENING = "pr-head@1"          # a review has one history: no second opening of it counts for anything, whoever knew of the first
 # an actor's account of a store, of which it keeps one
 ONE_EACH = {"anchor@1", "public-anchor@1", "rules@1", "snapshot@1"}
 
@@ -63,6 +64,18 @@ def begun_twice(r, other):
     if names is None:
         return r["actor"] == other["actor"] and (r["schema"] in ONE_EACH or r["body"] == other["body"])
     return all(r["body"].get(n) == other["body"].get(n) for n in names)
+
+
+def begun(records, view):
+    """Why `records` may not begin what they begin, or None: another began it (ONE_THING), whoever it was and on whatever chain, and the
+    record does not name it in `refs`, as one prepared with that before its author does. No date tells what an author had seen: a record is
+    dated when it is prepared and stands in the store later (Codex on #906). A review has one opening, named or not."""
+    for k, r in enumerate(records):
+        for i, x in [*view.recs.items(), *((R.rid(x), x) for x in records[:k])]:
+            if begun_twice(r, x) and (r["schema"] == ONE_OPENING or i not in r["refs"]):
+                return (f"BEGUN_TWICE: {i} begins the same {r['schema']} already: go on from it"
+                        + ("" if r["schema"] == ONE_OPENING else ". One that begins beside it all the same names it in refs (`put --ref`), as prepare does"))
+    return None
 
 
 class Repo:
