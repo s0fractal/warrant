@@ -22,7 +22,7 @@ receiver, `warrant status`; an envelope carries one record and its target, not t
 checks the envelope, the statement and the actor's signature, and with `--receiver` whether the actor's key is the one
 that receiver binds to that actor, never whether the acceptance counts.
 
-    warrant intoto export ID... [--all] --key SEED [--store DIR] [--out FILE]   # DSSE envelopes, one per line
+    warrant intoto export ID... [--all] --key SEED [--store DIR] [--out FILE] [--draft-v2]   # DSSE envelopes, one per line
     warrant intoto verify FILE [--signer HEX]... [--receiver v3.json] [--json]  # exit 0 verified, 1 refused
     warrant intoto blob ID [--store DIR]                                        # a record's canonical bytes
 
@@ -32,6 +32,7 @@ import base64
 import json
 import os
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import engine as E
@@ -46,6 +47,14 @@ STATEMENT, PAYLOAD_TYPE, pae = R.STATEMENT, R.PAYLOAD_TYPE, R.pae
 PREDICATE = "https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md#acceptance-v1"
 PREDICATE_MEMBERS = ("warrant", "acceptance", "actor", "actorKey", "at", "verdict", "target", "schema", "lineage",
                      "repository", "record", "targetRecord")
+PREDICATE2 = "https://s0fractal.github.io/warrant/acceptance/v2-draft"      # a draft: its address is settled when it is offered to in-toto (docs/intoto/acceptance-v2.md)
+PREDICATE2_MEMBERS = tuple({"at": "acceptedAt"}.get(m, m) for m in PREDICATE_MEMBERS) + ("notEstablished",)
+MEMBERS = {PREDICATE: PREDICATE_MEMBERS, PREDICATE2: PREDICATE2_MEMBERS}
+# The predicate says it itself since version 2: given the statement alone six local models took it for more than it says in 28 of 54 answers, with
+# these beside it in 4 (experiments/export-read).
+SAYS_NOT = ('What this document does not say: whether the acceptance counts. Whether the actor holds a role the reader asks for, whether enough others accepted, '
+            'whether an objection stands, and whether a later version replaced this one are judged over the whole store, not from this document.')
+LAST_SECOND = 253402300799      # 9999-12-31T23:59:59Z, the last RFC 3339 can write
 RECORD_SUBJECT = "warrant:record:"
 GIT_SUBJECT = "git:"
 DEPTH = 512        # arrays and objects inside one another in a document read here: a limit the text names, not one this machine's stack sets
@@ -79,24 +88,31 @@ def subjects(target_id, target, repository):
     return sorted(out, key=lambda s: s["name"])
 
 
-def predicate(stored, actor_public, target, repository):
-    """The `acceptance-v1` predicate of one stored acceptance line ({"record", "sig"}) and its target record."""
+def _utc(at):
+    """The seconds `at` as RFC 3339 writes them, in UTC."""
+    need(at <= LAST_SECOND, "PREDICATE", "the acceptance's time is past the year 9999, which RFC 3339 cannot write")
+    return (datetime(1970, 1, 1) + timedelta(seconds=at)).isoformat() + "Z"
+
+
+def predicate(stored, actor_public, target, repository, kind=PREDICATE):
+    """The predicate of the type `kind` of one stored acceptance line ({"record", "sig"}) and its target record."""
     r, sig = stored["record"], stored["sig"]
     tid = r["body"]["target"]
     lineage = target["lineage"]
     if lineage is None and target["kind"] == "entity":         # a root version is its own lineage's root
         lineage = tid
-    return {"warrant": R.VERSION, "acceptance": R.rid(r), "actor": r["actor"], "actorKey": actor_public, "at": r["at"],
+    own = {"at": r["at"]} if kind == PREDICATE else {"acceptedAt": _utc(r["at"]), "notEstablished": SAYS_NOT}
+    return {"warrant": R.VERSION, "acceptance": R.rid(r), "actor": r["actor"], "actorKey": actor_public, **own,
             "verdict": ACCEPT, "target": tid, "schema": target["schema"], "lineage": lineage, "repository": repository,
             "record": {"record": r, "sig": sig}, "targetRecord": target}
 
 
-def statement(stored, actor_public, target, repository):
+def statement(stored, actor_public, target, repository, kind=PREDICATE):
     """The in-toto Statement v1 of one acceptance."""
     check_acceptance(stored, actor_public, target)
     tid = stored["record"]["body"]["target"]
-    return {"_type": STATEMENT, "subject": subjects(tid, target, repository), "predicateType": PREDICATE,
-            "predicate": predicate(stored, actor_public, target, repository)}
+    return {"_type": STATEMENT, "subject": subjects(tid, target, repository), "predicateType": kind,
+            "predicate": predicate(stored, actor_public, target, repository, kind)}
 
 
 def envelope(stmt, key):
@@ -144,7 +160,7 @@ def _signed(lines, i, trust):
     return None
 
 
-def export(snap, ids, key, trust, repository):
+def export(snap, ids, key, trust, repository, kind=PREDICATE):
     """The envelopes of the acceptances `ids` in `snap` (a store read), each signed by `key`. The actor's public key is
     the one `trust` binds to the actor that verifies the stored signature."""
     out = []
@@ -158,7 +174,7 @@ def export(snap, ids, key, trust, repository):
         need(tl, "TARGET", f"{i}: its target is not in the store")
         chosen = _signed(lines, i, trust)
         need(chosen, "ACTOR_SIG", f"{i}: no line of it is signed by a key the receiver binds to its actor")
-        out.append(envelope(statement(chosen[0], chosen[1], tl[0]["record"], repository), key))
+        out.append(envelope(statement(chosen[0], chosen[1], tl[0]["record"], repository, kind), key))
     return out
 
 
@@ -283,7 +299,7 @@ def _signer(sigs, keys, message, counting=lambda key: True):
 
 
 def _statement(payload):
-    """The in-toto Statement v1 of `acceptance-v1` that `payload` holds, refused unless it is one."""
+    """The in-toto Statement v1 of an acceptance that `payload` holds, refused unless it is one."""
     try:
         stmt = _json(payload.decode("utf-8"))
     except _Twice as e:
@@ -292,19 +308,22 @@ def _statement(payload):
         raise Refused("STATEMENT", "the payload is not JSON in UTF-8 (RFC 8259)") from None
     need(C._depth(payload) <= DEPTH, "STATEMENT", f"the payload is nested more than {DEPTH} deep")
     need(isinstance(stmt, dict) and stmt.get("_type") == STATEMENT, "STATEMENT", f"_type is not {STATEMENT}")
-    need(stmt.get("predicateType") == PREDICATE, "STATEMENT", f"predicateType is not {PREDICATE}")
+    kind = stmt.get("predicateType")
+    need(isinstance(kind, str) and kind in MEMBERS, "STATEMENT", f"predicateType is none of {list(MEMBERS)}")
     return stmt
 
 
 def _derived(stmt):
     """The statement's predicate, refused unless every member and every subject derives from its two records."""
-    p = stmt.get("predicate")
-    need(isinstance(p, dict) and set(p) == set(PREDICATE_MEMBERS), "PREDICATE", f"the predicate has exactly {list(PREDICATE_MEMBERS)}")
+    p, kind = stmt.get("predicate"), stmt["predicateType"]
+    members = set(MEMBERS[kind])
+    need(isinstance(p, dict) and members <= set(p), "PREDICATE", f"the predicate has {sorted(members)}")
+    need(kind != PREDICATE or set(p) == members, "PREDICATE", "the predicate of version 1 has no other member")      # later ones ignore it, as in-toto's parsing rules say
     stored, target = p["record"], p["targetRecord"]
     check_acceptance(stored, p["actorKey"], target)
     need(isinstance(p["repository"], str) and _same(p["repository"], p["repository"]), "PREDICATE", "repository is not a string with canonical bytes")
-    expect = predicate(stored, p["actorKey"], target, p["repository"])
-    for m in sorted(set(PREDICATE_MEMBERS) - {"record", "targetRecord", "repository"}):      # those three are what the others derive from
+    expect = predicate(stored, p["actorKey"], target, p["repository"], kind)
+    for m in sorted(members - {"record", "targetRecord", "repository"}):      # those three are what the others derive from
         need(_same(p[m], expect[m]), "PREDICATE", f"{m} is not what the record says")
     need(_same(stmt.get("subject"), subjects(p["target"], target, p["repository"])), "SUBJECT",
          "the subjects are not the target record and the commit it names")
@@ -312,7 +331,7 @@ def _derived(stmt):
 
 
 def verify(env, signers=(), trust=None):
-    """Verify one DSSE envelope of an `acceptance-v1` statement. `signers`: Ed25519 public keys (hex) whose signature
+    """Verify one DSSE envelope of an acceptance's statement, `acceptance-v1` or the draft of version 2. `signers`: Ed25519 public keys (hex) whose signature
     of the envelope is accepted; `trust` (a receiver's `trust`): with no signers, any key it binds; and the actor's key
     must be one it binds to that actor. Returns what was verified; raises Refused with the step that failed."""
     _receiver_ok(trust)
@@ -333,7 +352,7 @@ def verify(env, signers=(), trust=None):
         need(all(E.counts(trust, k, p["acceptance"]) for k in (p["actorKey"], signer)), "ENDED",
              "the receiver has ended a key this rests on, and the acceptance is not among the records of it that still count")
     return {"verdict": "VERIFIED", "acceptance": p["acceptance"], "actor": actor, "target": p["target"],
-            "schema": p["schema"], "subjects": [x["name"] for x in stmt["subject"]], "signer": K.key_id(signer),
+            "schema": p["schema"], "predicate_type": stmt["predicateType"], "subjects": [x["name"] for x in stmt["subject"]], "signer": K.key_id(signer),
             "signer_actor": keys.get(signer), "first_person": signer == p["actorKey"], "actor_key_bound": bound,
             "not_established": NOT_ESTABLISHED}
 
@@ -388,6 +407,7 @@ def _parser():
     e.add_argument("--all", action="store_true", help="every signed acceptance in the store")
     e.add_argument("--key", required=True, help="the exporter's seed: a file outside the repository, or - for standard input")
     e.add_argument("--out", help="write the envelopes to FILE (inside the current directory) instead of standard output")
+    e.add_argument("--draft-v2", action="store_true", help="in the draft of version 2 (docs/intoto/acceptance-v2.md), for a reader that asks for it")
     n = sub.add_parser("records", help="the DSSE envelopes the store's lines are, where the actor signed one: no key is needed")
     n.add_argument("ids", nargs="*")
     n.add_argument("--all", action="store_true", help="every line signed as a DSSE envelope")
@@ -531,7 +551,7 @@ def _export_cmd(a, snap, trust, repository, root):
         key = load_key(a.key, root)
     except Failed as e:
         raise Refused(e.code, str(e)) from None
-    return _write(a, export(snap, ids, key, trust, repository))
+    return _write(a, export(snap, ids, key, trust, repository, PREDICATE2 if a.draft_v2 else PREDICATE))
 
 
 def _records_cmd(a, snap):

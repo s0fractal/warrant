@@ -5,6 +5,7 @@ replay checker (warrant/review.py), the roadmap (warrant/roadmap.py) and what a 
     python3 tests/tools_test.py
 """
 import argparse
+import ast
 import base64
 import contextlib
 import hashlib
@@ -8020,6 +8021,8 @@ def intoto_cases():
     import base64
     import intoto_vectors as IV
     from warrant import intoto as I
+    XR_NOTE = next(ast.literal_eval(n.value) for n in ast.parse((ROOT / "experiments/export-read/ask.py").read_text()).body
+                   if isinstance(n, ast.Assign) and n.targets[0].id == "NOTE")          # the words the six models were given
     try:
         vec = IV.build()
     except Exception as e:                              # the case's FAIL, not the run's crash
@@ -8061,6 +8064,46 @@ def intoto_cases():
             off.append((c["case"], str(e)[:100]))
     check("IT8 what the document leaves open verifies: spaces, a member it does not name, a wrong keyid, a signature of another before the right one; and so do a record outside ASCII, a later version, a target that is no entity, and what lies at the edge of each limit",
           said == 35 and not off, (said, off))
+    says, off = 0, []
+    for c in [*vec["verified"], *vec["refused"]]:
+        env, why = IV.carried(c["envelope"]), c["case"]
+        if env is None:
+            continue
+        says += 1
+        want = "VERIFIED" if why in IV.TAKEN_BY_2 else c.get("code", "VERIFIED")
+        try:
+            got = I.verify(env, c["signers"], c["trust"])["verdict"]
+        except Exception as e:                          # NOSONAR: a crash is no answer
+            got = getattr(e, "code", repr(e))
+        if got != want:
+            off.append((why, want, got))
+    check("IT30 every vector whose envelope holds a statement of version 1, carried over to the draft of version 2, gets the same answer; only a member of the predicate "
+          "that the document does not name is ignored there and refused by version 1", not off and says > 100, (says, off[:6]))
+    two = I.statement(vec["actor_line"], IV.ACTOR.public, vec["target_record"], IV.REPO, I.PREDICATE2)
+    said = {}
+    for name, change in {"as it is": {}, "seconds": {"acceptedAt": vec["actor_line"]["record"]["at"]}, "another time": {"acceptedAt": "2026-11-13T00:00:00Z"}, "another spelling": {
+            "acceptedAt": two["predicate"]["acceptedAt"].replace("Z", "+00:00")}, "other words": {"notEstablished": "nothing"}, "no words": {"notEstablished": None},
+            "version 1's member beside it": {"at": 1}, "of version 1": {"kind": I.PREDICATE}, "a member dropped": {"drop": "notEstablished"}}.items():
+        x = json.loads(json.dumps(two))
+        x["predicateType"] = change.pop("kind", I.PREDICATE2)
+        x["predicate"].pop(change.pop("drop", None), None)
+        x["predicate"].update(change)
+        try:
+            said[name] = I.verify(I.envelope(x, IV.EXPORTER), [IV.EXPORTER.public])["verdict"]
+        except Exception as e:                          # NOSONAR: a crash is no answer
+            said[name] = getattr(e, "code", repr(e))
+    check("IT31 the draft says the time as RFC 3339 does and, in the words that were tried, what it does not establish; any other time or words are refused",
+          said == dict(dict.fromkeys(said, "PREDICATE"), **{"as it is": "VERIFIED", "version 1's member beside it": "VERIFIED"})
+          and two["predicate"]["acceptedAt"] == "2026-11-14T00:37:34Z" and two["predicate"]["notEstablished"] == XR_NOTE
+          and all(x in (IV.ROOT / "docs/intoto/acceptance-v2.md").read_text() for x in (f"   > {XR_NOTE}\n", f"`{I.PREDICATE2}`", str(I.LAST_SECOND))), (said, two["predicate"]["acceptedAt"]))
+    ends = []
+    for at in (0, I.LAST_SECOND, I.LAST_SECOND + 1, 2 ** 53 - 1):
+        line = IV.stored(vec["target_record"], at=at)
+        try:
+            ends.append(I.statement(line, IV.ACTOR.public, vec["target_record"], IV.REPO, I.PREDICATE2)["predicate"]["acceptedAt"])
+        except Exception as e:                          # NOSONAR: a crash is no answer
+            ends.append(getattr(e, "code", repr(e)))
+    check("IT32 a time RFC 3339 cannot write has no statement of version 2, and that is an answer", ends == ["1970-01-01T00:00:00Z", "9999-12-31T23:59:59Z", "PREDICATE", "PREDICATE"], ends)
     check("IT18 docs/intoto/unicode-14.0.0-assigned.txt, which a reader with another Unicode library goes by, is the table the reader here has",
           IV.TABLE.read_text() == IV.table() and sum(int(b, 16) - int(a, 16) + 1 for a, b in (x.split("-") for x in IV.TABLE.read_text().split()))
           == sum(IV.S.assigned14(c) for c in range(0x110000)))
@@ -8082,6 +8125,11 @@ def intoto_cases():
     code2, out2 = cli(r.root, "intoto", "verify", "env.jsonl", "--receiver", ".warrant/v3.json", "--json")
     rep = [json.loads(x) for x in out2.splitlines() if x.strip()]
     said = cli(r.root, "intoto", "verify", "env.jsonl", "--receiver", ".warrant/v3.json")[1].splitlines()
+    drafted = cli(r.root, "intoto", "export", "--all", "--draft-v2", "--key", str(seed), "--store", ".warrant")[1]
+    (r.root / "env2.jsonl").write_text(drafted)
+    read = cli(r.root, "intoto", "verify", "env2.jsonl", "--receiver", ".warrant/v3.json", "--json")
+    check("IT33 `export` writes version 1 unless the draft is asked for by name, and `verify` reads both and says which it was",
+          [x.get("predicate_type") for x in rep] == [I.PREDICATE] and read[0] == 0 and [json.loads(x).get("predicate_type") for x in read[1].splitlines()] == [I.PREDICATE2], (rep, read))
     check("IT29 `warrant intoto verify` says once, under its lines, what a verified envelope does not establish, and with --json in each answer; the four things only the store tells are named",
           sum(x.startswith("NOT ESTABLISHED ") for x in said) == 1 and said[-1] == f"NOT ESTABLISHED {I.NOT_ESTABLISHED}" and len(said) == len(out2.splitlines()) + 1
           and all(json.loads(x)["not_established"] == I.NOT_ESTABLISHED for x in out2.splitlines())

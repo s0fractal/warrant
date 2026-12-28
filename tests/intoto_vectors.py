@@ -413,6 +413,27 @@ def build():
     }
 
 
+TAKEN_BY_2 = ("a predicate with a member more",)        # the refused vectors that version 2 takes
+
+
+def carried(env):
+    """A vector's envelope with its statement said in the draft of version 2 and signed by the exporter again; None where it holds no whole predicate of version 1
+    under the exporter's one signature, or a number that is lost when it is written again: those cases are about what stands before the predicate."""
+    try:
+        payload = base64.b64decode(env["payload"], validate=True)
+        stmt = I._json(payload.decode("utf-8"))
+        p = stmt["predicate"]
+        at = p.pop("at")
+        if stmt["predicateType"] != I.PREDICATE or len(env["signatures"]) != 1 or "Infinity" in json.dumps(stmt):
+            return None
+        if not K.verify(EXPORTER.public, base64.b64decode(env["signatures"][0]["sig"], validate=True).hex(), I.pae(I.PAYLOAD_TYPE, payload)):
+            return None
+        p.update(acceptedAt=I._utc(at) if type(at) is int else at, notEstablished=I.SAYS_NOT)
+        return I.envelope(dict(stmt, predicateType=I.PREDICATE2), EXPORTER)
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return None
+
+
 def natives():
     """The vectors of `record-v1` (docs/INTOTO.md): stored lines signed as DSSE, and the envelope each one is."""
     target = head()

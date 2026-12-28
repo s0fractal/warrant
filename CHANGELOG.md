@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **A draft of the second version of the in-toto predicate** (docs/intoto/acceptance-v2.md): it says itself what an acceptance does not establish, for readers of the statement alone took it for
+  more than it says in 28 of 54 answers; it writes the time as RFC 3339 does and ignores a member it does not know. `warrant intoto verify` reads both versions and says which
+  one it read; `export` writes version 1, unchanged, unless `--draft-v2` is given.
 - **Two sessions of one actor no longer fork what they change at once.** Each read the store, wrote the next version after the same one, and was told it was filed:
   the obligation (or claim, or schema) had two heads from then on, no state, and no way back, for a version names one predecessor. The second to write is now refused as
   `LINEAGE_FORK`, under the writers' lock, and run again it follows the first. Two branches that each hold a version still fork when they meet, as they must.
