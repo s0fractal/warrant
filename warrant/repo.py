@@ -49,7 +49,7 @@ class Failed(Exception):
 
 
 # what makes two new lineages of a schema one thing begun twice, by whomever; of a schema not named here, the same body by the same actor
-ONE_THING = {"pr-head@1": ("repository", "pr"), "claim@1": ("source", "id"), "goal@1": ("key",), "obligation@1": ("answers", "statement"),
+ONE_THING = {"pr-head@1": ("repository", "pr"), "claim@1": ("id",), "goal@1": ("key",), "obligation@1": ("answers", "statement"),
              "obligation@2": ("answers", "statement")}
 ONE_OPENING = "pr-head@1"          # a review has one history: no second opening of it counts for anything, whoever knew of the first
 # an actor's account of a store, of which it keeps one
@@ -153,8 +153,10 @@ class Repo:
         def admit(snap, chained):
             """Another began the same thing between this tool's reading and its write, here or in a source: two lineages would claim to be it."""
             late = [] if seen is None else [e[0]["record"] for i, e in SRC.joined(self.root)(snap, trust, profile).lines.items() if i not in seen]
-            return (unfit(chained) if unfit else []) + [f"BEGUN_TWICE: another writer filed the same {r['schema']} meanwhile. Nothing was written: run this again, on what the store holds now"
-                    for r in chained if any(begun_twice(r, x) for x in late)][:1]
+            twice = [r["schema"] for k, r in enumerate(chained) if any(begun_twice(r, x) for x in chained[:k])]
+            return (unfit(chained) if unfit else []) + [f"BEGUN_TWICE: two of the records begin the same {s}. Nothing was written: name it once" for s in twice[:1]] + [
+                f"BEGUN_TWICE: another writer filed the same {r['schema']} meanwhile. Nothing was written: run this again, on what the store holds now"
+                for r in chained if any(begun_twice(r, x) for x in late)][:1]
         ids = dest.extend([dict(r, actor=actor, at=at, prev=None) for r in records], key, trust, expect_head=h["id"] or "", admit=admit,
                           beside=None if into is None else here, known=here, profile=profile, joined=SRC.joined(self.root))
         self._seen = None

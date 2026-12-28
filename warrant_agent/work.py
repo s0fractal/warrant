@@ -257,15 +257,19 @@ def _chained(snap, trust, actor, records):
     return out
 
 
+def as_signed(trust, records):
+    """(a copy of `trust` that binds a key of this call alone to the actor of `records`, their lines signed by it): nothing is written, the key is never kept."""
+    key, actor = K.Key.from_seed_hex(os.urandom(32).hex()), records[0]["actor"]
+    keys = dict(trust["keys"], **{actor: sorted(set(trust["keys"].get(actor, [])) | {key.public})})
+    return dict(trust, keys=keys), [R.line(r, key)[1] for r in records]
+
+
 def _refusals_all(snap, view, trust, profile, records):
     """Why the engine would not take `records` as the actor's next records, all of them read together (api._refusals
     for one record, over a key made for this call and never kept)."""
-    key = K.Key.from_seed_hex(os.urandom(32).hex())
-    actor = records[0]["actor"]
-    keys = dict(trust["keys"], **{actor: sorted(set(trust["keys"].get(actor, [])) | {key.public})})
-    lines = [R.line(r, key)[1] for r in records]
+    trust, lines = as_signed(trust, records)
     try:
-        after = E.View(Snapshot(snap.raw + lines, snap.blobs, known=snap), dict(trust, keys=keys), profile)
+        after = E.View(Snapshot(snap.raw + lines, snap.blobs, known=snap), trust, profile)
     except (Refused, R.Invalid) as e:
         return [f"the store with them would be refused: {e}"]
     out = [f"{w}" for h, w in sorted(after.snap.rejected.items()) if h not in snap.rejected]
@@ -296,6 +300,7 @@ def act(api, cfg, req):
     records = _chained(own, trust, actor, [*joins, *built])
     why = _refusals_all(snap, view, trust, profile, records)
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
+    api._taken(ws, own, view, trust, profile, records)
     return {"act": req["act"], "records": records, "ids": [R.rid(r) for r in records], "joined": len(joins),
             "loose": len(loose) - len(joins),             # branches of the signer's chain this act does not take in
             "next": "act again with these records, unchanged, to sign and file them all at once"}

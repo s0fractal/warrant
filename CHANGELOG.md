@@ -29,6 +29,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **`prepare` asks what the write will ask.** It offered a second next version of an obligation and told its caller to commit it unchanged, which `commit` refused. Both go by one
   function now (`store.takes`), and by the workspace's bound. What a source took in after a command had read it is another's beginning too (`BEGUN_TWICE`), and two bodies are the
   same when they are written alike: `true` and `1` are two.
+  `act` offers no batch the write would refuse either, one write begins nothing twice, and a claim is one by its id, whichever specification it is of: `claims file` with one
+  id twice, or run at once for two specifications, left a claim with two histories.
 - **What the agent interface prepares it can commit.** `prepare` chained a record on the head of its signer's chain as read with the store's sources, `commit` holds
   it to the store's own: an actor whose newer branch lay in a source was told `CHAIN_MOVED` every time, with `rechain` too. `act` already read it rightly.
   And the last check of `commit` and `act`, under the writers' lock, reads the sources as the first did: the next version of a lineage that only a source holds was refused as `LINEAGE_BROKEN`.

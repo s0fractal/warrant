@@ -6572,13 +6572,13 @@ def begun_twice_cases():
     def at_once(schema, one, two, actor="alice"):
         """`two` filed by a session that had read the store before another filed `one`; then a third session files `two`, having read both."""
         late, said, refs = RP.Repo(r.root), [], [one["answers"]] if "answers" in one else []
-        late.read()
-        RP.Repo(r.root).file("alice", KEYS["alice"], [R.record("entity", "alice", 0, one, schema, refs=refs)])
+        least = late.view().schemas[schema]["states"].get(one["state"])
+        RP.Repo(r.root).file("alice", KEYS["alice"], [R.record("entity", "alice", 0, one, schema, refs=refs, guard=least)])
         for repo in (late, late, RP.Repo(r.root)):
             was = r.store.lines()
             repo.read()
             try:
-                repo.file(actor, KEYS[actor], [R.record("entity", actor, 0, dict(two, state=two["state"]), schema, refs=refs)])
+                repo.file(actor, KEYS[actor], [R.record("entity", actor, 0, dict(two, state=two["state"]), schema, refs=refs, guard=least)])
                 said.append("filed")
             except Refused as e:
                 said.append(str(e).split(":")[0] + ("" if r.store.lines() == was else ", and wrote"))
@@ -6623,6 +6623,18 @@ def begun_twice_cases():
     check("BT6 what came into a source between a tool's reading and its write is another's beginning too; what stood there at the reading is for the tool to judge",
           got == [(1, "filed"), (0, "filed"), (0, "BEGUN_TWICE")], got)
 
+    both = RP.Repo(r.root)
+    least = both.view().schemas["claim@1"]["states"]["backed"]
+    claim = {"state": "backed", "source": "a.md", "section": "1", "text": "t", "witnesses": ["w:1"], "mutants": ["m"]}
+    got, was = [], r.store.lines()
+    for ids in (("C1", "C1"), ("C1", "C2")):
+        try:
+            got.append(len(both.file("carol", KEYS["carol"], [R.record("entity", "carol", 0, dict(claim, id=i), "claim@1", guard=least) for i in ids])))
+        except Refused as e:
+            got.append((str(e).split(":")[0], r.store.lines() == was))
+    check("BT8 nor do two records of one write begin one thing; two that differ are both filed", got == [("BEGUN_TWICE", True), 2], got)
+    got = [at_once("claim@1", dict(claim, id="C3"), dict(claim, id=i, source="b.md")) for i in ("C3", "C4")]
+    check("BT9 a claim is known by its id, whichever of a repository's specifications it is of", got == [twice, ["filed"] * 3], got)
     from warrant.store import _once
     a, b = r.store.snapshot(), RP.Repo(r.root).read()
     trust, asks = r.trust, []
