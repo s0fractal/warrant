@@ -3276,6 +3276,7 @@ MUTANTS = [
     ("IV4", "warrant/intoto.py", "    need(at <= LAST_SECOND, ", "    need(True, ", TOOLS, ["IT32"]),
     ("IV5", "warrant/intoto.py", "LAST_SECOND = 253402300799", "LAST_SECOND = 253402300798", TOOLS, ["IT32"]),
     ("IV6", "warrant/intoto.py", "PREDICATE2 if a.draft_v2 else PREDICATE", "PREDICATE2", TOOLS, ["IT33"]),
+    ("IV8", "warrant/intoto.py", "a role the reader asks for", "a role that the reader asks for", TOOLS, ["IT34"]),
     ("IV7", "warrant/intoto.py", "need(isinstance(kind, str) and kind in MEMBERS", "need(kind in MEMBERS", TOOLS, ["IT19"]),
     ('IX121', 'warrant/intoto.py', '    if not a.json and any(r["verdict"] == "VERIFIED" for r in results):\n', '    if False:\n', TOOLS, ['IT29']),
     ('IX72', 'warrant/intoto.py', '    _receiver_ok(trust)\n    payload, sigs = _payload(env), env["signatures"]\n', '    payload, sigs = _payload(env), env["signatures"]\n    _receiver_ok(trust)\n', TOOLS, ['IT3']),

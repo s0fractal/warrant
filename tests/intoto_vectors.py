@@ -25,6 +25,9 @@ from warrant import shapes as S  # noqa: E402
 
 OUT = ROOT / "docs" / "intoto" / "vectors" / "acceptance-v1.json"
 NATIVE = OUT.with_name("record-v1.json")
+DRAFT = OUT.with_name("acceptance-v2-draft.json")
+SHAPE = ROOT / "docs" / "intoto" / "acceptance-v1.schema.json"
+SHAPE2 = SHAPE.with_name("acceptance-v2.schema.json")
 TABLE = ROOT / "docs" / "intoto" / "unicode-14.0.0-assigned.txt"
 REPO = "s0fractal/warrant"
 ACTOR = K.Key.from_seed_hex("a1" * 32)        # the acceptance's actor, "codex" in these vectors
@@ -434,6 +437,70 @@ def carried(env):
         return None
 
 
+def build2():
+    """The vectors of version 2's draft: version 1's, each whose predicate can be said in it (carried), and what the four differences alone decide."""
+    old, by = build(), [EXPORTER.public]
+    line, target = old["actor_line"], old["target_record"]
+    stmt = I.statement(line, ACTOR.public, target, REPO, I.PREDICATE2)
+    out = {"verified": [], "refused": []}
+    for c in [*old["verified"], *old["refused"]]:
+        env = carried(c["envelope"])
+        if env is not None:
+            taken = "code" not in c or c["case"] in TAKEN_BY_2
+            out["verified" if taken else "refused"].append(dict({k: v for k, v in c.items() if not (taken and k == "code")}, envelope=env))
+
+    def at(seconds, said):                  # an acceptance of that time, whose predicate says it as `said`
+        a = stored(target, at=seconds)
+        p = dict(stmt["predicate"], record=a, acceptance=R.rid(a["record"]), acceptedAt=said)
+        return resigned(dict(stmt, predicate=p))
+
+    def said(drop=(), **members):
+        return resigned(dict(stmt, predicate={k: v for k, v in dict(stmt["predicate"], **members).items() if k not in drop}))
+    when = stmt["predicate"]["acceptedAt"]
+    twice = C.canon(stmt).replace(b'"acceptedAt":', b'"acceptedAt":"1970-01-01T00:00:00Z","acceptedAt":')
+    surrogate = C.canon(stmt).replace(b'"acceptance":', b'"a":"\\ud800","acceptance":', 1)
+
+    def raw(payload):
+        return {"payloadType": I.PAYLOAD_TYPE, "payload": b64(payload), "signatures": [{"keyid": EXPORTER.id, "sig": b64(bytes.fromhex(EXPORTER.sign(I.pae(I.PAYLOAD_TYPE, payload))))}]}
+    out["verified"] += [{"case": why, "envelope": e, "signers": by, "trust": None} for why, e in [
+        ("the first second there is", at(0, "1970-01-01T00:00:00Z")),
+        ("the last second RFC 3339 can write", at(I.LAST_SECOND, "9999-12-31T23:59:59Z")),
+        ("the 29th of February of a year that is a century and leap", at(951782400, "2000-02-29T00:00:00Z")),
+        ("the 1st of March of a year that is a century and not leap", at(4107542400, "2100-03-01T00:00:00Z")),
+        ("version 1's `at` beside acceptedAt, and wrong: a member this type does not know", said(at=1)),
+        ("a member of the predicate this type does not know, with a lone surrogate in it", raw(surrogate))]]
+    out["refused"] += [{"case": why, "envelope": e, "signers": by, "trust": None, "code": code} for why, e, code in [
+        ("acceptedAt another second than the record's", said(acceptedAt=when.replace("34Z", "35Z")), "PREDICATE"),
+        ("acceptedAt with +00:00 for Z", said(acceptedAt=when.replace("Z", "+00:00")), "PREDICATE"),
+        ("acceptedAt with a fraction", said(acceptedAt=when.replace("Z", ".0Z")), "PREDICATE"),
+        ("acceptedAt in small letters", said(acceptedAt=when.lower()), "PREDICATE"),
+        ("acceptedAt as the integer of the record", said(acceptedAt=line["record"]["at"]), "PREDICATE"),
+        ("acceptedAt named twice, the right one last", raw(twice), "STATEMENT"),
+        ("no acceptedAt, but version 1's at", said(drop=("acceptedAt",), at=line["record"]["at"]), "PREDICATE"),
+        ("a time past the last RFC 3339 can write", at(I.LAST_SECOND + 1, "+10000-01-01T00:00:00Z"), "PREDICATE"),
+        ("no notEstablished", said(drop=("notEstablished",)), "PREDICATE"),
+        ("notEstablished in other words", said(notEstablished="nothing"), "PREDICATE"),
+        ("version 1's type over this version's predicate", resigned(dict(stmt, predicateType=I.PREDICATE)), "PREDICATE"),
+        ("this type over version 1's predicate", resigned(dict(old["statement"], predicateType=I.PREDICATE2)), "PREDICATE")]]
+    env = I.envelope(stmt, EXPORTER)
+    changed = json.loads(json.dumps(stmt))
+    changed["predicate"]["actor"] = "antigravity"
+    return {**{k: old[k] for k in ("warrant", "statementType", "payloadType", "keys", "repository", "target_record", "actor_line", "receiver_trust")},
+            **out, "draft": True, "predicateType": I.PREDICATE2, "statement": stmt, "envelope": env, "first_person": I.envelope(stmt, ACTOR),
+            "interop": dict(old["interop"], predicate_type=I.PREDICATE2, envelope=env, tampered={"envelope": dict(env, payload=b64(C.canon(changed)))})}
+
+
+def shape2():
+    """The JSON Schema of version 2's predicate: version 1's with the four differences and nothing else."""
+    x = json.loads(SHAPE.read_text())
+    x.update({"$id": x["$id"].replace("v1", "v2"), "title": "Warrant acceptance, in-toto predicate acceptance, version 2 (draft)", "additionalProperties": True, "required": list(I.PREDICATE2_MEMBERS)})
+    x["description"] = x["description"].replace(I.PREDICATE, I.PREDICATE2).replace("docs/INTOTO.md", "docs/intoto/acceptance-v2.md")
+    said = {"acceptedAt": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", "description": "the acceptance's time as its actor wrote it, in RFC 3339, UTC"},
+            "notEstablished": {"const": I.SAYS_NOT, "description": "what the document does not say"}}
+    x["properties"] = {m: said.get(m) or x["properties"][m] for m in I.PREDICATE2_MEMBERS}
+    return json.dumps(x, indent=2, ensure_ascii=False) + "\n"
+
+
 def natives():
     """The vectors of `record-v1` (docs/INTOTO.md): stored lines signed as DSSE, and the envelope each one is."""
     target = head()
@@ -468,15 +535,15 @@ def text(of=None):
 
 
 def main(argv):
+    built = {OUT: text(), DRAFT: text(build2), SHAPE2: shape2(), NATIVE: text(natives), TABLE: table()}
     if argv == ["--check"]:
-        off = [p for p, t in ((OUT, text()), (NATIVE, text(natives)), (TABLE, table())) if not (p.is_file() and p.read_text() == t)]
-        print("\n".join(f"{p.relative_to(ROOT)}: {'DIFFERS from the build' if p in off else 'same'}" for p in (OUT, NATIVE, TABLE)))
+        off = [p for p, t in built.items() if not (p.is_file() and p.read_text() == t)]
+        print("\n".join(f"{p.relative_to(ROOT)}: {'DIFFERS from the build' if p in off else 'same'}" for p in built))
         return 1 if off else 0
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(text())
-    NATIVE.write_text(text(natives))
-    TABLE.write_text(table())
-    print(f"wrote {OUT.relative_to(ROOT)}")
+    for p, t in built.items():
+        p.write_text(t)
+    print("wrote " + ", ".join(str(p.relative_to(ROOT)) for p in built))
     return 0
 
 

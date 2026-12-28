@@ -8126,13 +8126,11 @@ def intoto_cases():
             off.append((c["case"], str(e)[:100]))
     check("IT8 what the document leaves open verifies: spaces, a member it does not name, a wrong keyid, a signature of another before the right one; and so do a record outside ASCII, a later version, a target that is no entity, and what lies at the edge of each limit",
           said == 35 and not off, (said, off))
-    says, off = 0, []
-    for c in [*vec["verified"], *vec["refused"]]:
-        env, why = IV.carried(c["envelope"]), c["case"]
-        if env is None:
-            continue
+    says, off, two = 0, [], IV.build2()
+    for c in [*two["verified"], *two["refused"]]:
+        env, why = c["envelope"], c["case"]
         says += 1
-        want = "VERIFIED" if why in IV.TAKEN_BY_2 else c.get("code", "VERIFIED")
+        want = c.get("code", "VERIFIED")
         try:
             got = I.verify(env, c["signers"], c["trust"])["verdict"]
         except Exception as e:                          # NOSONAR: a crash is no answer
@@ -8140,7 +8138,12 @@ def intoto_cases():
         if got != want:
             off.append((why, want, got))
     check("IT30 every vector whose envelope holds a statement of version 1, carried over to the draft of version 2, gets the same answer; only a member of the predicate "
-          "that the document does not name is ignored there and refused by version 1", not off and says > 100, (says, off[:6]))
+          "that the document does not name is ignored there and refused by version 1; and so do the cases of the four differences alone", not off and says > 118, (says, off[:6]))
+    shapes = [json.loads(p.read_text()) for p in (IV.SHAPE, IV.SHAPE2)]
+    check("IT34 the draft's vectors and its JSON Schema are what tests/intoto_vectors.py builds, and each version's schema names the members its reader asks for: closed in version 1, open in the draft",
+          IV.DRAFT.read_text() == IV.text(IV.build2) and IV.SHAPE2.read_text() == IV.shape2()
+          and [(x["required"], list(x["properties"]), x["additionalProperties"]) for x in shapes] == [(list(m), list(m), o) for m, o in ((I.PREDICATE_MEMBERS, False), (I.PREDICATE2_MEMBERS, True))],
+          "run python3 tests/intoto_vectors.py")
     two = I.statement(vec["actor_line"], IV.ACTOR.public, vec["target_record"], IV.REPO, I.PREDICATE2)
     said = {}
     for name, change in {"as it is": {}, "seconds": {"acceptedAt": vec["actor_line"]["record"]["at"]}, "another time": {"acceptedAt": "2026-11-13T00:00:00Z"}, "another spelling": {

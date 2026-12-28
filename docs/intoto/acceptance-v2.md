@@ -19,6 +19,9 @@ It is [`acceptance-v1`](acceptance-v1.md), read whole with these four difference
    ask, so a later minor version may add one. Version 1 refuses it. What A signed stays closed: another member in `record`, in its signature or in `targetRecord` is refused as before.
    A member added later must follow in-toto's monotonic principle: a reader that ignores it never allows what a reader that knows it would deny.
 
+Vectors: [`vectors/acceptance-v2-draft.json`](vectors/acceptance-v2-draft.json): version 1's, wherever the predicate can be said in this version, and those the four differences
+decide. JSON Schema: [`acceptance-v2.schema.json`](acceptance-v2.schema.json) (the shape alone).
+
 ## Beside the types in the registry
 
 Read on 2026-12-28 at in-toto/attestation `main`:
