@@ -416,6 +416,23 @@ def launch_cases():
             said.append(L.launch(own.root, "carol", KEYS["carol"], "alice", "x", [*py, "pass"], g, limit)[0])
         except Refused as e:
             said.append(str(e))
+    git(own.root, "add", ".warrant")
+    git(own.root, "commit", "-qm", "it reads the meter's store")
+    copy = own.root.parent / "copy"
+    git(own.root, "clone", "-q", "--single-branch", str(own.root), str(copy))
+    blind, held_, out = [], Repo(copy).store.lines(), io.StringIO()
+    for at, gr, kw in ((copy, g, {}), (w.root, a, {"others": [copy]}), (copy, None, {"unplanned": "nobody planned it"})):
+        try:
+            blind.append(L.launch(at, "carol", KEYS["carol"], "alice", "x", [*py, "pass"], gr, 1, **kw)[0])
+        except Refused as e:
+            blind.append("cannot be told" in str(e) and "git fetch" in str(e))
+        if gr == g:
+            blind.append(Repo(copy).store.lines() == held_)
+    with contextlib.redirect_stdout(out):
+        F.main(["show", "--root", str(copy)])
+        F.main(["show", "--root", str(own.root)])
+    check("FR13 in a clone without the store its account lies in no work starts under a grant, here or for a goal kept there, and the figure says what was not read; unplanned work runs",
+          blind == [True, True, True, 0] and out.getvalue().count("NOT READ") == 1, (blind, out.getvalue()))
     check("FR12 a run under way that only a source of the store holds is held too", "left in" in str(said[0]) and said[1] == 0, said)
     seed = w.root.parent / "carol.seed"
     seed.write_text(KEYS["carol"].seed_hex())
