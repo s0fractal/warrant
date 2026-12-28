@@ -99,7 +99,10 @@ def launch(root, meter, key, by, what, command, grant=None, limit=None, unplanne
         why = _turned(cycle, now)
         if why or grant is None:
             return [why] if why else []
-        snap = SRC.joined(repo.root)(snap, trust, profile)      # a run that only a source holds is under way too
+        snap, read = SRC.with_sources(repo.root, snap, SRC.config_doc(repo.root), trust=trust, profile=profile)      # a run that only a source holds is under way too
+        blind = SRC.unread(read) + [f"{x}: {w}" for x in others for w in F.unread(x)]
+        if blind:                                               # nor is what was not read taken for nothing
+            return [f"what it may take cannot be told without what was not read: {'; '.join(blind)}"]
         rep = dict(G.reported(snap.reading.view(snap, trust, profile)), _profile=profile)
         why = may_start(rep, cycle, outside, grant, by, limit, now)
         if not why:
