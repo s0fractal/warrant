@@ -294,6 +294,11 @@ def asking(rep, actor, doc, now):
     schema = RM.OBLIGATION2 if RM.OBLIGATION2 in rep["schemas"] else RM.OBLIGATION
     if lineage:
         schema = rep["_recs"][lineage]["schema"]
+        if schema not in (RM.OBLIGATION, RM.OBLIGATION2):           # a question put in a thing of another kind keeps that thing's own members (Codex on #906)
+            named = [k for k in ("goal", "serves") if k in doc]
+            if named or "text" not in was:
+                raise Failed("REVISES", f"{doc['revises']} is a {schema}: its new version changes what is asked, its answers and its silence, not {named or 'its members'}")
+            body, serves, goal = dict(was, text=doc["question"], opened=opened), [], None
     refs = {m for x in answers for m in x["moves"]} | set(serves) | ({goal} if goal else set())
     return R.record("entity", actor, 0, {k: v for k, v in body.items() if v is not None}, schema, lineage=lineage, refs=refs)
 
