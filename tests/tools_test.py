@@ -6586,6 +6586,22 @@ def schema_role_cases():
         r.store.add_lines([R.line(R.record("entity", who, r.t, {"state": "open", "repository": "s0fractal/warrant", "pr": n, "title": "t", "serves": []}, "pr-head@1"), KEYS[who])[1]
                            for who, n in zip(("carol", "dave", "eve"), prs)])
         return r
+    def subscribed(n):
+        """What accepting a record that has another store read beside this one says, where a review of #n is opened there and one of #7 here."""
+        from warrant import subscriptions as SUB
+        r = Repo(git_init=True)
+        r.put("alice", "schema", SUB.STORE_SCHEMA)
+        pr = {"state": "open", "repository": "s0fractal/warrant", "title": "t", "serves": []}
+        base = r.store.lines()
+        r.entity("carol", "pr-head@1", dict(pr, pr=n))
+        git(r.root, "update-ref", "refs/heads/stores/carol", r.commit("a review there"))
+        r.store.write_lines(base)
+        r.entity("alice", "pr-head@1", dict(pr, pr=7))
+        sub = r.put("alice", "entity", {"state": "read", "where": ["refs/heads/stores/carol"], "name": "reviews", "actors": ["carol"]}, schema=SUB.SCHEMA, guard=R.guard(1, ["pr/acceptor"], {"verdict": "accept"}))
+        got = back(r, sub)
+        return len(got) if len(got) == 64 else got[:11], sum(x["schema"] == "pr-head@1" for x in RP.Repo(r.root).report()["lineages"].values())
+    got = subscribed(8), subscribed(7)
+    check("NF19 nor is a store read beside this one from the word on that opens a review anew that is open here; one that holds another review is", got == ((64, 2), ("BEGUN_TWICE", 1)), got)
     two, one = opened(7, 8), opened(7, 7)
     got = [back(r, r.schemas["pr-head@1"])[:11] for r in (two, one)]
     r = Repo()                                                                   # both counted already, by a merge: other work goes on

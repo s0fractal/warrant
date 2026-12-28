@@ -20,6 +20,7 @@ sys.path[:0] = [str(ROOT)]
 
 from warrant import plain as PL             # noqa: E402
 from warrant import records as R            # noqa: E402
+from warrant import sources as SRC          # noqa: E402
 from warrant.repo import Failed, Repo, load_key       # noqa: E402
 from warrant.store import Refused, Store    # noqa: E402
 
@@ -265,6 +266,13 @@ def room(figure, G):
     return next((x for n in figure["sources"] for x in down(n, 0)), None)
 
 
+def unread(root):
+    """The stores that the store at `root` names and that could not be read here, each with why."""
+    repo = Repo(root)
+    trust, profile, _ = repo.config()
+    return SRC.unread(SRC.with_sources(repo.root, repo.store.snapshot(), SRC.config_doc(repo.root), trust=trust, profile=profile)[1])
+
+
 def beside(repos):
     """{id: state} of the goals and obligations of other checkouts, each under its own rules: `open` only where it is in force and not objected to."""
     out = {}
@@ -307,6 +315,7 @@ def text(f):
         back = "nothing was spent" if not took else f"{amount(t['back'], c)} came back for {amount(took, c)} spent"
         rows.append(f"{c}: in {amount(t['in'], c)} = spent {amount(t['spent'], c)} + left {amount(t['reserve'], c)}; on no grant {amount(t['apart'], c)}; {back}"
                     + (f"; {t['not_measured']} not measured, so more was spent than this says" if t["not_measured"] else ""))
+    rows += [f"NOT READ, so this may leave out what was given, taken or objected to: {x}" for x in f.get("not_read", ())]
     return PL.lines(rows) + "\n"
 
 
@@ -371,6 +380,7 @@ def main(argv=None):
             print(put(a.root, a.actor, load_key(a.key, a.root), a.schema, json.loads(a.json), a.lineage))
         else:
             got = flow(Repo(a.root).report(), a.cycle or cycle_of(time.time()), beside(a.beside))
+            got["not_read"] = [f"{x}: {w}" for x in (a.root, *a.beside) for w in unread(x)]
             sys.stdout.write(json.dumps(got, indent=1, ensure_ascii=False) + "\n" if a.json else text(got))
     except (Refused, Failed, R.Invalid, ValueError) as e:
         print(PL.lines([f"REFUSED {e}"]), file=sys.stderr)

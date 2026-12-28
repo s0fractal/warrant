@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "b36bb4c8d9dda4ad26f28317db217aabdcc3839abd255561eba5c3cd92973aab",
-    "warrant/store.py": "bb888e71f5422d01a0cd8ef0b918749f494f18048c7c64b4b59e463fd54d69e5",
+    "warrant/store.py": "864695f1be1c99ec5ab0b8322eede3d7f2a7cb622ade20dffad5adec75a88c67",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
@@ -2399,17 +2399,25 @@ def _schemas_said(snap, beside, records, trust, profile, joined):
     return {i for i in said if any(i in x and x[i][0]["record"]["kind"] == "schema" for x in at)}
 
 
+def _brings(snap, beside, data, trust, profile, joined):
+    """Whether the lines `data` bring in others: a word that puts a store@1 record in force has the store it names read beside this one."""
+    if not joined:
+        return False
+    before, after = (joined(_after(snap, beside, x), trust, profile).raw for x in ([], data))
+    return bool(set(after) - set(before) - set(data))
+
+
 def _all_counted(snap, beside, records, data, trust, profile, joined=None):
     """Refused where a reader would list one of `records` as a problem, or read a schema as having no version in force, or a thing as having two next
     versions, or a review two openings, that has one now or is not there yet. The first was told to its writer as filed and counted for nobody, or for all the day its schema or its
     predecessor came: two openings of one review, two next versions of one duty. The others have no state from then on, for good (docs/V3.md §3): another writer
     filed the other after this one read the store, a merge left two that waited for what is written here, or it is the word given to a second schema that forks
-    them. One reading before and one after, each with the sources and the blobs beside the store, as a reader reads it (Codex on #906)."""
+    them, or to a record that has another store read beside this one. One reading before and one after, each with the sources and the blobs beside the store, as a reader reads it (Codex on #906)."""
     if profile is None:
         return
     ids = _schemas_said(snap, beside, records, trust, profile, joined)
-    if not ids and all(r["kind"] in ("attest", "challenge") and r["schema"] is None for r in records):
-        return                                               # a word on a version, or against one, forks nothing and is of no schema
+    if not ids and all(r["kind"] in ("attest", "challenge") and r["schema"] is None for r in records) and not _brings(snap, beside, data, trust, profile, joined):
+        return                                               # a word on a version, or against one, forks nothing where it is of no schema and brings no other store in
 
     def read(lines):
         s = _after(snap, beside, lines)
