@@ -54,7 +54,7 @@ from warrant import shapes as S
 from warrant import sources as SRC
 from warrant import verify as V
 from warrant.repo import begun, begun_twice
-from warrant.store import Inadmissible, Refused, Snapshot, weigh
+from warrant.store import Inadmissible, Refused, Snapshot, takes, weigh
 
 from . import AGENT_API, adapter_id
 from . import gate as GT
@@ -501,17 +501,14 @@ def _refusals(snap, view, trust, profile, r):
     """Why this receiver's engine would not take `r` as its actor's next record: the store with it is assessed once
     more, `r` signed by a key made for this call and bound to its actor in a copy of the trust (nothing is written,
     the key is never kept), over every raw line of the store, rejected ones included. Refused: a store the engine
-    would refuse, a line it would reject, a problem it did not
-    have (a record it drops as INVALID is listed as one). Then the schema rules a pending proposal does not show yet (_schema_problems)."""
-    key = K.Key.from_seed_hex(os.urandom(32).hex())
-    _, line = R.line(r, key)
-    keys = dict(trust["keys"], **{r["actor"]: sorted(set(trust["keys"].get(r["actor"], [])) | {key.public})})
+    would refuse, a problem it did not have (a record it drops as INVALID is listed as one); a line it would reject
+    is the write's to refuse (store.takes). Then the schema rules a pending proposal does not show yet (_schema_problems)."""
+    trust, line = _as_signed(trust, r)
     try:
-        after = E.View(Snapshot(snap.raw + [line], snap.blobs, known=snap), dict(trust, keys=keys), profile)       # every raw line, as the limits count
+        after = E.View(Snapshot(snap.raw + [line], snap.blobs, known=snap), trust, profile)       # every raw line, as the limits count
     except (Refused, R.Invalid) as e:
         return [f"the store with it would be refused: {e}"]
-    out = [f"{w}" for h, w in sorted(after.snap.rejected.items()) if h not in snap.rejected]
-    out += [f"{c}: {d}" for c, x, d in after.problems if [c, x, d] not in view.problems]     # an INVALID record is one too
+    out = [f"{c}: {d}" for c, x, d in after.problems if [c, x, d] not in view.problems]     # an INVALID record is one too
     return out + (_schema_problems(view, r) if r["kind"] == "schema" else [])
 
 
@@ -584,16 +581,33 @@ def prepare(cfg, req):
         raise AgentError("INVALID_RECORD", str(e)) from None
     why = _refusals(snap, view, trust, profile, r) or [x for x in [begun([r], view)] if x]        # a second opening of a review: nothing commit would take
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
+    _taken(ws, own, trust, profile, r)
     out = {"record": r, "id": R.rid(r), "bytes": len(R.line(r)[1]), "next": "commit with this record, unchanged"}
     if preview:       # as if committed: a key of this call alone signs it, trusted for the signer in this reading only
-        key = K.Key.from_seed_hex(os.urandom(32).hex())
-        _, line = R.line(r, key)
-        cand_trust = dict(trust, keys=dict(trust["keys"], **{actor: sorted(set(trust["keys"].get(actor, [])) | {key.public})}))
+        cand_trust, line = _as_signed(trust, r)
         cand_snap = Snapshot(sorted(set(snap.raw) | {line}, key=snap.reading.key), snap.blobs, known=snap)
         before = WI._report(_this, ws, snap, trust, profile)
         after = WI._report(_this, ws, cand_snap, cand_trust, profile)
         out["preview"] = {"root": snap.digest, "changed": WI._rows(before, after), "ledger_mutated": False}
     return out
+
+
+def _taken(ws, own, trust, profile, r):
+    """Refused where the write would refuse `r` on the store `own` as it is: commit asks the same under the lock, on the store as it is then."""
+    trust, line = _as_signed(trust, r)
+    st = ws.open()
+    ws.holds(st, [line])
+    try:
+        takes(st.root, own, [r], [line], trust, profile, SRC.joined(ws.repo) if ws.repo is not None else None)
+    except Refused as e:
+        raise AgentError("INVALID_RECORD", str(e), problems=[str(e)]) from None
+
+
+def _as_signed(trust, r):
+    """(a copy of `trust` that binds a key of this call alone to the record's actor, `r`'s line signed by it): nothing is written, the key is never kept."""
+    key = K.Key.from_seed_hex(os.urandom(32).hex())
+    keys = dict(trust["keys"], **{r["actor"]: sorted(set(trust["keys"].get(r["actor"], [])) | {key.public})})
+    return dict(trust, keys=keys), R.line(r, key)[1]
 
 
 def _chain_since(snap, new, prev):

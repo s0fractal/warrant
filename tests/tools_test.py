@@ -6597,6 +6597,37 @@ def begun_twice_cases():
     ask = {"state": "open", "text": "one?"}
     got = [at_once("question@1", ask, dict(ask, text="two?")), at_once("question@1", dict(ask, text="three?"), dict(ask, text="three?"))]
     check("BT4 of any other, two that differ are both filed, and one asked twice is not", got == [apart, twice], got)
+    r.put("alice", "schema", {"name": "reading@1", "fields": {"state": "str", "sample": "obj"}, "states": {"open": None}, "closed": [], "successors": {}})
+    of = lambda v: {"state": "open", "sample": {"value": v}}                                         # noqa: E731
+    got = [at_once("reading@1", of(True), of(1)), at_once("reading@1", of(False), of(False))]
+    check("BT5 two that Python calls equal and that are written otherwise, true and 1, are two", got == [apart, twice], got)
+    got = []
+    for number, late in ((7, False), (8, True), (7, True)):         # it stood in the source at the first reading; another did not, and came; it did not, and came
+        r = Repo(git_init=True)
+        base, before = r.store.lines(), git(r.root, "rev-parse", "HEAD").strip()
+        r.entity("bob", "pr-head@1", dict(pr, pr=7))
+        moved_to_source(r, base, "bob")
+        ref = "refs/heads/stores/bob"
+        tip = git(r.root, "rev-parse", ref).strip()
+        if late:
+            git(r.root, "update-ref", ref, before)
+        repo = RP.Repo(r.root)
+        known = [x for x in repo.report()["_recs"].values() if x["schema"] == "pr-head@1"]
+        git(r.root, "update-ref", ref, tip)
+        try:
+            repo.file("carol", KEYS["carol"], [R.record("entity", "carol", 0, dict(pr, pr=number), "pr-head@1")])
+            got.append((len(known), "filed"))
+        except Refused as e:
+            got.append((len(known), str(e).split(":")[0] + ("" if r.store.lines() == base else ", and wrote")))
+    check("BT6 what came into a source between a tool's reading and its write is another's beginning too; what stood there at the reading is for the tool to judge",
+          got == [(1, "filed"), (0, "filed"), (0, "BEGUN_TWICE")], got)
+
+    from warrant.store import _once
+    a, b = r.store.snapshot(), RP.Repo(r.root).read()
+    trust, asks = r.trust, []
+    once = _once(lambda *terms: (asks.append(1), terms)[1])
+    got = [once(*t) == t for t in ((a, trust, None), (a, trust, None), (b, trust, None), (a, dict(trust, keys={}), None), (a, trust, r.profile))]
+    check("BT7 a write asks the sources once of the same bytes under the same rules, and again of others", (got, len(asks)) == ([True] * 5, 4), (got, len(asks)))
 
 
 def put_cases():
