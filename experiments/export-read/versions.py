@@ -39,6 +39,8 @@ def cases(key):
             seen.add(i)
             out.append({"acceptance": i, "schema": schema, "actor": recs[i]["actor"], "forms": forms})
             break
+    if len(out) != 3:
+        sys.exit(f"{len(out)} of 3 acceptances could be exported: is PYTHONPATH an absolute path?")
     ask.CASES.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
     print([(c["schema"], c["acceptance"][:12], {k: len(v) for k, v in c["forms"].items()}) for c in out])
 
