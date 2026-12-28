@@ -2887,6 +2887,14 @@ def chain_join_cases():
             whole[op].append((code, len(CH.forks(RP.Repo(x.root).view())["open"]), len(x.store.lines()) - len(base)))
     check("CJ7 where a source holds the whole chain of an actor, branches and all, the first join takes every branch in, and the second files nothing",
           whole == {op: [(0, 0, 2), (0, 0, 2)] for op in whole}, whole)
+    x = Repo(git_init=True)                                # one tip, held by a source alone, is loose from the moment the chain here goes on beside it (Codex on #906)
+    base = x.store.lines()
+    x.entity("carol", "obligation@1", {"state": "open", "statement": "ahead", "serves": []})
+    moved_to_source(x, base, "carol")
+    code = cli(x.root, "review", "--root", str(x.root), "open", "--pr", "7", "--title", "t", "--actor", "carol", "--key", str(x.seed("carol")))[0]
+    seen = RP.Repo(x.root).view()
+    check("CJ8 `review open` takes in the one tip of its signer's chain that a source holds ahead of this store, before it goes on beside it",
+          (code, len(x.store.lines()) - len(base), CH.forks(seen)["open"], CH.loose(seen, "carol")) == (0, 2, [], []), (code, cli.err, CH.forks(seen)))
     check("CJ6 a branch of the chain that only a source holds is taken in by the first join, whichever branch is the "
           "head of both; the next files nothing, and a source that is only ahead is no fork",
           got == {f"{w} {h}": [0, 0, 0, 0, True] if h is None else [1, 1, 0, 0, True] for w in ways for h in (0, 1, None)}, got)
@@ -6572,6 +6580,21 @@ def schema_role_cases():
     got = first_word(False), first_word(True)
     check("NF17 nor does the first word that puts a schema in force bring a thing in with two next versions; with one it does", got == ((64, False, "OK"), ("LINEAGE_FORK", True, None)), got)
 
+    def opened(*prs):
+        r = Repo(roles=dict(ROLES, **{"schema/author": ["alice", "bob"]}))
+        r.profile["quorum"] = {"schema/author": 2}
+        r.write_config()
+        r.store.add_lines([R.line(R.record("entity", who, r.t, {"state": "open", "repository": "s0fractal/warrant", "pr": n, "title": "t", "serves": []}, "pr-head@1"), KEYS[who])[1]
+                           for who, n in zip(("carol", "dave", "eve"), prs)])
+        return r
+    two, one = opened(7, 8), opened(7, 7)
+    got = [back(r, r.schemas["pr-head@1"])[:11] for r in (two, one)]
+    r = Repo()                                                                   # both counted already, by a merge: other work goes on
+    r.store.add_lines([x for x in one.store.lines() if b'"pr":7' in x])
+    late = [wrote(r, "carol", "entity", {"state": "open", "repository": "s0fractal/warrant", "pr": n, "title": "t", "serves": []}, schema="pr-head@1") for n in (9, 7)]
+    check("NF18 nor does it open one review twice; two reviews it does, and where a merge opened one twice another is opened all the same, a third of that one not",
+          (len(got[0]), got[1], len(late[0]), late[1][:11]) == (11, "BEGUN_TWICE", 64, "BEGUN_TWICE") and not got[0].startswith("BEGUN"), (got, late))
+
 
 def source_fork_cases():
     """A version that only a source holds has one next version too (Codex on #906): without the source, its first next version counts for nothing."""
@@ -6631,8 +6654,9 @@ def begun_twice_cases():
     got = [at_once("pr-head@1", pr, pr, "bob"), at_once("pr-head@1", dict(pr, pr=11), dict(pr, pr=12)),
            at_once("obligation@1", owed, owed), at_once("obligation@1", dict(owed, statement="two"), dict(owed, statement="three"))]
     twice, apart = ["BEGUN_TWICE", "BEGUN_TWICE", "filed"], ["filed"] * 3
+    once = [["BEGUN_TWICE"] * 3, ["filed", "BEGUN_TWICE", "BEGUN_TWICE"]]                               # a review has one opening, whoever had read what
     check("BT2 a session that read the store before another began the same thing files nothing, by whomever and whatever the schema, and two that differ are both filed",
-          got == [twice, apart, twice, apart], got)
+          got == [*once, twice, apart], got)
     one, two = {"state": "witnessed", "commit": "a"}, {"state": "witnessed", "commit": "b"}
     got = [at_once("snapshot@1", one, two), at_once("snapshot@1", one, two, "bob")]
     check("BT3 of a schema whose lineage is its actor's account of a store, an actor begins one at a time", got == [twice, apart], got)
@@ -6647,17 +6671,17 @@ def begun_twice_cases():
     for number, late in ((7, False), (8, True), (7, True)):         # it stood in the source at the first reading; another did not, and came; it did not, and came
         r = Repo(git_init=True)
         base, before = r.store.lines(), git(r.root, "rev-parse", "HEAD").strip()
-        r.entity("bob", "pr-head@1", dict(pr, pr=7))
+        r.entity("bob", "obligation@1", {"state": "open", "statement": "7", "serves": []})
         moved_to_source(r, base, "bob")
         ref = "refs/heads/stores/bob"
         tip = git(r.root, "rev-parse", ref).strip()
         if late:
             git(r.root, "update-ref", ref, before)
         repo = RP.Repo(r.root)
-        known = [x for x in repo.report()["_recs"].values() if x["schema"] == "pr-head@1"]
+        known = [x for x in repo.report()["_recs"].values() if x["schema"] == "obligation@1"]
         git(r.root, "update-ref", ref, tip)
         try:
-            repo.file("carol", KEYS["carol"], [R.record("entity", "carol", 0, dict(pr, pr=number), "pr-head@1")])
+            repo.file("carol", KEYS["carol"], [R.record("entity", "carol", 0, {"state": "open", "statement": str(number), "serves": []}, "obligation@1")])
             got.append((len(known), "filed"))
         except Refused as e:
             got.append((len(known), str(e).split(":")[0] + ("" if r.store.lines() == base else ", and wrote")))

@@ -24,7 +24,7 @@ from . import keys as K
 from . import plain as PL
 from . import records as R
 from .pins import git
-from .store import Refused, Snapshot, Store, dot_of, rules_file
+from .store import ONE_OPENING, OPENS, Refused, Snapshot, Store, dot_of, rules_file
 
 PACKAGE = Path(__file__).resolve().parent        # the checker's code: every module of this package
 NAME = PACKAGE.name                              # its path in a repository that carries its source
@@ -49,9 +49,8 @@ class Failed(Exception):
 
 
 # what makes two new lineages of a schema one thing begun twice, by whomever; of a schema not named here, the same body by the same actor
-ONE_THING = {"pr-head@1": ("repository", "pr"), "claim@1": ("id",), "goal@1": ("key",), "obligation@1": ("answers", "statement"),
+ONE_THING = {ONE_OPENING: OPENS, "claim@1": ("id",), "goal@1": ("key",), "obligation@1": ("answers", "statement"),
              "obligation@2": ("answers", "statement")}
-ONE_OPENING = "pr-head@1"          # a review has one history: no second opening of it counts for anything, whoever knew of the first
 # an actor's account of a store, of which it keeps one
 ONE_EACH = {"anchor@1", "public-anchor@1", "rules@1", "snapshot@1"}
 
@@ -74,10 +73,10 @@ def _same(a, b):
 def begun(records, view):
     """Why `records` may not begin what they begin, or None: another began it (ONE_THING), whoever it was and on whatever chain, and the
     record does not name it in `refs`, as one prepared with that before its author does. No date tells what an author had seen: a record is
-    dated when it is prepared and stands in the store later (Codex on #906). A review has one opening, named or not."""
+    dated when it is prepared and stands in the store later (Codex on #906). A review has one opening, named or not: the store's to refuse (store._all_counted)."""
     for k, r in enumerate(records):
         for i, x in [*view.recs.items(), *((R.rid(x), x) for x in records[:k])]:
-            if begun_twice(r, x) and (r["schema"] == ONE_OPENING or i not in r["refs"]):
+            if begun_twice(r, x) and i not in r["refs"]:
                 return (f"BEGUN_TWICE: {i} begins the same {r['schema']} already: go on from it"
                         + ("" if r["schema"] == ONE_OPENING else ". One that begins beside it all the same names it in refs (`put --ref`), as prepare does"))
     return None

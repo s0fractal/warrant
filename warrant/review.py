@@ -347,7 +347,7 @@ def run(argv=None):
     # the loose tips in first, nothing re-signed, so the record lands on one chain (antigravity's ISM-W6, the form
     # that keeps every record as it was signed). Not with a head: what is filed after the commit it names is its tail,
     # where the gate admits no record of another lineage (TAIL_RECORD_UNREVIEWED), a `joined` attest no more than any
-    joins = CH.join_records(repo.view(), a.actor, repo.head(a.actor))
+    joins = CH.join_records(repo.view(), a.actor, repo.head(a.actor), adds=True)
     left = len(joins) if a.cmd == "head" else 0
     if left:
         joins = []

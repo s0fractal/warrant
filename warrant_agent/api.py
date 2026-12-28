@@ -593,9 +593,7 @@ def prepare(cfg, req):
 
 def _taken(ws, own, view, trust, profile, records):
     """Refused where the write would refuse `records`, one chain of the signer's, on the store `own` as it is, which with its sources reads as `view`: what is
-    offered to be filed unchanged (prepare, act) can be. The write asks the same under the lock, on the store as it is then."""
-    twice = begun(records, view)
-    need(not twice, "INVALID_RECORD", twice, problems=[twice])
+    offered to be filed unchanged (prepare, act) can be: what it begins beside, it names (prepare). The write asks the same under the lock, on the store as it is then."""
     trust, lines = W.as_signed(trust, records)
     st = ws.open()
     ws.holds(st, lines)
