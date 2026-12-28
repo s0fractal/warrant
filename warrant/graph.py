@@ -133,10 +133,12 @@ def frontier(rep, profile, actor, recs=None):
             "schemas": schemas_waiting(rep, roles, nodes, acted, actor)}
 
 
-def stranger(rep, trust, profile, actor):
-    """Why nothing can wait for `actor` here, or None: the receiver gives it no key and no role, and no record is its own.
+def stranger(rep, trust, profile, actor, recs=None):
+    """Why nothing can wait for `actor` here, or None: the receiver gives it no key and no role, no record is its own, and none asks it anything.
     A mistyped name (`due --actor Claude`) reads as one with nothing to do."""
     if actor in trust.get("keys", {}) or any(actor in who for who in profile["roles"].values()) or any(n["actor"] == actor for n in index(rep)[0].values()):
+        return None
+    if asked_of(rep, index(rep)[0], (), actor, recs):
         return None
     return f"{actor!r} has no key and no role here and filed no record, so nothing can wait for it (known: {', '.join(sorted(trust.get('keys', {}))) or 'nobody'})"
 

@@ -133,10 +133,17 @@ class Repo:
         """The second the actor's next record would be dated: never before the head of its chain, whatever the clock says."""
         return max(int(time.time()), E.head(self.store.snapshot(), self.config()[0], actor)["at"] or 0)
 
+    def _after(self, here, records):
+        """The dates of the versions `records` succeed: the next one is never dated before, though the clock that dated the last ran ahead of this one."""
+        nexts = {r["lineage"] for r in records if r["lineage"] is not None}
+        if not nexts <= set(here.lines):
+            here = SRC.joined(self.root)(here, *self.config()[:2])
+        return [here.lines[i][0]["record"]["at"] for i in nexts if i in here.lines]
+
     def file(self, actor, key, records, into=None, unfit=None):
         """Append `records` (dicts as records.record makes them, actor and prev filled here) signed by `key` as
-        `actor`, each dated now, or at the actor's head or the latest date they bring (chains.join_records) when
-        that is later; the ids. `into`: the .warrant directory of another store (a
+        `actor`, each dated now, or at the actor's head, the version they succeed or the latest date they bring (chains.join_records)
+        when that is later; the ids. `into`: the .warrant directory of another store (a
         checkout of a source's ref, warrant/sources.py) to file there instead, the actor's chain read across both."""
         trust, profile, _ = self.config()
         if not E.may_sign(trust, actor, key.public):
@@ -147,7 +154,7 @@ class Repo:
         dest = self.store if into is None else Store(Path(into))
         here = self.store.snapshot()
         h = E.head(self._both(here, into), trust, actor)
-        at = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records))
+        at = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records), *self._after(here, records))
         seen = self._seen if into is None else None
 
         def admit(snap, chained):
