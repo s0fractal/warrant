@@ -3080,6 +3080,12 @@ def cli_cases():
     bad, _ = cli(r.home, *at, json.dumps(dict(body, closed=["b", "a"])))
     kept = r.store.lines() == before
     good, _ = cli(r.home, *at, json.dumps(dict(body, closed=["a", "b"])))
+    bare = r.home / "bare"
+    Store(bare / ".warrant").init()
+    (r.home / "trust.json").write_text(json.dumps(r.trust))
+    lone = [cli(r.home, "put", "--store", "bare/.warrant", "--trust", "trust.json", *at[3:], json.dumps(dict(body, closed=x)))[0] for x in (["b", "a"], ["a", "b"])]
+    held = Store(bare / ".warrant").lines()
+    check("K09b so it does in a store with no rules beside it, where no reader's terms are known to ask by", (lone, len(held)) == ([2, 0], 1), (lone, held, cli.err))
     check("K09 `warrant put --kind schema` refuses a body the engine would never count (here an unsorted `closed`) and "
           "writes nothing, as the agent's prepare does; a schema body is filed", bad == 2 and kept and good == 0
           and len(r.store.lines()) == len(before) + 1, (bad, kept, good))

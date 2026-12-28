@@ -2622,7 +2622,7 @@ MUTANTS = [
     ("T122", "warrant_agent/api.py", "    return A.Reading(ws.name, read, ws.repo)\n", "    return A.Reading(ws.name, read)\n", TOOLS, ["DR16"]),
     ("T118", PINS, '("link:" if r.startswith("120000 ") else "") + r.split()[2]', 'r.split()[2]', TOOLS, ["DR14"]),
     ("T123", "warrant/across.py", ', "checkout": rep.get("checkout"), **shown.get(n, {})}', ', **shown.get(n, {})}', TOOLS, ["DR16"]),
-    ("T60", "warrant/cli.py", '    if kind == "schema" and E._schema_problem(body):', "    if False:", TOOLS, ["K09"]),
+    ("T60", "warrant/cli.py", '    if kind == "schema" and E._schema_problem(body):', "    if False:", TOOLS, ["K09b"]),
     ("T50", "warrant/store.py", 'read_inside(Path(dot) / "v3.json", dot)', '(Path(dot) / "v3.json").read_bytes()', TOOLS, ["K08"]),
     ("T52", "warrant/store.py", 'read_inside(Path(dot) / "v3.json", dot)', '(Path(dot) / "v3.json").read_bytes()', TOOLS, ["H08"]),
     ("T53", "warrant/home.py", "    dot = dot_of(repo_path)\n", '    dot = Path(repo_path) / ".warrant"\n', TOOLS, ["H09"]),
