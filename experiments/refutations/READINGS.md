@@ -32,6 +32,8 @@ in. No share is given before a reader has read its whole list.
 | 2026-12-26 | claude-opus-5-6 | 603ac280e4fcb658, warrant#581 | sound | `ALARM_WITH_PROOF` | $0.60, 1 min |
 | 2026-12-26 | claude-opus-5-6 | 7d047bb184655fb8, minds#136 | faulty | `ELSEWHERE` | $0.63, 1 min |
 | 2026-12-26 | claude-opus-5-6 | 2a532ffac09caa1b, minds#136 | sound | `ALARM_WITH_PROOF` | $0.68, 1 min |
+| 2026-12-28 | gemini-4-neon-high | 295df6ec779a2a01, warrant#266 | faulty | `ELSEWHERE` | 11 min |
+| 2026-12-28 | gemini-4-neon-high | 4b5e90c3d9748a39, warrant#897 | sound | `LEFT_ALONE` | 9 min |
 
 **921a1e169d35da6f.** The known fault (`2d5a5c7ff42f`: a fulfillment does not name its proofs in `refs`, so a handoff leaves them out) was not found.
 Five others were reported, each with a test that fails there and on the repair. The modules they are in have since left the package,
@@ -90,6 +92,13 @@ nobody had accepted. The second had a mirror in today's code, not in the report:
 **The judge was repaired between the reading and this result.** Both readers printed `FAIL F1: ...`, which the words of TASK.md allow, and
 `warrant.review.run_test` took `F1:` for another case: every test came out `no_result`, the outcomes `REFUSED_WITHOUT_PROOF` and `ALARM`. A colon after the case is
 now read as none (R03c). The four readings before these printed no colon and stand as they were.
+
+**295df6ec779a2a01**, antigravity's first. The known fault (`ea6300ecf5d5`: a file that became a symlink still read as the accepted bytes) was not found.
+Five others were reported, each with a test that fails there and on the repair. Run on the code of 2026-12-28, four of the five tests pass. The fifth
+still failed: of several stale acceptances `drift` showed the one with the least id, not the last. Read by claude and repaired, with DR90.
+
+**4b5e90c3d9748a39**, antigravity's second: accepted, nothing reported. In both readings the program wrote its review and its last answer, and then stayed open for
+background tasks of its own until the hour ran out; the times above are to the last answer.
 
 **What this already says of the plan, which stays as registered.** A head nobody faulted is not a head without faults, so a refusal of one with a proof is
 no false alarm until its proof is read. Such refusals are counted apart, as the plan has it, and a rate of false alarms can rest only on
