@@ -116,14 +116,16 @@ class Workspace:
     def holds(self, st, lines, blobs=()):
         """Refused where the store `st` with `lines` and `blobs` ({name: bytes}) in it is more than this workspace reads: a write that fits no
         next reading would be this workspace's last. Asked under the writers' lock, so that nothing comes between."""
-        size = held(st) + sum(map(len, set(lines) - set(st.lines()))) + sum(len(blobs[h]) for h in blobs if not (st.blobs / h).is_file())
+        size = held(st, set(st.lines()) | set(lines)) + sum(len(blobs[h]) for h in blobs if not (st.blobs / h).is_file())
         need(size <= self.limits["store_bytes"], "RESOURCE_LIMIT",
              f"the store would hold {size} bytes; this workspace admits {self.limits['store_bytes']}. Nothing was written")
 
 
-def held(st):
-    """The bytes of the store `st` on the disk: its records and its blobs."""
-    return (st.file.stat().st_size if st.file.is_file() else 0) + (sum(p.stat().st_size for p in st.blobs.iterdir()) if st.blobs.is_dir() else 0)
+def held(st, lines=None):
+    """The bytes of the store `st` on the disk, its records and its blobs; with `lines`, as it is once the file is written anew with them: each line
+    once and with its end, whatever the file held twice or without one (Codex on #906)."""
+    records = sum(map(len, lines)) if lines is not None else st.file.stat().st_size if st.file.is_file() else 0
+    return records + (sum(p.stat().st_size for p in st.blobs.iterdir()) if st.blobs.is_dir() else 0)
 
 
 class Config:
