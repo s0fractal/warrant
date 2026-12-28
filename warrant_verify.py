@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "885fcaa4eea116ba68ca3aadd81bb9deea51216562aa2bef7e91b9017c3224bc",
-    "warrant/store.py": "2a53be6ef89d1b8846a260f1165dd782cfcb364d11133b296882a1f08e7cb981",
+    "warrant/store.py": "353d4c0ab95fcd7e3025b3047486afa6c9a7457c33dc0e0db76af249871ef997",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
@@ -2379,15 +2379,19 @@ def _no_fork(snap, beside, records, trust, profile, joined=None):
         raise Refused("LINEAGE_FORK: two of the records are the next version of one. Nothing was written: chain the second on the first")
     if profile is None or not after:
         return
-    from .engine import View
+    from .engine import SCHEMA_AUTHOR, View
     whole = Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap
     whole = joined(whole, trust, profile) if joined else whole
     if not any(e[0]["record"]["lineage"] in after for e in whole.lines.values()):
         return
     view = View(whole, trust, profile)
-    mine = {(r["actor"], r["schema"], r["lineage"]) for r in records if r["kind"] == "entity" and r["schema"] not in view.schemas}
-    waits = {i: e[0]["record"] for i, e in whole.lines.items() if mine and (e[0]["record"]["actor"], e[0]["record"]["schema"], e[0]["record"]["lineage"]) in mine}
-    for i, x in sorted({**waits, **{i: view.recs[i] for i in (*view.root_of, *view.schema_root)}}.items()):      # `waits`: its author's own, which counts with the schema
+    waits, coming = {}, {r["schema"] for r in records if r["kind"] == "entity" and r["schema"] not in view.schemas}
+    if coming:              # the schema still waits: who may write its next version is read as it will be once it counts, and where even that is open, its author
+        then = View(whole, trust, dict(profile, quorum=dict(profile.get("quorum", {}), **{SCHEMA_AUTHOR: 1})))
+        mine = {(r["actor"], r["schema"], r["lineage"]) for r in records if r["schema"] in coming - set(then.schemas)}
+        waits = {i: then.recs[i] for i in then.root_of if then.recs[i]["schema"] in coming}
+        waits.update((i, e[0]["record"]) for i, e in whole.lines.items() if mine and (e[0]["record"]["actor"], e[0]["record"]["schema"], e[0]["record"]["lineage"]) in mine)
+    for i, x in sorted({**waits, **{i: view.recs[i] for i in (*view.root_of, *view.schema_root)}}.items()):
         if x["lineage"] in after:
             raise Refused(f"LINEAGE_FORK: {x['lineage'][:12]} already has a next version, {i[:12]}. A second one would fork it for good. "
                           "Nothing was written: run this again, on what the store holds now")
@@ -2397,18 +2401,26 @@ def _no_new_conflict(snap, beside, records, data, trust, profile, joined=None):
     """Refused where `records` would leave a schema with no version in force that has one now: two next versions of one, or two first ones of one
     name, may both wait for a second author, and it is the word given to the second that forks them for good (Codex on #906)."""
     whole = Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap
-    schemas = {r["body"]["target"] for r in records if r["kind"] == "attest" and r["schema"] is None}
-    if profile is None or not any(r["kind"] == "schema" for r in [*records, *(e[0]["record"] for i, e in whole.lines.items() if i in schemas)]):
+    said = {r["body"]["target"] for r in records if r["kind"] == "attest" and r["schema"] is None}
+    if profile is None:
+        return
+    seen = whole.lines if not joined or said <= set(whole.lines) else joined(whole, trust, profile).lines       # a source may hold the schema the word is of
+    if not any(r["kind"] == "schema" for r in [*records, *(seen[i][0]["record"] for i in said if i in seen)]):
         return
     from .engine import View
 
-    def conflicts(lines):
+    def read(lines):
         s = Snapshot(lines, {}, sort=True, known=snap)
-        return {tuple(p[1:]) for p in View(joined(s, trust, profile) if joined else s, trust, profile).problems if p[0] == "SCHEMA_CONFLICT"}
-    new = conflicts([*whole.raw, *data]) - conflicts(whole.raw)
+        v = View(joined(s, trust, profile) if joined else s, trust, profile)
+        return {tuple(p[1:]) for p in v.problems if p[0] == "SCHEMA_CONFLICT"}, {root: bool(lin["forks"]) for root, lin in v.lineages.items()}
+    (had, before), (has, after) = read(whole.raw), read([*whole.raw, *data])
+    new = has - had
     if new:
         raise Refused(f"SCHEMA_CONFLICT: with this {', '.join(f'{x[:12]}: {why}' for x, why in sorted(new))}, and the schema would count for nothing from then on. "
                       "Nothing was written: another version of it is in force")
+    torn = sorted(root for root, forks in after.items() if forks and before.get(root) is False)        # a schema that lets more actors write a next version counts what they wrote
+    if torn:
+        raise Refused(f"LINEAGE_FORK: under the schema this puts in force, {', '.join(x[:12] for x in torn[:5])} would have two next versions and no state for good. Nothing was written")
 
 
 def _read_back(snap, data, trust, profile, joined=None, beside=None):

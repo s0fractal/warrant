@@ -13,7 +13,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   the obligation (or claim, or schema) had two heads from then on, no state, and no way back, for a version names one predecessor. The second to write is now refused as
   `LINEAGE_FORK`, under the writers' lock, and run again it follows the first. Two branches that each hold a version still fork when they meet, as they must.
   Under a quorum two next versions of a schema may still wait side by side; the word that would let a second one count, and take the schema out of force, is refused
-  as `SCHEMA_CONFLICT`.
+  as `SCHEMA_CONFLICT`, also when a source holds the schema, and so is a schema under which a version nobody counted would fork what stands. The next version of a thing whose
+  schema still waits is held to who may write one once it counts. A second opening of a review is refused by `prepare` already, not by `commit` alone.
   Nor do they begin one thing twice: two `review open` of one pull request, at once or one after the other, left it with two histories and no way to file its head. The second is refused, and so is a
   claim, goal, obligation or witness's snapshot that another writer began after the command had read the store (`BEGUN_TWICE`). One begun beside an older of the same key on
   purpose names that one in `refs`; `prepare` writes it there.

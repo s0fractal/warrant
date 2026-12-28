@@ -6454,6 +6454,68 @@ def schema_fork_cases():
     check("NF7 where a merge has forked one schema, another is filed all the same", len(torn) == 1 and len(mine) == 64, (torn, mine))
 
 
+def schema_role_cases():
+    """Who may write the next version of a thing is the schema's to say, also of one that waits for its second author or stands in a source (Codex on #906)."""
+    from warrant import bootstrap as B
+    from warrant.store import Refused
+
+    def world(**kw):
+        r = Repo(roles=dict(ROLES, **{"schema/author": ["alice", "bob"]}), **kw)
+        r.profile["quorum"] = {"schema/author": 2}
+        r.write_config()
+        for i in r.schemas.values():
+            r.attest("bob", i)
+        return r
+
+    def wrote(r, actor, kind, says, **kw):
+        r.t += 1
+        try:
+            return RP.Repo(r.root).file(actor, KEYS[actor], [R.record(kind, actor, r.t, says, **kw)])[0]
+        except (Refused, RP.Failed) as e:
+            return str(e)
+
+    def back(r, i):
+        return wrote(r, "bob", "attest", {"target": i, "verdict": "accept"}, refs=[i])
+    r = world()
+    [body] = [s for s in B.SCHEMAS if s["name"] == "obligation@1"]
+    duty = {"state": "open", "statement": "one", "serves": []}
+    waiting = wrote(r, "alice", "schema", dict(body, name="duty@1"))
+    seen = []
+    for first, then in (("alice", "dave"), ("dave", "alice")):             # dave is the roadmap's owner: he alone may release another's duty
+        root = wrote(r, "alice", "entity", dict(duty, statement=first), schema="duty@1")
+        seen.append((root, [wrote(r, a, "entity", dict(duty, statement=first, state="open" if a == "alice" else "released"), schema="duty@1", lineage=root) for a in (first, then)]))
+    odd = wrote(r, "alice", "entity", dict(duty, statement="odd"), schema="duty@1")
+    stranger = wrote(r, "carol", "entity", dict(duty, statement="carol's"), schema="duty@1", lineage=odd)
+    own = wrote(r, "alice", "entity", dict(duty, statement="her own"), schema="duty@1", lineage=odd)
+    known, lins = back(r, waiting), RP.Repo(r.root).report()["lineages"]
+    check("NF10 of the author's next version of a duty whose schema waits and its owner's release the second is refused, whichever it is; what no role lets count keeps nobody from his own",
+          len(known) == 64 and all(len(a) == 64 and b.startswith("LINEAGE_FORK") and lins[root]["leaf"] == a for root, (a, b) in seen)
+          and len(stranger) == 64 and lins[odd]["leaf"] == own, (seen, stranger, own, known))
+    rivals = [wrote(r, "alice", "schema", dict(body, name="task@1", closed=c)) for c in ([], ["done"])]
+    task = wrote(r, "alice", "entity", dict(duty, statement="a task"), schema="task@1")
+    pair = [wrote(r, "alice", "entity", dict(duty, statement=t), schema="task@1", lineage=task) for t in ("b", "c")]
+    known = back(r, rivals[0])
+    check("NF13 also where two schemas of one name wait, and which will say who may write is open: its author at least has one next version",
+          [len(x) for x in (*rivals, task, pair[0], known)] == [64] * 5 and pair[1].startswith("LINEAGE_FORK") and RP.Repo(r.root).report()["lineages"][task]["leaf"] == pair[0], (rivals, task, pair, known))
+    wider = wrote(r, "alice", "schema", dict(body, name="duty@1", successors=dict(body["successors"], open=["schema/author", "witness"])), lineage=waiting)
+    r.trust, r.profile = (json.loads((r.dot / "v3.json").read_text())[k] for k in ("trust", "profile"))
+    r.profile["roles"]["witness"] = ["carol"]
+    r.write_config()
+    was = r.store.lines()
+    got = back(r, wider)
+    check("NF11 nor is a schema put in force under which a version nobody counted would fork what stands", got.startswith("LINEAGE_FORK") and odd[:12] in got and r.store.lines() == was
+          and RP.Repo(r.root).report()["lineages"][odd]["leaf"] == own, got)
+    r = world(git_init=True)
+    [goal] = [s for s in B.SCHEMAS if s["name"] == "goal@1"]
+    base = r.store.lines()
+    two = [wrote(r, "alice", "schema", dict(goal, fields=dict(goal["fields"], **{f: "str?"})), lineage=r.schemas["goal@1"]) for f in ("label", "note")]
+    moved_to_source(r, base, "alice")
+    first, was = back(r, two[0]), r.store.lines()
+    second = back(r, two[1])
+    check("NF12 two next versions of a schema that a source holds: the word for the second is refused as for one of the store's own", len(first) == 64 and second.startswith("SCHEMA_CONFLICT")
+          and r.store.lines() == was and RP.Repo(r.root).report()["schemas"]["goal@1"] == two[0], (first, second))
+
+
 def source_fork_cases():
     """A version that only a source holds has one next version too (Codex on #906): without the source, its first next version counts for nothing."""
     r = Repo(git_init=True)
@@ -8481,7 +8543,7 @@ if __name__ == "__main__":
         random_history_cases,
         roadmap_clause_cases,
         writer_reads_back_cases,
-        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, no_fork_cases, schema_fork_cases, source_fork_cases, begun_twice_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
+        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, no_fork_cases, schema_fork_cases, schema_role_cases, source_fork_cases, begun_twice_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
 
 
         roadmap_view_cases,
