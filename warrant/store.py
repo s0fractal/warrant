@@ -283,9 +283,11 @@ def _no_fork(snap, beside, records, trust, profile, joined=None):
     if not any(e[0]["record"]["lineage"] in after for e in whole.lines.values()):
         return
     view = View(whole, trust, profile)
-    for i in sorted({*view.root_of, *view.schema_root}):
-        if view.recs[i]["lineage"] in after:
-            raise Refused(f"LINEAGE_FORK: {view.recs[i]['lineage'][:12]} already has a next version, {i[:12]}. A second one would fork it for good. "
+    mine = {(r["actor"], r["schema"], r["lineage"]) for r in records if r["kind"] == "entity" and r["schema"] not in view.schemas}
+    waits = {i: e[0]["record"] for i, e in whole.lines.items() if mine and (e[0]["record"]["actor"], e[0]["record"]["schema"], e[0]["record"]["lineage"]) in mine}
+    for i, x in sorted({**waits, **{i: view.recs[i] for i in (*view.root_of, *view.schema_root)}}.items()):      # `waits`: its author's own, which counts with the schema
+        if x["lineage"] in after:
+            raise Refused(f"LINEAGE_FORK: {x['lineage'][:12]} already has a next version, {i[:12]}. A second one would fork it for good. "
                           "Nothing was written: run this again, on what the store holds now")
 
 

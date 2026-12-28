@@ -1326,6 +1326,14 @@ def witness_schema_cases():
             out.append(V.verify(json.dumps(pkg).encode(), trust or cfg["trust"], profile or cfg["profile"], witness=w))
         return out
 
+    def rival(r, body):
+        """A second schema of a name: no writer files it beside the first, a merge brings it."""
+        r.t += 1
+        i, line = R.line(R.record("schema", "alice", r.t, body), KEYS["alice"])
+        r.store.add_lines([line])
+        r.known = None
+        return i
+
     stricter = dict(THING, fields=dict(THING["fields"], reason="str"))
     seen = {}
     for how in ("later version", "renamed", "rival", "acceptance", "renamed, its acceptance"):
@@ -1338,7 +1346,10 @@ def witness_schema_cases():
             for i in [i for i, e in r.store.snapshot().lines.items() if e[0]["record"]["kind"] == "schema"]:
                 r.attest("bob", i)
         body = dict(stricter, name="other@1") if "renamed" in how else stricter
-        hid = r.put("alice", "schema", body, lineage=None if how == "rival" else first)
+        if how == "rival":
+            hid = rival(r, body)
+        else:
+            hid = r.put("alice", "schema", body, lineage=first)
         if "acceptance" in how:
             hid = r.attest("bob", hid)
         r.commit(how)
@@ -1381,7 +1392,7 @@ def witness_schema_cases():
         if k == 0:
             r.put("alice", "schema", stricter, lineage=first)
         if k == 1:
-            r.put("alice", "schema", stricter)
+            rival(r, stricter)
         if k == 2:                                  # backed by two, the later version by both, its backing challenged
             cfg = json.loads((r.dot / "v3.json").read_text())
             cfg["profile"]["quorum"], cfg["profile"]["roles"]["schema/author"] = {"schema/author": 2}, ["alice", "bob"]

@@ -6436,6 +6436,15 @@ def schema_fork_cases():
           "schema of the name, and the one in force goes on", waited == [True] * 3 and len(first) == len(seen) == len(went) == 64 and second.startswith("SCHEMA_CONFLICT")
           and third.startswith("SCHEMA_CONFLICT") and unmoved and r.report()["schemas"]["goal@1"] == onward, (waited, first, seen, second, third, unmoved, went))
     r.t += 1
+    aim = wrote("alice", "schema", dict(body, name="aim@1"))
+    thing = [wrote("alice", "entity", {"state": "open", "key": "K", "text": "a"}, schema="aim@1")]
+    r.store.add_lines([R.line(R.record("entity", "bob", r.t, {"state": "open", "key": "K", "text": "not bob's"}, "aim@1", thing[0]), KEYS["bob"])[1]])
+    thing += [wrote("alice", "entity", {"state": "open", "key": "K", "text": t}, schema="aim@1", lineage=thing[0]) for t in "bc"]
+    known = back(aim)
+    lin = r.report()["lineages"][thing[0]]
+    check("NF8 of two next versions of a thing whose schema still waits for its second author the second is refused too: both would count the moment the schema does",
+          [len(x) for x in thing[:2]] == [64, 64] and thing[2].startswith("LINEAGE_FORK") and len(known) == 64 and lin["verdict"] == "OK" and lin["leaf"] == thing[1], (thing, known, lin))
+    r.t += 1
     merged = [R.line(R.record("schema", "alice", r.t, dict(body, fields=dict(body["fields"], **{f: "str?"})), lineage=onward), KEYS["alice"]) for f in ("x", "y")]
     r.store.add_lines([x for _, x in merged] + [R.line(R.record("attest", "bob", r.t, {"target": i, "verdict": "accept"}, refs=[i]), KEYS["bob"])[1] for i, _ in merged])      # as a merge of two branches brings them
     r.known = None

@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "885fcaa4eea116ba68ca3aadd81bb9deea51216562aa2bef7e91b9017c3224bc",
-    "warrant/store.py": "8dceeb55b471cf678170e1bd57fb7085a6e6671cf943904ff6a6453e35d8e719",
+    "warrant/store.py": "2a53be6ef89d1b8846a260f1165dd782cfcb364d11133b296882a1f08e7cb981",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
@@ -2385,9 +2385,11 @@ def _no_fork(snap, beside, records, trust, profile, joined=None):
     if not any(e[0]["record"]["lineage"] in after for e in whole.lines.values()):
         return
     view = View(whole, trust, profile)
-    for i in sorted({*view.root_of, *view.schema_root}):
-        if view.recs[i]["lineage"] in after:
-            raise Refused(f"LINEAGE_FORK: {view.recs[i]['lineage'][:12]} already has a next version, {i[:12]}. A second one would fork it for good. "
+    mine = {(r["actor"], r["schema"], r["lineage"]) for r in records if r["kind"] == "entity" and r["schema"] not in view.schemas}
+    waits = {i: e[0]["record"] for i, e in whole.lines.items() if mine and (e[0]["record"]["actor"], e[0]["record"]["schema"], e[0]["record"]["lineage"]) in mine}
+    for i, x in sorted({**waits, **{i: view.recs[i] for i in (*view.root_of, *view.schema_root)}}.items()):      # `waits`: its author's own, which counts with the schema
+        if x["lineage"] in after:
+            raise Refused(f"LINEAGE_FORK: {x['lineage'][:12]} already has a next version, {i[:12]}. A second one would fork it for good. "
                           "Nothing was written: run this again, on what the store holds now")
 
 
