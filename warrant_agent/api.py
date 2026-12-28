@@ -35,7 +35,6 @@ seed is read only by commit. A record the engine would reject or list as a probl
 refuse the store, is refused at prepare and at commit, never filed: both assess the store with it (_refusals)."""
 import base64
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -503,9 +502,9 @@ def _refusals(snap, view, trust, profile, r):
     the key is never kept), over every raw line of the store, rejected ones included. Refused: a store the engine
     would refuse, a problem it did not have (a record it drops as INVALID is listed as one); a line it would reject
     is the write's to refuse (store.takes). Then the schema rules a pending proposal does not show yet (_schema_problems)."""
-    trust, line = _as_signed(trust, r)
+    trust, lines = W.as_signed(trust, [r])
     try:
-        after = E.View(Snapshot(snap.raw + [line], snap.blobs, known=snap), trust, profile)       # every raw line, as the limits count
+        after = E.View(Snapshot(snap.raw + lines, snap.blobs, known=snap), trust, profile)       # every raw line, as the limits count
     except (Refused, R.Invalid) as e:
         return [f"the store with it would be refused: {e}"]
     out = [f"{c}: {d}" for c, x, d in after.problems if [c, x, d] not in view.problems]     # an INVALID record is one too
@@ -579,35 +578,31 @@ def prepare(cfg, req):
             r = R.record(kind, actor, at, body, schema=schema, lineage=lineage, refs=[*refs, *seen], guard=guard, prev=h["id"])
     except (R.Invalid, TypeError) as e:
         raise AgentError("INVALID_RECORD", str(e)) from None
-    why = _refusals(snap, view, trust, profile, r) or [x for x in [begun([r], view)] if x]        # a second opening of a review: nothing commit would take
+    why = _refusals(snap, view, trust, profile, r)
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
-    _taken(ws, own, trust, profile, r)
+    _taken(ws, own, view, trust, profile, [r])
     out = {"record": r, "id": R.rid(r), "bytes": len(R.line(r)[1]), "next": "commit with this record, unchanged"}
     if preview:       # as if committed: a key of this call alone signs it, trusted for the signer in this reading only
-        cand_trust, line = _as_signed(trust, r)
-        cand_snap = Snapshot(sorted(set(snap.raw) | {line}, key=snap.reading.key), snap.blobs, known=snap)
+        cand_trust, lines = W.as_signed(trust, [r])
+        cand_snap = Snapshot(sorted(set(snap.raw) | set(lines), key=snap.reading.key), snap.blobs, known=snap)
         before = WI._report(_this, ws, snap, trust, profile)
         after = WI._report(_this, ws, cand_snap, cand_trust, profile)
         out["preview"] = {"root": snap.digest, "changed": WI._rows(before, after), "ledger_mutated": False}
     return out
 
 
-def _taken(ws, own, trust, profile, r):
-    """Refused where the write would refuse `r` on the store `own` as it is: commit asks the same under the lock, on the store as it is then."""
-    trust, line = _as_signed(trust, r)
+def _taken(ws, own, view, trust, profile, records):
+    """Refused where the write would refuse `records`, one chain of the signer's, on the store `own` as it is, which with its sources reads as `view`: what is
+    offered to be filed unchanged (prepare, act) can be. The write asks the same under the lock, on the store as it is then."""
+    twice = begun(records, view)
+    need(not twice, "INVALID_RECORD", twice, problems=[twice])
+    trust, lines = W.as_signed(trust, records)
     st = ws.open()
-    ws.holds(st, [line])
+    ws.holds(st, lines)
     try:
-        takes(st.root, own, [r], [line], trust, profile, SRC.joined(ws.repo) if ws.repo is not None else None)
+        takes(st.root, own, records, lines, trust, profile, SRC.joined(ws.repo) if ws.repo is not None else None)
     except Refused as e:
         raise AgentError("INVALID_RECORD", str(e), problems=[str(e)]) from None
-
-
-def _as_signed(trust, r):
-    """(a copy of `trust` that binds a key of this call alone to the record's actor, `r`'s line signed by it): nothing is written, the key is never kept."""
-    key = K.Key.from_seed_hex(os.urandom(32).hex())
-    keys = dict(trust["keys"], **{r["actor"]: sorted(set(trust["keys"].get(r["actor"], [])) | {key.public})})
-    return dict(trust, keys=keys), R.line(r, key)[1]
 
 
 def _chain_since(snap, new, prev):

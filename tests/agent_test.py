@@ -5035,6 +5035,17 @@ def harvest_cases():
     check("PRV3 `prepare` offers nothing the write would refuse on the store as it is: no second next version of one, and none this workspace has no room for",
           (got, kept, tried(leaf)) == ([("INVALID_RECORD", "LINEAGE_FORK"), "RESOURCE_LIMIT"], True, ("prepared", None)), (got, kept))
 
+    full = Repo(git_init=True)
+    size, was = full.store.file.stat().st_size, full.store.lines()
+
+    def opens(room):
+        """What `act` says of a review it is to open with `room` bytes left, and of the records it gave."""
+        one = cfg_of(full, limits={"store_bytes": size + room, "context_bytes": 65536, "read_bytes": 4096})
+        out = api.call(one, "act", {"workspace": "w", "act": "review-open", "pr": 7, "title": "t"})
+        return err(out) or ("offered", err(api.call(one, "act", {"workspace": "w", "act": "review-open", "records": ok(out)["records"]})))
+    got = [opens(0), full.store.lines() == was, opens(4096)]
+    check("PRV4 nor does `act` offer records this workspace has no room for", got == ["RESOURCE_LIMIT", True, ("offered", None)], got)
+
     prv_bad = api.call(cfg, "prepare", {"workspace": "w", "kind": "attest", "target": o3_done,
                                         "body": {"verdict": "accept"}, "preview": "yes"})
     prv_off = api.call(cfg, "prepare", {"workspace": "w", "kind": "attest", "target": o3_done,
