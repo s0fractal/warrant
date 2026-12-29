@@ -6731,6 +6731,29 @@ def schema_role_cases():
     got = mapped(False), mapped(True)
     check("NF23 nor one that holds no record more but the map that puts two versions after one; a map that carries the lineage on is read",
           len(got[0][0]) == 12 and got[0][1:] == (False, True) and got[1] == ("LINEAGE_FORK", True, True), got)
+
+    def dropped(name):
+        """The same of a word that has a store read no more, which held the version that took a schema's old name off it, where `name` is a schema of here."""
+        from warrant import subscriptions as SUB
+        r = Repo(roles=dict(ROLES, **{"schema/author": ["alice", "carol"]}), git_init=True)
+        r.put("alice", "schema", SUB.STORE_SCHEMA)
+        study = {"name": "study@1", "fields": {"state": "str"}, "states": {"open": None}, "closed": [], "successors": {}}
+        first = r.put("alice", "schema", study)
+        base = r.store.lines()
+        r.put("alice", "schema", dict(study, name="retired@1"), lineage=first)
+        git(r.root, "update-ref", "refs/heads/stores/names", r.commit("the old name given up"))
+        r.store.write_lines(base)
+        read = {"state": "read", "where": ["refs/heads/stores/names"], "name": "names", "actors": ["alice"]}
+        sub = r.put("alice", "entity", read, schema=SUB.SCHEMA)
+        for kind, body, schema in (("schema", dict(study, name=name), None), ("entity", {"state": "open"}, name)):       # written with the other store read beside
+            r.t += 1
+            work = RP.Repo(r.root).file("carol", KEYS["carol"], [R.record(kind, "carol", r.t, body, schema)])[0]
+        gone = r.put("alice", "entity", dict(read, state="dropped"), schema=SUB.SCHEMA, lineage=sub, guard=R.guard(1, ["pr/acceptor"], {"verdict": "accept"}))
+        was, got, rep = r.store.lines(), back(r, gone), RP.Repo(r.root).report()
+        return got[:15], r.store.lines() == was, work in rep["lineages"], rep["problems"]
+    got = dropped("other@1"), dropped("study@1")
+    check("NF24 nor is a store read no more from the word on that gives a schema back a name another of here has by now; where the name is free it is",
+          len(got[0][0]) == 15 and got[0][1:] == (False, True, []) and got[1] == ("SCHEMA_CONFLICT", True, True, []), got)
     two, one = opened(7, 8), opened(7, 7)
     got = [back(r, r.schemas["pr-head@1"])[:11] for r in (two, one)]
     r = Repo()                                                                   # both counted already, by a merge: other work goes on

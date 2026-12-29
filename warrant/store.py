@@ -296,11 +296,12 @@ def _schemas_said(snap, beside, records, trust, profile, joined):
 
 
 def _brings(snap, beside, data, trust, profile, joined):
-    """Whether the lines `data` bring in others, or blobs: a word that puts a store@1 record in force has the store it names read beside this one."""
+    """Whether the lines `data` bring in others, or blobs, or take some out: a word that puts a store@1 record in force has the store it names read beside this
+    one, or read no more."""
     if not joined:
         return False
     before, after = (joined(_after(snap, beside, x), trust, profile) for x in ([], data))
-    return bool(set(after.raw) - set(before.raw) - set(data) or set(after.blobs) - set(before.blobs))          # a map of a migration is a blob (§9)
+    return set(after.raw) != set(before.raw) | set(data) or set(after.blobs) != set(before.blobs)          # a map of a migration is a blob (§9)
 
 
 def _all_counted(snap, beside, records, data, trust, profile, joined=None):
@@ -308,12 +309,12 @@ def _all_counted(snap, beside, records, data, trust, profile, joined=None):
     versions, or a review two openings, that has one now or is not there yet. The first was told to its writer as filed and counted for nobody, or for all the day its schema or its
     predecessor came: two openings of one review, two next versions of one duty. The others have no state from then on, for good (docs/V3.md §3): another writer
     filed the other after this one read the store, a merge left two that waited for what is written here, or it is the word given to a second schema that forks
-    them, or to a record that has another store read beside this one. One reading before and one after, each with the sources and the blobs beside the store, as a reader reads it (Codex on #906)."""
+    them, or to a record that has another store read beside this one, or no more. One reading before and one after, each with the sources and the blobs beside the store, as a reader reads it (Codex on #906)."""
     if profile is None:
         return
     ids = _schemas_said(snap, beside, records, trust, profile, joined)
     if not ids and all(r["kind"] in ("attest", "challenge") and r["schema"] is None for r in records) and not _brings(snap, beside, data, trust, profile, joined):
-        return                                               # a word on a version, or against one, forks nothing where it is of no schema and brings no other store in
+        return                                               # a word on a version, or against one, forks nothing where it is of no schema and brings no other store in, nor takes one out
 
     def read(lines):
         s = _after(snap, beside, lines)
