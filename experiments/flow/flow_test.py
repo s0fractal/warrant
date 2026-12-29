@@ -294,6 +294,22 @@ def meaning_cases():
     check("FL29 to object to what was taken, or runs, gives none of it back: it is counted and said to be in doubt; its meter's next version settles it, and of two the most is held",
           seen == [(40, 30, 30), (52, 0, 48), (65, 0, 35), (40, 25, 35)] and [x["why"] for x in f["doubted"]] == ["it is CHALLENGED"] * 2 and f["ignored"] == split["waiting"] == []
           and F.text(f).count("in doubt") == 2 and [x["spend"] for x in split["doubted"] if "two next" in x["why"]] == [runs], (seen, f["doubted"], split["doubted"]))
+    seen = []
+    for said_ in ({"amount": 40, "limit": 80}, {"amount": None, "limit": 80}, {"limit": 80}, {"amount": None}, {}):       # what a record leaves out, it says nothing of
+        v = Flow()
+        g = v.grant(v.source(100), 10_000)
+        runs = v.spend(g, None, limit=80)
+        base, sides = Repo(v.root).store.lines(), []
+        for more in ({"amount": 25}, said_):
+            Repo(v.root).store.write_lines(base)
+            raw(v.root, "carol", "spend@1", dict(more, state="measured", grant=g, cycle=W1, currency="s", what="work", by="alice"), runs)
+            sides += Repo(v.root).store.lines()
+        Repo(v.root).store.write_lines(sorted(set(sides)))
+        try:
+            seen.append(F.room(v.figure(), g))
+        except KeyError as e:
+            seen.append(repr(e))
+    check("FL33 a last version that gives no amount holds its limit, and one that gives neither leaves nothing to promise, said to be nothing or left out", seen == [60, 20, 20, None, None], seen)
     v = Flow()
     S = v.source(100)
     g = v.grant(S, 10_000)
@@ -362,6 +378,112 @@ def meaning_cases():
     with contextlib.suppress(Refused):
         told = w.figure("2027-W53")
     check("FL21 the same records give the same figure, and a cycle that is no week is refused", again[0] == again[1] and told is None and F.is_cycle("2026-W53"), told)
+
+
+def _hold(recs, lin):
+    """What the spend of lineage `lin` takes from its source, told apart from flow.py: the most that one of its last versions says; None: no limit."""
+    last = [recs[v]["body"] for v in lin["versions"] if not any(recs[x]["lineage"] == v for x in lin["versions"])]
+    each = [b.get("limit") if b["state"] == "running" or b.get("amount") is None else b["amount"] for b in last]
+    return None if None in each else max(each)
+
+
+def raw(root, actor, schema, body, lineage=None):
+    """File a record as another tool may: what `body` leaves out stays left out, which F.put would write as null."""
+    r = F.entity(schema, body, lineage)
+    return Repo(root).file(actor, KEYS[actor], [dict(r, body=body)])[0]
+
+
+def _taken(rep):
+    """{source: what each run and each spend ever taken from it holds}, by the first version of every record."""
+    recs, out = rep["_recs"], {}
+    root_of = {v: L for L, lin in rep["lineages"].items() for v in lin["versions"]}
+    for first, lin in sorted(rep["lineages"].items(), key=lambda x: recs[x[0]]["at"]):
+        if lin["schema"] == "spend@1":
+            at = root_of[recs[first]["body"]["grant"]]
+            while recs[at]["schema"] == "grant@1":
+                at = root_of[recs[at]["body"]["from"]]
+            out.setdefault(at, []).append(_hold(recs, lin))
+    return out
+
+
+def promise_cases():
+    """No source promises what it has not, whatever becomes of the records its runs stand on."""
+    rng, bad, seen = random.Random(5), [], {"forks": 0, "lost": 0, "none": 0, "taken": 0, "started": 0}
+    for n in range(40):
+        w = Flow()
+        repo, conf = Repo(w.root), w.root / ".warrant" / "v3.json"
+        doc = json.loads(conf.read_text())
+        doc["profile"]["roles"][F.OWNER] = ["bob", "dave"]
+        conf.write_text(json.dumps(doc))
+        S = [w.source(100, until=rng.choice([W1, W3])) for _ in range(2)]
+        grants, spends = [], []
+
+        def say(actor, schema, body, lineage=None, by=None):
+            """The record of one of many hands: what may be left out sometimes is; None where the store refuses it."""
+            body = {k: v for k, v in body.items() if v is not None or rng.random() < .5}
+            try:
+                i = raw(w.root, actor, schema, body, lineage)
+            except Refused:
+                return None
+            if by:
+                Repo(w.root).file(by, KEYS[by], [R.record("attest", by, 0, {"target": i, "verdict": "accept"}, refs=[i])])
+            return i
+
+        def step(act=None, on=None):
+            """One act of somebody; `on`: the spend it settles."""
+            act, near = act or rng.choice(["grant", "grant", "grant", "spend", "spend", "spend", "again", "settle", "doubt"]), [*S, *grants]
+            if act in ("grant", "again") and (act == "grant" or grants):
+                frm, old = rng.choice(near), rng.choice(grants) if act == "again" else None
+                given = frm in S
+                i = say("alice", "grant@1", {"state": "given" if given else rng.choice(["passed", "passed", "withdrawn"]), "from": frm, "serves": w.aim, "to": "alice",
+                                             "share_bp": rng.choice([3000, 5000, 10_000]), "floor": 0, "ceiling": rng.choice([None, 60]), "until": rng.choice([W1, W1, W3])},
+                        old, rng.choice(["bob", "dave"]) if given else None)
+                grants.extend([i] if i and not old else [])
+            elif act == "spend" and grants:
+                took = rng.choice([None, None, 5, 20])
+                i = say("carol", "spend@1", {"state": "running" if took is None else "measured", "grant": rng.choice(grants), "cycle": W1, "currency": "s", "amount": took,
+                                             "limit": rng.choice([None, 10, 10, 10, 30]), "what": "x", "by": "alice", "unplanned": None})
+                spends.extend([i] if i else [])
+            elif act == "settle" and spends:
+                x = on or rng.choice(spends)
+                g = Repo(w.root).report()["_recs"][x]["body"]["grant"]
+                say("carol", "spend@1", {"state": "measured", "grant": g, "cycle": W1, "currency": "s", "amount": rng.choice([None, 3, 12]), "limit": rng.choice([None, 9]), "what": "x",
+                                         "by": "alice", "unplanned": None}, x)
+            elif act == "doubt" and grants + spends:
+                x = rng.choice(grants + spends)
+                Repo(w.root).file("dave", KEYS["dave"], [R.record("challenge", "dave", 0, {"target": x, "statement": "?"}, refs=[x])])
+        for _ in range(8):
+            step()
+        base, sides, known = repo.store.lines(), [], (list(grants), list(spends))
+        for _ in range(2):                  # two branches, united line by line
+            repo.store.write_lines(base)
+            grants[:], spends[:] = known    # one branch does not see the other's
+            step("settle", known[1][0] if known[1] else None)        # the same run told of in both
+            step(), step()
+            sides += Repo(w.root).store.lines()
+        repo.store.write_lines(sorted(set(sides)))
+        if rng.random() < .5:
+            doc["profile"]["roles"][F.OWNER] = ["dave"]
+            conf.write_text(json.dumps(doc))
+        rep = Repo(w.root).report()
+        seen["forks"] += sum(bool(lin["forks"]) for lin in rep["lineages"].values())
+        seen["lost"] += len(w.figure()["waiting"])
+        grants, was = [L for L, lin in rep["lineages"].items() if lin["schema"] == "grant@1"], _taken(rep)
+        F.text(w.figure())
+        for g in rng.sample(grants, len(grants)):       # each in turn starts the longest run it may
+            f = w.figure()
+            at, room = F.find(f, g), F.room(f, g) if F.find(f, g) else None
+            if at and at["live"] and room and room > 0:
+                w.spend(g, None, limit=room)
+                seen["started"] += 1
+        for s, each in _taken(Repo(w.root).report()).items():
+            old = was.get(s, [])
+            seen["none"] += None in each
+            seen["taken"] += len(old)
+            if None in old and len(each) > len(old) or None not in each and len(each) > len(old) and sum(each) > 100:
+                bad.append((n, s[:8], old, each[len(old):]))
+    check("FL34 (rules 1 and 9) in stores made at random, split in two and united, with what was agreed to doubted, moved or lost: if everyone starts the longest run they may, "
+          "no source gives more than it has", bad == [] and all(x > 5 for x in seen.values()), (bad[:4], len(bad), seen))
 
 
 def hostile_cases():
@@ -546,4 +668,4 @@ def launch_cases():
 
 
 if __name__ == "__main__":
-    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, hostile_cases, launch_cases]))
+    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, hostile_cases, launch_cases]))
