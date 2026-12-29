@@ -3995,7 +3995,7 @@ def question_cases():
     whole, rep, broke, refused = dict(bob, goal=aim, serves=[a], revises=second), space.report("w"), [], 0
     paths = [(), *((k,) for k in whole), ("answers", 0), *(("answers", 0, k) for k in ("answer", "act", "moves")), ("answers", 0, "moves", 0), ("serves", 0), *(("silence", k) for k in silence)]
     for at in paths:
-        for odd in (None, 12, 1.5, True, "", "a" * 8, [], ["a"] * 8, [None], [[]], {}, {"a": 1}):
+        for odd in (None, 12, True, "", "a" * 8, [], ["a"] * 8, [None], [[]], {}, {"a": 1}):
             x = copy.deepcopy(whole) if at else odd
             if at:
                 place = x
@@ -4003,12 +4003,14 @@ def question_cases():
                     place = place[k]
                 place[at[-1]] = odd
             try:
-                QU.asking(rep, "alice", x, now)
+                refused += bool(QU.unfit(rep, [dict(QU.asking(rep, "alice", x), at=now)]))
             except QU.Failed:
                 refused += 1
             except Exception as e:  # noqa: BLE001 - what the asker would meet instead of a reason
                 broke.append((at, odd, repr(e)))
-    check("QU17 a question with a member of any other type is refused with a reason, never by a crash", not broke and refused > 150, (refused, broke[:4]))
+    half = filed(dict(bob, silence=1.5), "--check")          # no number of a record: the reader of the file says so
+    check("QU17 a question with a member of any other type is refused with a reason, never by a crash", not broke and refused > 150 and half[0] == 2 and "REFUSED" in half[1],
+          (refused, broke[:4], half))
     put = {"state": "open", "key": "G7", "text": "which?", "opened": {"by": "alice", **{k: v for k, v in bob.items() if k in ("for", "answers", "silence")}}}
     r.t = max(x["at"] for x in space.report("w")["_recs"].values())
     aimed = r.entity("alice", "goal@1", put)
@@ -4017,6 +4019,28 @@ def question_cases():
     body = space.report("w")["_recs"][leaf]["body"]
     check("QU22 a question a goal puts is put again as a goal, with the goal's own members; what a goal does not have is refused, not lost",
           [x[0] for x in again] == [0, 2, 2] and leaf != aimed and (body["text"], body["key"]) == ("which now?", "G7") and body["opened"]["for"] == bob["for"], (again, body))
+    own = r.put("alice", "schema", {"name": "study@1", "fields": {"state": "str", "text": "str", "of": "ref", "uses": "refs?", "opened": "obj?"},
+                                    "states": {"open": {"quorum": 1, "roles": ["roadmap/acceptor"], "match": {"verdict": "accept"}, "requires": []}}, "closed": [], "successors": {}})
+    r.attest("bob", own)
+    asks = {k: put[k] for k in ("state", "text", "opened")}
+    rule = space.report("w")["_recs"][own]["body"]["states"]["open"] if own in space.report("w")["_recs"] else None
+    study = r.put("alice", "entity", dict(asks, of=a, uses=[b]), "study@1", refs=[a, b], guard=rule)
+    lean = r.entity("alice", "obligation@1", {"state": "open", "statement": "which?", "serves": [], "evidence": [a], "residual": ["one half"], "opened": put["opened"]}, refs=[a])
+    n, got = len(space.report("w")["_recs"]), {}
+    for name, x in (("a study", study), ("a duty", lean)):
+        got[name] = [filed(dict(bob, question="which now?", revises=x), *args) for args in (("--check",), ())]
+        leaf = space.report("w")["_recs"][space.report("w")["lineages"][x]["leaf"]]
+        got[name] = [y[0] for y in got[name]] + [leaf["body"].get(k) for k in ("of", "uses", "evidence", "residual")] + [leaf["guard"] == (rule if x == study else None)]
+    check("QU23 a new version of a question keeps every member of the thing it is put in, and what those name; it is filed",
+          got == {"a study": [0, 0, a, [b], None, None, True], "a duty": [0, 0, None, None, [a], ["one half"], True]} and len(space.report("w")["_recs"]) == n + 2, got)
+    said = []
+    with mock.patch.object(QU, "asking", lambda *x: dict(real(*x), refs=[])):
+        said += [filed(dict(bob, serves=[a]), *args) for args in (("--check",), ())]
+    p = r.home / "q.json"
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as er:
+        code = CLI.main(["ask", str(p), "--root", str(r.root), "--actor", "nobody", "--check"])
+    check("QU24 `ask --check` holds the question to what its filing will: it says OK to none that would be refused",
+          [x[0] for x in said] == [2, 2] and said[0] == said[1] and code == 2 and "SIGNER" in er.getvalue() and len(space.report("w")["_recs"]) == n + 2, (said, code, er.getvalue()))
     twin = r.home / "twin" / r.root.name
     twin.mkdir(parents=True)
     errs = []

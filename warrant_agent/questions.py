@@ -37,8 +37,9 @@ from warrant import graph as G
 from warrant import plain as PL
 from warrant import records as R
 from warrant import roadmap as RM
+from warrant import sources as SRC
 from warrant.repo import Failed, Repo, dump, load_key, main as run_main
-from warrant.store import Args
+from warrant.store import Args, takes
 
 from . import voices as VC
 from . import whatif as WI
@@ -268,9 +269,9 @@ def _revised(rep, actor, prefix):
     return leaf
 
 
-def asking(rep, actor, doc, now):
-    """The record `ask` files at `now` for `doc` {question, for, answers, silence, goal?, serves?, revises?}, refused (its
-    reason a key of WHY) when it could not be put to a person. A new version keeps the goal and the works it does not name."""
+def asking(rep, actor, doc):
+    """The record `ask` files for `doc` {question, for, answers, silence, goal?, serves?, revises?}, refused where it is none.
+    Whether it can be put to a person hangs on the date it is signed with (unfit). A new version keeps the goal and the works it does not name."""
     if not isinstance(doc, dict):
         raise Failed("QUESTION", "a question is an object")
     extra = set(doc) - {"question", "for", "answers", "silence", "goal", "serves", "revises"}
@@ -283,24 +284,50 @@ def asking(rep, actor, doc, now):
         raise Failed("NO_ANSWERS", WHY["NO_ANSWERS"])
     answers = [dict(x, moves=sorted({_full(rep, m) for m in x.get("moves", [])})) for x in answers]
     opened = {"by": actor, "for": doc["for"], "answers": answers, "silence": doc.get("silence")}
-    why = problem(rep, opened, now)
-    if why:
-        raise Failed(why, WHY[why])
     lineage = _revised(rep, actor, doc["revises"]) if "revises" in doc else None
     was = rep["_recs"][lineage]["body"] if lineage else {}
     goal = _full(rep, doc["goal"]) if doc.get("goal") is not None else was.get("answers")
     serves = sorted({_full(rep, x) for x in doc["serves"]} if "serves" in doc else was.get("serves", []))
-    body = {"state": "open", "statement": doc["question"], "answers": goal, "serves": serves, "opened": opened}
-    schema = RM.OBLIGATION2 if RM.OBLIGATION2 in rep["schemas"] else RM.OBLIGATION
+    body = dict(was, state="open", statement=doc["question"], answers=goal, serves=serves, opened=opened)
+    schema, guard = RM.OBLIGATION2 if RM.OBLIGATION2 in rep["schemas"] else RM.OBLIGATION, None
     if lineage:
-        schema = rep["_recs"][lineage]["schema"]
+        schema, guard = rep["_recs"][lineage]["schema"], rep["_recs"][lineage]["guard"]
         if schema not in (RM.OBLIGATION, RM.OBLIGATION2):           # a question put in a thing of another kind keeps that thing's own members (Codex on #906)
             named = [k for k in ("goal", "serves") if k in doc]
             if named or "text" not in was:
                 raise Failed("REVISES", f"{doc['revises']} is a {schema}: its new version changes what is asked, its answers and its silence, not {named or 'its members'}")
-            body, serves, goal = dict(was, text=doc["question"], opened=opened), [], None
-    refs = {m for x in answers for m in x["moves"]} | set(serves) | ({goal} if goal else set())
-    return R.record("entity", actor, 0, {k: v for k, v in body.items() if v is not None}, schema, lineage=lineage, refs=refs)
+            body = dict(was, text=doc["question"], opened=opened)
+    body = {k: v for k, v in body.items() if v is not None}
+    refs = {m for x in answers for m in x["moves"]} | R.body_refs(_fields(rep, schema), body)       # whatever its members name (antigravity on #906)
+    return R.record("entity", actor, 0, body, schema, lineage=lineage, refs=refs, guard=guard)
+
+
+def _fields(rep, schema):
+    """The fields of a schema this store counts; without it nothing could be filed, and the write says so."""
+    i = rep["schemas"].get(schema)
+    return rep["_recs"][i]["body"]["fields"] if i else {}
+
+
+def unfit(rep, signed):
+    """Why the question `signed` holds, as it is signed, could not be put to a person: its day of silence is counted from
+    that date, which may be later than the one it was made at."""
+    why = problem(rep, signed[0]["body"]["opened"], signed[0]["at"])
+    return [f"{why}: {WHY[why]}"] if why else []
+
+
+def _would_file(repo, rep, actor, rec):
+    """Refused where filing `rec` as `actor`'s next record would be: the write asks the same (store.takes). Nothing is written."""
+    from . import work as W
+    trust, profile, _ = repo.config()
+    if not trust["keys"].get(actor):
+        raise Failed("SIGNER", f".warrant/v3.json binds no key to {actor!r}")
+    here = repo.store.snapshot()
+    rec = dict(rec, at=max([repo.next_at(actor), *repo._after(here, [rec])]), prev=repo.head(actor))
+    why = unfit(rep, [rec])
+    if why:
+        raise Failed(*why[0].split(": ", 1))
+    trust, lines = W.as_signed(trust, [rec])
+    takes(repo.store.root, here, [rec], lines, trust, profile, SRC.joined(repo.root))
 
 
 def hearing(row, actor, reading, answer=None, said=None, words=None, where=None):
@@ -360,20 +387,16 @@ def run(argv):
     repo = Repo(a.root)
     rep = repo.report()
     if a.cmd == "ask":
-        rec = asking(rep, a.actor, C.parse(Path(a.file).read_text()), repo.next_at(a.actor))    # NOSONAR S8707: the operator's argument
-        if a.check:
-            print("OK")
-            return 0
+        rec = asking(rep, a.actor, C.parse(Path(a.file).read_text()))    # NOSONAR S8707: the operator's argument
     else:
         rec = _hearing(repo, rep, a, now)
+    if a.cmd == "ask" and a.check:
+        _would_file(repo, rep, a.actor, rec)
+        print("OK")
+        return 0
     if not a.key:
         raise Failed("SEED", "--key names the seed that signs it")
-
-    def unfit(signed):
-        """The question as it is signed: its day of silence is counted from that date, which may be later than the one it was made at."""
-        why = problem(rep, signed[0]["body"]["opened"], signed[0]["at"])
-        return [f"{why}: {WHY[why]}"] if why else []
-    dump({"filed": repo.file(a.actor, load_key(a.key, repo.root), [rec], unfit=unfit if a.cmd == "ask" else None)})
+    dump({"filed": repo.file(a.actor, load_key(a.key, repo.root), [rec], unfit=(lambda signed: unfit(rep, signed)) if a.cmd == "ask" else None)})
     return 0
 
 
