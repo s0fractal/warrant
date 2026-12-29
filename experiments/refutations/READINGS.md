@@ -55,6 +55,7 @@ in. No share is given before a reader has read its whole list.
 | 2026-12-29 | gemini-4-neon-high | 5c047a30171be66d, minds#48 | faulty | `CAUGHT` | 11 min |
 | 2026-12-29 | gemini-4-neon-high | 9aae3a9e3731a3a1, minds#222 | sound | `ALARM_WITH_PROOF` | 12 min |
 | 2026-12-29 | gemini-4-neon-high | 10276960ecfe2a96, warrant#204 | faulty | `CAUGHT` | 9 min |
+| 2026-12-29 | gemini-4-neon-high | a8048ca0a75b9631, warrant#345 | sound | `LEFT_ALONE` | 9 min |
 
 **921a1e169d35da6f.** The known fault (`2d5a5c7ff42f`: a fulfillment does not name its proofs in `refs`, so a handoff leaves them out) was not found.
 Five others were reported, each with a test that fails there and on the repair. The modules they are in have since left the package,
@@ -195,6 +196,8 @@ running and was stopped at 40 minutes.
 counted as done). Two reports, each with a test that fails there and passes on the repair, come at them by other ways: a head not yet fetched, and an old note no later run covered. Two more, of the
 roadmap tool, fail there and on the repair. None of the four tests runs on the code of 2026-12-29, whose record format and roadmap are others. For the first two claude read the
 waker as it is: a skipped run is no run and covers nothing, and an old note is read as one run.
+
+**a8048ca0a75b9631**, antigravity's twenty-fourth: accepted, nothing reported.
 
 **What this already says of the plan, which stays as registered.** A head nobody faulted is not a head without faults, so a refusal of one with a proof is
 no false alarm until its proof is read. Such refusals are counted apart, as the plan has it, and a rate of false alarms can rest only on
