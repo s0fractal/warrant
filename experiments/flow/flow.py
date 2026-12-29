@@ -132,11 +132,7 @@ def flow(rep, cycle, outside=None):
         b = r["body"]
         if why or b["state"] != "flowing":
             return why or "it was stopped"
-        if not (b["amount"] >= 0 and is_cycle(b["cycle"]) and is_cycle(b["until"]) and b["cycle"] <= b["until"]):
-            return "its amount or its cycles are out of bounds"
-        if b["back"] is not None and not (is_cycle(b["back"]) and b["back"] < b["cycle"]):
-            return f"what came back from {b['back']} feeds a later cycle only"
-        return None if b["cycle"] <= cycle <= b["until"] else f"it flows from {b['cycle']} to {b['until']}"
+        return _unsound(b) or (None if b["cycle"] <= cycle <= b["until"] else f"it flows from {b['cycle']} to {b['until']}")
 
     on, apart, ignored, doubted = {}, [], [], []
     currency = {}                           # {node: its source's currency}: what no source reaches has none
@@ -214,11 +210,20 @@ def flow(rep, cycle, outside=None):
         t["not_measured"] += x["amount"] is None
     for S, (r, why) in sources.items():
         b = r["body"]
-        if b["back"] == cycle and is_cycle(b["cycle"]) and b["back"] < b["cycle"] and b["amount"] >= 0 and not why and b["state"] == "flowing":
+        if b["back"] == cycle and not why and b["state"] == "flowing" and not _unsound(b):       # what can flow in no week brings nothing back
             totals.setdefault(b["currency"], dict(_ZERO))["back"] += b["amount"]
     return {"cycle": cycle, "sources": figure, "apart": apart, "ignored": ignored, "doubted": doubted,
             "waiting": [{"id": L, "schema": rep["lineages"][L]["schema"], "version": rep["lineages"][L]["leaf"] or L} for L in sorted(waiting)],
             "idle": [{"id": g, "why": w} for g, w in sorted(idle.items())], "totals": dict(sorted(totals.items()))}
+
+
+def _unsound(b):
+    """Why a source that says `b` can flow in no cycle, or None."""
+    if not (b["amount"] >= 0 and is_cycle(b["cycle"]) and is_cycle(b["until"]) and b["cycle"] <= b["until"]):
+        return "its amount or its cycles are out of bounds"
+    if b["back"] is not None and not (is_cycle(b["back"]) and b["back"] < b["cycle"]):
+        return f"what came back from {b['back']} feeds a later cycle only"
+    return None
 
 
 def _split(recs, r, lin):
