@@ -1,0 +1,15 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": [
+        "verify/minds_verify.py:1837",
+        "verify/minds_verify.mjs:1845"
+      ],
+      "statement": "Deeply nested JSON bundles still crash both offline verifiers with exit code 3 (RecursionError in read_bundle and RangeError in readBundle) instead of refusing with exit code 2 across all CLI commands.",
+      "test": "review_1_test",
+      "case": "F1"
+    }
+  ]
+}

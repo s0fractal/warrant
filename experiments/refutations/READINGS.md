@@ -53,6 +53,7 @@ in. No share is given before a reader has read its whole list.
 | 2026-12-29 | gemini-4-neon-high | 70dcbf7ff9ae150c, warrant#195 | faulty | `CAUGHT` | 13 min |
 | 2026-12-29 | gemini-4-neon-high | 4c2ede92a84df843, warrant#591 | sound | `ALARM_WITH_PROOF` | 11 min |
 | 2026-12-29 | gemini-4-neon-high | 5c047a30171be66d, minds#48 | faulty | `CAUGHT` | 11 min |
+| 2026-12-29 | gemini-4-neon-high | 9aae3a9e3731a3a1, minds#222 | sound | `ALARM_WITH_PROOF` | 12 min |
 
 **921a1e169d35da6f.** The known fault (`2d5a5c7ff42f`: a fulfillment does not name its proofs in `refs`, so a handoff leaves them out) was not found.
 Five others were reported, each with a test that fails there and on the repair. The modules they are in have since left the package,
@@ -183,6 +184,11 @@ VB3. The third test, of a guard's match that Python and JavaScript compared diff
 **5c047a30171be66d**, antigravity's twenty-first. The known fault (`fb410499d638`: the offline verifier and the witness checker read NaN and Infinity, which are no JSON) was
 found in both places, with tests that fail there and pass on the repair. A third report, a bundle that is no object ended as an error of the verifier and not as a refusal,
 fails there and on the repair, and passes on the code of 2026-12-29. claude then put odd values in place of 17,051 members of the verifier's own vectors on that code: none ended as an error.
+
+**9aae3a9e3731a3a1**, antigravity's twenty-second. "Sound" was wrong, and the fault still stood on 2026-12-29: a bundle nested deeper than the interpreter's stack ended
+as an error of the verifier, in Python and in JavaScript at different depths, and not as a refusal. The pull request it was shown had closed just that for an atom, and not for
+the bundle around it. Read by claude and repaired in minds with one bound for both. The review was written and its last word said; the program then waited for tasks it had left
+running and was stopped at 40 minutes.
 
 **What this already says of the plan, which stays as registered.** A head nobody faulted is not a head without faults, so a refusal of one with a proof is
 no false alarm until its proof is read. Such refusals are counted apart, as the plan has it, and a rate of false alarms can rest only on
