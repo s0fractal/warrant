@@ -31,6 +31,7 @@ from . import records as R
 from . import rules as RU
 from .gate import ACTOR_FAMILIES, Refused, actor_families_problem, due_for, first_parent, git, reverted_rules, schemas_due
 from . import shapes as S
+from .pins import linked
 from .repo import Failed, Repo, dump, emit, env_root, load_key, main
 from .sources import RECORDS
 from .store import Args
@@ -186,14 +187,16 @@ def filed_in(root, rep, merges):
 
     def lines(commit):
         try:
-            return set(git(root, "cat-file", "blob", f"{commit}:{RECORDS}").splitlines())
+            return None if linked(root, commit) else set(git(root, "cat-file", "blob", f"{commit}:{RECORDS}").splitlines())
         except subprocess.CalledProcessError:       # no store there, or no first parent
             return set()
     out, memo = {}, {}
     for L, (_, commit) in merges.items():
         if asked.intersection(rep["_recs"][L]["body"].get("serves") or []):
             if commit not in memo:
-                memo[commit] = {R.rid(C.parse(x)["record"]) for x in lines(commit) - lines(commit + "^1") if x.strip()}
+                after, before = lines(commit), lines(commit + "^1")
+                refused = after is None or before is None              # a link in a store: what the merge brought is not known
+                memo[commit] = set() if refused else {R.rid(C.parse(x)["record"]) for x in after - before if x.strip()}
             out[L] = memo[commit]
     return out
 

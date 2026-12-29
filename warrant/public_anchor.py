@@ -166,14 +166,15 @@ def _states(root):
 
 def stamped(root, wanted):
     """{records root: (commit, {record id})} of each root in `wanted` ({root: size, or None when it is not known}) that
-    some commit of HEAD's history held: the newest such commit. A root in no commit is left out."""
+    some commit of HEAD's history held: the newest such commit. A root in no commit is left out, and a commit whose store
+    is refused (a link in it, V3 §8) holds none."""
     out, left = {}, dict(wanted)
     for commit, ids in _states(root):
         if not left:
             break
         if any(size in (None, len(ids)) for size in left.values()):
             got = M.root([bytes.fromhex(i) for i in sorted(ids)])
-            if got in left:
+            if got in left and linked(root, commit) is None:
                 out[got] = (commit, ids)
                 del left[got]
     return out
