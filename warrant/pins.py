@@ -65,6 +65,18 @@ def linked(root, commit):
     return next((os.fsdecode(row.partition(b"\t")[2]) for row in rows if row.startswith(b"120000 ")), None)
 
 
+def mended(root, rev, *how):
+    """{commit: its committer's time} of the commits in the history of `rev` that take a link out of the store, `how` that history is walked:
+    the first such commit after which the store is read again may change nothing else in it (Codex e0a7a8e0 on #906)."""
+    out, at = {}, None
+    for row in git(root, "log", "-m", *how, "--raw", "--no-renames", "--format=%H %ct", rev, "--", ".warrant", raw=True).split(b"\n"):
+        if row.startswith(b":120000 "):
+            out[at[0].decode()] = int(at[1])
+        elif row and not row.startswith(b":"):
+            at = row.split()
+    return out
+
+
 def paths_of(head):
     """{blob: path} of a tree's {path: blob}: where a blob is now, the first of its paths in order."""
     return {b: p for p, b in sorted(head.items(), reverse=True)}

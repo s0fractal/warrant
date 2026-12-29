@@ -273,6 +273,8 @@ MUTANTS = [
     ("LNK25M", "warrant/roadmap.py", 'lines(commit), lines(commit + "^1")', 'lines(commit), lines(commit + "^1") or set()', TOOLS, ["LNK5"]),
     ("LNK26M", "warrant/differential.py", "    whole(root, ref)\n", "", TOOLS, ["LNK5"]),
     ("LNK27M", "warrant/differential.py", "    whole(root, base)\n", "", TOOLS, ["LNK10"]),
+    ("LNK28M", "warrant/public_anchor.py", '    if readable:\n', '    if False:\n', TOOLS, ["LNK12"]),
+    ("LNK29M", "warrant/differential.py", 'max([int(when[0]), *mended(root, base, "--first-parent").values()])', "int(when[0])", TOOLS, ["LNK13"]),
     ("LNK12M", "warrant/sources.py", '            if link is not None:', '            if False:', TOOLS, ["LNK2"]),
     ("LNK13M", "warrant/snapshot.py", '    if link is not None:', '    if False:', TOOLS, ["LNK2"]),
     ("LNK14M", "impl-js/warrant.mjs", '  if (through) throw said(through);', '', IMPL_JS, ["J49"]),
