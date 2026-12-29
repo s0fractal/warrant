@@ -224,7 +224,7 @@ def flow(rep, cycle, outside=None):
 def _split(recs, r, lin):
     """The spend `r` whose lineage has two next versions: not measured, and what it holds is the most that one of its last versions says."""
     last = [recs[v]["body"] for v in lin["versions"] if v not in {recs[x]["lineage"] for x in lin["versions"]}]
-    most = [b["amount"] if b["state"] == "measured" else b.get("limit") for b in last]
+    most = [b["amount"] if b["state"] == "measured" and b.get("amount") is not None else b.get("limit") for b in last]
     return dict(r, body=dict(r["body"], state="running", limit=None if None in most else max(most)))
 
 
