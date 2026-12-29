@@ -1268,9 +1268,50 @@ export async function inspectAlone(pkg, trust, profile, backend, code) {
 
 // ---------------------------------------------------------------- the store directory, a case, the CLI
 
+// Python's store.links_on: each link a path leads through, its last name included, by the name it is reached by.
+function linksOn(fs, path, p) {
+  const isLink = (q) => fs.lstatSync(q, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+  const names = (q) => q.split(path.sep).filter(Boolean).reverse();
+  const met = [], todo = names(path.isAbsolute(p) ? p : process.cwd() + path.sep + p);
+  let at = path.sep;
+  while (todo.length) {
+    const name = todo.pop();
+    if (name === ".") continue;
+    if (name === "..") { at = path.dirname(at); continue; }
+    at = path.join(at, name);
+    if (!isLink(at)) continue;
+    met.push(at);
+    if (met.length > 40) throw new Refused(`${p}: links without an end`);
+    const to = fs.readlinkSync(at);
+    at = path.isAbsolute(to) ? path.sep : path.dirname(at);
+    todo.push(...names(to));
+  }
+  return met;
+}
+
+// V3 §8: a repository's own store is the directory .warrant, not reached through a link, and nothing in a store is one
+// (Python's store.unlinked and sources.checkout_of).
+function unlinked(fs, path, dir) {
+  const said = (p) => new Refused(`${p}: a link; a store holds its files themselves`);
+  const through = linksOn(fs, path, dir).find((p) => path.basename(p) === ".warrant");
+  if (through) throw said(through);
+  const real = fs.realpathSync(dir);
+  for (let d = path.dirname(real); ; d = path.dirname(d)) {
+    const own = path.join(d, ".warrant");
+    if (fs.lstatSync(own, { throwIfNoEntry: false })?.isSymbolicLink() && fs.existsSync(own) && fs.realpathSync(own) === real) throw said(own);
+    if (d === path.dirname(d)) break;
+  }
+  const inside = (at) => { for (const x of fs.readdirSync(at, { withFileTypes: true })) {
+    if (x.isSymbolicLink()) throw said(path.join(at, x.name));
+    if (x.isDirectory()) inside(path.join(at, x.name));
+  } };
+  if (fs.statSync(dir).isDirectory()) inside(dir);
+}
+
 async function readStore(dir, backend) {
   const fs = await import("node:fs");
   const path = await import("node:path");
+  unlinked(fs, path, dir);
   const file = path.join(dir, "records.jsonl"), bdir = path.join(dir, "blobs");
   const raw = fs.existsSync(file) ? new Uint8Array(fs.readFileSync(file)) : new Uint8Array();
   const lines = [];

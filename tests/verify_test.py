@@ -2231,6 +2231,12 @@ def public_anchor_history_cases():
     right = PA.check(RP.Repo(r.root))["anchors"][0]
     check("PA7b so is one moved to a store that only a signed store@1 names; under another store's identity that branch stands for nothing",
           (wrong["moved"], wrong["missing"], right["moved"], right["missing"]) == ({}, [first], {"alice": 1}, []), (wrong, right))
+    subprocess.run(["git", "-C", str(r.root), "update-index", "--add", "--cacheinfo", f"120000,{blob},.warrant/archive/current"], env=env, check=True)
+    tree = subprocess.run(["git", "-C", str(r.root), "write-tree"], env=env, capture_output=True, check=True).stdout.decode().strip()
+    git(r.root, "update-ref", "refs/heads/stores/alice", git(r.root, "commit-tree", tree, "-m", "a link beside them").strip())
+    linked = PA.check(RP.Repo(r.root))["anchors"][0]
+    check("LNK4 a store with a link in it, which no reader joins, stands for none of the records moved there",
+          (linked["moved"], linked["missing"]) == ({}, [first]), linked)
 
     r, first, at = world("s0fractal/pa8")
     leaf = stamp(r)
