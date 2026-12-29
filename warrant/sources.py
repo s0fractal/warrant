@@ -300,6 +300,12 @@ def joined(root):
     return lambda snap, trust, profile: with_sources(root, snap, config_doc(root), trust=trust, profile=profile)[0]
 
 
+def checkout_of(dot):
+    """The repository whose own store `dot` is (its `.warrant`, however the path to it is written), or None: a store alone, with no sources beside it."""
+    dot = Path(dot).resolve()
+    return dot.parent if dot.name == ".warrant" else None
+
+
 def config_doc(root):
     """The repository's .warrant/sources.json as a document, or {} when it has none (a malformed one is refused when
     read, by declared)."""

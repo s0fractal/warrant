@@ -232,9 +232,9 @@ def _sourced(store, snap, trust, profile):
     `store`: a repository's own store is read with the sources its v3.json and store@1 records name, in every command
     that says what a record's reliance is (a claim its checker accepted in a source read PENDING in `envelope` and
     `show` beside ELIGIBLE in `status`)."""
-    if Path(store).name != ".warrant":
+    root = SRC.checkout_of(store)
+    if root is None:
         return snap, [], None
-    root = Path(store).resolve().parent
     return (*SRC.with_sources(root, snap, SRC.config_doc(root), trust=trust, profile=profile), root)
 
 

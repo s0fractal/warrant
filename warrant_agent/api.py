@@ -593,8 +593,10 @@ def prepare(cfg, req):
 
 
 def _beside(ws):
-    """What reads the sources of the workspace's repository beside a store's snapshot; None for a store alone."""
-    return SRC.joined(ws.repo) if ws.repo is not None else None
+    """What reads the sources of the workspace's repository beside a store's snapshot, whichever way the configuration names it: a write to a
+    checkout's `.warrant` is held to what its sources hold too (Codex on #906). None for a store alone."""
+    root = ws.repo if ws.repo is not None else SRC.checkout_of(ws.store)
+    return SRC.joined(root) if root is not None else None
 
 
 def _taken(ws, own, view, trust, profile, records):
