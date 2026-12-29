@@ -72,12 +72,13 @@ def _same(a, b):
     return a is b or C.canon(a) == C.canon(b)
 
 
-def begun(records, view):
-    """Why `records` may not begin what they begin, or None: another began it (ONE_THING), whoever it was and on whatever chain, and the
+def begun(records, *views):
+    """Why `records` may not begin what they begin, or None: another began it (ONE_THING), as one of `views` sees it, whoever it was and on whatever chain, and the
     record does not name it in `refs`, as one prepared with that before its author does. No date tells what an author had seen: a record is
     dated when it is prepared and stands in the store later (Codex on #906). A review has one opening, named or not: the store's to refuse (store._all_counted)."""
+    seen = {i: x for v in views for i, x in v.recs.items()}
     for k, r in enumerate(records):
-        for i, x in [*view.recs.items(), *((R.rid(x), x) for x in records[:k])]:
+        for i, x in [*seen.items(), *((R.rid(x), x) for x in records[:k])]:
             if begun_twice(r, x) and i not in r["refs"]:
                 return (f"BEGUN_TWICE: {i} begins the same {r['schema']} already: go on from it"
                         + ("" if r["schema"] == ONE_OPENING else ". One that begins beside it all the same names it in refs (`put --ref`), as prepare does"))
