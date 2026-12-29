@@ -1,0 +1,12 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": ["src/x7040_fed_warrant.ts:240"],
+      "statement": "selectRoundEnvelopes checks body.ask and body.target without checking envelope type, so spec-allowed extra body fields on admitted envelopes from other rounds (including a stranger's challenge) crash round export with MISSING_REF or pull unrelated rounds into the exported Warrant store.",
+      "test": "review_1_test",
+      "case": "F1"
+    }
+  ]
+}

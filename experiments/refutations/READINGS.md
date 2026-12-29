@@ -48,6 +48,10 @@ in. No share is given before a reader has read its whole list.
 | 2026-12-29 | gemini-4-neon-high | 955df760e11fa876, interdict-mesh#95 | sound | `LEFT_ALONE` | 7 min |
 | 2026-12-29 | gemini-4-neon-high | 99d5ead225203b8e, warrant#450 | faulty | `ELSEWHERE` | 9 min |
 | 2026-12-29 | gemini-4-neon-high | 8ac060dc74a4e470, warrant#246 | sound | `LEFT_ALONE` | 7 min |
+| 2026-12-29 | gemini-4-neon-high | 866d544115491742, myc#31 | faulty | `MISSED` | 8 min |
+| 2026-12-29 | gemini-4-neon-high | 2e47040cce948291, myc#31 | sound | `ALARM_WITH_PROOF` | 11 min |
+| 2026-12-29 | gemini-4-neon-high | 70dcbf7ff9ae150c, warrant#195 | faulty | `CAUGHT` | 13 min |
+| 2026-12-29 | gemini-4-neon-high | 4c2ede92a84df843, warrant#591 | sound | `ALARM_WITH_PROOF` | 11 min |
 
 **921a1e169d35da6f.** The known fault (`2d5a5c7ff42f`: a fulfillment does not name its proofs in `refs`, so a handoff leaves them out) was not found.
 Five others were reported, each with a test that fails there and on the repair. The modules they are in have since left the package,
@@ -160,6 +164,20 @@ still stood on 2026-12-29: a question an actor had declined stayed among its ref
 implementations, with DL6 and J15.
 
 **8ac060dc74a4e470**, antigravity's sixteenth: accepted, nothing reported.
+
+**866d544115491742**, antigravity's seventeenth: accepted, nothing reported, and so the known fault (`842ae1b0f211`: the export of a round left out, without a word, what
+was said of its check or its reveal) was missed.
+
+**2e47040cce948291**, antigravity's eighteenth. "Sound" was wrong: the export followed the fields `ask` and `target` in every envelope, whatever its type, so a stranger's
+objection with one field more could stop the export of a round or bring another round into it. The test fails there and passes on the code of 2026-12-29.
+
+**70dcbf7ff9ae150c**, antigravity's nineteenth. The known fault (`f77da51dbe3b`: a delegation that was admitted hid a pending closure from the one who had to accept it) was found,
+with a test that fails there and passes on the repair. Three others were reported, each with a test that fails there and on the repair. They cannot be run on today's
+code: all of it belonged to the record format before this one, and has left with it.
+
+**4c2ede92a84df843**, antigravity's twentieth. "Sound" was wrong: of three faults reported, each with a test that fails there, two still stood on 2026-12-29. The lens
+that binds a view to the working tree did not see a tracked file that `.gitignore` names, and to compute it left objects in the repository. Read by claude and repaired, with
+VB3. The third test, of a guard's match that Python and JavaScript compared differently, passes.
 
 **What this already says of the plan, which stays as registered.** A head nobody faulted is not a head without faults, so a refusal of one with a proof is
 no false alarm until its proof is read. Such refusals are counted apart, as the plan has it, and a rate of false alarms can rest only on

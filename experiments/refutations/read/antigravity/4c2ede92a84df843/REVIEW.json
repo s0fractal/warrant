@@ -1,0 +1,26 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": ["tools/graph.py:46-50"],
+      "statement": "code_id runs `git add -A` and `git write-tree` with a temporary GIT_INDEX_FILE but without isolating GIT_OBJECT_DIRECTORY, so read-only queries write dangling objects into .git/objects even on a clean checkout and crash with Permission denied on a read-only checkout.",
+      "test": "review_1_test",
+      "case": "F1"
+    },
+    {
+      "severity": "P2",
+      "where": ["impl-js/warrant.mjs:1102"],
+      "statement": "notChecked compares guard.match members with canonStr equality instead of pyEq, so a pinned acceptance that the engine and Python drift.counted count via Python int/bool equality (e.g. 1 vs true) is missed and warrant.mjs assess, warrant.mjs verify and impl-js/read.mjs report ELIGIBLE instead of PINS_NOT_CHECKED.",
+      "test": "review_2_test",
+      "case": "F2"
+    },
+    {
+      "severity": "P2",
+      "where": ["tools/graph.py:48"],
+      "statement": "code_id populates a fresh empty temporary index with `git add -A`, which silently skips tracked files matched by .gitignore so both uncommitted and committed edits to such files leave the working-tree digest and view lens unchanged.",
+      "test": "review_3_test",
+      "case": "F3"
+    }
+  ]
+}
