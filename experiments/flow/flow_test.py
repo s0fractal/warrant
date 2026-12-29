@@ -249,6 +249,49 @@ def meaning_cases():
     check("FL19 what was spent on no grant has its own line and its reason, and only a meter's word is counted", [(x["amount"], x["why"]) for x in f["apart"]
           if x["amount"]] == [(9, "unplanned: it burned too")] and [x["why"] for x in f["ignored"]] == ["no meter signed it"]
           and "spent on no grant: 0h00m09s" in F.text(f), F.text(f))
+    v = Flow()
+    g = v.grant(v.source(100), 10_000)
+    runs, tells = v.spend(g, None, limit=30), v.spend(g, 40)
+    for x in (runs, tells):
+        Repo(v.root).file("dave", KEYS["dave"], [R.record("challenge", "dave", 0, {"target": x, "statement": "look again"}, refs=[x])])
+    f = v.figure()
+    n = F.find(f, g)
+    seen = [(n["spent"], n["held"], F.room(f, g))]
+    base = Repo(v.root).store.lines()
+    sides = []
+    for took in (12, 25):                   # two branches, each with its own next version of what runs
+        Repo(v.root).store.write_lines(base)
+        F.put(v.root, "carol", KEYS["carol"], "spend@1", {"state": "measured", "grant": g, "cycle": W1, "currency": "s", "amount": took, "limit": 30, "what": "work", "by": "alice", "unplanned": None}, runs)
+        sides += Repo(v.root).store.lines()
+        g_ = F.find(v.figure(), g)
+        seen.append((g_["spent"], g_["held"], F.room(v.figure(), g)))
+    Repo(v.root).store.write_lines(sorted(set(sides)))
+    split = v.figure()
+    seen.append((F.find(split, g)["spent"], F.find(split, g)["held"], F.room(split, g)))
+    check("FL29 to object to what was taken, or runs, gives none of it back: it is counted and said to be in doubt; its meter's next version settles it, and of two the most is held",
+          seen == [(40, 30, 30), (52, 0, 48), (65, 0, 35), (40, 25, 35)] and [x["why"] for x in f["doubted"]] == ["it is CHALLENGED"] * 2 and f["ignored"] == split["waiting"] == []
+          and F.text(f).count("in doubt") == 2 and [x["spend"] for x in split["doubted"] if "two next" in x["why"]] == [runs], (seen, f["doubted"], split["doubted"]))
+    v = Flow()
+    S = v.source(100)
+    g = v.grant(S, 10_000)
+    v.spend(g, None, limit=30), v.spend(g, 40)
+    base, sides = Repo(v.root).store.lines(), []
+    for bp in (9000, 8000):
+        Repo(v.root).store.write_lines(base)
+        v.grant(S, bp, lineage=g, yes=False)
+        sides += Repo(v.root).store.lines()
+    Repo(v.root).store.write_lines(sorted(set(sides)))
+    f = v.figure()
+    n = F.find(f, g) or dict.fromkeys(("live", "why", "spent"))
+    check("FL31 nor is what was taken on a grant with two next versions: it gives nothing, and its giver holds what runs on it",
+          (n["live"], n["why"], n["spent"], f["sources"][0]["reserve"], F.room(f, S)) == (False, "it has two next versions", 40, 60, 30) and f["waiting"] == f["apart"] == [], F.text(f))
+    one, other = World(), World()
+    goal = one.entity("alice", "obligation@1", {"state": "open", "statement": "work", "serves": []})
+    other.store.write_lines(one.store.lines())
+    seen = [F.beside([one.root, other.root])]
+    one.put("alice", "challenge", {"target": goal, "statement": "stop"}, refs=[goal])
+    seen += [F.beside(x) for x in ([one.root, other.root], [other.root, one.root])]
+    check("FL30 of two copies of the store a goal lies in, the one that objects decides, in whatever order they are named", seen == [{goal: "open"}, {goal: "CHALLENGED"}, {goal: "CHALLENGED"}], seen)
     w.spend(a, None)
     check("FL20 a run under way without a limit leaves nothing that could be promised", F.left(w.node(a)) is None, w.node(a))
 
