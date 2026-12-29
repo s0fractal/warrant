@@ -437,12 +437,15 @@ def _inside(path):
 def _read_store(a):
     """(snapshot, trust, repository name, the repository's root) of --store, else of the repository's store."""
     from .repo import Repo
+    from .sources import checkout_of
     from .store import Store
-    from .store import read_inside
     dot = _inside(a.store) if a.store is not None else Repo().dot
-    doc = _receiver(read_inside(dot / "v3.json", dot), "v3.json")    # a link out of the store is refused, not followed
+    if a.store is not None:
+        checkout_of(a.store)                          # a repository's own, reached through a link: refused by this name too
+    store = Store(dot)                                # a store with a link in it is refused before its rules are read
+    doc = _receiver((dot / "v3.json").read_bytes(), "v3.json")
     need(isinstance(doc.get("repository"), str) and _same(doc["repository"], doc["repository"]), "RECEIVER", "v3.json names no repository")
-    return Store(dot).snapshot(), doc["trust"], doc["repository"], dot.parent
+    return store.snapshot(), doc["trust"], doc["repository"], dot.parent
 
 
 def _receiver(raw, what):

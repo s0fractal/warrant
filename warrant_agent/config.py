@@ -108,7 +108,7 @@ class Workspace:
         try:
             if self.repo is None:
                 checkout_of(self.store)              # a repository's own store, reached through a link: refused as the repository itself is
-            st = Store(dot_of(self.repo) if self.repo is not None else self.store)
+            st = Store(self.store)
         except Refused as e:
             raise AgentError("BAD_REQUEST", f"workspace {self.name!r}: {e}") from None
         size = held(st)

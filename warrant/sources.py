@@ -16,6 +16,7 @@ Why: an actor that files many machine verdicts (the claims checker's acceptances
 in its own store, with no pull request per verdict and no growth of the repository's store; the repository reads them
 where they are (owner, 2026-11-17: models as stores of their own judgments, read through one multi-store graph). The
 declaration is its own file, not the rules (v3.json): a source changes no trust and no role."""
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -24,7 +25,7 @@ from . import jcs as C
 from . import shapes as S
 from . import subscriptions as SUB
 from .pins import absent
-from .store import Refused, Snapshot, actor_of, dot_of, read_inside
+from .store import Refused, Snapshot, actor_of, dot_of, links_on, read_inside
 
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}\Z")
 REF = re.compile(r"refs/(heads|warrant)/[A-Za-z0-9._/-]{1,200}\Z")
@@ -302,21 +303,25 @@ def joined(root):
 
 def checkout_of(dot):
     """The repository whose own store `dot` is, however the path to it is written, or None: a store alone, with no sources beside it.
-    Refused where a repository around it calls it its `.warrant` through a link, as `dot_of` refuses that repository."""
+    Refused where the path leads through a `.warrant` that is a link, or a repository around it calls it so through one, as `dot_of` refuses
+    that repository."""
+    for link in links_on(dot):
+        if os.path.basename(link) == ".warrant":
+            raise Refused(f"{link}: a link; a repository's store is the folder .warrant itself")
     dot = Path(dot).resolve()
-    for d in (dot, *dot.parents):
+    for d in dot.parents:
         if (d / ".warrant").is_symlink() and (d / ".warrant").resolve() == dot:
             dot_of(d)
-    return dot_of(dot.parent).parent if dot.name == ".warrant" else None
+    return dot.parent if dot.name == ".warrant" else None
 
 
 def config_doc(root):
     """The repository's .warrant/sources.json as a document, or {} when it has none (a malformed one is refused when
     read, by declared)."""
-    dot = Path(root) / ".warrant"
+    dot = dot_of(root)
     if not (dot / "sources.json").exists():
         return {}
     try:
-        return C.parse(read_inside(dot / "sources.json", dot))      # never through a link out of the store
+        return C.parse(read_inside(dot / "sources.json", dot))
     except ValueError as e:
         raise Refused(f".warrant/sources.json is not JSON: {e}") from None
