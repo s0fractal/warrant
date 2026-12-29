@@ -800,7 +800,7 @@ MUTANTS = [
     ("A41", "warrant_agent/config.py", "            return cls.from_home(H.load())", "            return cls({})", AGENT, ["A27"]),
     ("A42", "warrant/store.py", "        for name in (*dirs, *files):", "        for name in dirs:", AGENT, ["A28"]),
     ("A43", "warrant/store.py", '    if os.path.basename(dot) == ".warrant" and os.path.islink(dot):', '    if False:', AGENT, ["A29"]),
-    ("A44", "warrant_agent/config.py", "        dot = dot_of(repo)\n", "        dot = Path(repo) / STORE_DIR\n", AGENT, ["A29"]),
+    ("A44", "warrant_agent/config.py", "        dot = dot_of(repo)\n", "        dot = Path(repo) / STORE_DIR\n", AGENT, ["X05"]),
     # --repo DIR --actor A: init's configuration held in memory (warrant_agent/init.py configuration, load)
     ("A45", "warrant_agent/init.py", "    _, _, name, ws, _ = checked(repo, actor, seed, workspace, operations)\n",
      '    name, ws = Path(repo).name.lower(), {"repo": str(repo), "signer": {"actor": actor, "key": str(seed)}}\n', AGENT, ["I11"]),
