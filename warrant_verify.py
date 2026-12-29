@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "b36bb4c8d9dda4ad26f28317db217aabdcc3839abd255561eba5c3cd92973aab",
-    "warrant/store.py": "b13bd2930d58563a2c4a88a53a4ba9ba73d65a1404358ea694d5de4bf999b8b2",
+    "warrant/store.py": "12733bba9c6279f6bb5424603b11c404c2d87fb4807712432a3817e8c0e9f0ee",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
@@ -2400,11 +2400,12 @@ def _schemas_said(snap, beside, records, trust, profile, joined):
 
 
 def _brings(snap, beside, data, trust, profile, joined):
-    """Whether the lines `data` bring in others, or blobs: a word that puts a store@1 record in force has the store it names read beside this one."""
+    """Whether the lines `data` bring in others, or blobs, or take some out: a word that puts a store@1 record in force has the store it names read beside this
+    one, or read no more."""
     if not joined:
         return False
     before, after = (joined(_after(snap, beside, x), trust, profile) for x in ([], data))
-    return bool(set(after.raw) - set(before.raw) - set(data) or set(after.blobs) - set(before.blobs))          # a map of a migration is a blob (§9)
+    return set(after.raw) != set(before.raw) | set(data) or set(after.blobs) != set(before.blobs)          # a map of a migration is a blob (§9)
 
 
 def _all_counted(snap, beside, records, data, trust, profile, joined=None):
@@ -2412,12 +2413,12 @@ def _all_counted(snap, beside, records, data, trust, profile, joined=None):
     versions, or a review two openings, that has one now or is not there yet. The first was told to its writer as filed and counted for nobody, or for all the day its schema or its
     predecessor came: two openings of one review, two next versions of one duty. The others have no state from then on, for good (docs/V3.md §3): another writer
     filed the other after this one read the store, a merge left two that waited for what is written here, or it is the word given to a second schema that forks
-    them, or to a record that has another store read beside this one. One reading before and one after, each with the sources and the blobs beside the store, as a reader reads it (Codex on #906)."""
+    them, or to a record that has another store read beside this one, or no more. One reading before and one after, each with the sources and the blobs beside the store, as a reader reads it (Codex on #906)."""
     if profile is None:
         return
     ids = _schemas_said(snap, beside, records, trust, profile, joined)
     if not ids and all(r["kind"] in ("attest", "challenge") and r["schema"] is None for r in records) and not _brings(snap, beside, data, trust, profile, joined):
-        return                                               # a word on a version, or against one, forks nothing where it is of no schema and brings no other store in
+        return                                               # a word on a version, or against one, forks nothing where it is of no schema and brings no other store in, nor takes one out
 
     def read(lines):
         s = _after(snap, beside, lines)
