@@ -71,7 +71,7 @@ __all__ = [
     "check",
     "run",
 ]
-from .pins import git
+from .pins import git, linked
 from .repo import Failed, Repo, dump, env_root, load_key, main
 from .snapshot import RECORDS, at_commit
 from .store import Args, Snapshot, read_inside
@@ -189,7 +189,7 @@ def in_sources(repo, ids):
     root, out, left = repo.root, {}, set(ids)
     for s in SRC.of(repo):
         commit = SRC._commit(root, s["ref"]) if left else None
-        if commit is None or SRC._other(root, s, commit):
+        if commit is None or linked(root, commit) or SRC._other(root, s, commit):
             continue
         for path in git(root, "ls-tree", "-r", "--name-only", "--full-tree", commit, "--", ".warrant/").splitlines():
             if path == RECORDS or (path.startswith(".warrant/archive/") and path.endswith("/records.jsonl")):

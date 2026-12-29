@@ -763,6 +763,34 @@ def pinned_cases():
     alone = r.home / "kept" / "blobs" / ("0" * 64)
     alone.symlink_to(r.root / "lib")
     said += [cli(r.home, "status", "--store", "kept")[0]]
+    from world import linked_stores
+    from warrant import gate as GT
+    from warrant import snapshot as SN
+    from warrant.repo import Failed
+    from warrant import sources as SRC
+    lr, seen = Repo(git_init=True), {}
+    doc = {"warrant": "sources/1", "sources": [{"name": "far", "actors": ["alice"], "ref": "refs/heads/stores/far"}]}
+
+    def readers(commit):
+        """What each reader of a commit answers: (the gate names a problem, a source gives records, the snapshot of a witness is made)."""
+        git(lr.root, "update-ref", "refs/heads/stores/far", commit)
+        snap, rows = SRC.with_sources(lr.root, Snapshot([], {}), doc)
+        try:
+            SN.at_commit(lr.root, commit)
+            made = True
+        except Failed:
+            made = False
+        return bool(GT.store_at(lr.root, commit)[1]), len(snap.lines) > 0 or not SRC.unread(rows), made
+    for where in linked_stores(lr):
+        try:
+            Store(lr.dot)
+            opened = True
+        except Refused:
+            opened = False
+        seen[where] = (opened, *readers(lr.commit(str(where))))
+    whole = (Store(lr.dot).lines() != [], *readers(lr.commit("no link")))
+    check("LNK2 a store with a link in it, wherever, is refused in a commit as it is in the folder: by the gate, by who joins a source and by a "
+          "witness's snapshot (Codex on #906)", len(seen) == 16 and set(seen.values()) == {(False, True, False, False)} and whole == (True, False, True, True), (seen, whole))
     check("LNK1 a checkout whose `.warrant` is a link, and a store alone with a link in it, is refused by every command that reads or writes its store: what "
           "HEAD holds of it could not be compared (Codex on #906)", said == [2] * 9 and (r.dot / "v3.json").read_bytes() == rules, said)
     r2 = Repo(roles=dict(ROLES, migrator=["carol"]), git_init=True)

@@ -131,6 +131,7 @@ REPOSITORY_DOC = "repository/3"
 RECORDS, BLOBS = ".warrant/records.jsonl", ".warrant/blobs/"
 RULES_FILE = ".warrant/v3.json"             # the publisher's rules, the projection of its rules@1 lineage
 REGULAR = "100644"
+LINK = "120000"
 FILE_MODES = (REGULAR, "100755", "000000")      # a regular file, an executable one, none (deleted): never a link or a submodule
 # Every ending a module's file can have: this interpreter's own list (FileFinder tries extension modules first, then
 # source, then bytecode), with the endings other builds use, so that the answer does not move with the runner.
@@ -235,7 +236,7 @@ def lines_of(data):
 
 def store_at(root, commit):
     """(Snapshot, problems) of .warrant/records.jsonl and .warrant/blobs/ in the tree of `commit`, from Git objects
-    only. An entry that is not a regular file, or a blob not named by its hash, is a problem and left out."""
+    only. An entry that is not a regular file, a link anywhere in .warrant, or a blob not named by its hash, is a problem and left out."""
     problems, want = [], []
     for mode, typ, oid, p in entries(root, commit, ".warrant"):
         if p == RECORDS or (p.startswith(BLOBS) and S.hex64(p[len(BLOBS):])):
@@ -243,6 +244,8 @@ def store_at(root, commit):
                 problems.append(("STORE_ENTRY", f"{p} is mode {mode} {typ}, not a regular file"))
             else:
                 want.append((p, oid))
+        elif mode == LINK:
+            problems.append(("STORE_ENTRY", f"{p} is a link; a store holds its files themselves"))
         elif p.startswith(BLOBS):
             problems.append(("STORE_ENTRY", f"{p} is not named by a hash"))
     data = objects(root, [o for _, o in want])

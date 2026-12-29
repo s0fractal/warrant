@@ -24,7 +24,7 @@ from pathlib import Path
 from . import jcs as C
 from . import shapes as S
 from . import subscriptions as SUB
-from .pins import absent
+from .pins import absent, linked
 from .store import Refused, Snapshot, actor_of, dot_of, links_on, read_inside
 
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}\Z")
@@ -172,6 +172,9 @@ def _held(root, commit, known=None):
         raise Refused(str(stores[at]))
     if at not in stores:
         try:
+            link = linked(root, commit)
+            if link is not None:
+                raise Refused(f"its {link} is a link; a store holds its files themselves")
             file = _entry(root, commit, RECORDS, "blob")
             raw = b"" if file is None else _git(root, "cat-file", "blob", file)
             stores[at] = [ln + b"\n" for ln in raw.split(b"\n") if ln], _blobs(root, commit)
