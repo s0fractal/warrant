@@ -2387,6 +2387,8 @@ def cmd_gate(root, base, merge=False, hold=False, summary=None, prs=(), remote="
         print(line(x))
     for m in tried:
         print("MERGE " + describe(m))
+    for n, o in noticed:                 # in the log as in the summary, which only a browser shows (myc#79 stood for a day)
+        print(f"NOTICE #{n}: {' '.join(str(o).split())}")
     _write_receipt(receipt, merged)
     if as_json_:
         print(json.dumps({"base": base, "assessments": [as_json(x) for x in found], "merge": merged}, indent=1))

@@ -1673,6 +1673,15 @@ def refresh_cases():
           and "FAILED" in got_during[0][1] and not closed(during) and not deleted(during)
           and closed(after) and not deleted(after) and "kept" in got_after[0][1] and "FAILED" not in got_after[0][1],
           (got_before, got_during, got_after))
+    class Quiet:
+        tip = staticmethod(lambda _b: base)
+        pulls = staticmethod(lambda _b: [])
+    told = io.StringIO()
+    with (mock.patch.multiple(GT, presence_until=lambda *_: None, announce_away=lambda *_: None, enforce_brakes=lambda *_: [],
+                              refresh_verdicts=lambda *_: [(9, "refresh FAILED: not permitted\n::error::x")]), contextlib.redirect_stdout(told)):
+        GT.cmd_gate(r.root, base, merge=True, gh=Quiet)
+    check("NX3 what the gate did or failed to do beside a merge is in its log, on one line, not in the summary alone (myc#79: a carry failed run "
+          "after run unseen)", told.getvalue().splitlines() == ["NOTICE #9: refresh FAILED: not permitted ::error::x"], told.getvalue())
     # E93: a run GitHub holds for approval at a verdicts-only head is approved by the gate, and no other
     class Held:
         def __init__(self, live=None, state="open"):

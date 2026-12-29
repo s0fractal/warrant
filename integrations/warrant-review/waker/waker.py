@@ -35,7 +35,8 @@ each with its own base branch, bare mirror, state directory (below, HOME is that
      back, schema `schema` in the entry, woken with its own prompt). At most one is woken per run, and none while an open pull request from a branch of this
      repository under VERDICT_BRANCH is open (Codex's previous verdict, not merged yet: a limit of one verdict pull
      request at a time; until G11 two of them rendered the same generated views from different bases: the gate's
-     survey says which are open, or, when `due` refused the base, e.g. one without .warrant/merge.json, `gh pr list`). Its memo is HOME/accepts/<closure>-<item>.json, its
+     survey says which are open, or, when `due` refused the base, e.g. one without .warrant/merge.json, `gh pr list`); one the
+     gate carried onto the base but could open no pull request for is opened by the waker (carries). Its memo is HOME/accepts/<closure>-<item>.json, its
      worktree TREES/accept-<closure12>-<item>-<base12> (with -<n> from the second attempt on), detached at the
      base; Codex accepts the version (an attest) or challenges it through MCP into that worktree's store, and exits. The
      waker, not Codex, publishes it (Waker.publish; Codex's sandbox cannot write the worktree's Git metadata,
@@ -1695,6 +1696,7 @@ def tick(w, dry, held=False):
            + (f"; nothing assessed: {found['refused']}" if found.get("refused") else "")]
     out += [f"  not due #{x['pr']} {x['head'][:12]}: {', '.join(c for c, _ in x['not_due'])}" for x in found["not_due"]]
     held = held or (w.home / "HOLD").exists()
+    out += [] if dry or held else carries(w, base, found)
     for x in found["due"]:
         if dry or held:
             line = w.report(x, held)
@@ -1765,6 +1767,34 @@ def retry_lines(w, base, found):
             _, doc = w.replay_memo(x)
             if doc is None or w.replay_state(doc, base)[0] in ("waiting", "retry"):    # a skip stays quiet at its own base
                 out.append(f"  RETRY #{x['pr']} {x['head'][:12]}: {w.replay(x, base)[1]}")
+    return out
+
+
+def carries(w, base, found):
+    """The gate carries a verdict pull request that conflicts with the base on a branch of its own (warrant.gate
+    refresh_verdicts), and where the repository lets no workflow open a pull request it stops there, run after run, the
+    old one holding every later verdict (myc#79, 2026-12-28). Such a branch with no pull request ever opened from it, its
+    commit the merge of that head and this base, is opened here; the gate judges it as any other and closes the old one.
+    The lines to print."""
+    out = []
+    for x in found["due"] + found["not_due"]:
+        if x.get("head_repo") != w.repository or not str(x.get("branch") or "").startswith(VERDICT_BRANCH):
+            continue
+        branch = f"{VERDICT_BRANCH}{commit(base)[:12]}-from-{number(x['pr'])}"
+        try:
+            if not git("-C", str(w.mirror), "ls-remote", "origin", f"refs/heads/{branch}").strip() or w.forge.pulls(branch):
+                continue
+            git("-C", str(w.mirror), "fetch", "--quiet", "origin", f"refs/heads/{branch}")
+            tip, *parents = git("-C", str(w.mirror), "rev-list", "--parents", "-n", "1", "FETCH_HEAD").decode().split()
+            if parents != [x["head"], commit(base)]:
+                out.append(f"  #{x['pr']}: {branch} is not its head and this base merged; not opened")
+                continue
+            n = w.forge.open(branch, str(x.get("title") or f"verdicts (from #{x['pr']})"),
+                             f"#{x['pr']}'s verdicts with the base `{base}` merged in, made by the merge gate at `{tip}` and opened by the "
+                             "review waker, since the gate had not. The gate closes the old one once CI has started here.\n")
+            out.append(f"  #{x['pr']}: carried by the gate on {branch}, opened as #{n}")
+        except (subprocess.SubprocessError, RuntimeError, ValueError, OSError) as e:
+            out.append(f"  #{x['pr']}: its carry was not opened: {str(e)[:300]}")
     return out
 
 
