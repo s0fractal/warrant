@@ -58,8 +58,14 @@ class Args(argparse.ArgumentParser):
 def dot_of(root):
     """A repository's store directory, `<root>/.warrant`, refused unless its real path lies in `root`: a `.warrant`
     link out of the repository never leads a reader or a writer into another store (Codex findings 24b91d75f065,
-    1c3f12bcf1a9)."""
-    return Path(confined(Path(root) / ".warrant", root))
+    1c3f12bcf1a9). Nor is it, or what holds its records, a link to a place inside: Git keeps such a link's name and not what lies
+    behind it, so whoever reads the store in a commit would find none there (Codex on #906)."""
+    here = Path(root) / ".warrant"
+    dot = Path(confined(here, root))
+    for p in (here, *(dot / name for name in ("records.jsonl", "blobs", "archive"))):
+        if p.is_symlink():
+            raise Refused(f"{p}: a link; a repository's store is the folder .warrant itself, its records in it")
+    return dot
 
 
 def read_inside(path, base):

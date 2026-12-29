@@ -5227,26 +5227,43 @@ def harvest_cases():
         (apart.home / name).write_text(json.dumps(doc))
     (apart.home / "link").symlink_to(apart.dot)
 
-    def beside(form, n):
+    def beside(form, n, words=lambda x: x.split(":")[0]):
         """What `prepare` says to carol, of a workspace named in this form, of opening #`n`; and `commit`, of a record that asked nobody."""
         c = Config({"agent_api": "warrant-agent/3", "workspaces": {"w": dict(form, signer={"actor": "carol", "key": str(apart.seed("carol"))})}})
-        out = api.call(c, "prepare", {"workspace": "w", "kind": "entity", "schema": "pr-head@1", "body": dict(pr, pr=n)})
+        def asked(*call):
+            try:
+                return api.call(c, *call)
+            except Exception as e:                       # NOSONAR S112: a call that falls down answers nothing: named so, and no case takes it
+                return {"error": {"message": f"fell down: {type(e).__name__}"}}
+        out = asked("prepare", {"workspace": "w", "kind": "entity", "schema": "pr-head@1", "body": dict(pr, pr=n)})
         r = ok(out)["record"] if not err(out) else R.record("entity", "carol", apart.t + 9, dict(pr, pr=n), "pr-head@1", prev=E.head(apart.store.snapshot(), apart.trust, "carol")["id"])
-        done = api.call(c, "commit", {"workspace": "w", "record": r})
-        return [(x.get("message") or "").split(":")[0] if err(x) else "ok" for x in (out, done)]
+        done = asked("commit", {"workspace": "w", "record": r})
+        return [words(x.get("message") or "") if err(x) else "ok" for x in (out, done)]
     alone = {"trust": str(apart.home / "trust"), "profile": str(apart.home / "profile")}
     forms = {"repo": str(apart.root)}, dict(alone, store=str(apart.dot)), dict(alone, store=str(apart.home / "link"))
     got = [beside(f, 7) for f in forms], apart.store.lines() == base, beside(forms[1], 8)
     check("PRV9 a workspace that names a checkout's store by its path is held to what the checkout's sources hold, as one that names the checkout is: "
           "neither `prepare` nor `commit` opens a review a second time (Codex on #906)",
           got == ([["BEGUN_TWICE", "BEGUN_TWICE"]] * 3, True, ["ok", "ok"]), got)
-    (apart.root / "state").mkdir()
-    apart.dot.rename(apart.root / "state" / "ledger")
-    apart.dot.symlink_to("state/ledger", target_is_directory=True)
-    base = apart.store.lines()
-    got = [beside(f, 7) for f in (*forms, dict(alone, store=str(apart.root / "state" / "ledger")))], apart.store.lines() == base
-    check("PRV13 so is one of a checkout whose `.warrant` is a link to a folder inside it, named by the link or by that folder (Codex on #906)",
-          got == ([["BEGUN_TWICE", "BEGUN_TWICE"]] * 4, True), got)
+    base, kept = apart.store.lines(), apart.root / "kept"
+    apart.dot.rename(kept)
+    seen = []
+    for real in (apart.root / "state" / "ledger", apart.root / "state" / ".warrant", apart.root):
+        real.mkdir(parents=True, exist_ok=True)
+        moved = [p.rename(real / p.name).name for p in list(kept.iterdir())]
+        apart.dot.symlink_to(os.path.relpath(real, apart.root), target_is_directory=True)
+        seen.append([beside(f, 7, str) for f in (*forms, dict(alone, store=str(real)))] + [(real / "records.jsonl").read_bytes() == b"".join(base)])
+        apart.dot.unlink()
+        for name in moved:
+            (real / name).rename(kept / name)
+    kept.rename(apart.dot)
+    apart.store.file.rename(apart.root / "elsewhere")
+    apart.store.file.symlink_to("../elsewhere")
+    seen.append([beside(f, 7, str) for f in forms] + [(apart.root / "elsewhere").read_bytes() == b"".join(base)])
+    said = {x for row in seen for pair in row[:-1] for x in pair}
+    check("PRV13 a store that its repository reaches through a link, of `.warrant` or of the records file, is refused however a workspace names it, "
+          "and nothing is written: Git keeps a link's name, not the records (Codex on #906)",
+          len(seen) == 4 and all(row[-1] for row in seen) and all("a link" in x for x in said), (seen, said))
 
     full = Repo(git_init=True)
     size, was = full.store.file.stat().st_size, full.store.lines()
