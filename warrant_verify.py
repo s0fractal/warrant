@@ -38,8 +38,8 @@ DIGESTS = {
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "9097b5223529725dc0785ae03be683f5050c8b8727ea93f7a6f57bfb3feb2625",
-    "warrant/store.py": "12733bba9c6279f6bb5424603b11c404c2d87fb4807712432a3817e8c0e9f0ee",
-    "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
+    "warrant/store.py": "bf1f2df60bff1ce0f63bde75b5f747777e2f61b87c1a482228816e4e18bf4800",
+    "warrant/engine.py": "2bdddb2add34c27916b8144cae07339cd4d1e7e8a3df8a90db5da54427ed2841",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
 }
@@ -2408,6 +2408,16 @@ def _openings(view):
     return {k: sorted(roots) for k, roots in of.items() if len(roots) > 1}
 
 
+def _forks(view):
+    """{a version: those that succeed it}, of the versions with more than one."""
+    return {p: nexts for lin in view.lineages.values() for p, nexts in lin["forks"]}
+
+
+def _joins(now, was):
+    """Whether one stands in a conflict `now` who did not before: where one only leaves it is mended in part, and that is no new one (Codex on #906)."""
+    return bool(set(now) - set(was))
+
+
 def _schemas_said(snap, beside, records, trust, profile, joined):
     """The schemas a word among `records` is of, which it may put in force; a source may hold the schema."""
     said = {r["body"]["target"] for r in records if r["kind"] == "attest" and r["schema"] is None}
@@ -2443,29 +2453,24 @@ def _all_counted(snap, beside, records, data, trust, profile, joined=None):
         s = joined(s, trust, profile) if joined else s
         return s.reading.view(s, trust, profile)
 
-    def conflicts(v):
-        return {(i, why) for code, i, why in v.problems if code == "SCHEMA_CONFLICT"}
     view, ids = read(data), ids | {R.rid(r) for r in records}
-    forked, against = {root: lin["forks"] for root, lin in view.lineages.items() if lin["forks"]}, conflicts(view)
-    twice = _openings(view)
-    was = read([]) if forked or against or twice else None            # what a merge forked before keeps nobody from filing something else
-    against -= conflicts(was) if was else set()
+    asks = lambda v: v.schema_clashes, _forks, _openings
+    after = [f(view) for f in asks]
+    was = read([]) if any(after) else None                       # what stood against each other before keeps nobody from filing something else
+    against, forked, twice = ({k: x for k, x in now.items() if _joins(x, f(was).get(k, ()))} for f, now in zip(asks, after))
     if against:
-        raise Refused(f"SCHEMA_CONFLICT: with this {', '.join(f'{i[:12]}: {why}' for i, why in sorted(against))}, and the schema would count for nothing from then on. "
-                      "Nothing was written: another version of it is in force")
+        raise Refused(f"SCHEMA_CONFLICT: with this {', '.join(f'{len(x)} schema lineages name {k}' if '@' in k else f'{k[:12]}: its lineage forks, {len(x)} next versions' for k, x in sorted(against.items()))}"
+                      ", and the schema would count for nothing from then on. Nothing was written: another version of it is in force")
     for code, i, why in view.problems:
         if i in ids:
             raise Refused(f"{code}: {why}. A reader would list the record as a problem, so nothing was written")
-    for root, forks in sorted(forked.items()):
-        if root not in was.lineages or was.lineages[root]["forks"] != forks:
-            p, nexts = forks[0]
-            raise Refused(f"LINEAGE_FORK: {p[:12]} would have two next versions, {' and '.join(x[:12] for x in nexts[:2])}, and its lineage {root[:12]} no state for good. "
-                          "Nothing was written: run this again, on what the store holds now")
-    had = _openings(was) if twice else {}
+    for p, nexts in sorted(forked.items()):
+        root = next(L for L, lin in view.lineages.items() if p in dict(lin["forks"]))
+        raise Refused(f"LINEAGE_FORK: {p[:12]} would have {'two' if len(nexts) == 2 else len(nexts)} next versions, {' and '.join(x[:12] for x in nexts[:2])}, and its lineage {root[:12]} no state for good. "
+                      "Nothing was written: run this again, on what the store holds now")
     for k, roots in sorted(twice.items()):
-        if had.get(k) != roots:
-            raise Refused(f"BEGUN_TWICE: {' and '.join(x[:12] for x in roots[:2])} would open one review, {'#'.join(str(x) for x in C.parse(k))}, and no tool nor the gate "
-                          "would go on from either. Nothing was written")
+        raise Refused(f"BEGUN_TWICE: {' and '.join(x[:12] for x in roots[:2])} would open one review, {'#'.join(str(x) for x in C.parse(k))}, and no tool nor the gate "
+                      "would go on from either. Nothing was written")
 
 
 def _read_back(snap, data, trust, profile, joined=None, beside=None):
@@ -2870,6 +2875,7 @@ class View:
 
     def _schemas(self):
         self.schemas, self.pending, cand = {}, [], {}
+        self.schema_clashes = {}                  # {a name: the lineages that name it; a version: those that succeed it}, where there is more than one
         for i, r in sorted(self.recs.items()):
             if r["kind"] == "schema":
                 why = _schema_problem(r["body"])
@@ -2884,13 +2890,15 @@ class View:
         for root, lin in lins.items():
             if lin["leaf"] is None:
                 self.problem("SCHEMA_CONFLICT", root, "its lineage forks")
+                self.schema_clashes.update(lin["forks"])
                 continue
-            by_name.setdefault(self.recs[lin["leaf"]]["body"]["name"], []).append(lin["leaf"])
+            by_name.setdefault(self.recs[lin["leaf"]]["body"]["name"], []).append((root, lin["leaf"]))
         for name, leaves in sorted(by_name.items()):
             if len(leaves) > 1:
                 self.problem("SCHEMA_CONFLICT", name, f"{len(leaves)} schema lineages name it")
+                self.schema_clashes[name] = [root for root, _ in leaves]
             else:
-                self.schemas[name] = {"id": leaves[0], **self.recs[leaves[0]]["body"]}
+                self.schemas[name] = {"id": leaves[0][1], **self.recs[leaves[0][1]]["body"]}
 
     def quorum(self, role):
         return self.profile.get("quorum", {}).get(role, 1)
