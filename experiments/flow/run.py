@@ -20,7 +20,6 @@ from pathlib import Path
 sys.path[:0] = [str(Path(__file__).resolve().parent)]
 
 import flow as F                            # noqa: E402  (it puts the repository's root on the path)
-from warrant import graph as G              # noqa: E402
 from warrant import plain as PL             # noqa: E402
 from warrant import records as R            # noqa: E402
 from warrant import sources as SRC          # noqa: E402
@@ -87,23 +86,23 @@ def launch(root, meter, key, by, what, command, grant=None, limit=None, unplanne
         raise Refused("name the grant it is done under (--grant), or say why there is none (--unplanned)")
     if grant is not None and limit is None:
         raise Refused("work under a grant names the most it may take (--limit)")
-    trust, profile, _ = repo.config()
+    _, profile, _ = repo.config()
     if meter not in profile["roles"].get(F.METER, []):
         raise Refused(f"{meter} is no meter of this store ({F.METER})")
-    cycle, outside = F.cycle_of(time.time()), F.beside(others)
+    cycle = F.cycle_of(time.time())
     grant = grant if grant is None else grant_of(repo.report(), grant)
     until = []                              # the last cycle of the grant, as the store had it when the promise was let in
 
     def admit(snap, signed):                # under the writers' lock: two launchers never promise the same hour
+        if grant is not None:                                   # with the stores each names: a run that only one of them holds is under way too
+            rep, missed = F.read(repo.root, snap)
+            outside = F.beside(others, missed)
         now = max(time.time(), signed[0]["at"])                 # the reading and the lock may have taken long: what counts is when it starts
         why = _turned(cycle, now)
         if why or grant is None:
             return [why] if why else []
-        snap, read = SRC.with_sources(repo.root, snap, SRC.config_doc(repo.root), trust=trust, profile=profile)      # a run that only a source holds is under way too
-        blind = SRC.unread(read) + [f"{x}: {w}" for x in others for w in F.unread(x)]
-        if blind:                                               # nor is what was not read taken for nothing
-            return [f"what it may take cannot be told without what was not read: {'; '.join(blind)}"]
-        rep = dict(G.reported(snap.reading.view(snap, trust, profile)), _profile=profile)
+        if missed:                                              # what was not read is not taken for nothing
+            return [f"what it may take cannot be told without what was not read: {'; '.join(missed)}"]
         why = may_start(rep, cycle, outside, grant, by, limit, now)
         if not why:
             until.append(rep["_recs"][rep["lineages"][grant]["effective"]]["body"]["until"])
