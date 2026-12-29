@@ -260,6 +260,8 @@ MUTANTS = [
     ("PRV18M", "warrant/sources.py", '    return dot_of(dot.parent).parent if', '    return dot.parent if', AGENT, ["PRV13"]),
     ("LNK1M", "warrant/store.py", '    for p in (here, *(dot', '    for p in (dot, *(dot', TOOLS, ["LNK1"]),
     ("LNK2M", "warrant/store.py", 'for name in ("records.jsonl", "blobs"', 'for name in ("blobs"', AGENT, ["PRV13"]),
+    ("LNK4M", "warrant/store.py", '("records.jsonl", "blobs", "archive")', '("records.jsonl", "archive")', AGENT, ["PRV13"]),
+    ("LNK5M", "warrant/store.py", '("records.jsonl", "blobs", "archive")', '("records.jsonl", "blobs")', AGENT, ["PRV13"]),
     ("LNK3M", "warrant/cli.py", '        SRC.checkout_of(store)      ', '        pass      ', TOOLS, ["LNK1"]),
     ("PRV7M", "warrant_agent/api.py", "_beside(ws), stand_in=stand_in)", "_beside(ws))", AGENT, ["PRV7"]),
     ("PRV11M", "warrant/store.py", '        if real and all(k in t.get("ended", {}) for k in real):', "        if False:", AGENT, ["PRV7"]),
