@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "b36bb4c8d9dda4ad26f28317db217aabdcc3839abd255561eba5c3cd92973aab",
-    "warrant/store.py": "9053899158d216a099176df852a261a5303ab39677273cff7a71e0f91cba030c",
+    "warrant/store.py": "2724d6b529de6bc70056806c67e019e0b1641242cf1f3101480e2988dd71aa92",
     "warrant/engine.py": "2bdddb2add34c27916b8144cae07339cd4d1e7e8a3df8a90db5da54427ed2841",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
@@ -2162,8 +2162,14 @@ class Args(argparse.ArgumentParser):
 def dot_of(root):
     """A repository's store directory, `<root>/.warrant`, refused unless its real path lies in `root`: a `.warrant`
     link out of the repository never leads a reader or a writer into another store (Codex findings 24b91d75f065,
-    1c3f12bcf1a9)."""
-    return Path(confined(Path(root) / ".warrant", root))
+    1c3f12bcf1a9). Nor is it, or what holds its records, a link to a place inside: Git keeps such a link's name and not what lies
+    behind it, so whoever reads the store in a commit would find none there (Codex on #906)."""
+    here = Path(root) / ".warrant"
+    dot = Path(confined(here, root))
+    for p in (here, *(dot / name for name in ("records.jsonl", "blobs", "archive"))):
+        if p.is_symlink():
+            raise Refused(f"{p}: a link; a repository's store is the folder .warrant itself, its records in it")
+    return dot
 
 
 def read_inside(path, base):

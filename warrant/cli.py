@@ -35,7 +35,7 @@ from . import plain as PL
 from . import records as R
 from . import rules as RU
 from . import tlog as T
-from .store import Args, Refused, Store, confined, read_inside, rules_file, shelved, views
+from .store import Args, Refused, Store, confined, dot_of, read_inside, rules_file, shelved, views
 
 LOOP = ("review", "gate", "claims", "roadmap", "drift", "snapshot", "anchor", "unread")       # the review loop's commands, each its own module's parser
 RECEIVER = "v3.json"                                 # a repository's trust and profile, in its store directory
@@ -64,20 +64,22 @@ def store_dir(a):
     """--store inside the current directory; else WARRANT_REPO_ROOT's `.warrant`; else the nearest `.warrant`
     from the current directory upward; else (and for `init`) the current directory's. A store found by default is
     confined, by real path, to the directory it is found in, as --store is to the current one: a `.warrant` link
-    leading out of its repository is refused, never followed into another store (Codex finding 24b91d75f065)."""
+    is refused, never followed into another store (Codex finding 24b91d75f065)."""
     if a.store is not None:
-        return here(a.store)
+        store = here(a.store)
+        SRC.checkout_of(store)                       # a repository's own, reached through a link: refused by this name too
+        return store
     if getattr(a, "repo", None) is not None:
         return H.store_of(H.load(), a.repo)
     if os.environ.get("WARRANT_REPO_ROOT"):
         root = Path(os.environ["WARRANT_REPO_ROOT"])
-        return confined(root / ".warrant", root)
+        return str(dot_of(root))
     cwd = Path(os.getcwd())
     if a.cmd != "init":
         for d in (cwd, *cwd.parents):
             if (d / ".warrant").is_dir() or (d / ".warrant").is_symlink():     # a link is found, then refused
-                return confined(d / ".warrant", d)
-    return confined(cwd / ".warrant", cwd)
+                return str(dot_of(d))
+    return str(dot_of(cwd))
 
 
 def receiver(a, store):

@@ -19,7 +19,7 @@ from . import engine as E
 from . import keys as K
 from . import shapes as S
 from . import subscriptions as SUB
-from .store import Refused, Store, confined, dot_of, rules_file
+from .store import Refused, Store, dot_of, rules_file
 
 FORMAT = "warrant-home/1"
 NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}\Z")        # a repository's handle, as the agent interface's workspaces
@@ -194,7 +194,7 @@ def store_of(doc, name):
     if name not in doc["repositories"]:
         raise Refused(f"no repository is registered as {name!r} (warrant home add DIR)")
     root = os.path.expanduser(doc["repositories"][name]["path"])
-    return confined(os.path.join(root, ".warrant"), root)
+    return str(dot_of(root))
 
 
 _IDENTITY_CACHE = {}  # {(snap.digest, trust_id, profile_id): identity or None}
@@ -245,7 +245,7 @@ def _pick_home_path(ident, paths):
     for p in paths:
         try:
             trust, profile, _ = receiver(p)
-            got = identity_of(confined(os.path.join(p, ".warrant"), p), trust, profile)
+            got = identity_of(str(dot_of(p)), trust, profile)
         except Exception as e:             # NOSONAR S112: a location that cannot be read is named, and the next one tried
             why.append(f"{p}: {getattr(e, 'code', type(e).__name__)}")
             continue
