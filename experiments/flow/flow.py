@@ -21,6 +21,7 @@ sys.path[:0] = [str(ROOT)]
 from warrant import plain as PL             # noqa: E402
 from warrant import records as R            # noqa: E402
 from warrant import sources as SRC          # noqa: E402
+from warrant.graph import reported         # noqa: E402
 from warrant.repo import Failed, Repo, load_key       # noqa: E402
 from warrant.store import Refused, Store    # noqa: E402
 
@@ -106,8 +107,10 @@ def flow(rep, cycle, outside=None):
             return why
         if b["state"] == "withdrawn":
             return "it was withdrawn"
-        if b["state"] == "passed" and (parent in sources or r["actor"] != above["to"]):
-            return "it was passed on by one who was not given what it is taken from"
+        if parent in grants and (b["state"] != "passed" or r["actor"] != above["to"]):
+            return "it was not passed on by the one who was given what it is taken from"
+        if parent in sources and b["state"] != "given":
+            return "it was passed on by one who was not given what it is taken from: a person gives from a source"
         if not (0 < b["share_bp"] <= WHOLE and b["floor"] >= 0 and (b["ceiling"] is None or b["ceiling"] >= 0) and is_cycle(b["until"])):
             return "its share, floor, ceiling or end is out of bounds"
         if b["until"] > above["until"]:
@@ -266,18 +269,27 @@ def room(figure, G):
     return next((x for n in figure["sources"] for x in down(n, 0)), None)
 
 
-def unread(root):
-    """The stores that the store at `root` names and that could not be read here, each with why."""
+def read(root, snap=None):
+    """(the report of the store at `root`, or of `snap` in its place; the stores it names that could not be read here, each with why), of one reading:
+    asked for apart, a store that comes between the two is in neither (Codex on #906)."""
     repo = Repo(root)
     trust, profile, _ = repo.config()
-    return SRC.unread(SRC.with_sources(repo.root, repo.store.snapshot(), SRC.config_doc(repo.root), trust=trust, profile=profile)[1])
+    snap, got = SRC.with_sources(repo.root, repo.store.snapshot() if snap is None else snap, SRC.config_doc(repo.root), trust=trust, profile=profile)
+    return dict(reported(snap.reading.view(snap, trust, profile)), _profile=profile), SRC.unread(got)
 
 
-def beside(repos):
-    """{id: state} of the goals and obligations of other checkouts, each under its own rules: `open` only where it is in force and not objected to."""
-    out = {}
+def unread(root):
+    """The stores that the store at `root` names and that could not be read here, each with why."""
+    return read(root)[1]
+
+
+def beside(repos, missed=None):
+    """{id: state} of the goals and obligations of other checkouts, each under its own rules: `open` only where it is in force and not objected to.
+    `missed`, a list, is told what this very reading could not read."""
+    out, missed = {}, [] if missed is None else missed
     for repo in repos:
-        rep = Repo(repo).report()
+        rep, no = read(repo)
+        missed += [f"{repo}: {w}" for w in no]
         for lin in rep["lineages"].values():
             if lin["schema"].split("@")[0] in ("goal", "obligation"):
                 state = str(lin["state"]) if lin["reliance"] == "ELIGIBLE" else lin["reliance"]
@@ -379,8 +391,9 @@ def main(argv=None):
         elif a.cmd == "file":
             print(put(a.root, a.actor, load_key(a.key, a.root), a.schema, json.loads(a.json), a.lineage))
         else:
-            got = flow(Repo(a.root).report(), a.cycle or cycle_of(time.time()), beside(a.beside))
-            got["not_read"] = [f"{x}: {w}" for x in (a.root, *a.beside) for w in unread(x)]
+            rep, own = read(a.root)
+            missed = [f"{a.root}: {w}" for w in own]
+            got = dict(flow(rep, a.cycle or cycle_of(time.time()), beside(a.beside, missed)), not_read=missed)
             sys.stdout.write(json.dumps(got, indent=1, ensure_ascii=False) + "\n" if a.json else text(got))
     except (Refused, Failed, R.Invalid, ValueError) as e:
         print(PL.lines([f"REFUSED {e}"]), file=sys.stderr)
