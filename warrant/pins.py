@@ -58,6 +58,13 @@ def blobs(root, commit):
     return {r.split("\t", 1)[1]: ("link:" if r.startswith("120000 ") else "") + r.split()[2] for r in rows if r}
 
 
+def linked(root, commit):
+    """The first path of the store `.warrant` in the tree of `commit` that is a link, `.warrant` itself among them, or None: such a store is refused
+    there as `store.unlinked` refuses the folder a checkout makes of it (V3 §8)."""
+    rows = git(root, "ls-tree", "-r", "-z", "--full-tree", commit, "--", ".warrant", raw=True).split(b"\0")
+    return next((os.fsdecode(row.partition(b"\t")[2]) for row in rows if row.startswith(b"120000 ")), None)
+
+
 def paths_of(head):
     """{blob: path} of a tree's {path: blob}: where a blob is now, the first of its paths in order."""
     return {b: p for p, b in sorted(head.items(), reverse=True)}

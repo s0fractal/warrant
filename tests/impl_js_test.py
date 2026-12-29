@@ -1107,6 +1107,25 @@ def command_line_cases():
     check("J46 the JavaScript commands refuse, in words and with exit 2, an option that is empty, unknown, given twice, without its value or "
           "naming what is not there", not bad, bad)
     code, why = said(JS, "assess", "--as-of", "-5", "--store", dot, "--config", cfg)
+    from world import linked_stores
+    r, got = Repo(git_init=True), {}
+    away = r.home / "way"                              # a path that leads to the store by a link of another name: nothing is wrong with that
+
+    def both(store, cwd=r.root):
+        py = subprocess.run([sys.executable, "-m", "warrant", "assess", "--store", str(store)], cwd=cwd, env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, check=False)
+        config = r.home / "v3-kept.json"
+        js = subprocess.run([NODE, str(JS), "assess", "--store", str(store), "--config", str(config)], cwd=cwd, capture_output=True, check=False)
+        return py.returncode, js.returncode
+    (r.home / "v3-kept.json").write_bytes((r.dot / "v3.json").read_bytes())
+    away.symlink_to("repo/.warrant")
+    (r.root / "x").mkdir()
+    for where in linked_stores(r):
+        got[where] = {both(".warrant"), both("way", r.home), both(r.root / "." / "x" / ".." / ".warrant", r.home)}
+        if where == (".warrant", True):
+            got["its real place"] = {both("kept-elsewhere")}
+    plain = both(".warrant"), both("way", r.home)
+    check("J49 a store with a link in it, or a repository's own reached through one, by whatever path, is refused by the JavaScript command as by Python's",
+          len(got) == 17 and all(x == {(2, 2)} for x in got.values()) and plain == ((0, 0), (0, 0)), (got, plain))
     check("J46 ... and an --as-of before the epoch is an integer, read as Python reads it", (code, why) == (0, None), (code, why))
 
 

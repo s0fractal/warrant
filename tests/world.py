@@ -223,3 +223,20 @@ def logged(bodies, i, name=LOG, key=LOG_KEY, more=""):
     text = f"{name}\n{len(bodies)}\n{b64(bytes.fromhex(M.root(bodies)))}\n{more}"
     return {"logIndex": str(i), "canonicalizedBody": b64(bodies[i]), "inclusionProof": {
         "hashes": [b64(bytes.fromhex(h)) for h in M.path(bodies, i)], "checkpoint": {"envelope": note(text, key, name)}}}
+
+
+def linked_stores(r):
+    """For each place in the store of `r` (made with git_init) that a link can take, inside the repository or out of it: put it there, yield the place's
+    name, and take it back."""
+    from pathlib import Path
+    (r.dot / "archive" / "2026-12").mkdir(parents=True, exist_ok=True)
+    (r.dot / "archive" / "2026-12" / "records.jsonl").touch()
+    blob = r.store.put_blob(b"a blob of the linked stores")
+    for part in ("", "records.jsonl", "blobs", f"blobs/{blob}", "v3.json", "archive", "archive/2026-12", "archive/2026-12/records.jsonl"):
+        for base in (Path(r.root), Path(r.home)):
+            there, here = base / "kept-elsewhere", r.dot / part if part else r.dot
+            here.rename(there)
+            here.symlink_to(os.path.relpath(there, here.parent), target_is_directory=there.is_dir())
+            yield (part.split("/")[0] + "/…" * part.count("/") or ".warrant", base == Path(r.root))
+            here.unlink()
+            there.rename(here)
