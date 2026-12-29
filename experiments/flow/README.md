@@ -19,14 +19,14 @@ An agent drafts and the person says yes (`warrant attest ID`, in the store's dir
 `flow(records, cycle)` is pure. Each rule has a case in `flow_test.py` and mutants (`FL..`, `FR..` in `tests/mutants.py`).
 
 1. **Nothing appears and nothing is lost.** At every node, in = passed on + spent + left. Whole numbers: shares in basis points, amounts in the smallest unit; what rounding leaves stays with the giver. (FL1, FL2, FL3)
-2. **A grant is no wider than what it is taken from**, in amount or in time, and only its holder passes it on. (FL4, FL5, FL6, FL7)
+2. **A grant is no wider than what it is taken from**, in amount or in time, and only its holder passes it on: a person gives from a source alone. (FL4, FL5, FL6, FL7, FL28)
 3. **Shares, not sums.** Another amount of a source moves everything under it. Shares over the whole give nothing to any of them. (FL8, FL9, FL10)
 4. **A floor.** A branch given less than its floor sleeps; what it would have had stays with the giver and goes to no other. (FL11)
 5. **Currencies are not added.** There is no rate between them. (FL12)
 6. **What comes back feeds a later cycle.** Grants taken from each other in a circle give nothing. (FL13, FL14)
 7. **A purpose is reached, not circled.** Every path of `serves` that counts ends at a purpose a person named. (FL15)
 8. **Dead ground gives nothing new.** When a purpose ends or is objected to, the grants on it stop, with all under them; what was spent stays in sight. (FL16, FL17, FL23)
-9. **Not measured is not zero.** It is said, and its limit is held; what a grant's runs may take beyond what it has, for it ended or its share was cut, is held above it, and nobody there is promised it again. Where a store this one names was not read, no work starts under a grant. (FL18, FL19, FL20, FL25, FL27, FR12, FR13)
+9. **Not measured is not zero.** It is said, and its limit is held; what a grant's runs may take beyond what it has, for it ended or its share was cut, is held above it, and nobody there is promised it again. Where a store this one names was not read, no work starts under a grant. (FL18, FL19, FL20, FL25, FL27, FR12, FR13, FR14)
 
 ## Use
 

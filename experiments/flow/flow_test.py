@@ -19,6 +19,7 @@ from warrant import records as R                     # noqa: E402
 from warrant.repo import Repo                        # noqa: E402
 from warrant.store import Refused, Store                    # noqa: E402
 from world import KEYS, check, git, run_sections          # noqa: E402
+from world import Repo as World                         # noqa: E402
 
 W1, W2, W3 = "2027-W01", "2027-W02", "2027-W03"
 ROLES = {"schema/author": ["dave"], F.OWNER: ["dave"], F.METER: ["carol"], "challenger": ["dave"]}      # dave is the person, carol the launcher, alice and bob agents
@@ -128,7 +129,12 @@ def shape_cases():
           [F.find(f, x)["live"] for x in (longer, passed, fits)] == [False, False, True] and "longer than" in F.find(f, longer)["why"]
           and F.find(f, fits)["in"] == F.find(f, kid)["in"] == 500, f)
     check("FL5 only the actor a grant was given to passes it on, and only a person gives from a source",
-          not F.find(f, foreign)["live"] and not F.find(f, straight)["live"] and "was not given" in F.find(f, foreign)["why"], f)
+          not F.find(f, foreign)["live"] and not F.find(f, straight)["live"] and "was not passed on by" in F.find(f, foreign)["why"]
+          and "a person gives" in F.find(f, straight)["why"], f)
+    given = w.grant(kid, 100, to="bob", until=W1)
+    f = w.figure()
+    check("FL28 nor does a person's acceptance give out of what is another's: under a grant its holder alone gives, by passing on",
+          not F.find(f, given)["live"] and F.find(f, given)["why"] == F.find(f, foreign)["why"], F.find(f, given))
     draft, mine = w.grant(S, 1000, yes=False), w.source(10**6, yes=False)
     with contextlib.suppress(Refused):
         mine = F.put(w.root, "dave", KEYS["dave"], "source@1", {"state": "flowing", "text": "", "currency": "s", "amount": 5, "cycle": W1, "until": W1}) and None
@@ -359,16 +365,20 @@ def launch_cases():
     first = L.file(Repo(w.root), "carol", KEYS["carol"], {"state": "running", "grant": a, "cycle": c0, "currency": "s", "limit": 450, "what": "lost", "by": "alice"})
     said = go(limit=60)
     check("FR8 a run that never came back holds its limit: the next one is not promised the same time", isinstance(said, str) and "left in" in said and w.node(a, c0)["not_measured"] == 1, (first, said))
-    turn, clock, read = F.ends(c0), [0.0], F.beside
+    turn, clock, read, to_file = F.ends(c0), [0.0], F.beside, L.file
 
-    def slow(others):
+    def slow(others, missed):
         clock[0] = turn + 1
-        return read(others)
+        return read(others, missed)
+
+    def waited(*x, **k):
+        clock[0] = turn + 1
+        return to_file(*x, **k)
     mark.unlink(missing_ok=True)
     n, turned = len(spends()), []
-    for kw in ({}, {"grant": None, "limit": None, "unplanned": "nobody planned it"}):
+    for kw, at, name, took_long in (({}, F, "beside", slow), ({"grant": None, "limit": None, "unplanned": "nobody planned it"}, L, "file", waited)):
         clock[0] = turn - 61
-        with mock.patch.object(L.time, "time", lambda: clock[0]), mock.patch.object(F, "beside", slow):
+        with mock.patch.object(L.time, "time", lambda: clock[0]), mock.patch.object(at, name, took_long):
             turned.append(go(touch, **kw))
     ahead = Flow()
     ahead_of = ahead.grant(ahead.source(1000, cycle=c0, until=c2), 5000, until=c2)
@@ -434,6 +444,31 @@ def launch_cases():
     check("FR13 in a clone without the store its account lies in no work starts under a grant, here or for a goal kept there, and the figure says what was not read; unplanned work runs",
           blind == [True, True, True, 0] and out.getvalue().count("NOT READ") == 1, (blind, out.getvalue()))
     check("FR12 a run under way that only a source of the store holds is held too", "left in" in str(said[0]) and said[1] == 0, said)
+    met = []
+    for when in ("before", "between"):      # the goal's own store reads another, and an objection lies there
+        far, near = World(git_init=True), Flow()
+        goal = far.entity("alice", "obligation@1", {"state": "open", "statement": "work", "serves": []})
+        base = far.store.lines()
+        far.put("alice", "challenge", {"target": goal, "statement": "stop"}, refs=[goal])
+        tip = far.commit("an objection")
+        far.store.write_lines(base)
+        (far.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "alice", "actors": ["alice"], "ref": "refs/heads/stores/alice"}]}))
+        aimed = near.grant(near.source(100, cycle=c0, until=c2), 10000, serves=near.purpose("other", "named", yes=True, elsewhere=goal), until=c2)
+        fetch = lambda: git(far.root, "update-ref", "refs/heads/stores/alice", tip)       # noqa: B023, E731
+        if when == "before":
+            fetch()
+
+        def late_file(*x, **k):
+            fetch()                                                                       # noqa: B023
+            return to_file(*x, **k)
+        held_, seen = Repo(near.root).store.lines(), (bool(F.unread(far.root)), F.beside([far.root])[goal])
+        with mock.patch.object(L, "file", late_file if when == "between" else to_file):
+            try:
+                L.launch(near.root, "carol", KEYS["carol"], "alice", "x", [*py, "pass"], aimed, 20, others=[far.root])
+                met.append("started")
+            except Refused as e:
+                met.append((seen, "CHALLENGED" in str(e), Repo(near.root).store.lines() == held_))
+    check("FR14 what a goal stands at in another store, and whether that store was read whole, are of one reading, made where the promise is let in", met == [((False, "CHALLENGED"), True, True), ((True, "open"), True, True)], met)
     seed = w.root.parent / "carol.seed"
     seed.write_text(KEYS["carol"].seed_hex())
     argv = ["--root", str(w.root), "--meter", "carol", "--key", str(seed), "--by", "alice", "--what", "x"]
