@@ -1,0 +1,15 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": [
+        "warrant/graph.py:130",
+        "site/reader.mjs:1549"
+      ],
+      "statement": "declined_by (and site/reader.mjs declinedBy) keeps a version in frontier['declined'] permanently whenever any decline attest by the actor exists, even after the actor subsequently answers it with a non-decline attest (including an accept that satisfies the guard) or a challenge.",
+      "test": "review_1_test",
+      "case": "F1"
+    }
+  ]
+}

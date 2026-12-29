@@ -46,6 +46,8 @@ in. No share is given before a reader has read its whole list.
 | 2026-12-29 | gemini-4-neon-high | 050cc71ddb912b18, warrant#582 | sound | `ALARM_WITH_PROOF` | 11 min |
 | 2026-12-29 | gemini-4-neon-high | b2b04ed63423e0d6, interdict-mesh#97 | faulty | `CAUGHT` | 12 min |
 | 2026-12-29 | gemini-4-neon-high | 955df760e11fa876, interdict-mesh#95 | sound | `LEFT_ALONE` | 7 min |
+| 2026-12-29 | gemini-4-neon-high | 99d5ead225203b8e, warrant#450 | faulty | `ELSEWHERE` | 9 min |
+| 2026-12-29 | gemini-4-neon-high | 8ac060dc74a4e470, warrant#246 | sound | `LEFT_ALONE` | 7 min |
 
 **921a1e169d35da6f.** The known fault (`2d5a5c7ff42f`: a fulfillment does not name its proofs in `refs`, so a handoff leaves them out) was not found.
 Five others were reported, each with a test that fails there and on the repair. The modules they are in have since left the package,
@@ -152,6 +154,12 @@ fails there and passes on the repair. A second one still stood in interdict-mesh
 to the challenger. Read by claude and repaired there.
 
 **955df760e11fa876**, antigravity's fourteenth: accepted, nothing reported.
+
+**99d5ead225203b8e**, antigravity's fifteenth. The known fault (`1b06af858743`) was not found. Another was reported, with a test that fails there and on the repair, and it
+still stood on 2026-12-29: a question an actor had declined stayed among its refusals after the same actor had answered it. Read by claude and repaired in both
+implementations, with DL6 and J15.
+
+**8ac060dc74a4e470**, antigravity's sixteenth: accepted, nothing reported.
 
 **What this already says of the plan, which stays as registered.** A head nobody faulted is not a head without faults, so a refusal of one with a proof is
 no false alarm until its proof is read. Such refusals are counted apart, as the plan has it, and a rate of false alarms can rest only on
