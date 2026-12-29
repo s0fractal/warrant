@@ -777,6 +777,7 @@ MUTANTS = [
     ("T362", "warrant/views.py", '            git("add", "-A", "--", ".", ":!.warrant")\n', '            git("read-tree", "HEAD")\n', TOOLS, ["VB1"]),
     ("T369", "warrant/views.py", '            git("update-index", "-z", "--add", "--stdin", data=', '            (lambda *a, data: None)("update-index", data=', TOOLS, ["VB3"]),
     ("VB3M", "warrant/views.py", '"GIT_OBJECT_DIRECTORY": str(Path(d) / "objects"),', '', TOOLS, ["VB3"]),
+    ("VB5M", "warrant/views.py", ' and not os.path.isdir(os.path.join(os.fsencode(root), f))]', ']', TOOLS, ["VB3"]),
     ("VB4M", "warrant/views.py", 'os.path.lexists(os.path.join(os.fsencode(root), f)) and not', 'not', TOOLS, ["VB3"]),
     ("T149", "warrant/graph.py", 'gs.append((lin["effective"] or b) if lin else b)', "gs.append(b)", TOOLS, ["GR1"]),
     ("UG1M", "warrant/cli.py", '"ungrounded": G.ungrounded(rep, view.recs),', '"ungrounded": [],', TOOLS, ["UG1"]),

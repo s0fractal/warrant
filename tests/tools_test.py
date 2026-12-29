@@ -1877,12 +1877,15 @@ def view_binding_cases():
     (r.root / "lib" / "code.py").write_text("X = 1\n")
     seen["the kept one alone"] = lens()
     odd.unlink()
-    seen["gone"] = lens()
+    seen["gone"], trees = lens(), [TG.code_id(r.root)["tree"]]
+    odd.mkdir()                             # and a directory in its place
+    trees.append(TG.code_id(r.root)["tree"])
+    odd.rmdir()
     odd.write_text("X = 1\n")
     (r.root / "lib" / "code.py").write_text("X = 1\n")
     seen["back"] = lens()
     check("VB3 a file that Git tracks though .gitignore names it is in the lens, its edit and its loss too, and to ask writes no object into the repository "
-          "(antigravity's reading of #591)", seen["kept"] == seen["back"] and len(set(seen.values())) == 4 and objects() == was and TG.code_id(r.root)["tree"], (seen, len(was), len(objects())))
+          "(antigravity's reading of #591)", seen["kept"] == seen["back"] and len(set(seen.values())) == 4 and objects() == was and trees[0] == trees[1] is not None, (seen, trees, len(was), len(objects())))
     r2, _ = drift_repo()
     r2.commit("records after the acceptance: HEAD is not the accepted commit")
     shallow = r2.home / "shallow"
