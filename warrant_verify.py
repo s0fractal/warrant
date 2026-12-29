@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "b36bb4c8d9dda4ad26f28317db217aabdcc3839abd255561eba5c3cd92973aab",
-    "warrant/store.py": "bf1f2df60bff1ce0f63bde75b5f747777e2f61b87c1a482228816e4e18bf4800",
+    "warrant/store.py": "9053899158d216a099176df852a261a5303ab39677273cff7a71e0f91cba030c",
     "warrant/engine.py": "2bdddb2add34c27916b8144cae07339cd4d1e7e8a3df8a90db5da54427ed2841",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
@@ -2361,14 +2361,39 @@ def _own_terms(dot):
     return None if trust_problem(trust) or profile_problem(profile) else (trust, profile)
 
 
-def weigh(dot, snap, data, trust, profile, joined=None, beside=None):
+ENDED = "KEY_ENDED: the trust has ended this key, and nothing it signs now counts"
+
+
+def _terms(dot, trust, profile, stand_in=None):
+    """[(trust, profile)] of those who read the store at `dot`: the writer's and, where they are others, the store's own. `stand_in` (actor, key, the keys it stands for):
+    a key that signs only to try what a write would say counts in the store's own rules where one it stands for does (Codex on #906)."""
+    from .engine import may_sign
+    own = None if dot is None else _own_terms(dot)
+    if own is not None and stand_in is not None:
+        (actor, key, real), t = stand_in, own[0]
+        if real and all(k in t.get("ended", {}) for k in real):
+            raise Refused(ENDED)
+        if any(may_sign(t, actor, k) for k in real):
+            own = dict(t, keys=dict(t["keys"], **{actor: sorted({key, *t["keys"][actor]})})), own[1]
+    return [(trust, profile), *([own] if own not in (None, (trust, profile)) else [])]
+
+
+def views(dot, snap, trust, profile, joined=None):
+    """What each of those who read the store at `dot` (_terms) sees in `snap`, its sources beside it: what another began may count for one of them alone."""
+    out = []
+    for terms in _terms(Path(dot), trust, profile):
+        if terms[1] is not None:
+            read = joined(snap, *terms) if joined else snap
+            out.append(read.reading.view(read, *terms))
+    return out
+
+
+def weigh(dot, snap, data, trust, profile, joined=None, beside=None, stand_in=None):
     """_read_back under the terms the writer goes by and, where they are not the store's own (`--trust FILE`), under the store's own too: whoever
     opens the store reads it by those, and a chain too short to count under the writer's may stand at its limit there (Codex on #898).
     `dot` None: the store of a source, which is read by the terms of the repository it stands beside."""
-    _read_back(snap, data, trust, profile, joined, beside)
-    own = None if dot is None else _own_terms(dot)
-    if own not in (None, (trust, profile)):
-        _read_back(snap, data, *own, joined, beside)
+    for terms in _terms(dot, trust, profile, stand_in):
+        _read_back(snap, data, *terms, joined, beside)
 
 
 def _after(snap, beside, data):
@@ -2480,14 +2505,13 @@ def _once(joined):
     return ask
 
 
-def takes(dot, snap, records, data, trust, profile, joined=None, beside=None):
+def takes(dot, snap, records, data, trust, profile, joined=None, beside=None, stand_in=None):
     """Refused where the store `snap` at `dot` is not to take `records`, whose lines are `data`: what every write is held to, and what a tool that only
     prepares a record asks, so that it offers none the write would refuse (Codex on #906)."""
     dot = None if beside else dot
-    own = None if dot is None else _own_terms(dot)
     joined = _once(joined) if joined else None
-    weigh(dot, snap, data, trust, profile, joined, beside)
-    for terms in [(trust, profile), *([own] if own not in (None, (trust, profile)) else [])]:      # the store's own readers too, as `weigh` (antigravity on #906)
+    weigh(dot, snap, data, trust, profile, joined, beside, stand_in)
+    for terms in _terms(dot, trust, profile, stand_in):                    # the store's own readers too, as `weigh` (antigravity on #906)
         _all_counted(snap, beside, records, data, *terms, joined)
 
 
@@ -2555,7 +2579,7 @@ class Store:
         with self.locked():
             own = _own_terms(self.root)                         # as they are now: the key may have ended since the caller read them
             if any(key.public in t.get("ended", {}) for t in (trust, own[0] if own else {})):
-                raise Refused("KEY_ENDED: the trust has ended this key, and nothing it signs now counts")
+                raise Refused(ENDED)
             snap = self.snapshot(known)
             actor = records[0]["actor"]
             h = head(Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap, trust, actor)

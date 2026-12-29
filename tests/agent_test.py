@@ -5094,6 +5094,37 @@ def harvest_cases():
     check("PRV3 `prepare` offers nothing the write would refuse on the store as it is: no second next version of one, and none this workspace has no room for",
           (got, kept, tried(leaf)) == ([("INVALID_RECORD", "LINEAGE_FORK"), "RESOURCE_LIMIT"], True, ("prepared", None)), (got, kept))
 
+    own = Repo()                                              # a workspace of a store alone, whose trust knows nothing of bob
+    begun = {n: own.entity("bob", s, b) for n, s, b in (("pr", "pr-head@1", {"state": "open", "repository": "s0fractal/warrant", "pr": 7, "title": "seven", "serves": []}),
+                                                       ("goal", "goal@1", {"state": "open", "key": "G7", "text": "seven"}))}
+    ended = json.loads((own.dot / "v3.json").read_text())
+
+    def narrow(schema, body):
+        """What `prepare` says to carol there, and `commit` of what it gave; and whether the record names what bob began."""
+        for name, doc in (("trust", dict(own.trust, keys={a: own.trust["keys"][a] for a in ("alice", "carol")})), ("profile", own.profile)):
+            (own.home / name).write_text(json.dumps(doc))
+        c = Config({"agent_api": "warrant-agent/3", "workspaces": {"w": {"store": str(own.dot), "trust": str(own.home / "trust"), "profile": str(own.home / "profile"),
+                                                                         "signer": {"actor": "carol", "key": str(own.seed("carol"))}}}})
+        out = api.call(c, "prepare", {"workspace": "w", "kind": "entity", "schema": schema, "body": body})
+        if err(out):
+            return (out.get("message") or "").split(":")[0]
+        rec = ok(out)["record"]
+        bare = api.call(c, "commit", {"workspace": "w", "record": dict(rec, refs=[])}) if rec["refs"] else {}
+        return "prepared", err(api.call(c, "commit", {"workspace": "w", "record": rec})), begun["goal"] in rec["refs"], (bare.get("message") or "").split(":")[0]
+    pr = {"state": "open", "repository": "s0fractal/warrant", "title": "x", "serves": []}
+    got = [narrow("pr-head@1", dict(pr, pr=7)), narrow("pr-head@1", dict(pr, pr=8)), narrow("goal@1", {"state": "open", "key": "G7", "text": "again"})]
+    (own.dot / "v3.json").write_text(json.dumps(dict(ended, trust=dict(ended["trust"], ended={own.trust["keys"]["carol"][0]: []}))))
+    got.append(narrow("pr-head@1", dict(pr, pr=9)))                 # her key is ended there
+    (own.dot / "v3.json").write_text(json.dumps(dict(ended, trust=dict(ended["trust"], keys={a: k for a, k in ended["trust"]["keys"].items() if a != "carol"}))))
+    got.append(narrow("pr-head@1", dict(pr, pr=7)))                 # or was never known there
+    check("PRV7 where the store's own rules know more than the workspace's, `prepare` refuses what they would, names what they show begun, and tries carol's key in them only as they hold it",
+          got == ["BEGUN_TWICE", ("prepared", None, False, ""), ("prepared", None, True, "BEGUN_TWICE"), "KEY_ENDED", ("prepared", None, False, "BEGUN_TWICE")], got)
+
+    lone = Config({"agent_api": "warrant-agent/3", "workspaces": {"w": {"store": str(own.dot), "trust": str(own.home / "trust"), "profile": str(own.home / "profile"),
+                                                                       "signer": {"actor": "bob", "key": str(own.seed("bob"))}}}})
+    out = api.call(lone, "prepare", {"workspace": "w", "kind": "entity", "schema": "pr-head@1", "body": dict(pr, pr=10)})
+    check("PRV8 a signer the workspace's trust binds no key to is told so before the record is made, not by the commit", err(out) == "SIGNER_NOT_TRUSTED", out)
+
     full = Repo(git_init=True)
     size, was = full.store.file.stat().st_size, full.store.lines()
 
