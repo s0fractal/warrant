@@ -86,6 +86,8 @@ def launch(root, meter, key, by, what, command, grant=None, limit=None, unplanne
         raise Refused("name the grant it is done under (--grant), or say why there is none (--unplanned)")
     if grant is not None and limit is None:
         raise Refused("work under a grant names the most it may take (--limit)")
+    if limit is not None and limit < 1:
+        raise Refused("a limit is a second at least (--limit)")
     _, profile, _ = repo.config()
     if meter not in profile["roles"].get(F.METER, []):
         raise Refused(f"{meter} is no meter of this store ({F.METER})")
