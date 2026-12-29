@@ -36,7 +36,7 @@ from . import jcs as C
 from . import rules as RU
 from . import shapes as S
 from . import sources as SRC
-from .store import Refused, Snapshot, Store, confined
+from .store import Refused, Snapshot, Store
 
 FORMAT = "across/1"
 QUERIES = ("stores", "actor", "open", "challenges", "rests")
@@ -63,10 +63,7 @@ def _short(s):
 
 
 def snapshot_of(st, limit=STORE_BYTES):
-    """The snapshot of a Store, its bytes admitted first. `records.jsonl` and `blobs/` lie in the store, by real path: a
-    link never makes one store's records read as another's. A file that is not regular would block the whole read."""
-    confined(st.file, st.root)
-    confined(st.blobs, st.root)
+    """The snapshot of a Store, its bytes admitted first. A file that is not regular would block the whole read."""
     if st.file.exists() and not st.file.is_file():
         raise Refused(f"{st.file} is not a regular file")
     size = (st.file.stat().st_size if st.file.is_file() else 0) + \

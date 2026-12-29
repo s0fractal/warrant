@@ -43,7 +43,7 @@ from warrant import repo as RP
 from warrant import review as RV
 from warrant import roadmap as RM
 from warrant import tlog as TL
-from warrant.store import Args, Snapshot, Store
+from warrant.store import Args, Refused, Snapshot, Store
 
 SPEC = "## 3. Lineage\n\nA record whose `lineage` is L **succeeds** L.\n\nFORK is a core verdict.\n"
 TEST = '''def check(name, ok):
@@ -752,8 +752,19 @@ def pinned_cases():
     r.dot.symlink_to("state/.warrant", target_is_directory=True)
     r.commit("the store lies elsewhere")
     said = [cli(r.root, *x)[0] for x in (("status",), ("status", "--store", ".warrant"), ("assess",), ("show", L), ("fmt", "--store", ".warrant"), ("end", KEYS["bob"].public))]
-    check("LNK1 a checkout whose `.warrant` is a link to a folder inside it is refused by every command that reads or writes its store: what "
-          "HEAD holds of it could not be compared (Codex on #906)", said == [2] * 6 and (r.dot / "v3.json").read_bytes() == rules, said)
+    r.dot.unlink()
+    r.dot.symlink_to("../kept", target_is_directory=True)
+    (r.root / "state" / ".warrant").rename(r.home / "kept")
+    said += [cli(r.home, "fmt", "--store", str(r.dot.relative_to(r.home)))[0]]
+    try:                                             # whoever opens the store by its name, not through `dot_of`: ownstore, commons, the waker
+        said += [len(Store(r.dot).lines())]
+    except Refused:
+        said += [2]
+    alone = r.home / "kept" / "blobs" / ("0" * 64)
+    alone.symlink_to(r.root / "lib")
+    said += [cli(r.home, "status", "--store", "kept")[0]]
+    check("LNK1 a checkout whose `.warrant` is a link, and a store alone with a link in it, is refused by every command that reads or writes its store: what "
+          "HEAD holds of it could not be compared (Codex on #906)", said == [2] * 9 and (r.dot / "v3.json").read_bytes() == rules, said)
     r2 = Repo(roles=dict(ROLES, migrator=["carol"]), git_init=True)
     (r2.root / "lib").mkdir()
     (r2.root / "lib" / "a.py").write_text("A = 1\n")
@@ -3170,15 +3181,15 @@ def home_cases():
         third.mkdir()
         (third / ".warrant").symlink_to(other.dot, target_is_directory=True)
         H.save(dict(doc, repositories=dict(doc["repositories"], three={"path": str(third)})))
-        code3, _ = cli(r.home, "status", "--repo", "three")
-        check("H07 a registered repository's store is confined to it: a `.warrant` link out of it is refused", code3 == 2, code3)
+        code3 = {cli(r.home, x, "--repo", "three")[0] for x in ("status", "fmt")}
+        check("H07 a registered repository's store is confined to it: a `.warrant` link out of it is refused, by a command that writes too", code3 == {2}, code3)
         H.save(doc)
         (other.dot / "v3.json").rename(other.home / "foreign-receiver.json")
         (other.dot / "v3.json").symlink_to(other.home / "foreign-receiver.json")
         rows = {x["name"]: x for x in H.listing(doc)}
         added = refused_home(H.add_repository, H.empty(), str(other.root), "again")
         check("H08 Home reads a repository's v3.json from its store only: a link out of it is refused, when it is listed "
-              "and when it is registered", "outside" in rows["two"].get("problem", "") and "outside" in added, (rows["two"], added))
+              "and when it is registered", "a link" in rows["two"].get("problem", "") and "a link" in added, (rows["two"], added))
         (other.dot / "v3.json").unlink()
         (other.home / "foreign-receiver.json").rename(other.dot / "v3.json")
         escaping = r.home / "escaping"
@@ -7724,10 +7735,11 @@ def removed_records_review_cases():
     out.write_bytes(lines(r)[acc])
     without(r, acc)
     (r.dot / "archive" / "x").mkdir(parents=True)
-    os.symlink(out, r.dot / "archive" / "x" / "records.jsonl")
     (r.dot / "archive" / "y" / "records.jsonl").mkdir(parents=True)
     loose = named(r)
+    os.symlink(out, r.dot / "archive" / "x" / "records.jsonl")
     last = r.commit("a link in the archive")
+    (r.dot / "archive" / "x" / "records.jsonl").unlink()              # a checkout with it is refused whole (LNK1); HEAD still holds it
     git(r.root, "update-index", "--add", "--cacheinfo", f"160000,{last},.warrant/archive/z/records.jsonl")
     git(r.root, "commit", "-q", "-m", "a submodule in the archive")
     check("RM11 an archive is what HEAD's tree holds as a regular file: a link out of the repository hides nothing, and a directory or a "
@@ -8713,8 +8725,13 @@ def intoto_cases():
     code_b, _ = cli(r.root, "intoto", "blob", t, "--store", ".warrant")
     (r.dot / "v3.json").unlink()
     r.write_config()
-    check("IT11 export and blob refuse a store whose v3.json is a link out of it, never reading its trust there",
-          code_l == 2 and code_b == 2, (code_l, code_b))
+    r.dot.rename(r.root / "real")
+    r.dot.symlink_to("real", target_is_directory=True)
+    code_d, _ = cli(r.root, "intoto", "blob", t, "--store", ".warrant")
+    r.dot.unlink()
+    (r.root / "real").rename(r.dot)
+    check("IT11 export and blob refuse a store whose v3.json is a link out of it, never reading its trust there, and a repository's own that is a link",
+          code_l == 2 and code_b == 2 and code_d == 2, (code_l, code_b, code_d))
     env0 = json.loads(out.splitlines()[0]) if out.strip() else {}
     twice = '{"payload":"AAAA",' + json.dumps(env0, sort_keys=True)[1:]
     files = {"twice.json": twice, "nan.json": '{"a":NaN,' + json.dumps(env0, sort_keys=True)[1:], "scalar.json": "123", "deep.json": "[" * 100000 + "]" * 100000}

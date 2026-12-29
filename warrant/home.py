@@ -142,7 +142,7 @@ def update(change, p=None):
 def receiver(repo_path):
     """(trust, profile, repository name) of a repository directory: its .warrant/v3.json."""
     dot = dot_of(repo_path)
-    doc = rules_file(dot)         # never through a link out of the store (d6127c0fd71d)
+    doc = rules_file(dot)
     if doc.get("warrant") != RECEIVER:
         raise Refused(f"{repo_path}/.warrant/v3.json is not a {RECEIVER} document")
     return doc["trust"], doc["profile"], doc.get("repository")
