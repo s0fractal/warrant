@@ -296,11 +296,11 @@ def _schemas_said(snap, beside, records, trust, profile, joined):
 
 
 def _brings(snap, beside, data, trust, profile, joined):
-    """Whether the lines `data` bring in others: a word that puts a store@1 record in force has the store it names read beside this one."""
+    """Whether the lines `data` bring in others, or blobs: a word that puts a store@1 record in force has the store it names read beside this one."""
     if not joined:
         return False
-    before, after = (joined(_after(snap, beside, x), trust, profile).raw for x in ([], data))
-    return bool(set(after) - set(before) - set(data))
+    before, after = (joined(_after(snap, beside, x), trust, profile) for x in ([], data))
+    return bool(set(after.raw) - set(before.raw) - set(data) or set(after.blobs) - set(before.blobs))          # a map of a migration is a blob (§9)
 
 
 def _all_counted(snap, beside, records, data, trust, profile, joined=None):

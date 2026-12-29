@@ -3940,7 +3940,20 @@ def question_cases():
         got[name] = [y[0] for y in got[name]] + [leaf["body"].get(k) for k in ("of", "uses", "evidence", "residual")] + [leaf["guard"] == (rule if x == study else None)]
     check("QU23 a new version of a question keeps every member of the thing it is put in, and what those name; it is filed",
           got == {"a study": [0, 0, a, [b], None, None, True], "a duty": [0, 0, None, None, [a], ["one half"], True]} and len(space.report("w")["_recs"]) == n + 2, got)
-    said = []
+    def kept_as(fields, body):
+        """What stands in a thing with `fields` of its own once the question put in it is put again: its members, and what the queue shows."""
+        name = f"study@{len(space.report('w')['schemas']) + 1}"
+        r.t = max([r.t, *(x["at"] for x in space.report("w")["_recs"].values())])
+        r.attest("bob", r.put("alice", "schema", {"name": name, "fields": {"state": "str", "opened": "obj", **fields}, "states": {"open": None}, "closed": [], "successors": {}}))
+        x = r.put("alice", "entity", {"state": "open", "opened": put["opened"], **body}, name)
+        codes = [filed(dict(bob, question="now?", revises=x), *args)[0] for args in (("--check",), ())]
+        leaf = space.report("w")["_recs"][space.report("w")["lineages"][x]["leaf"]]["body"]
+        return codes, {k: v for k, v in leaf.items() if k not in ("state", "opened")}, [q["question"] for q in read(person="bob")["waiting"] if q["lineage"] == x]
+    got = [kept_as({"text": "str", "note": "obj"}, {"text": "?", "note": None}), kept_as({"text": "str", "note": "obj?"}, {"text": "?", "note": None}), kept_as({"text": "str", "serves": "int"}, {"text": "?", "serves": 3}),
+           kept_as({"text": "str", "statement": "str"}, {"text": "notes", "statement": "?"}), kept_as({"text": "str", "statement": "int"}, {"text": "?", "statement": 3})]
+    check("QU25 a thing's other members stay as they are, a null too and one that an obligation has of another type; what is asked anew is what the queue shows",
+          got == [([0, 0], b, ["now?"]) for b in ({"text": "now?", "note": None}, {"text": "now?", "note": None}, {"text": "now?", "serves": 3}, {"text": "notes", "statement": "now?"}, {"text": "now?", "statement": 3})], got)
+    n, said = len(space.report("w")["_recs"]) - 2, []
     with mock.patch.object(QU, "asking", lambda *x: dict(real(*x), refs=[])):
         said += [filed(dict(bob, serves=[a]), *args) for args in (("--check",), ())]
     p = r.home / "q.json"

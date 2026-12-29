@@ -179,10 +179,15 @@ def _asked(rep):
     return out
 
 
+def _asks(body):
+    """The member that holds what a question asks: the one the queue shows, and so the one a new version changes. None: neither does."""
+    return next((k for k in ("statement", "text") if _text(body.get(k))), None)
+
+
 def _row(reports, name, L, v, r, at, now):
     rep, o, person = reports[name], r["body"]["opened"], G.opened_for(r["body"])
     row = {"store": name, "lineage": L, "version": v, "by": r["actor"], "for": person, "at": r["at"],
-           "question": r["body"].get("statement") or r["body"].get("text") or "", "why": problem(rep, o, r["at"])}
+           "question": r["body"][_asks(r["body"])] if _asks(r["body"]) else "", "why": problem(rep, o, r["at"])}
     if row["why"] is None:
         moves = [moved(rep, x, L) for x in o["answers"]]
         row |= {"answers": [{"answer": x["answer"], "act": x["act"], "undo": x.get("undo") if _text(x.get("undo")) else None,
@@ -287,18 +292,20 @@ def asking(rep, actor, doc):
     opened = {"by": actor, "for": doc["for"], "answers": answers, "silence": doc.get("silence")}
     lineage = _revised(rep, actor, doc["revises"]) if "revises" in doc else None
     was = rep["_recs"][lineage]["body"] if lineage else {}
-    goal = _full(rep, doc["goal"]) if doc.get("goal") is not None else was.get("answers")
-    serves = sorted({_full(rep, x) for x in doc["serves"]} if "serves" in doc else was.get("serves", []))
-    body = dict(was, state="open", statement=doc["question"], answers=goal, serves=serves, opened=opened)
     schema, guard = RM.OBLIGATION2 if RM.OBLIGATION2 in rep["schemas"] else RM.OBLIGATION, None
     if lineage:
         schema, guard = rep["_recs"][lineage]["schema"], rep["_recs"][lineage]["guard"]
-        if schema not in (RM.OBLIGATION, RM.OBLIGATION2):           # a question put in a thing of another kind keeps that thing's own members (Codex on #906)
-            named = [k for k in ("goal", "serves") if k in doc]
-            if named or "text" not in was:
-                raise Failed("REVISES", f"{doc['revises']} is a {schema}: its new version changes what is asked, its answers and its silence, not {named or 'its members'}")
-            body = dict(was, text=doc["question"], opened=opened)
-    body = {k: v for k, v in body.items() if v is not None}
+    if schema in (RM.OBLIGATION, RM.OBLIGATION2):
+        body = {"serves": [], **was, "state": "open", "statement": doc["question"], "opened": opened}
+        if doc.get("goal") is not None:
+            body["answers"] = _full(rep, doc["goal"])
+        if "serves" in doc:
+            body["serves"] = sorted({_full(rep, x) for x in doc["serves"]})
+    else:                                       # a question put in a thing of another kind: that thing's other members stay as they are (Codex on #906)
+        named, asks = [k for k in ("goal", "serves") if k in doc], _asks(was)
+        if named or asks is None:
+            raise Failed("REVISES", f"{doc['revises']} is a {schema}: its new version changes what is asked, its answers and its silence, not {named or 'its members'}")
+        body = dict(was, opened=opened, **{asks: doc["question"]})
     refs = {m for x in answers for m in x["moves"]} | R.body_refs(_fields(rep, schema), body)       # whatever its members name (antigravity on #906)
     return R.record("entity", actor, 0, body, schema, lineage=lineage, refs=refs, guard=guard)
 
