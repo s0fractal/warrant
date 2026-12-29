@@ -3946,8 +3946,13 @@ def question_cases():
     p = r.home / "q.json"
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as er:
         code = CLI.main(["ask", str(p), "--root", str(r.root), "--actor", "nobody", "--check"])
+        rules = json.loads((r.dot / "v3.json").read_text())
+        ended = dict(rules, trust=dict(rules["trust"], ended={k: sorted(i for i, x in space.report("w")["_recs"].items() if x["actor"] == "alice") for k in rules["trust"]["keys"]["alice"]}))
+        (r.dot / "v3.json").write_text(json.dumps(ended))
+        code += CLI.main(["ask", str(p), "--root", str(r.root), "--actor", "alice", "--check"])          # its one key is ended
+        (r.dot / "v3.json").write_text(json.dumps(rules))
     check("QU24 `ask --check` holds the question to what its filing will: it says OK to none that would be refused",
-          [x[0] for x in said] == [2, 2] and said[0] == said[1] and code == 2 and "SIGNER" in er.getvalue() and len(space.report("w")["_recs"]) == n + 2, (said, code, er.getvalue()))
+          [x[0] for x in said] == [2, 2] and said[0] == said[1] and code == 4 and er.getvalue().count("SIGNER") == 2 and len(space.report("w")["_recs"]) == n + 2, (er.getvalue(), len(space.report("w")["_recs"]) - n, said, code))
     twin = r.home / "twin" / r.root.name
     twin.mkdir(parents=True)
     errs = []
