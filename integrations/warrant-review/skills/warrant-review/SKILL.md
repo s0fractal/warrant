@@ -92,8 +92,12 @@ CALL=("$PY" <this skill>/scripts/warrant-mcp-call --repo <your worktree> --actor
   diff that adds the one new file tests/<name>_test.py>"}`, printing `FAIL F1 ...` at X when the defect
   is there (`ok   F1 ...` once fixed); else `null` (a thesis).
 - If nothing blocks: an **acceptance** of T: `prepare` with `{"workspace": "<name>", "kind": "attest",
-  "target": "T", "body": {"verdict": "accept"}}`, then `commit`. Read T back with `context`: its guard is
-  MET.
+  "target": "T", "body": {"verdict": "accept", "checked": ["<what you attacked that held>"], "residual":
+  ["<what you left unread>"]}}`, then `commit`. Read T back with `context`: its guard is MET.
+  `checked` and `residual` are for the next reader, who cannot otherwise tell an attack that failed from no
+  attack: one line each, at most five, in your own words, from what you did anyway. Name the counterexample
+  you tried, not the suites that passed. Do no work for the sake of these lines, and leave out a member you
+  have nothing true to say in: a bare acceptance counts the same.
 
 ## 4. Records onto the pull request
 
@@ -130,7 +134,8 @@ read the work itself.
   reasons in its `residual`. That the work is undone is no objection to it. Judge whether the reasons are true at M,
   whether it names a condition for taking the work up again that a reader can see met, and that it is not met now.
 - Call the MCP server for your worktree as in section 3, then either **accept** T (`prepare`
-  `{"kind": "attest", "target": "T", "body": {"verdict": "accept"}}`, then `commit`; read T back: MET) or
+  `{"kind": "attest", "target": "T", "body": {"verdict": "accept"}}` with `checked` and
+  `residual` as in section 3, then `commit`; read T back: MET) or
   **challenge** T (`prepare` `{"kind": "challenge", "target": "T", "body": {"statement": "<one line: what is
   not done>"}}`, with `refs` naming a blob of your reasons if you have one, then `commit`). A challenge of
   a roadmap version has no schema: `finding@1` is for pull request heads.

@@ -197,6 +197,9 @@ Accept a version (an obligation's closure, a pull request's head):
 {"workspace": "warrant", "kind": "attest", "target": "<version id>", "body": {"verdict": "accept"}}
 ```
 
+An acceptance may say more: `"checked"`, a list of what you attacked that held, and `"residual"`, a list of what you
+left unread. They change no verdict; `warrant show <version id>` gives them to the next reader as your words.
+
 A finding against a pull request's head version (`schema` `finding@1`; `test` a new file under
 `tests/` as a unified diff, or `null`):
 

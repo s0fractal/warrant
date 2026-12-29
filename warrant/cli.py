@@ -246,6 +246,12 @@ def _named(snap, prefix):
     return ids.pop()
 
 
+def _said(body):
+    """The lines of text an acceptance gives as `checked` and `residual`; a member that is no list of them says nothing."""
+    lines = {k: [s for s in body[k] if isinstance(s, str) and s.strip()] for k in ("checked", "residual") if isinstance(body.get(k), list)}
+    return {k: x for k, x in lines.items() if x}
+
+
 def show(a):
     """`show ID`: one record as this receiver reads it, in plain words (--json: the same as data)."""
     store = store_dir(a)
@@ -269,6 +275,10 @@ def show(a):
         out["guard"] = {"guard": v["guard"], "waiting": v["waiting"], "accepted_by": v["accepted_by"]}
         g = G.grounded(rep, i, view.recs)
         out["grounded"] = g["grounded"]
+        # what who accepted it says they checked and left open: their words, which nothing here checks (ACC-9)
+        out["said"] = [{"actor": x["actor"], **_said(x["body"])}
+                       for _, x in sorted(view.recs.items(), key=lambda e: (e[1]["at"], e[0]))
+                       if x["kind"] == "attest" and x["body"].get("target") == i and x["body"].get("verdict") == "accept" and x["actor"] in v["accepted_by"]]
     out["challenges"] = [{"id": c, "actor": view.recs[c]["actor"], "counted": x["counted"],
                           "statement": str((view.recs[c].get("body") or {}).get("statement", ""))[:200]}
                          for c, x in sorted(rep["challenges"].items()) if x["target"] == i and c in view.recs]
@@ -342,6 +352,9 @@ def show_text(x):
         rows.append(f"  guard: {g['guard']}" + (f", waits for {'; '.join(g['waiting'])}" if g["waiting"] else "")
                     + (f"; accepted by {', '.join(g['accepted_by'])}" if g["accepted_by"] else ""))
         rows.append(f"  grounded: {'yes' if x['grounded'] else 'no: it, or something it rests on, is not yet effective and ELIGIBLE'}")
+    for y in x.get("said", []):
+        for k, w in (("checked", "says it checked"), ("residual", "says it left open")):
+            rows += [f"  {y['actor']} {w}: {s[:300]}" for s in y.get(k, [])]
     for c in x["challenges"]:
         rows.append(f"  challenged by {c['actor']} ({'counted' if c['counted'] else 'not counted here'}): {c['statement']}")
     return PL.lines(rows) + "\n" + _unread_text(x["envelope"])

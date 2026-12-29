@@ -1157,18 +1157,22 @@ def standing_in():
     finding = {"severity": "P2", "statement": "no check", "what": "x is unchecked", "where": ["a.py:1"]}
     good = [WAKER.verdict_in("Read it.\n```json\n" + json.dumps(d) + "\n```\n", form) for d, form in (
         ({"verdict": "accept"}, "head"), (says_no, "version"), ({"verdict": "answered", "note": "yes"}, "question"),
-        ({"verdict": "challenge", "findings": [finding]}, "head"))]
+        ({"verdict": "challenge", "findings": [finding]}, "head"),
+        ({"verdict": "accept", "checked": [" a link in place of a file "], "residual": ["the JavaScript"]}, "head"), ({"verdict": "accept", "residual": ["b"] * 5}, "question"))]
     bad = []
     for said, form in (("I accept it.", "version"), ('{"verdict": "accept"}\nbut wait', "version"), (json.dumps(says_no), "head"),
                        ('{"verdict": "answered", "note": "yes"}', "version"), ('["accept"]', "version"), ("", "head"),
                        (json.dumps({"verdict": "challenge", "findings": []}), "head"),
+                       *((json.dumps({"verdict": "accept", **x}), "head") for x in (
+                           {"checked": []}, {"checked": "all of it"}, {"checked": [" "]}, {"checked": ["a"] * 6}, {"residual": ["a" * 401]}, {"residual": [1]}, {"checked": ["a"], "but": ["b"]})),
                        (json.dumps({"verdict": "challenge", "findings": [dict(finding, target="ab" * 32)]}), "head")):
         try:
             bad.append(WAKER.verdict_in(said, form))
         except ValueError:
             pass
     check("W43", silent["exit"] == 1 and "no verdict signed" in silent["error"] and "signed" not in silent and len(opened) == opened_before
-          and bad == [] and [k for k, _ in good] == ["attest", "challenge", "attest", "challenge"]
+          and bad == [] and [k for k, _ in good] == ["attest", "challenge", "attest", "challenge", "attest", "attest"]
+          and good[0][1] == [{"verdict": "accept"}] and good[4][1] == [{"verdict": "accept", "checked": ["a link in place of a file"], "residual": ["the JavaScript"]}]
           and good[3][1] == [dict(finding, statement="P2 no check")],
           "what a keyless agent answers is signed only when its report ends with a verdict of exactly the form asked for; prose, "
           "an extra key, a finding that names its own target, or an answer to another question signs nothing and is a failed attempt",

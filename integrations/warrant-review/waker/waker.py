@@ -1482,8 +1482,9 @@ def verdict_in(said, form):
         raise ValueError("the report does not end with its verdict, one JSON object on the last line")
     text = lambda x: isinstance(x, str) and 0 < len(x.strip()) <= 4000
     what, rest = v.get("verdict"), {k: x for k, x in v.items() if k != "verdict"}
-    if what == "accept" and not rest:
-        return "attest", [{"verdict": "accept"}]
+    if what == "accept" and set(rest) <= {"checked", "residual"} and all(
+            isinstance(v, list) and 0 < len(v) <= MAX_SAID and all(text(x) and len(x) <= 400 for x in v) for v in rest.values()):
+        return "attest", [{"verdict": "accept", **{k: [x.strip() for x in v] for k, v in rest.items()}}]
     if what == ABSTAIN and set(rest) == {"reason"} and text(rest["reason"]):
         return ABSTAIN, " ".join(rest["reason"].split())[:300]
     if form == "question" and what == "answered" and set(rest) == {"note"} and text(rest["note"]):
@@ -1500,11 +1501,14 @@ def verdict_in(said, form):
     raise ValueError(f"the verdict is not one of the forms asked for: {json.dumps(v)[:200]}")
 
 
+MAX_SAID = 5            # the lines of `checked` and of `residual` in an acceptance, each
+ACCEPTS = ('{"verdict": "accept", "checked": ["<what you attacked that held>"], "residual": ["<what you left unread>"]} (one line each, at most five; '
+           'no list of suites that passed; leave out a member you have nothing true to say in)')
 ANSWER = {
-    "version": '{"verdict": "accept"} or {"verdict": "challenge", "statement": "<one line: what is wrong or not done>"}',
-    "question": '{"verdict": "answered", "note": "<your answer>"}, {"verdict": "accept"} or {"verdict": "challenge", "statement": '
+    "version": ACCEPTS + ' or {"verdict": "challenge", "statement": "<one line: what is wrong or not done>"}',
+    "question": '{"verdict": "answered", "note": "<your answer>"}, ' + ACCEPTS + ' or {"verdict": "challenge", "statement": '
                 '"<one line>"}',
-    "head": '{"verdict": "accept"} or {"verdict": "challenge", "findings": [{"severity": "P1|P2|P3", "statement": "<one line>", '
+    "head": ACCEPTS + ' or {"verdict": "challenge", "findings": [{"severity": "P1|P2|P3", "statement": "<one line>", '
             '"what": "<what is wrong>", "where": ["path:line"]}]}',
 }
 

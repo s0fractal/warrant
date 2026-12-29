@@ -2769,6 +2769,15 @@ def first_contact_cases():
           "--json gives the same as data, and a prefix finds it",
           "waits for 1 attest(s) by roadmap/acceptor" in text and "lineage " in text and x.get("id") == d
           and x.get("guard", {}).get("guard") == "PENDING" and x.get("lineage", {}).get("root") == o, (text, x))
+    silent = "says it" in text
+    r.attest("bob", d, checked=["a link for a file", "two\nlines", 7, " "], residual="all of it")
+    r.attest("eve", d, checked=["nobody counts this"])
+    _, text = cli(r.root, "show", d)
+    said = json.loads(cli(r.root, "show", d, "--json")[1] or "{}").get("said")
+    check("FC4 `show` gives what the one who accepted a version says they checked and left open, as their words, on one line each; "
+          "nothing of one whose acceptance does not count, and nothing where no one said it",
+          not silent and "  bob says it checked: a link for a file\n" in text and "nobody counts" not in text and "says it left open" not in text and "\nlines" not in text
+          and said == [{"actor": "bob", "checked": ["a link for a file", "two\nlines"]}], (text, said))
     check("FC3 every subcommand of `warrant --help` has a line of help", all(f"    {n} " in helped for n in CLI.HELP), helped[-400:])
 
 
