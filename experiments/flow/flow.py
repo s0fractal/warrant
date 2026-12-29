@@ -68,7 +68,7 @@ def is_cycle(c):
 
 
 def flow(rep, cycle, outside=None):
-    """The figure of `cycle` over the report of a store: {cycle, sources, apart, ignored, doubted, waiting, idle, totals}.
+    """The figure of `cycle` over the report of a store: {cycle, sources, apart, ignored, doubted, waiting, changes, idle, totals}.
 
     A node (a source or a grant): `in` = `passed` (to the grants under it) + `spent` (measured on it) + `reserve`. `in` of a
     node that is not live is what was already spent under it, so nothing new is issued and what was spent stays in
@@ -214,6 +214,8 @@ def flow(rep, cycle, outside=None):
             totals.setdefault(b["currency"], dict(_ZERO))["back"] += b["amount"]
     return {"cycle": cycle, "sources": figure, "apart": apart, "ignored": ignored, "doubted": doubted,
             "waiting": [{"id": L, "schema": rep["lineages"][L]["schema"], "version": rep["lineages"][L]["leaf"] or L} for L in sorted(waiting)],
+            "changes": [{"id": L, "schema": lin["schema"], "version": lin["leaf"]} for L, lin in sorted(rep["lineages"].items())       # what is in force stays so until its next version is accepted
+                        if lin["schema"] in optional and lin["leaf"] and lin["effective"] and lin["leaf"] != lin["effective"]],
             "idle": [{"id": g, "why": w} for g, w in sorted(idle.items())], "totals": dict(sorted(totals.items()))}
 
 
@@ -347,6 +349,7 @@ def text(f):
     for name, what in (("apart", "spent on no grant"), ("ignored", "not counted"), ("doubted", "counted, and in doubt")):
         rows += [f"{what}: {'not measured' if x['amount'] is None else amount(x['amount'], x['currency'])}  {x['spend'][:12]} {x['what']} ({x['why']})" for x in f[name]]
     rows += [f"waits for a person's yes: {x['schema'].split('@')[0]} {x['version']} (in the store's directory: warrant attest {x['version'][:12]})" for x in f["waiting"]]
+    rows += [f"waits for a person's yes: a change of the {x['schema'].split('@')[0]} {x['id'][:12]}, {x['version']} (in the store's directory: warrant attest {x['version'][:12]})" for x in f["changes"]]
     rows += [f"idle grant: {x['id'][:12]} ({x['why']})" for x in f["idle"]]
     for c, t in f["totals"].items():
         took = t["spent"] + t["apart"]

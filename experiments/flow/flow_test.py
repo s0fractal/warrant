@@ -146,6 +146,11 @@ def shape_cases():
           and f["totals"]["s"]["in"] == 1000, f)
     check("FL24 what waits for a person's yes is named with the command that says it", sorted(x["id"] for x in f["waiting"]) == sorted([draft, mine])
           and f"warrant attest {draft[:12]}" in F.text(f) and "has not accepted" in L.may_start(Repo(w.root).report(), W1, {}, draft, "alice", 1, 0), F.text(f))
+    more = w.grant(S, 9000, lineage=kid, until=W2, yes=False)
+    f = w.figure()
+    check("FL35 a change of what is in force is named too while it waits, and what is in force stays so until then",
+          [(x["id"], x["version"]) for x in f["changes"]] == [(kid, more)] and f"a change of the grant {kid[:12]}" in F.text(f) and f"warrant attest {more[:12]}" in F.text(f)
+          and w.node(kid)["in"] == 500, (f["changes"], F.text(f)))
     check("FL7 a grant ends with its last cycle, and a source flows in its own cycles only", str(w.node(fits, W2)["why"]).startswith("it ended")
           and w.figure(W3)["sources"] == [] and w.node(kid, W2)["live"], w.figure(W2))
 

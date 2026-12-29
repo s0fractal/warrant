@@ -871,6 +871,7 @@ MUTANTS = [
     ("FR8M", "experiments/flow/run.py", '            os.killpg(p.pid, sig)', '            p.send_signal(sig)', FLOW, ['FR6']),
     ("FR9M", "experiments/flow/run.py", '    except OSError as e:\n', '    except ZeroDivisionError as e:\n', FLOW, ['FR7']),
     ("FR10M", "experiments/flow/run.py", '        file(repo, meter, key, dict(body, state="measured"', '        file(repo, meter, key, dict(body, state="running"', FLOW, ['FR1']),
+    ("FL66M", "experiments/flow/flow.py", ' and lin["leaf"] != lin["effective"]],', ' and False],', FLOW, ['FL35']),
     ("FL65M", "experiments/flow/flow.py", ' and b["state"] == "flowing" and not _unsound(b): ', ' and b["state"] == "flowing" and b["back"] < b["cycle"]: ', FLOW, ['FL14']),
     ("FR25M", "experiments/flow/run.py", "began + limit - grace - slack - time", "began + limit - time", FLOW, ['FR5']),
     ("FR26M", "experiments/flow/run.py", "    grace = grace if limit is None else min(grace, limit / 4)\n", "", FLOW, ['FR5']),

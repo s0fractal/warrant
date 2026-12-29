@@ -12,7 +12,7 @@ of it is in `warrant/` or `warrant_agent/`, and its records live in a store of t
 | `grant@1` | from what, for which purpose, to whom, its share, floor, ceiling and last cycle | from a source: a person's acceptance; from a grant: its holder's signature |
 | `spend@1` | what was taken, in which cycle, on which grant, or why on none | the signature of a meter |
 
-An agent drafts and the person says yes (`warrant attest ID`, in the store's directory; `show` names what waits): nobody's acceptance of their own record counts.
+An agent drafts and the person says yes (`warrant attest ID`, in the store's directory; `show` names what waits, a change of what is in force too): nobody's acceptance of their own record counts.
 
 ## The nine rules
 
