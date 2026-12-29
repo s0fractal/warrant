@@ -38,7 +38,7 @@ from . import jcs as C
 from . import records as R
 from . import sources
 from .gate import PRERELEASE
-from .pins import linked
+from .pins import linked, mended
 from .store import Args, Refused, Store, dot_of, read_inside, rules_file
 
 FORMAT = "differential/1"
@@ -179,7 +179,7 @@ def silent(python, root, version, now=None, run=subprocess.run):
                      options=("-m", "--first-parent", "--max-count=1", "--format=%ct", "-S" + line[0].decode())).split()
     if not when:
         raise Unmade(f"no commit of {base} brings the closure {closure[:12]}")
-    since = int(when[0])
+    since = max([int(when[0]), *mended(root, base, "--first-parent").values()])      # nobody answers in a store nobody can read
     left = SILENCE_HOURS * 3600 - ((time.time() if now is None else now) - since)
     if left > 0:
         return f"its closure {closure[:12]} has stood unanswered on {base} for less than {SILENCE_HOURS} h ({left / 3600:.1f} h left)"

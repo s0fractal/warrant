@@ -71,7 +71,7 @@ __all__ = [
     "check",
     "run",
 ]
-from .pins import git, linked
+from .pins import git, linked, mended
 from .repo import Failed, Repo, dump, env_root, load_key, main
 from .snapshot import RECORDS, at_commit
 from .store import Args, Snapshot, read_inside
@@ -140,9 +140,13 @@ def _id_of(line):
 
 
 def _states(root):
-    """(commit, {record id}) of every commit of HEAD's history that changed the records, newest first; read by one
-    `git cat-file --batch`, each distinct line's id computed once."""
+    """(commit, {record id}) of every commit of HEAD's history that changed the records, or took a link out of the
+    store and so made them readable, newest first; read by one `git cat-file --batch`, each distinct line's id computed once."""
     commits = git(root, "rev-list", "--full-history", "HEAD", "--", RECORDS).split()
+    readable = mended(root, "HEAD", "--full-history")
+    if readable:
+        which = readable.keys() | commits
+        commits = [c for c in git(root, "rev-list", "--full-history", "HEAD", "--", ".warrant").split() if c in which]
     ids = {}
     cat = subprocess.Popen(["git", "--no-replace-objects", "-C", str(root), "cat-file", "--batch"],
                            stdin=subprocess.PIPE, stdout=subprocess.PIPE)
