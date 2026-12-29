@@ -220,7 +220,8 @@ def bare(rep):
 
 def declined_by(rep, nodes, into, actor, recs=None):
     """[{version, lineage, schema, decline, reason}], sorted: each lineage's latest version whose body asks `actor`
-    (`opened.for`) and that `actor` answered with an attest of verdict `decline`: "I cannot", apart from no answer.
+    (`opened.for`) and whose last answer by `actor`, of its attests and challenges by (`at`, id), is an attest of verdict `decline`: "I cannot",
+    apart from no answer. Who declined and then answered declines no longer (antigravity, reading #450).
     Any attest or challenge answers an ask (asked_of); a decline is the answer that says it settles nothing, and with
     why (`reason`, a string with a character outside BLANK, else None: a decline that names no reason is shown as one). No guard counts it:
     a guard waits for the verdict its match names (accept, reproduces), and decline is none of them."""
@@ -230,13 +231,12 @@ def declined_by(rep, nodes, into, actor, recs=None):
         v = lin["leaf"]
         if v is None or nodes[v]["actor"] == actor or opened_for((recs.get(v) or {}).get("body")) != actor:
             continue
-        for rel, a in sorted(into.get(v, ())):
-            body = (recs.get(a) or {}).get("body") or {}
-            if rel == "attest" and nodes[a]["actor"] == actor and body.get("verdict") == DECLINE:
-                reason = body.get("reason")
-                out.append({"version": v, "lineage": root, "schema": lin["schema"], "decline": a,
-                            "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})
-                break
+        _, a, rel = max(((nodes[a]["at"], a, rel) for rel, a in into.get(v, ()) if rel in ("attest", "challenge") and nodes[a]["actor"] == actor), default=(0, None, None))
+        body = (recs.get(a) or {}).get("body") or {}
+        if rel == "attest" and body.get("verdict") == DECLINE:
+            reason = body.get("reason")
+            out.append({"version": v, "lineage": root, "schema": lin["schema"], "decline": a,
+                        "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})
     return out
 
 

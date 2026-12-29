@@ -3438,6 +3438,14 @@ def browser_frontier_cases():
     f.attest("carol", cannot, verdict="decline", reason="no tools here")
     mute = f.entity("alice", "goal@1", {"state": "open", "key": "Q6", "text": "declined, no reason", "opened": {"for": "carol"}})
     f.attest("carol", mute, verdict="decline")
+    for k, then in enumerate(("answered", "challenge", "decline")):
+        q = f.entity("alice", "goal@1", {"state": "open", "key": f"Q{20 + k}", "text": "declined, then more", "opened": {"for": "carol"}})
+        f.attest("carol", q, verdict="decline", reason="at first")
+        if then == "challenge":
+            f.put("carol", "challenge", {"target": q, "statement": "not so"}, refs=[q])
+        else:
+            f.attest("carol", q, verdict=then, reason="after all")
+        q_again = q
     odd = {}                                       # code points trim() and strip() disagree on (Codex on #450)
     for k, ch in enumerate(("\u0085", "\u001c", "\ufeff", "\u00a0", " \t\n")):
         q = f.entity("alice", "goal@1", {"state": "open", "key": f"Q{7 + k}", "text": "odd reason", "opened": {"for": "carol"}})
@@ -3471,7 +3479,7 @@ def browser_frontier_cases():
           and replaced not in may and newer not in py["alice"]["pending"] and py["nobody"]["roles"] == []
           and forged not in json.dumps(bob)
           and [x["version"] for x in py["carol"].get("asked", [])] == [asks] and py["alice"].get("asked") == []
-          and sorted((x["version"], x["reason"]) for x in py["carol"].get("declined", [])) == sorted([(cannot, "no tools here"), (mute, None), *odd.items()], key=str), py)
+          and sorted((x["version"], x["reason"]) for x in py["carol"].get("declined", [])) == sorted([(cannot, "no tools here"), (mute, None), (q_again, "after all"), *odd.items()], key=str), py)
     check("J15 differential: the reader's frontier (reader.mjs --actor) equals warrant.graph.frontier for every actor of "
           "the fixture, an actor with no role, a name no profile holds and a prefix of a role holder's name included, "
           "member for member",

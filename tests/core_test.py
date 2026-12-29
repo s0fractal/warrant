@@ -1708,7 +1708,24 @@ def deleted_line_cases():
     rep = dict(w.report(), _recs={R.rid(r): r for r in (json.loads(x)["record"] for x in w.lines)})
     nodes, _, into = G.index(rep)
     got = G.declined_by(rep, nodes, into, "bob")
-    check("DL5 an ask declined twice is listed once", len(got) == 1 and got[0]["version"] == ask and got[0]["decline"] in twice, got)
+    check("DL5 an ask declined twice is listed once, with the reason given last", [(x["version"], x["decline"], x["reason"]) for x in got] == [(ask, twice[1], "still none")], got)
+    got = []
+    for then in ("accept", "answered", "challenge", "bob accepts"):
+        w = World()
+        ask = w.put("alice", "entity", {"state": "open", "statement": "s", "serves": [], "opened": {"for": "carol"}}, "obligation@1")
+        w.attest("carol", ask, verdict="decline", reason="no key")
+        if then == "challenge":
+            w.put("carol", "challenge", {"target": ask, "statement": "not so"}, refs=[ask])
+        else:
+            w.attest("bob" if then == "bob accepts" else "carol", ask, verdict="accept" if then == "bob accepts" else then)
+        for again in (False, True):
+            if again:
+                w.attest("carol", ask, verdict="decline", reason="after all")
+            rep = dict(w.report(), _recs={R.rid(r): r for r in (json.loads(x)["record"] for x in w.lines)})
+            nodes, _, into = G.index(rep)
+            got.append((then, [x["reason"] for x in G.declined_by(rep, nodes, into, "carol")]))
+    check("DL6 who declined and then answered declines no longer, whatever the answer; one who declines again does, and another's word answers for nobody",
+          got == [(t, x) for t in ("accept", "answered", "challenge", "bob accepts") for x in (["no key"] if t == "bob accepts" else [], ["after all"])], got)
 
     def on_cycles(edges):
         """The nodes that reach themselves, one at a time: slow and plain."""
