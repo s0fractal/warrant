@@ -6935,6 +6935,17 @@ def put_cases():
     blind = put("bob", "goal@1", dict(goal, text="two"))[0], "--ref" in cli.err
     knowing = put("bob", "goal@1", dict(goal, text="two"), "--ref", one)[0]
     check("PT2 nor does it begin another thing twice unless the record names the first, and it says so", (blind, knowing) == ((2, True), 0), (blind, knowing, cli.err))
+    other = put("bob", "goal@1", dict(goal, key="G2"))[1].strip()
+    (r.root / "reader.json").write_text(json.dumps(dict(r.trust, keys={a: r.trust["keys"][a] for a in ("alice", "carol")})))
+    mine = lambda key, *more: (put("carol", "goal@1", dict(goal, key=key, text="three"), "--trust", "reader.json", *more)[0], "BEGUN_TWICE" in cli.err)   # noqa: E731
+    got = [mine("G2"), mine("G2", "--ref", other), mine("G3")]
+    rules = (r.dot / "v3.json").read_text()
+    doc = json.loads(rules)
+    (r.dot / "v3.json").write_text(json.dumps(dict(doc, trust=dict(doc["trust"], keys={a: k for a, k in doc["trust"]["keys"].items() if a != "carol"}))))
+    got.append(mine("G3"))                                    # the store's own readers know nothing of the first now
+    (r.dot / "v3.json").write_text(rules)
+    check("PT9 what another began is begun also for a writer whose own trust does not know them: the store's readers would find two; and what only the writer's trust shows is begun too",
+          got == [(2, True), (0, False), (0, False), (2, True)], (got, cli.err))
     got = []
     for sourced in (False, True):
         r = Repo(git_init=True)

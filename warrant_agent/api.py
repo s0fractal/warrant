@@ -55,7 +55,7 @@ from warrant import shapes as S
 from warrant import sources as SRC
 from warrant import verify as V
 from warrant.repo import begun, begun_twice
-from warrant.store import Inadmissible, Refused, Snapshot, takes, weigh
+from warrant.store import Inadmissible, Refused, Snapshot, _once, takes, views, weigh
 
 from . import AGENT_API, adapter_id
 from . import blocked as BL
@@ -468,7 +468,7 @@ def handoff(cfg, req):
     if op == "import":
         st = ws.open()
         trust, profile = ws.receiver()
-        joined = SRC.joined(ws.repo) if ws.repo is not None else None
+        joined = _beside(ws)
         try:                                    # before a blob is put: a package that would stop every reader of the store leaves it as it was
             with st.locked():
                 ws.holds(st, lines, blobs)
@@ -576,10 +576,11 @@ def prepare(cfg, req):
     at = max(int(time.time()), h["at"] or 0, (view.recs.get(lineage) or {}).get("at", 0))     # never backdated
     try:
         r = R.record(kind, actor, at, body, schema=schema, lineage=lineage, refs=refs, guard=guard, prev=h["id"])
-        seen = [i for i, x in view.recs.items() if begun_twice(r, x)]          # it begins beside them knowingly: commit holds it to that (repo.begun)
+        held = {i: x for v in views(ws.open().root, own, trust, profile, _beside(ws)) for i, x in v.recs.items()}
+        seen = [i for i, x in held.items() if begun_twice(r, x)]          # it begins beside them knowingly: commit holds it to that (repo.begun)
         if seen:
             r = R.record(kind, actor, at, body, schema=schema, lineage=lineage, refs=[*refs, *seen], guard=guard, prev=h["id"])
-    except (R.Invalid, TypeError) as e:
+    except (R.Invalid, Refused, TypeError) as e:
         raise AgentError("INVALID_RECORD", str(e)) from None
     why = _refusals(snap, view, trust, profile, r)
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
@@ -594,14 +595,23 @@ def prepare(cfg, req):
     return out
 
 
+def _beside(ws):
+    """What reads the sources of the workspace's repository beside a store's snapshot; None for a store alone."""
+    return SRC.joined(ws.repo) if ws.repo is not None else None
+
+
 def _taken(ws, own, view, trust, profile, records):
     """Refused where the write would refuse `records`, one chain of the signer's, on the store `own` as it is, which with its sources reads as `view`: what is
     offered to be filed unchanged (prepare, act) can be: what it begins beside, it names (prepare). The write asks the same under the lock, on the store as it is then."""
-    trust, lines = W.as_signed(trust, records)
+    bound, actor = trust, records[0]["actor"]
+    trust, lines = W.as_signed(bound, records)
+    real = {k for k in bound["keys"].get(actor, []) if E.may_sign(bound, actor, k)}
+    need(real, "SIGNER_NOT_TRUSTED", f"this workspace's trust binds to {actor!r} no key that may sign: no commit would take what it files")
+    stand_in = actor, next(k for k in trust["keys"][actor] if k not in bound["keys"].get(actor, [])), real
     st = ws.open()
     ws.holds(st, lines)
     try:
-        takes(st.root, own, records, lines, trust, profile, SRC.joined(ws.repo) if ws.repo is not None else None)
+        takes(st.root, own, records, lines, trust, profile, _beside(ws), stand_in=stand_in)
     except Refused as e:
         raise AgentError("INVALID_RECORD", str(e), problems=[str(e)]) from None
 
@@ -654,7 +664,7 @@ def _sign(ws, snap, trust, profile, actor, records, rechain, refusals, moved):
     need(E.may_sign(trust, actor, key.public), "SIGNER_NOT_TRUSTED",
          f"the signer's key {key.id[:12]} is not one this workspace's trust binds to {actor!r}")
     st = ws.open()
-    signed, joined = records, SRC.joined(ws.repo) if ws.repo is not None else None
+    signed, joined = records, _beside(ws)
 
     def admit(now, recs):        # under the writers' lock: no other writer moves the store between this and the write
         nonlocal signed
@@ -665,12 +675,13 @@ def _sign(ws, snap, trust, profile, actor, records, rechain, refusals, moved):
             if why:
                 raise Refused(f"CHAIN_MOVED: the head of {actor} is {recs[0]['prev']}, and what was prepared is not chained on it: {why}")
         try:
-            if joined is not None:                # a version may go on from one that only a source holds
-                now = joined(now, trust, profile)
-            view = now.reading.view(now, trust, profile)
-            twice = begun(records, view)
+            read = _once(joined) if joined else None
+            twice = begun(records, *views(st.root, now, trust, profile, read))
             if twice:
                 return [twice]
+            if read is not None:                # a version may go on from one that only a source holds
+                now = read(now, trust, profile)
+            view = now.reading.view(now, trust, profile)
             if now.digest == snap.digest and signed == records:      # the very bytes assessed before, sources and all: the same answer
                 return []
             return refusals(now, view, trust, profile, recs)

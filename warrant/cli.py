@@ -35,7 +35,7 @@ from . import plain as PL
 from . import records as R
 from . import rules as RU
 from . import tlog as T
-from .store import Args, Refused, Store, confined, read_inside, rules_file, shelved
+from .store import Args, Refused, Store, confined, read_inside, rules_file, shelved, views
 
 LOOP = ("review", "gate", "claims", "roadmap", "drift", "snapshot", "anchor", "unread")       # the review loop's commands, each its own module's parser
 RECEIVER = "v3.json"                                 # a repository's trust and profile, in its store directory
@@ -191,9 +191,9 @@ def put(a, kind, body, schema=None, lineage=None, refs=(), guard=None):
         profile = None
     store = store_dir(a)
 
-    def admit(now, recs):          # under the writers' lock, on the store as a reader of it reads it
+    def admit(now, recs):          # under the writers' lock, on the store as those who read it do, by the terms given here and by its own
         from .repo import begun
-        why = begun(recs, E.View(_sourced(store, now, trust, profile)[0], trust, profile)) if profile is not None else None
+        why = begun(recs, *views(store, now, trust, profile, lambda *terms: _sourced(store, *terms)[0]))
         return [why] if why else []
     return Store(store).append(r, key, trust, expect_head=a.expect_head, admit=admit, profile=profile,
                                joined=lambda *terms: _sourced(store, *terms)[0])
