@@ -3573,6 +3573,9 @@ def differential_cases():
     stages["not a version"] = release("0.2^{}", [closed])         # git would read v0.2^{} as v0.2's commit
     git(r.root, "branch", "v0.4")                                   # a branch, not a tag (Codex finding 9b3268821dd4)
     stages["a branch"] = release("0.4", [closed])
+    empty = subprocess.run(["git", "-C", str(r.root), "mktree"], input=b"", capture_output=True, check=True).stdout.decode().strip()
+    git(r.root, "tag", "v0.5", git(r.root, "commit-tree", empty, "-m", "no store").strip())
+    stages["a tag with no store"] = release("0.5", [closed])
     got = {k: (c, v["verdict"], (v.get("release") or {}).get("history")) for k, (c, v) in stages.items()}
     check("D09 --release refuses a release whose store lost a record line or a blob of the store at n's tag (v + n's "
           "version): n's history is challenged, never rewritten; without that tag (a branch of its name is no tag), or when n names no public version (the tag's only "
@@ -3581,7 +3584,7 @@ def differential_cases():
                   "line": (1, "REFUSED", {"of": "refs/tags/v0.2", "records": 1, "blobs": 0}),
                   "blob": (1, "REFUSED", {"of": "refs/tags/v0.2", "records": 0, "blobs": 1}),
                   "no tag": (2, "UNMADE", None), "not a version": (2, "UNMADE", None),
-                  "a branch": (2, "UNMADE", None)}, got)
+                  "a branch": (2, "UNMADE", None), "a tag with no store": (2, "UNMADE", None)}, got)
 
     def admitted(doc):
         f = r.home / "decl.json"
