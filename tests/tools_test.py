@@ -781,7 +781,11 @@ def pinned_cases():
             made = True
         except Failed:
             made = False
-        return bool(GT.store_at(lr.root, commit)[1]), len(snap.lines) > 0 or not SRC.unread(rows), made
+        try:
+            flagged = bool(GT.store_at(lr.root, commit)[1])
+        except GT.Refused:
+            flagged = True
+        return flagged, len(snap.lines) > 0 or not SRC.unread(rows), made
     for where in linked_stores(lr):
         try:
             Store(lr.dot)
@@ -792,6 +796,61 @@ def pinned_cases():
     whole = (Store(lr.dot).lines() != [], *readers(lr.commit("no link")))
     check("LNK2 a store with a link in it, wherever, is refused in a commit as it is in the folder: by the gate, by who joins a source and by a "
           "witness's snapshot (Codex on #906)", len(seen) == 16 and set(seen.values()) == {(False, True, False, False)} and whole == (True, False, True, True), (seen, whole))
+    from warrant import claims as CL
+    from warrant import differential as DF
+    from warrant import public_anchor as PA
+    from warrant import review as RV
+    from warrant import roadmap as RM
+    from warrant import merkle as MK
+    from warrant.repo import Repo as Reader
+    br = Repo(git_init=True)
+    r_ids = {}
+
+    def grow(word, link=False):
+        """The next commit: one record more, with a link beside the shelves of the store or with none."""
+        r_ids[word] = br.entity("alice", "obligation@1", {"state": "open", "statement": word, "serves": []})
+        (br.dot / "archive").mkdir(exist_ok=True)
+        if link:
+            (br.dot / "archive" / "current").symlink_to("../records.jsonl")
+        root, commit = MK.roots(Snapshot((br.dot / "records.jsonl").read_bytes().splitlines(True), {}))["records"], br.commit(word)
+        (br.dot / "archive" / "current").unlink(missing_ok=True)
+        return root, commit
+
+    def answer(fn):
+        try:
+            return fn()
+        except (Failed, DF.Unmade, Refused, GT.Refused) as e:
+            return "is a link" in str(e) or repr(e)
+    (r0, c0), (r1, c1), (r2, c2) = grow("whole"), grow("linked", link=True), grow("whole again")
+    fake = {"lineages": {"o": {"schema": "obligation@1", "leaf": "o", "versions": ["o"]}},
+            "_recs": {"o": {"body": {"state": "open"}}, "h": {"body": {"serves": ["o"]}}}}
+    reader, asked = Reader(br.root), {}
+    for name, c in (("whole", c0), ("linked", c1)):
+        asked[name] = [answer(fn) for fn in (lambda: CL.verify(reader, c), lambda: RV.verify(reader, c), lambda: len(RV.range_snapshots(br.root, f"{c}..{c2}")),
+                                           lambda: len(DF.rewritten(br.root, c)["records"]))]
+    brought = [RM.filed_in(br.root, fake, {"h": (1, c)})["h"] for c in (c0, c1, c2)]
+    check("LNK5 a commit whose store has a link in it is no baseline: claims verify, review verify, a range and the differential refuse it by name, "
+          "and what a merge brought is not counted from it or against it (Codex 90ed3ad6 on #906)",
+          asked == {"whole": [0, 0, 4, 0], "linked": [True] * 4} and brought == [{r_ids["whole"]}, set(), set()], (asked, brought))
+    (br.dot / "blobs").mkdir(exist_ok=True)
+    (br.dot / "blobs" / ("0" * 64)).write_bytes(b"other bytes")
+    spoiled = br.commit("a blob under another's name")
+    (br.dot / "blobs" / ("0" * 64)).unlink()
+    try:
+        baseline = RV.verify(reader, spoiled)
+    except Failed as e:
+        baseline = e.code
+    check("LNK11 nor is one whose store has a problem of another kind, for review verify", baseline == "STORE", baseline)
+    found = PA.stamped(br.root, {r0: None, r1: None, r2: None})
+    check("LNK6 nor does a stamped root found in such a commit alone stand for a store (Codex dce0247c on #906)",
+          {k: v[0] for k, v in found.items()} == {r0: c0, r2: c2}, (found.keys(), c0, c1, c2))
+    from unittest import mock
+    fetched = {}
+    for name, c in (("whole", c0), ("linked", c1)):
+        with mock.patch.object(SN, "git", wraps=SN.git) as shows, mock.patch.object(GT, "objects", wraps=GT.objects) as loads:
+            answer(lambda: SN.at_commit(br.root, c)), answer(lambda: GT.store_at(br.root, c))
+        fetched[name] = shows.called, loads.called
+    check("LNK7 and nothing of its files is fetched before the refusal (Codex 41a9b22f on #906)", fetched == {"whole": (True, True), "linked": (False, False)}, fetched)
     check("LNK1 a checkout whose `.warrant` is a link, and a store alone with a link in it, is refused by every command that reads or writes its store: what "
           "HEAD holds of it could not be compared (Codex on #906)", said == [2] * 9 and (r.dot / "v3.json").read_bytes() == rules, said)
     r2 = Repo(roles=dict(ROLES, migrator=["carol"]), git_init=True)
@@ -3524,6 +3583,9 @@ def differential_cases():
     stages["not a version"] = release("0.2^{}", [closed])         # git would read v0.2^{} as v0.2's commit
     git(r.root, "branch", "v0.4")                                   # a branch, not a tag (Codex finding 9b3268821dd4)
     stages["a branch"] = release("0.4", [closed])
+    empty = subprocess.run(["git", "-C", str(r.root), "mktree"], input=b"", capture_output=True, check=True).stdout.decode().strip()
+    git(r.root, "tag", "v0.5", git(r.root, "commit-tree", empty, "-m", "no store").strip())
+    stages["a tag with no store"] = release("0.5", [closed])
     got = {k: (c, v["verdict"], (v.get("release") or {}).get("history")) for k, (c, v) in stages.items()}
     check("D09 --release refuses a release whose store lost a record line or a blob of the store at n's tag (v + n's "
           "version): n's history is challenged, never rewritten; without that tag (a branch of its name is no tag), or when n names no public version (the tag's only "
@@ -3532,7 +3594,7 @@ def differential_cases():
                   "line": (1, "REFUSED", {"of": "refs/tags/v0.2", "records": 1, "blobs": 0}),
                   "blob": (1, "REFUSED", {"of": "refs/tags/v0.2", "records": 0, "blobs": 1}),
                   "no tag": (2, "UNMADE", None), "not a version": (2, "UNMADE", None),
-                  "a branch": (2, "UNMADE", None)}, got)
+                  "a branch": (2, "UNMADE", None), "a tag with no store": (2, "UNMADE", None)}, got)
 
     def admitted(doc):
         f = r.home / "decl.json"
@@ -3618,6 +3680,16 @@ def silence_cases(here):
     r.attest("bob", closure)
     got["accepted"] = ask(at=200)
     records.write_bytes(kept)
+    (r.dot / "archive").mkdir()
+    (r.dot / "archive" / "current").symlink_to("../records.jsonl")
+    git(r.root, "update-ref", base, commit("a link in the store", 61))
+    (r.dot / "archive" / "current").unlink()
+    try:
+        refused = ask(at=200)
+    except DF.Unmade as e:
+        refused = "is a link" in str(e)
+    check("LNK10 nor is a closure read as unanswered on a branch whose store has a link in it", refused is True, refused)
+    git(r.root, "update-ref", base, merge)
     check("D10 a pre-release whose duty is closed goes on without its acceptance once the closure has stood a day on the "
           "base branch with no challenge: counted from the merge that brought it, not from the author's commit or record; "
           "never a stable release, another version, a closure only on a branch, one challenged by anybody (after the "

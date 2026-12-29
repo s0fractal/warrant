@@ -678,6 +678,9 @@ def _records_at(root, commit):
     drift, which imports it) do not depend on the gate, the module that changes most (the import closure of every
     claim whose witness reads drift would hold it)."""
     x = P.git(root, "rev-parse", "--verify", "--end-of-options", f"{commit}^{{commit}}")
+    link = P.linked(root, x)
+    if link is not None:
+        raise Failed("STORE", f"{link} at {x[:12]} is a link; a store holds its files themselves")
     try:
         raw = P.git(root, "show", f"{x}:.warrant/records.jsonl", raw=True)
     except subprocess.CalledProcessError:

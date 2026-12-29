@@ -57,11 +57,12 @@ def at_commit(root, commit):
     if not S.hex_of(commit, 40):
         raise Failed("SNAPSHOT_COMMIT", f"{str(commit)[:50]!r} is not a full commit id")
     try:
-        link, data = linked(root, commit), git(root, "show", f"{commit}:{RECORDS}", raw=True)
+        link = linked(root, commit)
+        if link is not None:
+            raise Failed("SNAPSHOT_COMMIT", f"{link} is a link at {commit[:12]}; a store holds its files themselves")
+        data = git(root, "show", f"{commit}:{RECORDS}", raw=True)
     except subprocess.CalledProcessError:
         raise Failed("SNAPSHOT_COMMIT", f"{RECORDS} cannot be read at {str(commit)[:12]}") from None
-    if link is not None:
-        raise Failed("SNAPSHOT_COMMIT", f"{link} is a link at {commit[:12]}; a store holds its files themselves")
     return Snapshot([ln + b"\n" for ln in data.split(b"\n") if ln], {})
 
 

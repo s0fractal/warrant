@@ -172,6 +172,18 @@ def replay(repo, key):
     return filed
 
 
+def _whole_store(root, commit):
+    """The store at `commit` as the gate reads it; refused where it is refused or has a problem there: a baseline with less in it than
+    was filed would call old records new."""
+    try:
+        snap, problems = GT.store_at(root, commit)
+    except GT.Refused as e:
+        raise Failed("STORE", str(e)) from None
+    if problems:
+        raise Failed("STORE", f"{commit[:12]}: {problems[:2]}")
+    return snap
+
+
 def verify(repo, base):
     """Re-execute every signed replay attest that is new since commit `base`, at the commit it names, in a temporary
     worktree; refused (REPLAY_DIFFERS) when a result differs or its `code` is not the checker's code at that commit
@@ -180,7 +192,7 @@ def verify(repo, base):
     migration and its replay (docs/V3.md §9), not on a re-execution here."""
     _, profile, _ = repo.config()
     replayers = set(profile["roles"].get("replayer", []))
-    old, _ = GT.store_at(repo.root, base)
+    old = _whole_store(repo.root, base)
     rep = repo.report()
     recs, bad, n = rep["_recs"], [], 0
     due = {(c, h) for c, h, _ in replayable(rep)}
@@ -369,10 +381,7 @@ def range_snapshots(root, rng):
         raise Failed("RANGE", f"{rng[:80]!r} is not BASE..HEAD of two commits of this repository") from None
     snaps = []
     for c in (base, head):
-        snap, problems = GT.store_at(root, c)
-        if problems:
-            raise Failed("STORE", f"{c[:12]}: {problems[:2]}")
-        snaps.append(snap)
+        snaps.append(_whole_store(root, c))
     return base, head, snaps[0], snaps[1]
 
 

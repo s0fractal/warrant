@@ -234,18 +234,25 @@ def lines_of(data):
     return [x + b"\n" for x in data.split(b"\n") if x]
 
 
+def store_entries(root, commit):
+    """entries() of the store in the tree of `commit`; refused, before a byte of it is read, where one is a link (V3 §8)."""
+    rows = entries(root, commit, ".warrant")
+    link = next((p for mode, _, _, p in rows if mode == LINK), None)
+    if link is not None:
+        raise Refused(f"{link} at {commit[:12]} is a link; a store holds its files themselves", "STORE_ENTRY")
+    return rows
+
+
 def store_at(root, commit):
     """(Snapshot, problems) of .warrant/records.jsonl and .warrant/blobs/ in the tree of `commit`, from Git objects
-    only. An entry that is not a regular file, a link anywhere in .warrant, or a blob not named by its hash, is a problem and left out."""
+    only. An entry that is not a regular file, or a blob not named by its hash, is a problem and left out."""
     problems, want = [], []
-    for mode, typ, oid, p in entries(root, commit, ".warrant"):
+    for mode, typ, oid, p in store_entries(root, commit):
         if p == RECORDS or (p.startswith(BLOBS) and S.hex64(p[len(BLOBS):])):
             if (mode, typ) != (REGULAR, "blob"):
                 problems.append(("STORE_ENTRY", f"{p} is mode {mode} {typ}, not a regular file"))
             else:
                 want.append((p, oid))
-        elif mode == LINK:
-            problems.append(("STORE_ENTRY", f"{p} is a link; a store holds its files themselves"))
         elif p.startswith(BLOBS):
             problems.append(("STORE_ENTRY", f"{p} is not named by a hash"))
     data = objects(root, [o for _, o in want])
@@ -562,6 +569,7 @@ class Base:
     def __init__(self, root, commit):
         self.root, self.commit = root, commit
         try:
+            store_entries(root, commit)
             files = files_at(root, commit, self.FILES)
         except UnicodeDecodeError:          # Git holds paths as bytes: a base tree with one that is no UTF-8 is refused, not a crash
             raise Refused(f"a path of the base {commit[:12]}'s tree is not UTF-8", "BASE_CONFIG") from None
@@ -803,7 +811,11 @@ def _shared(a, root, b, pr, checks, now=None):
         sh.append(("HEAD_UNREADABLE", f"#{pr['number']}: {e}"))
         return
     sh += check_reasons(b.gate["required"], checks, head)
-    snap, problems = store_at(root, head)
+    try:
+        snap, problems = store_at(root, head)
+    except Refused as e:
+        sh.append((e.code, str(e)))
+        return
     sh += problems
     try:
         rep = assess_snapshot(b, snap)
@@ -870,12 +882,12 @@ def reverted_rules(root, commit, also=()):
     for m in sorted(merges):
         try:
             parents = _commit(root, m)[0]
-        except (Refused, subprocess.CalledProcessError, IndexError, ValueError):
+            if not parents:
+                continue
+            before = set(store_at(root, parents[0])[0].lines)
+            after = store_at(root, m)[0]
+        except (Refused, subprocess.CalledProcessError, IndexError, ValueError):       # a store refused there makes no version void
             continue
-        if not parents:
-            continue
-        before = set(store_at(root, parents[0])[0].lines)
-        after = store_at(root, m)[0]
         out |= {i for i, envs in after.lines.items() if i not in before
                 and envs[0]["record"].get("kind") == "entity" and envs[0]["record"].get("schema") == RULES}
     return frozenset(out)
@@ -1563,11 +1575,13 @@ def timely_veto(root, b, k):
     first-parent commit made before the brake ended (its committer time, which the forge sets for the gate's merges,
     not a record's own `at`, which its signer chooses). The label's time is not read: an ended brake's veto is a
     challenge (Codex af30dd9b: a timely veto whose revert failed was dropped once the brake had ended)."""
-    at = next((x for x, _, t, _ in first_parent(root, b.commit) if t <= k["until"]), None)
-    if at is None:
-        return None
-    snap, _ = store_at(root, at)
-    return veto_challenge(b, assess_snapshot(b, snap), k, now=k["until"], root=root)
+    for at in (x for x, _, t, _ in first_parent(root, b.commit) if t <= k["until"]):
+        try:
+            snap, _ = store_at(root, at)
+        except Refused:                              # a link in the store there: the commit before it says what was filed in time
+            continue
+        return veto_challenge(b, assess_snapshot(b, snap), k, now=k["until"], root=root)
+    return None
 
 
 LABEL_RETRY = 7 * 86400   # how long after its end a brake's hold label is still read: a failed revert retried
