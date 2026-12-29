@@ -249,6 +249,7 @@ class View:
 
     def _schemas(self):
         self.schemas, self.pending, cand = {}, [], {}
+        self.schema_clashes = {}                  # {a name: the lineages that name it; a version: those that succeed it}, where there is more than one
         for i, r in sorted(self.recs.items()):
             if r["kind"] == "schema":
                 why = _schema_problem(r["body"])
@@ -263,13 +264,15 @@ class View:
         for root, lin in lins.items():
             if lin["leaf"] is None:
                 self.problem("SCHEMA_CONFLICT", root, "its lineage forks")
+                self.schema_clashes.update(lin["forks"])
                 continue
-            by_name.setdefault(self.recs[lin["leaf"]]["body"]["name"], []).append(lin["leaf"])
+            by_name.setdefault(self.recs[lin["leaf"]]["body"]["name"], []).append((root, lin["leaf"]))
         for name, leaves in sorted(by_name.items()):
             if len(leaves) > 1:
                 self.problem("SCHEMA_CONFLICT", name, f"{len(leaves)} schema lineages name it")
+                self.schema_clashes[name] = [root for root, _ in leaves]
             else:
-                self.schemas[name] = {"id": leaves[0], **self.recs[leaves[0]]["body"]}
+                self.schemas[name] = {"id": leaves[0][1], **self.recs[leaves[0][1]]["body"]}
 
     def quorum(self, role):
         return self.profile.get("quorum", {}).get(role, 1)
