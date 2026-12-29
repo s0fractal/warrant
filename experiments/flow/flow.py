@@ -68,7 +68,7 @@ def is_cycle(c):
 
 
 def flow(rep, cycle, outside=None):
-    """The figure of `cycle` over the report of a store: {cycle, sources, apart, ignored, waiting, idle, totals}.
+    """The figure of `cycle` over the report of a store: {cycle, sources, apart, ignored, doubted, waiting, idle, totals}.
 
     A node (a source or a grant): `in` = `passed` (to the grants under it) + `spent` (measured on it) + `reserve`. `in` of a
     node that is not live is what was already spent under it, so nothing new is issued and what was spent stays in
@@ -82,7 +82,10 @@ def flow(rep, cycle, outside=None):
     now, waiting = {}, {}                   # {lineage: (record, why it does not hold or None)} by schema; what has no version in force
     for L, lin in rep["lineages"].items():
         v = lin["effective"]
-        if v is None or basis.get(v) != "SIGNED":
+        if lin["forks"] and basis.get(L) == "SIGNED":       # it gives nothing, and what was taken on it, or by it, is not forgotten
+            r = dict(recs[L], body={**optional.get(lin["schema"], {}), **recs[L]["body"]})
+            now.setdefault(lin["schema"], {})[L] = (_split(recs, r, lin) if lin["schema"] == "spend@1" else r, "it has two next versions")
+        elif v is None or basis.get(v) != "SIGNED":
             waiting[L] = "no version of it is in force"
         else:
             r = dict(recs[v], body={**optional.get(lin["schema"], {}), **recs[v]["body"]})
@@ -128,7 +131,7 @@ def flow(rep, cycle, outside=None):
             return f"what came back from {b['back']} feeds a later cycle only"
         return None if b["cycle"] <= cycle <= b["until"] else f"it flows from {b['cycle']} to {b['until']}"
 
-    on, apart, ignored = {}, [], []
+    on, apart, ignored, doubted = {}, [], [], []
     currency = {}                           # {node: its source's currency}: what no source reaches has none
     todo = [(S, sources[S][0]["body"]["currency"], 0) for S in sorted(sources)]
     for n, cur, deep in todo:
@@ -144,9 +147,12 @@ def flow(rep, cycle, outside=None):
         G = root_of.get(b["grant"], b["grant"])
         item = {"spend": X, "what": b["what"], "by": b["by"], "currency": b["currency"], "amount": b["amount"] if b["state"] == "measured" else None,
                 "limit": b["limit"], "grant": G, "unplanned": b["unplanned"]}
-        if why or r["actor"] not in roles.get(METER, []) or (item["amount"] or 0) < 0 or (b["limit"] or 0) < 0:
-            ignored.append(dict(item, why=why or ("no meter signed it" if r["actor"] not in roles.get(METER, []) else "it is below zero")))
-        elif G is None:
+        if r["actor"] not in roles.get(METER, []) or (item["amount"] or 0) < 0 or (b["limit"] or 0) < 0:
+            ignored.append(dict(item, why="no meter signed it" if r["actor"] not in roles.get(METER, []) else "it is below zero"))
+            continue
+        if why:                             # it is counted all the same: to doubt what was taken gives none of it back (Codex on #906)
+            doubted.append(dict(item, why=why))
+        if G is None:
             apart.append(dict(item, why=f"unplanned: {b['unplanned']}"))
         elif currency.get(G) != b["currency"] or G not in grants:
             apart.append(dict(item, why=idle.get(G) or waiting.get(G) or (f"its grant is in {currency.get(G)}" if G in grants else "its grant is not here")))
@@ -203,9 +209,16 @@ def flow(rep, cycle, outside=None):
         b = r["body"]
         if b["back"] == cycle and is_cycle(b["cycle"]) and b["back"] < b["cycle"] and b["amount"] >= 0 and not why and b["state"] == "flowing":
             totals.setdefault(b["currency"], dict(_ZERO))["back"] += b["amount"]
-    return {"cycle": cycle, "sources": figure, "apart": apart, "ignored": ignored,
+    return {"cycle": cycle, "sources": figure, "apart": apart, "ignored": ignored, "doubted": doubted,
             "waiting": [{"id": L, "schema": rep["lineages"][L]["schema"], "version": rep["lineages"][L]["leaf"]} for L in sorted(waiting)],
             "idle": [{"id": g, "why": w} for g, w in sorted(idle.items())], "totals": dict(sorted(totals.items()))}
+
+
+def _split(recs, r, lin):
+    """The spend `r` whose lineage has two next versions: not measured, and what it holds is the most that one of its last versions says."""
+    last = [recs[v]["body"] for v in lin["versions"] if v not in {recs[x]["lineage"] for x in lin["versions"]}]
+    most = [b["amount"] if b["state"] == "measured" else b.get("limit") for b in last]
+    return dict(r, body=dict(r["body"], state="running", limit=None if None in most else max(most)))
 
 
 _ZERO = {"in": 0, "spent": 0, "reserve": 0, "apart": 0, "back": 0, "not_measured": 0}
@@ -285,16 +298,17 @@ def unread(root):
 
 def beside(repos, missed=None):
     """{id: state} of the goals and obligations of other checkouts, each under its own rules: `open` only where it is in force and not objected to.
-    `missed`, a list, is told what this very reading could not read."""
-    out, missed = {}, [] if missed is None else missed
+    One that two of them hold is open where each says so. `missed`, a list, is told what this very reading could not read."""
+    said, missed = {}, [] if missed is None else missed
     for repo in repos:
         rep, no = read(repo)
         missed += [f"{repo}: {w}" for w in no]
         for lin in rep["lineages"].values():
             if lin["schema"].split("@")[0] in ("goal", "obligation"):
                 state = str(lin["state"]) if lin["reliance"] == "ELIGIBLE" else lin["reliance"]
-                out.update(dict.fromkeys(lin["versions"], state))
-    return out
+                for v in lin["versions"]:
+                    said.setdefault(v, set()).add(state)
+    return {v: " and ".join(sorted(s - {"open"})) or "open" for v, s in said.items()}
 
 
 def amount(n, currency):
@@ -318,7 +332,7 @@ def text(f):
             lines(k, deep + 1)
     for n in f["sources"]:
         lines(n, 0)
-    for name, what in (("apart", "spent on no grant"), ("ignored", "not counted")):
+    for name, what in (("apart", "spent on no grant"), ("ignored", "not counted"), ("doubted", "counted, and in doubt")):
         rows += [f"{what}: {'not measured' if x['amount'] is None else amount(x['amount'], x['currency'])}  {x['spend'][:12]} {x['what']} ({x['why']})" for x in f[name]]
     rows += [f"waits for a person's yes: {x['schema'].split('@')[0]} {x['version']} (in the store's directory: warrant attest {x['version'][:12]})" for x in f["waiting"]]
     rows += [f"idle grant: {x['id'][:12]} ({x['why']})" for x in f["idle"]]
