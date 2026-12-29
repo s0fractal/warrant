@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "9097b5223529725dc0785ae03be683f5050c8b8727ea93f7a6f57bfb3feb2625",
-    "warrant/store.py": "2724d6b529de6bc70056806c67e019e0b1641242cf1f3101480e2988dd71aa92",
+    "warrant/store.py": "e3acb613f3dbdd707c477fe6b571af13341ee5f5a7f5b09696f576fcd4d39cf3",
     "warrant/engine.py": "2bdddb2add34c27916b8144cae07339cd4d1e7e8a3df8a90db5da54427ed2841",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
@@ -2180,14 +2180,38 @@ class Args(argparse.ArgumentParser):
 def dot_of(root):
     """A repository's store directory, `<root>/.warrant`, refused unless its real path lies in `root`: a `.warrant`
     link out of the repository never leads a reader or a writer into another store (Codex findings 24b91d75f065,
-    1c3f12bcf1a9). Nor is it, or what holds its records, a link to a place inside: Git keeps such a link's name and not what lies
-    behind it, so whoever reads the store in a commit would find none there (Codex on #906)."""
+    1c3f12bcf1a9). Nor is it a link to a place inside, for what `unlinked` says of a link in it (Codex on #906)."""
     here = Path(root) / ".warrant"
     dot = Path(confined(here, root))
-    for p in (here, *(dot / name for name in ("records.jsonl", "blobs", "archive"))):
-        if p.is_symlink():
-            raise Refused(f"{p}: a link; a repository's store is the folder .warrant itself, its records in it")
+    unlinked(here)
     return dot
+
+
+def unlinked(dot):
+    """The store directory `dot`, refused where it is a `.warrant` that is a link, or anything in it, at any depth, is one. Git keeps a link's name and not what lies behind it, so
+    whoever reads the store in a commit would find other records, blobs or rules there than a reader of the folder (antigravity on #906)."""
+    if os.path.basename(dot) == ".warrant" and os.path.islink(dot):
+        raise Refused(f"{dot}: a link; a repository's store is the folder .warrant itself")
+    for at, dirs, files in os.walk(dot):
+        for name in (*dirs, *files):
+            if os.path.islink(os.path.join(at, name)):
+                raise Refused(f"{os.path.join(at, name)}: a link; a store holds its files themselves")
+    return dot
+
+
+def links_on(path):
+    """Each link that `path` leads through, its last name included, by the name it is reached by: `realpath` says only where they end."""
+    todo, at, met = [p for p in os.path.join(os.getcwd(), path).split(os.sep) if p][::-1], os.sep, 0
+    while todo:
+        name = todo.pop()
+        at = os.path.dirname(at) if name == ".." else at if name == "." else os.path.join(at, name)
+        if name not in (".", "..") and os.path.islink(at):
+            yield at
+            met, to = met + 1, os.readlink(at)
+            if met > 40:
+                raise Refused(f"{path}: links without an end")
+            at = os.sep if os.path.isabs(to) else os.path.dirname(at)
+            todo += [p for p in to.split(os.sep) if p][::-1]
 
 
 def read_inside(path, base):
@@ -2201,7 +2225,7 @@ def rules_file(dot):
     """The v3.json of the store in `dot`: a document that holds a trust and a profile. Whatever else is there is refused, never raised as the
     accident it happens to cause in the reader; whether the two are well formed is the engine's to say (trust_problem, profile_problem)."""
     try:
-        doc = C.parse(read_inside(Path(dot) / "v3.json", dot))
+        doc = C.parse((Path(dot) / "v3.json").read_bytes())
         C.canon(doc)                                 # else no record could hold these rules, and no digest name them
     except Refused:
         raise
@@ -2541,7 +2565,7 @@ def takes(dot, snap, records, data, trust, profile, joined=None, beside=None, st
 
 class Store:
     def __init__(self, root):
-        self.root = Path(root)
+        self.root = unlinked(Path(root))
         self.file, self.blobs = self.root / "records.jsonl", self.root / "blobs"
 
     def init(self):

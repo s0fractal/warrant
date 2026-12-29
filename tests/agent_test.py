@@ -3174,7 +3174,7 @@ def across_cases():
     check("X05 a store that fails to load is named with its reason, never dropped, and the others still answer: a bad v3.json, a "
           "`.warrant` link out, a records file or a blob directory linked out, a store beyond its bytes, a blob not named by its hash",
           over == "RESOURCE_LIMIT" and sorted(gone) == ["badblob", "big", "bloblink", "broken", "link", "linked"] and [s["store"] for s in out.get("stores", [])] == ["held"]
-          and cite in _by_id(out) and all(gone.values()) and all(": outside " in gone[n] for n in ("link", "bloblink", "linked")), gone)
+          and cite in _by_id(out) and all(gone.values()) and all(x in gone[n] for n, x in (("link", "a link; a store"), ("bloblink", "a link; a store"), ("linked", ": outside "))), gone)
     fifo = Repo()
     fifo.store.file.unlink()
     os.mkfifo(fifo.store.file)
@@ -3478,8 +3478,8 @@ def receiver_cases():
     (r.dot / "v3.json").rename(r.home / "foreign-receiver.json")     # Codex finding d6127c0fd71d on #236
     (r.dot / "v3.json").symlink_to(r.home / "foreign-receiver.json")
     out = api.call(cfg_of(r), "workspace", {"workspace": "w"})
-    check("A28 a workspace's v3.json is read from its repository's store only: a link out of it is refused",
-          err(out) == "BAD_REQUEST" and "outside" in out["message"], out)
+    check("A28 a workspace's v3.json is read from its repository's store only: a link in its place is refused, and no rules are read through it",
+          err(out) == "BAD_REQUEST" and out["message"].startswith("repository configuration: ") and "a link" in out["message"], out)
 
 
 def serve_cases():
@@ -5264,18 +5264,27 @@ def harvest_cases():
         for name in moved:
             (real / name).rename(kept / name)
     kept.rename(apart.dot)
-    (apart.dot / "archive").mkdir(exist_ok=True)
-    for part in ("records.jsonl", "blobs", "archive"):
-        there, here = apart.root / "elsewhere", apart.dot / part
+    (apart.dot / "archive" / "2026").mkdir(parents=True, exist_ok=True)
+    (apart.dot / "archive" / "2026" / "records.jsonl").touch()
+    apart.store.put_blob(b"a blob")
+    for part in ("records.jsonl", "blobs", "archive", "v3.json", "sources.json", "archive/2026", "archive/2026/records.jsonl", f"blobs/{hashlib.sha256(b'a blob').hexdigest()}"):
+        there, here = apart.home / "elsewhere", apart.dot / part
+        if part == "sources.json" or "/" in part or part == "v3.json":
+            there = apart.root / "elsewhere"
         here.rename(there)
-        here.symlink_to("../elsewhere")
+        here.symlink_to(there)
         seen.append([beside(f, 7, str) for f in forms] + [apart.store.file.read_bytes() == b"".join(base)])
         here.unlink()
         there.rename(here)
+    away, hop = Repo(), apart.home / "hop"                      # its `.warrant` leads to another repository's whole store
+    shutil.rmtree(away.dot)
+    away.dot.symlink_to(apart.dot, target_is_directory=True)
+    hop.symlink_to(away.dot)
+    seen.append([beside(dict(alone, store=str(p)), 8, str) for p in (away.dot, hop, away.root / "." / "x" / ".." / ".warrant")] + [apart.store.lines() == base])
     said = {x for row in seen for pair in row[:-1] for x in pair}
-    check("PRV13 a store that its repository reaches through a link, of `.warrant`, the records file, the blobs or the archive, is refused however a workspace names it, "
+    check("PRV13 a store that its repository reaches through a link, of `.warrant` or of anything in it, inside the repository or out of it, is refused however a workspace names it, "
           "and nothing is written: Git keeps a link's name, not the records (Codex on #906)",
-          len(seen) == 6 and all(row[-1] for row in seen) and all("a link" in x for x in said), (seen, said))
+          len(seen) == 12 and all(row[-1] for row in seen) and all("a link" in x for x in said), (seen, said))
 
     full = Repo(git_init=True)
     size, was = full.store.file.stat().st_size, full.store.lines()

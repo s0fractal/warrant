@@ -67,7 +67,7 @@ def store_dir(a):
     is refused, never followed into another store (Codex finding 24b91d75f065)."""
     if a.store is not None:
         store = here(a.store)
-        SRC.checkout_of(store)                       # a repository's own, reached through a link: refused by this name too
+        SRC.checkout_of(a.store)                     # a repository's own, reached through a link: refused by this name too
         return store
     if getattr(a, "repo", None) is not None:
         return H.store_of(H.load(), a.repo)
