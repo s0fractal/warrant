@@ -746,6 +746,16 @@ def pinned_cases():
           "STALE needed claims.json and the claims checker's name, and `assess` printed ELIGIBLE where status said STALE)",
           not (r.dot / "claims.json").exists() and before[:2] == ("UNCHANGED", "ELIGIBLE") and before[3] == "ELIGIBLE"
           and after[:2] == ("CHANGED", D.STALE) and after[2].get(D.STALE) == 1 and after[3] == D.STALE, (before, after))
+    plain = json.loads(cli(r.root, "status", "--json")[1])["removed"]
+    (r.root / "state").mkdir()
+    r.dot.rename(r.root / "state" / "ledger")
+    r.dot.symlink_to("state/ledger", target_is_directory=True)
+    r.commit("the store lies elsewhere")
+    linked, removed = assessed(r, L), json.loads(cli(r.root, "status", "--json")[1])["removed"]
+    ended = cli(r.root, "end", KEYS["bob"].public)[0], KEYS["bob"].public in json.loads((r.dot / "v3.json").read_text())["trust"].get("ended", {})
+    check("LNK1 a checkout whose `.warrant` is a link to a folder inside it is read as any: its checkout beside the store, STALE in `status` and `assess`, "
+          "and a key ends in its v3.json; its history, which Git keeps under another name, is said not to be read",
+          linked == after and plain["records"] == [] and "is a link" in removed.get("unread", "") and ended == (0, True), (linked, plain, removed, ended))
     r2 = Repo(roles=dict(ROLES, migrator=["carol"]), git_init=True)
     (r2.root / "lib").mkdir()
     (r2.root / "lib" / "a.py").write_text("A = 1\n")

@@ -301,9 +301,11 @@ def joined(root):
 
 
 def checkout_of(dot):
-    """The repository whose own store `dot` is (its `.warrant`, however the path to it is written), or None: a store alone, with no sources beside it."""
+    """The repository whose own store `dot` is, however the path to it is written: the nearest folder around it whose `.warrant` it is,
+    by real path, as `dot_of` admits one (a link inside the repository; one that leads out of it is no repository's store). None: a store
+    alone, with no sources beside it."""
     dot = Path(dot).resolve()
-    return dot.parent if dot.name == ".warrant" else None
+    return next((d for d in dot.parents if (d / ".warrant").resolve() == dot), None)
 
 
 def config_doc(root):

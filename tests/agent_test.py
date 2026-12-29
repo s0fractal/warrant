@@ -5240,6 +5240,13 @@ def harvest_cases():
     check("PRV9 a workspace that names a checkout's store by its path is held to what the checkout's sources hold, as one that names the checkout is: "
           "neither `prepare` nor `commit` opens a review a second time (Codex on #906)",
           got == ([["BEGUN_TWICE", "BEGUN_TWICE"]] * 3, True, ["ok", "ok"]), got)
+    (apart.root / "state").mkdir()
+    apart.dot.rename(apart.root / "state" / "ledger")
+    apart.dot.symlink_to("state/ledger", target_is_directory=True)
+    base = apart.store.lines()
+    got = [beside(f, 7) for f in (*forms, dict(alone, store=str(apart.root / "state" / "ledger")))], apart.store.lines() == base
+    check("PRV13 so is one of a checkout whose `.warrant` is a link to a folder inside it, named by the link or by that folder (Codex on #906)",
+          got == ([["BEGUN_TWICE", "BEGUN_TWICE"]] * 4, True), got)
 
     full = Repo(git_init=True)
     size, was = full.store.file.stat().st_size, full.store.lines()
