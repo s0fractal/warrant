@@ -861,7 +861,7 @@ def pinned_cases():
         with kept.locked():
             return "locked"
     calls = {"lines": kept.lines, "snapshot": kept.snapshot, "put_blob": lambda: kept.put_blob(b"after the link"), "locked": under_lock,
-             "add_lines": lambda: kept.add_lines([line]), "write_lines": lambda: kept.write_lines([line]), "init": kept.init, "config": reader.config,
+             "add_lines": lambda: kept.add_lines([line]), "write_lines": lambda: kept.write_lines([line]), "init": kept.init, "config": reader.config, "sources.json": lambda: SRC.config_doc(br.root),
              "read": reader.read}
     link.symlink_to("../records.jsonl")
     shut = {name: answer(fn) for name, fn in calls.items()}
@@ -883,15 +883,20 @@ def pinned_cases():
     made = {}
     with mock.patch.dict(os.environ, {BRG.SEED_ENV: "0b" * 32, RCT.SEED_ENV: "0b" * 32}), mock.patch.object(BRG, "voice", lambda e: ("challenge", {"github": {"repository": "a/b", "issue": 1}, "target": "ab" * 32, "stance": "x"})), \
             mock.patch.object(RCT, "body_of", lambda *a: {"target": "ab" * 32, "merge": "1" * 40, "how": "solo"}), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        def code(make, at):
+            try:
+                return make(at)
+            except (Refused, GT.Refused) as e:                 # a command answers in words, never with its store's own exception
+                return repr(e)[:40]
         for name, make in makers.items():
             at = br.home / name
             shelf = at / ".warrant" / "archive"
             shelf.mkdir(parents=True)
             (shelf / "current").symlink_to("first")
-            codes = [make(at), make(at)]
+            codes = [code(make, at), code(make, at)]
             wrote = sorted(p.name for p in (at / ".warrant").iterdir())
             (shelf / "current").unlink()
-            made[name] = codes, wrote, make(at), (at / ".warrant" / "records.jsonl").is_file()
+            made[name] = codes, wrote, code(make, at), (at / ".warrant" / "records.jsonl").is_file()
     check("LNK15 who keeps a store of its own makes none where a link is: refused each time, nothing written, and made once the link is out (Codex 7cff5c73 on #906)",
           made == {n: ([c, c], ["archive"], 0, True) for n, c in (("commons", 1), ("bridge", 2), ("receipt", 2))}, made)
     check("LNK6 nor does a stamped root found in such a commit alone stand for a store (Codex dce0247c on #906)",
