@@ -5,8 +5,9 @@
 
 The launcher signs, not the agent: before the command a spend@1 that is `running` and holds its limit, after it a version
 that says the seconds it took. A run that never came back stays `running`: not measured, never zero. The command ends
-with its limit (its process group is told to end, and ten seconds later is ended). Exit: the command's own, 124 when the
-limit ended it, 2 when it was not started."""
+within its limit: what the limit holds is all it is charged, so its process group is told to end ten seconds before (of a short
+limit, a quarter of it before) and is ended in time. Exit: the command's own, 124 when the limit ended it, 2 when it was
+not started, 125 when it ran and that could not be written down: it is not to be run again for that."""
 import argparse
 import math
 import os
@@ -26,7 +27,11 @@ from warrant import sources as SRC          # noqa: E402
 from warrant.repo import Failed, Repo, load_key       # noqa: E402
 from warrant.store import Refused           # noqa: E402
 
-GRACE, LATE, UNITS = 10, 124, {"s": 1, "m": 60, "h": 3600}
+GRACE, SLACK, LATE, UNTOLD, UNITS = 10, 0.5, 124, 125, {"s": 1, "m": 60, "h": 3600}      # SLACK: seconds left to end a group by force and to see it gone
+
+
+class Untold(Exception):
+    """The command ran, and the store did not take the record of it."""
 
 
 def seconds(word):
@@ -111,12 +116,16 @@ def launch(root, meter, key, by, what, command, grant=None, limit=None, unplanne
         return [why] if why else []
     body = {"state": "running", "grant": grant, "cycle": cycle, "currency": "s", "limit": limit, "what": what, "by": by, "unplanned": unplanned}
     first = file(repo, meter, key, body, admit=admit)
-    began, status = None, None
+    began, status, why = None, None, None
 
-    def told(*_):
+    def told(*_):                           # once: told again while it ends the group and writes down what it took, it does both all the same
+        for sig in before:
+            signal.signal(sig, signal.SIG_IGN)
         raise KeyboardInterrupt
-    before = signal.signal(signal.SIGTERM, told)
+    before = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP) if signal.getsignal(sig) != signal.SIG_IGN}
     try:
+        for sig in before:
+            signal.signal(sig, told)
         now = time.time()                   # to write the promise down took time too: a run that may no longer begin takes none of it
         why = _turned(cycle, now) or (_outruns(grant, until[0], limit, now) if grant is not None else None)
         if why:
@@ -124,20 +133,35 @@ def launch(root, meter, key, by, what, command, grant=None, limit=None, unplanne
         began = time.monotonic()
         status = _run(command, limit, grace)
     finally:                                # also when it could not begin, and when the launcher itself is told to end
-        signal.signal(signal.SIGTERM, before)
-        file(repo, meter, key, dict(body, state="measured", amount=0 if began is None else math.ceil(time.monotonic() - began), exit=status), first)
+        took = 0 if began is None else math.ceil(time.monotonic() - began)
+        try:
+            file(repo, meter, key, dict(body, state="measured", amount=took, exit=status), first)
+        except (Refused, Failed, R.Invalid, OSError) as e:
+            why_not = str(e).split(". ")[0]                     # without the store's advice to do it again: the work is done
+            if began is None:
+                raise Refused(f"{why or 'it was told to end'}; and its promise {first[:12]} could not be settled at nothing: {why_not}") from e
+            raise Untold(f"it ran for {F.amount(took, 's')} and ended with {status}, which could not be written down: {why_not}. Do not run it again for that: "
+                         f"see what the store says of the spend {first[:12]}, and let its meter settle it") from e
+        finally:
+            for sig, was in before.items():
+                signal.signal(sig, was)
     return status, first
 
 
 def _run(command, limit, grace):
+    """The exit status of `command`. All of it, its ending too, fits in `limit` seconds from now."""
+    began = time.monotonic()
+    slack = 0 if limit is None else min(SLACK, limit / 4)
+    grace = grace if limit is None else min(grace, limit / 4)
     try:
         p = subprocess.Popen(command, start_new_session=True)
     except OSError as e:
         print(PL.lines([f"it could not begin: {e}"]), file=sys.stderr)
         return 127
     try:
-        return p.wait(limit)
+        return p.wait(None if limit is None else max(0, began + limit - grace - slack - time.monotonic()))
     except subprocess.TimeoutExpired:
+        print("the limit ended it", file=sys.stderr)            # said here: a command may exit with 124 of its own
         return LATE
     finally:
         _end(p, grace)
@@ -180,12 +204,13 @@ def main(argv=None):
             raise Refused("name the command after --")
         status, _ = launch(a.root, a.meter, load_key(a.key, a.root), a.by, a.what, command, a.grant,
                            seconds(a.limit) if a.limit else None, a.unplanned, a.beside)
-        if status == LATE:
-            print("the limit ended it", file=sys.stderr)
         return status if status >= 0 else 128 - status
     except (Refused, Failed, R.Invalid) as e:
         print(PL.lines([f"NOT STARTED {e}"]), file=sys.stderr)
         return 2
+    except Untold as e:
+        print(PL.lines([f"NOT WRITTEN DOWN {e}"]), file=sys.stderr)
+        return UNTOLD
     except KeyboardInterrupt:
         return 130
 

@@ -3,7 +3,10 @@ the cases: no number here is anybody's. tests/mutants.py names the cases that ki
 import contextlib
 import io
 import json
+import os
 import random
+import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -217,6 +220,7 @@ def meaning_cases():
     check("FL32 a grant whose acceptance no longer counts waits for another, and what runs on it, or under it, is held by its giver still",
           seen == [(True, 20, 0), (False, 20, 1), (True, 20, 0), (False, 20, 2)] and f["apart"] == [], (seen, f))
     next_, same = w.source(60, cycle=W2, until=W2, back=W1), w.source(500, cycle=W1, until=W1, back=W1)
+    w.source(700, cycle=W3, until=W2, back=W1)                  # ends before it begins
     f = w.figure()
     check("FL14 (rule 6) what a cycle's work brought back is counted to that cycle and flows in a later one; into its own it does not flow",
           f["totals"]["s"]["back"] == 60 and f["totals"]["s"]["in"] == 1000 and F.find(f, same) is None and w.node(next_, W2)["in"] == 60
@@ -543,10 +547,14 @@ def launch_cases():
     left_ = w.root.parent / "left"
     child = f"import time; time.sleep(3); open({str(left_)!r}, 'w')"
     began = time.monotonic()
-    status, X = go([*py, f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(30)"], limit=1)
+    status, X = go([*py, f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(30)"], limit=2)
     took = time.monotonic() - began
-    check("FR5 the limit ends the work, and what the work began with it", status == L.LATE and took < 15 and spends()[X]["exit"] == L.LATE and 1 <= spends()[X]["amount"] <= 15, (status, took))
-    time.sleep(max(0, 3.6 - took))
+    stubborn = [*py, "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)"]
+    hard = [(st, 1 <= spends()[Y]["amount"] <= n) for n in (1, 3) for st, Y in [go(stubborn, limit=n)]]
+    short, _ = L.launch(w.root, "carol", KEYS["carol"], "alice", "x", [*py, "pass"], a, 8)       # shorter than the time an ending is given
+    check("FR5 the limit ends the work, and what the work began with it, and its ending is within the limit too, though it does not listen; a short limit leaves time to work",
+          status == L.LATE and took < 15 and spends()[X]["exit"] == L.LATE and 1 <= spends()[X]["amount"] <= 2 and hard == [(L.LATE, True)] * 2 and short == 0, (status, took, hard, short))
+    time.sleep(max(0, 6 - (time.monotonic() - began)))
     check("FR6 nothing the work began goes on after the limit", not left_.exists(), "a child wrote after the end")
     status, X = go(["/no/such/command"])
     check("FR7 a command that could not begin is measured too, and holds nothing", status == 127 and spends()[X]["state"] == "measured", (status, X))
@@ -665,6 +673,41 @@ def launch_cases():
         codes = [L.main([*argv, "--grant", a[:12], "--limit", "5s", "--", *py, "import sys; sys.exit(4)"]), L.main([*argv, "--limit", "5s", "--", *touch]),
                  L.main([*argv, "--grant", a[:12], "--limit", "soon", "--", *touch]), L.main([*argv, "--unplanned", "x"])]
     check("FR9 the command line: the work's own exit code, and 2 with the reason when it was not started", codes == [4, 2, 2, 2] and err.getvalue().count("NOT STARTED") == 3, (codes, err.getvalue()))
+    said = []
+    for how in ("124 of its own", "settled by another session", "the promise too"):
+        err, n = io.StringIO(), len(spends())
+        mark.unlink(missing_ok=True)
+
+        def twice(repo, meter, key, body, lineage=None, **kw):
+            if lineage and how != "124 of its own":                                       # noqa: B023
+                to_file(repo, meter, key, dict(body, amount=body["amount"] + 1), lineage)
+            return to_file(repo, meter, key, body, lineage, **kw)
+        with mock.patch.object(L, "file", twice), contextlib.redirect_stderr(err), mock.patch.object(L, "_turned", L._turned if how != "the promise too" else mock.Mock(side_effect=[None, "it turned"])):
+            code = L.main([*argv, "--unplanned", "x", "--", *py, f"import sys; open({str(mark)!r}, 'w'); sys.exit(124)"])
+        said.append((code, mark.exists(), err.getvalue().split(" it ")[0].strip(), "run this again" in err.getvalue(), len(spends()) - n))
+    check("FR15 what ran and could not be written down is said to have run, and nobody is told to run it again; a command that exits with 124 was ended by no limit",
+          said == [(124, True, "", False, 1), (125, True, "NOT WRITTEN DOWN", False, 1), (2, False, "NOT STARTED", False, 1)], said)
+    mark.unlink(missing_ok=True)
+    alive = f"import os, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); open({str(mark)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+    fast = f"import sys; sys.path.insert(0, {str(HERE)!r}); import run; run.launch.__defaults__ = (*run.launch.__defaults__[:-1], 1); sys.exit(run.main())"
+    p = subprocess.Popen([*py, fast, *argv, "--unplanned", "told to end", "--", *py, alive], stderr=subprocess.DEVNULL)
+    until = time.monotonic() + 60
+    while time.monotonic() < until and not (mark.exists() and mark.read_text()):
+        time.sleep(0.05)
+    for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+        p.send_signal(sig)
+        time.sleep(0.3)
+    code = p.wait(60)
+    try:
+        os.kill(int(mark.read_text()), 0)
+        gone = False
+    except ProcessLookupError:
+        gone = True
+    except PermissionError:
+        gone = False
+    ended = [x for x in spends().values() if x["unplanned"] == "told to end"]
+    check("FR16 a launcher that is told to end, in whatever way and however often, ends what it began first, and writes down what that took",
+          code == 130 and gone and [(x["state"], x["amount"] > 0) for x in ended] == [("measured", True)], (code, gone, ended))
 
 
 if __name__ == "__main__":

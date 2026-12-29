@@ -26,7 +26,7 @@ An agent drafts and the person says yes (`warrant attest ID`, in the store's dir
 6. **What comes back feeds a later cycle.** A grant stays on what it was first taken from, so none is taken from itself in a circle, and what runs on it stays with the giver that promised it. (FL13, FL14, FL32)
 7. **A purpose is reached, not circled.** Every path of `serves` that counts ends at a purpose a person named. (FL15)
 8. **Dead ground gives nothing new.** When a purpose ends or is objected to, the grants on it stop, with all under them; what was spent stays in sight. Of two copies of the store a goal lies in, the one that objects decides. (FL16, FL17, FL23, FL30)
-9. **Not measured is not zero.** It is said, and its limit is held; what a grant's runs may take beyond what it has, for it ended or its share was cut, is held above it, and nobody there is promised it again. An objection to a spend frees nothing, nor does a second next version of it or of its grant; its meter's next version does. Where a store this one names was not read, no work starts under a grant. (FL18, FL19, FL20, FL25, FL27, FL29, FL31, FR12, FR13, FR14)
+9. **Not measured is not zero.** It is said, and its limit is held; what a grant's runs may take beyond what it has, for it ended or its share was cut, is held above it, and nobody there is promised it again. An objection to a spend frees nothing, nor does a second next version of it or of its grant; its meter's next version does. Where a store this one names was not read, no work starts under a grant. (FL18, FL19, FL20, FL25, FL27, FL29, FL31, FR12, FR13, FR14, FR16)
 
 ## Use
 
@@ -44,6 +44,9 @@ python3 experiments/flow/run.py --root STORE --meter launcher --key METER_SEED -
 - The launcher measures the time from start to end on a clock that on some systems stands still while the machine sleeps, and nothing else: not tokens, not money, not whether the time was well spent. Tokens come when the tool itself reports them.
 - The meter's seed is a file. An agent of the same user can read it, and `--by` is what the caller says. It keeps an honest agent's account out of its own hands; it does not hold off one that forges.
 - What leaves the command's process group (a daemon) outlives the limit.
+- A limit holds the work and its ending: the command is told to end ten seconds before the limit is out, or a quarter of a short limit before, and is ended by force half a second
+  before (FR5). On a machine so busy that this takes longer, what it took is written down as it was, over the limit. Work that ran and could not be written down is said so
+  (exit 125), and is not to be run again for that (FR15).
 - A run is counted to the week it began in. When the week turns, or the grant's end comes too near, before the work has started, nothing is started, and a promise already
   written down is settled at 0 s: run it again.
 - Each grant is taken from one thing. Several grants may serve one purpose, so what flows into a purpose is a sum over grants; the figure does not draw that sum yet.
