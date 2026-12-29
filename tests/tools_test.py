@@ -1864,6 +1864,25 @@ def view_binding_cases():
           seen["clean"] == seen["clean again"] == seen["edit undone"] == seen["restored"]
           and len({seen[k] for k in ("clean", "edit one", "edit two", "untracked", "claims config")}) == 5
           and "tool" in TG.code_id(r.root) and status == "", (seen, status))
+    (r.root / ".gitignore").write_text("hidden.py\n")
+    odd = r.root / "hidden.py"
+    odd.write_text("X = 1\n")
+    git(r.root, "add", "-f", "hidden.py")
+    r.commit("a file that Git keeps though .gitignore names it")
+    objects = lambda: sorted(str(x) for x in (r.root / ".git" / "objects").rglob("*"))  # noqa: E731
+    was, seen = objects(), {"kept": lens()}
+    odd.write_text("X = 2\n")
+    (r.root / "lib" / "code.py").write_text("X = 9\n")
+    seen["edited"] = lens()
+    (r.root / "lib" / "code.py").write_text("X = 1\n")
+    seen["the kept one alone"] = lens()
+    odd.unlink()
+    seen["gone"] = lens()
+    odd.write_text("X = 1\n")
+    (r.root / "lib" / "code.py").write_text("X = 1\n")
+    seen["back"] = lens()
+    check("VB3 a file that Git tracks though .gitignore names it is in the lens, its edit and its loss too, and to ask writes no object into the repository "
+          "(antigravity's reading of #591)", seen["kept"] == seen["back"] and len(set(seen.values())) == 4 and objects() == was and TG.code_id(r.root)["tree"], (seen, len(was), len(objects())))
     r2, _ = drift_repo()
     r2.commit("records after the acceptance: HEAD is not the accepted commit")
     shallow = r2.home / "shallow"

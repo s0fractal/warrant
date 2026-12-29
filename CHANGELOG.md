@@ -42,6 +42,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   it to the store's own: an actor whose newer branch lay in a source was told `CHAIN_MOVED` every time, with `rechain` too. `act` already read it rightly.
   And the last check of `commit` and `act`, under the writers' lock, reads the sources as the first did: the next version of a lineage that only a source holds was refused as `LINEAGE_BROKEN`.
 
+- **A view's lens sees every file that Git keeps, and asking for it writes nothing.** The lens over a generated view names the working tree it was made from. A tracked
+  file that `.gitignore` names was not in it, so an edit to one gave other code under the same lens; and each asking left objects in `.git/objects`, which a read-only
+  checkout refused (found by antigravity, reading an old pull request again).
 - **The gate takes a version of the rules only as one in force.** A `rules@1` version whose guard nobody had met could be merged, and after it no version could follow the one in force:
   the rules were stuck for good. One with a guard is refused (`RULES_GUARD`), and a reader at a distance, Python's and the browser's, who took it for the rules in force, does so no more. So is a first version that says other rules than the base's file and is put right by a second in the same pull request
   (`RULES_GENESIS`): the first one is the store's identity. A `.warrant/v3.json` that is a link or an executable is refused with the rule's own code, not as an error of the gate.
