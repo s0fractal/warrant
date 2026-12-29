@@ -373,11 +373,12 @@ def _once(joined):
 def takes(dot, snap, records, data, trust, profile, joined=None, beside=None):
     """Refused where the store `snap` at `dot` is not to take `records`, whose lines are `data`: what every write is held to, and what a tool that only
     prepares a record asks, so that it offers none the write would refuse (Codex on #906)."""
-    own = None if profile is not None else _own_terms(dot)
-    terms = profile if own is None else own[1]
+    dot = None if beside else dot
+    own = None if dot is None else _own_terms(dot)
     joined = _once(joined) if joined else None
-    weigh(None if beside else dot, snap, data, trust, profile, joined, beside)
-    _all_counted(snap, beside, records, data, trust, terms, joined)
+    weigh(dot, snap, data, trust, profile, joined, beside)
+    for terms in [(trust, profile), *([own] if own not in (None, (trust, profile)) else [])]:      # the store's own readers too, as `weigh` (antigravity on #906)
+        _all_counted(snap, beside, records, data, *terms, joined)
 
 
 class Store:

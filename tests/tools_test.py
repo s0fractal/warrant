@@ -6674,6 +6674,13 @@ def begun_twice_cases():
           got == [*once, twice, apart], got)
     one, two = {"state": "witnessed", "commit": "a"}, {"state": "witnessed", "commit": "b"}
     got = [at_once("snapshot@1", one, two), at_once("snapshot@1", one, two, "bob")]
+    for name in ("anchor@1", "public-anchor@1"):
+        r.put("alice", "schema", {"name": name, "fields": {"state": "str", "store": "str", "records": "str", "log": "str?", "proof": "str?"}, "states": {"witnessed": None}, "closed": [], "successors": {}})
+    kept = {"state": "witnessed", "store": "a", "records": "1", "log": "l", "proof": "p"}
+    accounts = {n: [at_once(n, dict(kept, proof=n + k), dict(kept, proof=n + k + "2", **{k: "other"})) for k in ks]
+                for n, ks in (("anchor@1", ("store", "records")), ("public-anchor@1", ("store", "records", "log", "state")[:3]))}
+    check("BT81 an actor's account of another store is one of each store, and of what a public log was shown one of each state of the store",
+          accounts == {"anchor@1": [apart, twice], "public-anchor@1": [apart, apart, apart]}, accounts)
     check("BT3 of a schema whose lineage is its actor's account of a store, an actor begins one at a time", got == [twice, apart], got)
     ask = {"state": "open", "text": "one?"}
     got = [at_once("question@1", ask, dict(ask, text="two?")), at_once("question@1", dict(ask, text="three?"), dict(ask, text="three?"))]
@@ -7159,23 +7166,63 @@ def ended_own_shelf_cases():
 
 def writers_terms_cases():
     """Codex on #898: a writer goes by a trust of its own, and the store is read by its own v3.json."""
-    from warrant.store import LIMITS
+    from warrant.store import LIMITS, Refused, Store
     r, last = Repo(), []
     for n in range(LIMITS["requires"]):
         last.append(r.entity("bob", "goal@1", {"state": "open", "key": "G", "text": str(n)}, guard=R.guard(requires=last[-1:])))
     (r.root / "alice.json").write_text(json.dumps({"warrant": "trust/3", "keys": {"alice": r.trust["keys"]["alice"]}}))
     (r.root / "key").write_text(r.seed("alice").read_text())
     profile = json.loads((r.dot / "v3.json").read_text())["profile"]
-    (r.root / "profile.json").write_text(json.dumps(profile))
 
     def put(dep, *more):                                  # to the store `r` is by then
         before = r.store.file.read_bytes()
         code, _ = cli(r.root, "put", "--actor", "alice", "--key", "key", "--at", str(r.t + 1), "--trust", "alice.json", "--kind", "entity", "--schema", "goal@1",
                       "--guard", json.dumps(R.guard(requires=[dep])), *more, json.dumps({"state": "open", "key": "G2", "text": "last"}))
         return code, r.store.file.read_bytes() == before, cli(r.root, "status", "--json")[0]
-    got = [put(last[-1]), put(last[-1], "--profile", "profile.json"), put(last[-2])]
+
+    def brought(dep):                                     # the same record as a line another store held
+        from warrant import sources as SRC
+        rec = R.record("entity", "alice", r.t + 1, {"state": "open", "key": "G2", "text": "brought"}, "goal@1", guard=R.guard(requires=[dep]))
+        line, trust, held = R.line(rec, KEYS["alice"])[1], json.loads((r.root / "alice.json").read_text()), r.store.lines()
+        try:
+            r.store.add_lines([line], readable=(trust, None, SRC.joined(r.root)))
+        except Refused:
+            return "refused"
+        r.store.write_lines(held)
+        return "taken"
+    got = [brought(last[-1]), brought(last[-2]), put(last[-1]), put(last[-2])]
     check("WB16 a record is weighed by the store's own rules too, whatever trust its writer goes by: one its reader would refuse the store for is not written",
-          got == [(2, True, 0), (2, True, 0), (0, False, 0)], got)
+          got == ["refused", "taken", (2, True, 0), (0, False, 0)], got)
+    r = Repo()
+    pr = {"state": "open", "repository": "s0fractal/warrant", "pr": 9, "title": "t", "serves": []}
+    r.entity("bob", "pr-head@1", pr)
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G", "text": "one"})
+    base = r.store.lines()
+    r.entity("alice", "goal@1", {"state": "open", "key": "G", "text": "two"}, lineage=goal)
+    alone, least = {"warrant": "trust/3", "keys": {"alice": r.trust["keys"]["alice"]}}, {"warrant": "profile/3", "roles": {}}
+    schemas = [x for x in base if json.loads(x)["record"]["kind"] == "schema"]
+    away = Path(tempfile.mkdtemp(dir=r.home)) / ".warrant"
+    there = Store(away).init()
+    there.write_lines(schemas)
+    (away / "v3.json").write_text(json.dumps(dict(json.loads((r.dot / "v3.json").read_text()), profile=least)))
+    said = []
+    for what, body, lineage in (("a second opening", pr, None), ("a second next version", {"state": "open", "key": "G", "text": "three"}, goal), ("a third goal", {"state": "open", "key": "G3", "text": "n"}, None)):
+        rec = R.record("entity", "alice", r.t + 1, body, "pr-head@1" if body is pr else "goal@1", lineage=lineage)
+        for terms in (None, least):                         # no profile of the writer's, and one under which nobody's schema counts
+            held = r.store.lines()
+            try:
+                r.store.append(rec, KEYS["alice"], alone, profile=terms)
+                said.append("filed")
+            except Refused as e:
+                said.append(str(e).split(":")[0])
+            r.store.write_lines(held)
+    try:
+        there.extend([R.record("entity", "alice", r.t + 1, {"state": "open", "key": "G3", "text": "n"}, "goal@1")], KEYS["alice"], r.trust, beside=r.store.snapshot())
+        said.append("filed")
+    except Refused as e:
+        said.append(str(e).split(":")[0])
+    check("WB81 nor is one that its reader would find to open a review twice or to fork a lineage; the store of a source is read by the rules of the one it stands beside, not by its own",
+          said == ["BEGUN_TWICE", "INVALID", "LINEAGE_FORK", "INVALID", "filed", "INVALID", "filed"], said)
     said = {}
     for n, text in enumerate(("[" * 200000, "{", "[]", "{}", '{"trust": {}, "profile": {}}')):
         (r.dot / "v3.json").write_text(text)
@@ -7196,8 +7243,8 @@ def writers_terms_cases():
     (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "bob", "actors": ["bob"], "ref": "refs/heads/stores/bob"}]}))
     (r.root / "alice.json").write_text(json.dumps({"warrant": "trust/3", "keys": {"alice": r.trust["keys"]["alice"]}}))
     (r.root / "key").write_text(r.seed("alice").read_text())
-    got = [put(chain[-1]), put(chain[-2])]
-    check("WB18 and with the sources the store's own readers read beside it", got == [(2, True, 0), (0, False, 0)], got)
+    got = [brought(chain[-1]), brought(chain[-2]), put(chain[-1]), put(chain[-2])]
+    check("WB18 and with the sources the store's own readers read beside it", got == ["refused", "taken", (2, True, 0), (0, False, 0)], got)
 
 
 def _refusal(f, *a):
