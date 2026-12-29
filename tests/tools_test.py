@@ -841,6 +841,17 @@ def pinned_cases():
         baseline = e.code
     check("LNK11 nor is one whose store has a problem of another kind, for review verify", baseline == "STORE", baseline)
     found = PA.stamped(br.root, {r0: None, r1: None, r2: None})
+    link = br.dot / "archive" / "current"
+    link.symlink_to("../records.jsonl")
+    br.entity("alice", "obligation@1", {"state": "open", "statement": "first beside a link", "serves": []})
+    br.commit("the records come beside a link")
+    link.unlink()
+    clean = br.commit("the link alone goes")
+    root = MK.roots(SN.at_commit(br.root, clean))["records"]
+    grow("and the store grows")
+    mended = {k: v[0] for k, v in PA.stamped(br.root, {root: None}).items()}
+    check("LNK12 the commit that takes the link out, and changes no record, holds the root of what can be read from then on (Codex e0a7a8e0 on #906)",
+          mended == {root: clean}, (mended, clean))
     check("LNK6 nor does a stamped root found in such a commit alone stand for a store (Codex dce0247c on #906)",
           {k: v[0] for k, v in found.items()} == {r0: c0, r2: c2}, (found.keys(), c0, c1, c2))
     from unittest import mock
@@ -3788,6 +3799,10 @@ def silence_cases(here):
     except DF.Unmade as e:
         refused = "is a link" in str(e)
     check("LNK10 nor is a closure read as unanswered on a branch whose store has a link in it", refused is True, refused)
+    git(r.root, "update-ref", base, commit("the link is out", 90))
+    mended = ask(at=100), ask(at=115)
+    check("LNK13 and its day begins when the link is out: nobody could answer what nobody could read",
+          mended[0] == "less than" and isinstance(mended[1], dict) and mended[1]["since"] == t0 + 90 * hour, mended)
     git(r.root, "update-ref", base, merge)
     check("D10 a pre-release whose duty is closed goes on without its acceptance once the closure has stood a day on the "
           "base branch with no challenge: counted from the merge that brought it, not from the author's commit or record; "

@@ -35,7 +35,7 @@ DIGESTS = {
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "c8ebbcb9cacacf4a4b7d712e17daaacac469d8fe161db76ad158c5d4415e8130",
     "warrant/ots.py": "29632b5a395621128305aeea09a2a4d94e8ab44cf071a9c8c25c828a37b17f67",
-    "warrant/pins.py": "9464da12db73a409c81201fcad34e0dd1890d543b0744ea96c8141b5eab15bf9",
+    "warrant/pins.py": "f99b4b0e036dbe20842baf88be962fa96f0d9d48cdae4844986359fb3ebc57ab",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "9097b5223529725dc0785ae03be683f5050c8b8727ea93f7a6f57bfb3feb2625",
     "warrant/store.py": "e3acb613f3dbdd707c477fe6b571af13341ee5f5a7f5b09696f576fcd4d39cf3",
@@ -1037,6 +1037,18 @@ def linked(root, commit):
     there as `store.unlinked` refuses the folder a checkout makes of it (V3 §8)."""
     rows = git(root, "ls-tree", "-r", "-z", "--full-tree", commit, "--", ".warrant", raw=True).split(b"\0")
     return next((os.fsdecode(row.partition(b"\t")[2]) for row in rows if row.startswith(b"120000 ")), None)
+
+
+def mended(root, rev, *how):
+    """{commit: its committer's time} of the commits in the history of `rev` that take a link out of the store, `how` that history is walked:
+    the first such commit after which the store is read again may change nothing else in it (Codex e0a7a8e0 on #906)."""
+    out, at = {}, None
+    for row in git(root, "log", "-m", *how, "--raw", "--no-renames", "--format=%H %ct", rev, "--", ".warrant", raw=True).split(b"\n"):
+        if row.startswith(b":120000 "):
+            out[at[0].decode()] = int(at[1])
+        elif row and not row.startswith(b":"):
+            at = row.split()
+    return out
 
 
 def paths_of(head):
