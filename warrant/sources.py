@@ -24,7 +24,7 @@ from . import jcs as C
 from . import shapes as S
 from . import subscriptions as SUB
 from .pins import absent
-from .store import Refused, Snapshot, actor_of, read_inside
+from .store import Refused, Snapshot, actor_of, dot_of, read_inside
 
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}\Z")
 REF = re.compile(r"refs/(heads|warrant)/[A-Za-z0-9._/-]{1,200}\Z")
@@ -301,11 +301,13 @@ def joined(root):
 
 
 def checkout_of(dot):
-    """The repository whose own store `dot` is, however the path to it is written: the nearest folder around it whose `.warrant` it is,
-    by real path, as `dot_of` admits one (a link inside the repository; one that leads out of it is no repository's store). None: a store
-    alone, with no sources beside it."""
+    """The repository whose own store `dot` is, however the path to it is written, or None: a store alone, with no sources beside it.
+    Refused where a repository around it calls it its `.warrant` through a link, as `dot_of` refuses that repository."""
     dot = Path(dot).resolve()
-    return next((d for d in dot.parents if (d / ".warrant").resolve() == dot), None)
+    for d in (dot, *dot.parents):
+        if (d / ".warrant").is_symlink() and (d / ".warrant").resolve() == dot:
+            dot_of(d)
+    return dot_of(dot.parent).parent if dot.name == ".warrant" else None
 
 
 def config_doc(root):
