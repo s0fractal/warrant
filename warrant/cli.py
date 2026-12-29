@@ -499,9 +499,9 @@ def _trust(a):
 def _end(a):
     from . import ended
     store = store_dir(a)
-    if Path(store).name != ".warrant":
+    root = SRC.checkout_of(store)
+    if root is None:
         raise Refused("a key is ended in a repository's .warrant/v3.json")
-    root = Path(store).resolve().parent
     again = None if a.again is None else K.Key.from_seed_hex(Path(home(a.again)).read_text())
 
     def decide():
@@ -526,11 +526,11 @@ def _assess(a):
     store = store_dir(a)
     trust, profile, _ = receiver(a, store)
     own = Store(store).snapshot()
-    snap, srcs, _ = _sourced(store, own, trust, profile)
+    snap, srcs, root_dir = _sourced(store, own, trust, profile)
     from . import drift as D
     rep = G.reported(E.View(snap, trust, profile, a.as_of))
-    if a.as_of is None and Path(store).name == ".warrant":
-        D.reading(rep, Path(store).resolve().parent)   # the gate when that folder is a checkout's top, else not_checked
+    if a.as_of is None and root_dir is not None:
+        D.reading(rep, root_dir)                       # the gate when that folder is a checkout's top, else not_checked
     else:                         # no checkout read beside it: a pinned lineage reads PINS_NOT_CHECKED (§10)
         D.not_checked(rep)
     if not a.lineage:
@@ -550,22 +550,22 @@ def status(a):
     store = store_dir(a)
     trust, profile, name = receiver(a, store)
     own = Store(store).snapshot()
-    snap, srcs, _ = _sourced(store, own, trust, profile)
-    root = Path(store).resolve().parent
+    snap, srcs, root = _sourced(store, own, trust, profile)
+    now = root is not None and a.as_of is None              # a repository's store, read as it is: its history and its checkout are read beside it
     from . import removed as RV
     beside = ThreadPoolExecutor(1)       # Git reads the history while the store is assessed
-    found = beside.submit(RV.losses, root) if a.as_of is None and Path(store).name == ".warrant" else None
+    found = beside.submit(RV.losses, root) if now else None
     beside.shutdown(wait=False)
     view = E.View(snap, trust, profile, a.as_of)
     rep, forks = G.reported(view), CH.forks(view)
     from . import drift as D
-    if a.as_of is None and Path(store).name == ".warrant":
+    if now:
         D.reading(rep, root)         # G14 (the gate when root is a checkout's top, else not_checked): a lineage whose acceptances name other bytes than HEAD's counts STALE here too
     else:                            # no checkout compared: a pinned lineage reads PINS_NOT_CHECKED, never ELIGIBLE (§10)
         D.not_checked(rep)
-    brakes = open_brakes(root) if a.as_of is None and Path(store).name == ".warrant" else None
-    gone, at_home = None, Path(store).name == ".warrant"
-    kept = SRC.places(own, SRC.config_doc(root), srcs, trust, profile) if at_home else []
+    brakes = open_brakes(root) if now else None
+    gone = None
+    kept = SRC.places(own, SRC.config_doc(root), srcs, trust, profile) if root is not None else []
     if found:
         gone = RV.removed(root, found.result(), snap, own.raw, trust, kept)
     shown = None
@@ -574,7 +574,7 @@ def status(a):
             logs = T.logs_of(Path(here(a.logs)).read_bytes())
         except T.Bad as e:
             raise Refused(f"--logs {a.logs}: {e}") from None
-        shown = RV.lost(root if at_home else None, T.read(Path(here(a.shown)).read_bytes(), logs), snap, trust,
+        shown = RV.lost(root, T.read(Path(here(a.shown)).read_bytes(), logs), snap, trust,
                         kept, shelved(store))                     # with --as-of too: what is archived now is not lost
     lineages, reliance = {}, {}
     for lin in rep["lineages"].values():

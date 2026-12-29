@@ -149,6 +149,8 @@ def losses(root):
     try:
         if not is_top(root):
             return None
+        if (Path(root) / ".warrant").is_symlink():          # Git keeps the link there, and the records under another name
+            return {"unread": "its .warrant is a link, and the history of the file it leads to is not read"}
         # every commit with the parents it has, not Git's own choice of those that touched the file: asked for a path beside --parents,
         # it leaves out all that is older than an ancestor which a later merge takes in again
         shallow = git(root, "rev-parse", "--is-shallow-repository") == "true"
