@@ -6479,6 +6479,8 @@ def schema_fork_cases():
     torn = [p for p in r.report()["problems"] if p[0] == "SCHEMA_CONFLICT"]
     mine = wrote("alice", "schema", dict(body, name="mine@1"))
     check("NF7 where a merge has forked one schema, another is filed all the same", len(torn) == 1 and len(mine) == 64, (torn, mine))
+    third = back(wrote("alice", "schema", dict(body, fields=dict(body["fields"], z="str?")), lineage=onward))
+    check("NF26 but no third next version of the one it forked is put in force", third.startswith("SCHEMA_CONFLICT") and "3 next versions" in third, third)
 
 
 def schema_role_cases():
@@ -6646,6 +6648,35 @@ def schema_role_cases():
     got = dropped("other@1"), dropped("study@1")
     check("NF24 nor is a store read no more from the word on that gives a schema back a name another of here has by now; where the name is free it is",
           len(got[0][0]) == 15 and got[0][1:] == (False, True, []) and got[1] == ("SCHEMA_CONFLICT", True, True, []), got)
+
+    def mended(kind, swap):
+        """Three stand against each other over one thing, two of them in stores read beside this one: how many are left as each is read no more, or, with `swap`,
+        what is said where one of the two is read in place of the other."""
+        from warrant import subscriptions as SUB
+        r = Repo(roles=dict(ROLES, **{"schema/author": ["alice", "carol", "dave"]}), git_init=True)
+        r.put("alice", "schema", SUB.STORE_SCHEMA)
+        study = {"name": "study@1", "fields": {"state": "str"}, "states": {"open": None}, "closed": [], "successors": {"open": ["schema/author"]}}
+        root = r.put("alice", "entity", {"state": "open"}, r.put("alice", "schema", study) and "study@1") if kind == "fork" else None
+        pr = {"state": "open", "repository": "s0fractal/warrant", "pr": 7, "title": "t", "serves": []}
+        def one(who):
+            return r.put(who, "schema", study) if kind == "schema" else r.entity(who, "pr-head@1", pr) if kind == "review" else r.put(who, "entity", {"state": "open"}, "study@1", lineage=root)
+        base, tips, words = r.store.lines(), {}, []
+        for who in ("carol", "dave"):
+            one(who)
+            tips[who] = r.commit(who)
+            r.store.write_lines(base)
+        one("alice")
+        for who in ("carol",) if swap else tips:
+            read = {"state": "read", "where": [f"refs/heads/stores/{who}"], "name": who, "actors": ["carol", "dave"]}
+            sub = r.put("alice", "entity", read, schema=SUB.SCHEMA)
+            then = dict(read, where=["refs/heads/stores/dave"]) if swap else dict(read, state="dropped")
+            words.append(r.put("alice", "entity", then, schema=SUB.SCHEMA, lineage=sub, guard=R.guard(1, ["pr/acceptor"], {"verdict": "accept"})))
+        for who, tip in tips.items():                                            # what they hold comes after the words were asked for
+            git(r.root, "update-ref", f"refs/heads/stores/{who}", tip)
+        return [x if x.isupper() else "filed" for x in (back(r, w).split(":")[0] for w in words)]
+    got = [mended(k, swap) for swap in (False, True) for k in ("schema", "review", "fork")]
+    check("NF25 where three stand against each other, one may leave and then another; none may come in the place of one that leaves",
+          got == [["filed", "filed"]] * 3 + [["SCHEMA_CONFLICT"], ["BEGUN_TWICE"], ["LINEAGE_FORK"]], got)
     two, one = opened(7, 8), opened(7, 7)
     got = [back(r, r.schemas["pr-head@1"])[:11] for r in (two, one)]
     r = Repo()                                                                   # both counted already, by a merge: other work goes on
