@@ -5125,6 +5125,29 @@ def harvest_cases():
     out = api.call(lone, "prepare", {"workspace": "w", "kind": "entity", "schema": "pr-head@1", "body": dict(pr, pr=10)})
     check("PRV8 a signer the workspace's trust binds no key to is told so before the record is made, not by the commit", err(out) == "SIGNER_NOT_TRUSTED", out)
 
+    from world import moved_to_source
+    apart = Repo(git_init=True)                              # bob's opening of #7 lies in a source of the checkout alone
+    base = apart.store.lines()
+    apart.entity("bob", "pr-head@1", dict(pr, pr=7))
+    moved_to_source(apart, base, "bob")
+    for name, doc in (("trust", apart.trust), ("profile", apart.profile)):
+        (apart.home / name).write_text(json.dumps(doc))
+    (apart.home / "link").symlink_to(apart.dot)
+
+    def beside(form, n):
+        """What `prepare` says to carol, of a workspace named in this form, of opening #`n`; and `commit`, of a record that asked nobody."""
+        c = Config({"agent_api": "warrant-agent/3", "workspaces": {"w": dict(form, signer={"actor": "carol", "key": str(apart.seed("carol"))})}})
+        out = api.call(c, "prepare", {"workspace": "w", "kind": "entity", "schema": "pr-head@1", "body": dict(pr, pr=n)})
+        r = ok(out)["record"] if not err(out) else R.record("entity", "carol", apart.t + 9, dict(pr, pr=n), "pr-head@1", prev=E.head(apart.store.snapshot(), apart.trust, "carol")["id"])
+        done = api.call(c, "commit", {"workspace": "w", "record": r})
+        return [(x.get("message") or "").split(":")[0] if err(x) else "ok" for x in (out, done)]
+    alone = {"trust": str(apart.home / "trust"), "profile": str(apart.home / "profile")}
+    forms = {"repo": str(apart.root)}, dict(alone, store=str(apart.dot)), dict(alone, store=str(apart.home / "link"))
+    got = [beside(f, 7) for f in forms], apart.store.lines() == base, beside(forms[1], 8)
+    check("PRV9 a workspace that names a checkout's store by its path is held to what the checkout's sources hold, as one that names the checkout is: "
+          "neither `prepare` nor `commit` opens a review a second time (Codex on #906)",
+          got == ([["BEGUN_TWICE", "BEGUN_TWICE"]] * 3, True, ["ok", "ok"]), got)
+
     full = Repo(git_init=True)
     size, was = full.store.file.stat().st_size, full.store.lines()
 
