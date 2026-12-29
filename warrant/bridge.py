@@ -186,7 +186,7 @@ def main(argv=None):
     except Refused as e:
         print(json.dumps({"refused": str(e), "comment": comment(why=str(e))}, sort_keys=True))
         return 3
-    except Broken as e:
+    except (Broken, StoreRefused) as e:
         print(json.dumps({"error": str(e)}, sort_keys=True))
         return 2
     print(json.dumps(dict(out, comment=comment(out, reader=a.reader, voices=a.voices)), sort_keys=True))

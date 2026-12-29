@@ -42,6 +42,7 @@ def init(store, doc, own, foreign):
     """(its `.warrant`, its configuration) of the store at `store`, a directory: made with `doc` when absent, and an
     existing one only when `own` says its configuration is ours, else `foreign(directory)` is raised."""
     dot = Path(store).resolve() / ".warrant"   # NOSONAR S8707: the caller names its own store; any other is refused below
+    made = Store(dot)                          # refused before anything is written: a link in it, or in place of it
     if (dot / V3).exists():
         try:
             held = json.loads((dot / V3).read_text())
@@ -52,7 +53,7 @@ def init(store, doc, own, foreign):
         return dot, held
     dot.mkdir(parents=True, exist_ok=True)
     (dot / V3).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
-    Store(dot).init()
+    made.init()
     return dot, doc
 
 

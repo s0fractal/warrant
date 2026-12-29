@@ -5140,6 +5140,7 @@ def harvest_cases():
     for name, doc in (("trust", apart.trust), ("profile", apart.profile)):
         (apart.home / name).write_text(json.dumps(doc))
     (apart.home / "link").symlink_to(apart.dot)
+    heads = {"carol": E.head(apart.store.snapshot(), apart.trust, "carol")["id"]}      # read once: the store is a link in one case below
 
     def beside(form, n, words=lambda x: x.split(":")[0]):
         """What `prepare` says to carol, of a workspace named in this form, of opening #`n`; and `commit`, of a record that asked nobody."""
@@ -5150,7 +5151,7 @@ def harvest_cases():
             except Exception as e:                       # NOSONAR S112: a call that falls down answers nothing: named so, and no case takes it
                 return {"error": {"message": f"fell down: {type(e).__name__}"}}
         out = asked("prepare", {"workspace": "w", "kind": "entity", "schema": "pr-head@1", "body": dict(pr, pr=n)})
-        r = ok(out)["record"] if not err(out) else R.record("entity", "carol", apart.t + 9, dict(pr, pr=n), "pr-head@1", prev=E.head(apart.store.snapshot(), apart.trust, "carol")["id"])
+        r = ok(out)["record"] if not err(out) else R.record("entity", "carol", apart.t + 9, dict(pr, pr=n), "pr-head@1", prev=heads["carol"])
         done = asked("commit", {"workspace": "w", "record": r})
         return [words(x.get("message") or "") if err(x) else "ok" for x in (out, done)]
     alone = {"trust": str(apart.home / "trust"), "profile": str(apart.home / "profile")}

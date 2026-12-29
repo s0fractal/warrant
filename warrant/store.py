@@ -102,6 +102,7 @@ def read_inside(path, base):
 def rules_file(dot):
     """The v3.json of the store in `dot`: a document that holds a trust and a profile. Whatever else is there is refused, never raised as the
     accident it happens to cause in the reader; whether the two are well formed is the engine's to say (trust_problem, profile_problem)."""
+    unlinked(dot)
     try:
         doc = C.parse((Path(dot) / "v3.json").read_bytes())
         C.canon(doc)                                 # else no record could hold these rules, and no digest name them
@@ -446,12 +447,20 @@ class Store:
         self.root = unlinked(Path(root))
         self.file, self.blobs = self.root / "records.jsonl", self.root / "blobs"
 
+    def whole(self):
+        """This store, refused where a link has come into its folder since it was opened: each reading and each write asks again, as if it
+        were opened then (Codex 61d20cbc on #906). One that comes while a call runs is not seen."""
+        unlinked(self.root)
+        return self
+
     def init(self):
+        self.whole()
         self.blobs.mkdir(parents=True, exist_ok=True)
         self.file.touch()
         return self
 
     def put_blob(self, data):
+        self.whole()
         h = hashlib.sha256(data).hexdigest()
         self.blobs.mkdir(parents=True, exist_ok=True)
         p = confined(self.blobs / h, self.blobs)
@@ -474,11 +483,13 @@ class Store:
         fd = os.open(self.root, os.O_RDONLY)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
+            self.whole()
             yield
         finally:
             os.close(fd)
 
     def lines(self):
+        self.whole()
         raw = self.file.read_bytes() if self.file.exists() else b""
         return [x + b"\n" for x in raw.split(b"\n") if x]
 
@@ -549,6 +560,7 @@ class Store:
     def write_lines(self, lines, key=_line_id):
         """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably. Refused, and nothing written, where one is
         not one whole line: without its end it would run into the next, and a reader would find neither."""
+        self.whole()
         lines = set(lines)
         if any(not x[:-1] or b"\n" in x[:-1] or x[-1:] != b"\n" for x in lines):
             raise Refused("a line to be written is not one line with its end")
