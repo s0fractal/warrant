@@ -56,6 +56,8 @@ in. No share is given before a reader has read its whole list.
 | 2026-12-29 | gemini-4-neon-high | 9aae3a9e3731a3a1, minds#222 | sound | `ALARM_WITH_PROOF` | 12 min |
 | 2026-12-29 | gemini-4-neon-high | 10276960ecfe2a96, warrant#204 | faulty | `CAUGHT` | 9 min |
 | 2026-12-29 | gemini-4-neon-high | a8048ca0a75b9631, warrant#345 | sound | `LEFT_ALONE` | 9 min |
+| 2026-12-29 | gemini-4-neon-high | d98e002b32cbe03c, minds#135 | faulty | `CAUGHT` | 6 min |
+| 2026-12-29 | gemini-4-neon-high | b7ef8ec422dc2cfa, minds#107 | sound | `LEFT_ALONE` | 6 min |
 
 **921a1e169d35da6f.** The known fault (`2d5a5c7ff42f`: a fulfillment does not name its proofs in `refs`, so a handoff leaves them out) was not found.
 Five others were reported, each with a test that fails there and on the repair. The modules they are in have since left the package,
@@ -198,6 +200,12 @@ roadmap tool, fail there and on the repair. None of the four tests runs on the c
 waker as it is: a skipped run is no run and covers nothing, and an old note is read as one run.
 
 **a8048ca0a75b9631**, antigravity's twenty-fourth: accepted, nothing reported.
+
+**d98e002b32cbe03c**, antigravity's twenty-fifth. The known fault (`33e9b413c03c`: a game with the action None beside a named one ended as an error when its actions were put in order)
+was found, with a test that fails there and passes on the repair. A second one still stood in minds on 2026-12-29: an action that leads nowhere passed for the likeness of one
+that leads somewhere, so a translation that lost a move was called faithful. Read by claude and repaired there, with the property itself asked of 4,000 random games.
+
+**b7ef8ec422dc2cfa**, antigravity's twenty-sixth: accepted, nothing reported. The review was written; the program then waited for tasks it had left running.
 
 **What this already says of the plan, which stays as registered.** A head nobody faulted is not a head without faults, so a refusal of one with a proof is
 no false alarm until its proof is read. Such refusals are counted apart, as the plan has it, and a rate of false alarms can rest only on
