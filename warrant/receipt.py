@@ -173,7 +173,7 @@ def main(argv=None):
     except Refused as e:
         print(json.dumps({"refused": str(e)}, sort_keys=True))
         return 3
-    except Broken as e:
+    except (Broken, StoreRefused) as e:
         print(json.dumps({"error": str(e)}, sort_keys=True))
         return 2
     print(json.dumps(out, sort_keys=True))
