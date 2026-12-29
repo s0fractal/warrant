@@ -190,9 +190,27 @@ def meaning_cases():
     c = w.grant(b, 5000, state="passed", actor="alice")
     w.grant(c, 5000, state="passed", actor="alice", lineage=b)    # b now from c, and c from b
     w.spend(b, 5)
+    w.spend(b, None, limit=300)
     f = w.figure()
-    check("FL13 (rule 6) grants taken from each other in a circle give nothing, and what was spent on them stands beside", F.find(f, b) is None and F.find(f, c) is None
-          and {x["id"] for x in f["idle"]} == {b, c} and "in a circle" in f["idle"][0]["why"] and f["totals"]["s"]["apart"] == 5, f)
+    n, under = (F.find(f, x) or {"live": None, "why": "", "spent": None} for x in (b, c))
+    check("FL13 (rule 6) a grant that a later version takes from something else gives nothing, in a circle or not, and what ran on it stays with its first giver",
+          n["live"] is False and "something else at first" in n["why"] and under["live"] is False and (n["spent"], F.find(f, a)["passed"], F.room(f, a)) == (5, 5, 95) and f["idle"] == f["apart"] == [], f)
+    v = Flow()
+
+    def owners(*who):
+        doc = json.loads((v.root / ".warrant" / "v3.json").read_text())
+        doc["profile"]["roles"][F.OWNER] = list(who)
+        (v.root / ".warrant" / "v3.json").write_text(json.dumps(doc))
+    owners("bob", "dave")
+    S = v.source(100)
+    g = v.grant(S, 10_000, yes=False)
+    Repo(v.root).file("bob", KEYS["bob"], [R.record("attest", "bob", 0, {"target": g, "verdict": "accept"}, refs=[g])])
+    v.spend(g, None, limit=80)
+    seen = [(v.node(g)["live"], F.room(v.figure(), g), len(v.figure()["waiting"]))]
+    owners("dave")                          # who accepted the grant is no owner now
+    f = v.figure()
+    seen.append((F.find(f, g) and F.find(f, g)["live"], F.room(f, S), len(f["waiting"])))
+    check("FL32 a grant whose acceptance no longer counts waits for another, and what runs on it is held by its giver still", seen == [(True, 20, 0), (False, 20, 1)] and f["apart"] == [], (seen, f))
     next_, same = w.source(60, cycle=W2, until=W2, back=W1), w.source(500, cycle=W1, until=W1, back=W1)
     f = w.figure()
     check("FL14 (rule 6) what a cycle's work brought back is counted to that cycle and flows in a later one; into its own it does not flow",
@@ -382,7 +400,7 @@ def launch_cases():
     soon = w.grant(S, 5000 - 100, until=c0)
     count = len(spends())
     week = F.ends(c0) - int(now)
-    said = {"more than is left": go(touch, limit=500), "for another": go(touch, by="bob"), "a dead purpose": go(touch, grant=gd, limit=1), "no limit": go(touch, limit=None),
+    said = {"more than is left": go(touch, limit=500), "for another": go(touch, by="bob"), "a dead purpose": go(touch, grant=gd, limit=1), "no limit": go(touch, limit=None), "a limit below zero": go(touch, limit=-5),
             "neither": go(touch, grant=None), "both": go(touch, unplanned="why"), "blank": go(touch, grant=None, unplanned="  "), "no meter": go(touch, meter="bob"), "no grant": go(touch, grant="ab" * 32)}
     check("FR2 it does not start without a grant that lives, a limit that fits what is left, and the actor it was given to; nothing is run and nothing filed",
           all(isinstance(x, str) for x in said.values()) and not mark.exists() and len(spends()) == count

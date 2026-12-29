@@ -90,12 +90,15 @@ def flow(rep, cycle, outside=None):
         else:
             r = dict(recs[v], body={**optional.get(lin["schema"], {}), **recs[v]["body"]})
             now.setdefault(lin["schema"], {})[L] = (r, None if lin["reliance"] == "ELIGIBLE" else f"it is {lin['reliance']}")
+    for r, _ in list(now.get("spend@1", {}).values()):       # a grant that work ran on stays where it was, though what made it one no longer counts
+        G = root_of.get(r["body"]["grant"])
+        if waiting.get(G) and recs[G]["schema"] == "grant@1" and basis.get(G) == "SIGNED":
+            now.setdefault("grant@1", {})[G] = (dict(recs[G], body={**optional["grant@1"], **recs[G]["body"]}), waiting[G])
     purposes, sources, grants, spends = (now.get(s["name"], {}) for s in SCHEMAS)
     living = _living(purposes, root_of, outside or {})
 
-    under, idle = {}, {}
-    for G, (r, why) in sorted(grants.items()):
-        parent = root_of.get(r["body"]["from"])
+    under, idle, taken = {}, {}, {G: root_of.get(recs[G]["body"]["from"]) for G in grants}        # `taken`: what each was taken from first, and for good
+    for G, parent in sorted(taken.items()):
         if parent in sources or parent in grants:
             under.setdefault(parent, []).append(G)
         else:
@@ -104,12 +107,14 @@ def flow(rep, cycle, outside=None):
     def not_in_force(G):
         """Why grant G gives nothing whatever its share comes to, or None."""
         r, why = grants[G]
-        b, parent = r["body"], root_of[r["body"]["from"]]
+        b, parent = r["body"], taken[G]
         above = (sources.get(parent) or grants.get(parent))[0]["body"]
         if why:
             return why
         if b["state"] == "withdrawn":
             return "it was withdrawn"
+        if root_of.get(b["from"]) != parent:                    # what ran on it would leave the giver it was promised by
+            return "it was taken from something else at first: file a grant of its own for this"
         if parent in grants and (b["state"] != "passed" or r["actor"] != above["to"]):
             return "it was not passed on by the one who was given what it is taken from"
         if parent in sources and b["state"] != "given":
@@ -139,7 +144,7 @@ def flow(rep, cycle, outside=None):
         todo += [(k, cur, deep + 1) for k in under.get(n, ()) if deep < DEEPEST]
     for G in grants:
         if G not in currency:
-            idle.setdefault(G, "no source reaches it: it is taken from itself in a circle, or lies too deep")
+            idle.setdefault(G, "no source reaches it, or it lies too deep")
     for X, (r, why) in sorted(spends.items()):
         b = r["body"]
         if b["cycle"] != cycle:
