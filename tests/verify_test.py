@@ -3035,7 +3035,8 @@ def witness_refuses_cases():
     for name, change in (("a word for a commit", {"commit": "HEAD"}), ("an option for a commit", {"commit": f"--output={place}"}),
                          ("part of a commit", {"commit": head[:12]}), ("a commit with a newline", {"commit": head + "\n"})):
         i = snap_of(**change)
-        with mock.patch.object(SN, "git", side_effect=AssertionError("Git was asked")):
+        asks = AssertionError("Git was asked")
+        with mock.patch.object(SN, "git", side_effect=asks), mock.patch.object(SN, "linked", side_effect=asks):
             asked[name] = [code(lambda: SN.at_commit(r.root, change["commit"]))]
         asked[name] += [code(lambda: SN.check_snapshot(rp, i)), code(lambda: SN.prove(rp, i, [d])),
                         code(lambda: SN.witness(rp, "carol", KEYS["carol"]))]
