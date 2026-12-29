@@ -1,0 +1,34 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": [
+        "verify/minds_verify.py:755",
+        "verify/minds_verify.py:888",
+        "verify/minds_verify.py:1100"
+      ],
+      "statement": "Non-object JSON bundles (such as [], null, or 123) raise AttributeError in verify_projection and verify_attestation, escaping _run's refusal handler so minds_verify.py exits 3 (internal verifier crash) instead of refusing the bundle with exit 2.",
+      "test": "review_1_test",
+      "case": "F1"
+    },
+    {
+      "severity": "P2",
+      "where": [
+        "verify/minds_verify.py:1065"
+      ],
+      "statement": "read_bundle in verify/minds_verify.py calls json.loads without rejecting Python's non-JSON NaN, Infinity, and -Infinity constants, so invalid JSON bundles containing them are accepted (exit 0) instead of refused (exit 2).",
+      "test": "review_2_test",
+      "case": "F2"
+    },
+    {
+      "severity": "P2",
+      "where": [
+        "experiments/witness/check.py:249"
+      ],
+      "statement": "read_term in experiments/witness/check.py calls json.loads without rejecting Python's non-JSON NaN, Infinity, and -Infinity constants, so invalid JSON witness terms containing them are accepted as HELD (exit 0) instead of refused as FORMAT (exit 1).",
+      "test": "review_3_test",
+      "case": "F3"
+    }
+  ]
+}
