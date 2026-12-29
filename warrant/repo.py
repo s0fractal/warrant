@@ -51,8 +51,8 @@ class Failed(Exception):
 # what makes two new lineages of a schema one thing begun twice, by whomever; of a schema not named here, the same body by the same actor
 ONE_THING = {ONE_OPENING: OPENS, "claim@1": ("id",), "goal@1": ("key",), "obligation@1": ("answers", "statement"),
              "obligation@2": ("answers", "statement")}
-# an actor's account of a store, of which it keeps one
-ONE_EACH = {"anchor@1", "public-anchor@1", "rules@1", "snapshot@1"}
+# an actor's account, of which it keeps one: of what these members name (another store; one state of this one), or of this store alone
+ONE_EACH = {"anchor@1": ("store",), "public-anchor@1": ("store", "records", "log"), "rules@1": (), "snapshot@1": ()}
 
 
 def begun_twice(r, other):
@@ -61,7 +61,9 @@ def begun_twice(r, other):
         return False
     names = ONE_THING.get(r["schema"])
     if names is None:
-        return r["actor"] == other["actor"] and (r["schema"] in ONE_EACH or _same(r["body"], other["body"]))
+        names = ONE_EACH.get(r["schema"])
+        if r["actor"] != other["actor"] or names is None:
+            return r["actor"] == other["actor"] and _same(r["body"], other["body"])
     return all(_same(r["body"].get(n), other["body"].get(n)) for n in names)
 
 

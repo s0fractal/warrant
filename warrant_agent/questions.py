@@ -33,6 +33,7 @@ import time
 from pathlib import Path
 
 from warrant import jcs as C
+from warrant import engine as E
 from warrant import graph as G
 from warrant import plain as PL
 from warrant import records as R
@@ -319,8 +320,8 @@ def _would_file(repo, rep, actor, rec):
     """Refused where filing `rec` as `actor`'s next record would be: the write asks the same (store.takes). Nothing is written."""
     from . import work as W
     trust, profile, _ = repo.config()
-    if not trust["keys"].get(actor):
-        raise Failed("SIGNER", f".warrant/v3.json binds no key to {actor!r}")
+    if not any(E.may_sign(trust, actor, k) for k in trust["keys"].get(actor, [])):
+        raise Failed("SIGNER", f".warrant/v3.json binds to {actor!r} no key that may sign")
     here = repo.store.snapshot()
     rec = dict(rec, at=max([repo.next_at(actor), *repo._after(here, [rec])]), prev=repo.head(actor))
     why = unfit(rep, [rec])

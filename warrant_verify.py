@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "9097b5223529725dc0785ae03be683f5050c8b8727ea93f7a6f57bfb3feb2625",
-    "warrant/store.py": "864695f1be1c99ec5ab0b8322eede3d7f2a7cb622ade20dffad5adec75a88c67",
+    "warrant/store.py": "e99ffda9b3e0bbcd813b902f636848808eb9bac565e1bcba3fef7ccfe4a3aac0",
     "warrant/engine.py": "b1f04eb280c1f159f83eeee6aa4372db7494da40dbf0906f45ed681281342626",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
@@ -2495,11 +2495,12 @@ def _once(joined):
 def takes(dot, snap, records, data, trust, profile, joined=None, beside=None):
     """Refused where the store `snap` at `dot` is not to take `records`, whose lines are `data`: what every write is held to, and what a tool that only
     prepares a record asks, so that it offers none the write would refuse (Codex on #906)."""
-    own = None if profile is not None else _own_terms(dot)
-    terms = profile if own is None else own[1]
+    dot = None if beside else dot
+    own = None if dot is None else _own_terms(dot)
     joined = _once(joined) if joined else None
-    weigh(None if beside else dot, snap, data, trust, profile, joined, beside)
-    _all_counted(snap, beside, records, data, trust, terms, joined)
+    weigh(dot, snap, data, trust, profile, joined, beside)
+    for terms in [(trust, profile), *([own] if own not in (None, (trust, profile)) else [])]:      # the store's own readers too, as `weigh` (antigravity on #906)
+        _all_counted(snap, beside, records, data, *terms, joined)
 
 
 class Store:
