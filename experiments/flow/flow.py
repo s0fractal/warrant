@@ -210,7 +210,7 @@ def flow(rep, cycle, outside=None):
         if b["back"] == cycle and is_cycle(b["cycle"]) and b["back"] < b["cycle"] and b["amount"] >= 0 and not why and b["state"] == "flowing":
             totals.setdefault(b["currency"], dict(_ZERO))["back"] += b["amount"]
     return {"cycle": cycle, "sources": figure, "apart": apart, "ignored": ignored, "doubted": doubted,
-            "waiting": [{"id": L, "schema": rep["lineages"][L]["schema"], "version": rep["lineages"][L]["leaf"]} for L in sorted(waiting)],
+            "waiting": [{"id": L, "schema": rep["lineages"][L]["schema"], "version": rep["lineages"][L]["leaf"] or L} for L in sorted(waiting)],
             "idle": [{"id": g, "why": w} for g, w in sorted(idle.items())], "totals": dict(sorted(totals.items()))}
 
 
