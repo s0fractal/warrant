@@ -90,10 +90,12 @@ def flow(rep, cycle, outside=None):
         else:
             r = dict(recs[v], body={**optional.get(lin["schema"], {}), **recs[v]["body"]})
             now.setdefault(lin["schema"], {})[L] = (r, None if lin["reliance"] == "ELIGIBLE" else f"it is {lin['reliance']}")
-    for r, _ in list(now.get("spend@1", {}).values()):       # a grant that work ran on stays where it was, though what made it one no longer counts
+    for r, _ in list(now.get("spend@1", {}).values()):       # a grant that work ran on, or under, stays where it was, though what made it one no longer counts
         G = root_of.get(r["body"]["grant"])
-        if waiting.get(G) and recs[G]["schema"] == "grant@1" and basis.get(G) == "SIGNED":
-            now.setdefault("grant@1", {})[G] = (dict(recs[G], body={**optional["grant@1"], **recs[G]["body"]}), waiting[G])
+        while G is not None and recs[G]["schema"] == "grant@1" and basis.get(G) == "SIGNED":
+            if G in waiting:
+                now.setdefault("grant@1", {})[G] = (dict(recs[G], body={**optional["grant@1"], **recs[G]["body"]}), waiting[G])
+            G = root_of.get(recs[G]["body"]["from"])         # what it was first taken from: no circle
     purposes, sources, grants, spends = (now.get(s["name"], {}) for s in SCHEMAS)
     living = _living(purposes, root_of, outside or {})
 
