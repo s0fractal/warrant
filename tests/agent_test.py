@@ -5264,13 +5264,18 @@ def harvest_cases():
         for name in moved:
             (real / name).rename(kept / name)
     kept.rename(apart.dot)
-    apart.store.file.rename(apart.root / "elsewhere")
-    apart.store.file.symlink_to("../elsewhere")
-    seen.append([beside(f, 7, str) for f in forms] + [(apart.root / "elsewhere").read_bytes() == b"".join(base)])
+    (apart.dot / "archive").mkdir(exist_ok=True)
+    for part in ("records.jsonl", "blobs", "archive"):
+        there, here = apart.root / "elsewhere", apart.dot / part
+        here.rename(there)
+        here.symlink_to("../elsewhere")
+        seen.append([beside(f, 7, str) for f in forms] + [apart.store.file.read_bytes() == b"".join(base)])
+        here.unlink()
+        there.rename(here)
     said = {x for row in seen for pair in row[:-1] for x in pair}
-    check("PRV13 a store that its repository reaches through a link, of `.warrant` or of the records file, is refused however a workspace names it, "
+    check("PRV13 a store that its repository reaches through a link, of `.warrant`, the records file, the blobs or the archive, is refused however a workspace names it, "
           "and nothing is written: Git keeps a link's name, not the records (Codex on #906)",
-          len(seen) == 4 and all(row[-1] for row in seen) and all("a link" in x for x in said), (seen, said))
+          len(seen) == 6 and all(row[-1] for row in seen) and all("a link" in x for x in said), (seen, said))
 
     full = Repo(git_init=True)
     size, was = full.store.file.stat().st_size, full.store.lines()
