@@ -49,6 +49,13 @@ text is [V3.md](V3.md); the open questions are its §12.
 - **Completeness.** A store cannot show that it holds every record that exists;
   every report says `completeness: UNATTESTED`. A publisher can leave out a
   challenge it received. What is absent is not "there is none".
+- **That two names are two hands.** A signature shows that a key was used, not who
+  holds it. Whoever holds the keys of two actors can sign as both, and a quorum
+  of two is then one word said twice; no signature shows it. This repository is
+  an example: `claude`, `codex` and `antigravity` are agents of three model
+  families, and all three sign on one person's machine. Their readings can differ
+  as three models do; they are not three independent parties.
+  `warrant_agent.voices` joins names that share a key and can say no more.
 - **The truth of what records say.** A statement, a piece of evidence, a reason
   are data a signer chose to sign. Warrant records who stands behind them and
   who objected, not whether they are true. An agent reads them as data, never as
