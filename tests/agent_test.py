@@ -3062,7 +3062,14 @@ def across_cases():
     held = Repo(name="s0fractal/held")
     cite = held.entity("alice", "obligation@1", {"state": "open", "statement": "cites", "serves": []}, refs=["e" * 64])
     repos = (("broken", broken), ("linked", linked), ("link", file_link), ("big", big), ("badblob", badblob), ("bloblink", blob_link), ("held", held))
-    cfg = Config({"agent_api": "warrant-agent/3", "workspaces": {n: {"repo": str(r.root), "operations": ["graph"],
+    def named(n, r):               # the two whose records or blobs are a link: stores alone, by path, since a repository's is refused before it is read
+        if n not in ("link", "bloblink"):
+            return {"repo": str(r.root)}
+        r.dot.rename(r.home / "alone")
+        for name, doc in (("trust", r.trust), ("profile", r.profile)):
+            (r.home / name).write_text(json.dumps(doc))
+        return {"store": str(r.home / "alone"), "trust": str(r.home / "trust"), "profile": str(r.home / "profile")}
+    cfg = Config({"agent_api": "warrant-agent/3", "workspaces": {n: {**named(n, r), "operations": ["graph"],
                  "limits": dict(store_bytes=16 if n == "big" else 64 << 20, context_bytes=64 << 10, read_bytes=1 << 18)} for n, r in repos}})
     out = _ans(cfg, {"query": "open"})
     gone = {u["store"]: u["why"] for u in out.get("unavailable", [])}
@@ -3074,7 +3081,7 @@ def across_cases():
     check("X05 a store that fails to load is named with its reason, never dropped, and the others still answer: a bad v3.json, a "
           "`.warrant` link out, a records file or a blob directory linked out, a store beyond its bytes, a blob not named by its hash",
           over == "RESOURCE_LIMIT" and sorted(gone) == ["badblob", "big", "bloblink", "broken", "link", "linked"] and [s["store"] for s in out.get("stores", [])] == ["held"]
-          and cite in _by_id(out) and all(gone.values()), gone)
+          and cite in _by_id(out) and all(gone.values()) and all(": outside " in gone[n] for n in ("link", "bloblink", "linked")), gone)
     fifo = Repo()
     fifo.store.file.unlink()
     os.mkfifo(fifo.store.file)
