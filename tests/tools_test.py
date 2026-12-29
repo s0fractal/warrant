@@ -800,6 +800,7 @@ def pinned_cases():
     from warrant import public_anchor as PA
     from warrant import review as RV
     from warrant import roadmap as RM
+    from unittest import mock
     from warrant import merkle as MK
     from warrant.repo import Repo as Reader
     br = Repo(git_init=True)
@@ -819,7 +820,7 @@ def pinned_cases():
         try:
             return fn()
         except (Failed, DF.Unmade, Refused, GT.Refused) as e:
-            return "is a link" in str(e) or repr(e)
+            return "a link; " in str(e) or " is a link" in str(e) or repr(e)
     (r0, c0), (r1, c1), (r2, c2) = grow("whole"), grow("linked", link=True), grow("whole again")
     fake = {"lineages": {"o": {"schema": "obligation@1", "leaf": "o", "versions": ["o"]}},
             "_recs": {"o": {"body": {"state": "open"}}, "h": {"body": {"serves": ["o"]}}}}
@@ -842,8 +843,8 @@ def pinned_cases():
     check("LNK11 nor is one whose store has a problem of another kind, for review verify", baseline == "STORE", baseline)
     found = PA.stamped(br.root, {r0: None, r1: None, r2: None})
     link = br.dot / "archive" / "current"
-    link.symlink_to("../records.jsonl")
     br.entity("alice", "obligation@1", {"state": "open", "statement": "first beside a link", "serves": []})
+    link.symlink_to("../records.jsonl")
     br.commit("the records come beside a link")
     link.unlink()
     clean = br.commit("the link alone goes")
@@ -852,9 +853,54 @@ def pinned_cases():
     mended = {k: v[0] for k, v in PA.stamped(br.root, {root: None}).items()}
     check("LNK12 the commit that takes the link out, and changes no record, holds the root of what can be read from then on (Codex e0a7a8e0 on #906)",
           mended == {root: clean}, (mended, clean))
+    # what was opened before the link came: each reading and each write asks again
+    kept, line = br.store, br.store.lines()[0]
+    before = {p: p.read_bytes() for p in sorted(br.dot.rglob("*")) if p.is_file()}
+
+    def under_lock():
+        with kept.locked():
+            return "locked"
+    calls = {"lines": kept.lines, "snapshot": kept.snapshot, "put_blob": lambda: kept.put_blob(b"after the link"), "locked": under_lock,
+             "add_lines": lambda: kept.add_lines([line]), "write_lines": lambda: kept.write_lines([line]), "init": kept.init, "config": reader.config, "sources.json": lambda: SRC.config_doc(br.root),
+             "read": reader.read}
+    link.symlink_to("../records.jsonl")
+    shut = {name: answer(fn) for name, fn in calls.items()}
+    link.unlink()
+    after = {p: p.read_bytes() for p in sorted(br.dot.rglob("*")) if p.is_file()}
+    check("LNK14 a store opened before a link came into it is refused at its next reading or write, and is read again once the link is out (Codex 61d20cbc on #906)",
+          set(map(str, shut.values())) == {"True"} and after == before and all(answer(calls[n]) not in (True,) for n in ("lines", "snapshot", "locked", "config")), shut)
+    # the stores of one writer, made where they are not: refused before a byte of theirs is written, the second time as the first
+    from warrant import bridge as BRG
+    from warrant import receipt as RCT
+    from warrant_agent import commons as ACM
+    given = br.home / "given"
+    given.mkdir()
+    for name, doc in (("event", {"action": "opened"}), ("merge", {}), ("pull", {}), ("commit", {})):
+        (given / name).write_text(json.dumps(doc))
+    makers = {"commons": lambda at: ACM.main(["--store", str(at), "init"]),
+              "bridge": lambda at: BRG.main(["file", "--event", str(given / "event"), "--store", str(at)]),
+              "receipt": lambda at: RCT.main(["file", *(x for n in ("merge", "pull", "commit") for x in ("--" + n, str(given / n))), "--repository", "a/b", "--store", str(at)])}
+    made = {}
+    with mock.patch.dict(os.environ, {BRG.SEED_ENV: "0b" * 32, RCT.SEED_ENV: "0b" * 32}), mock.patch.object(BRG, "voice", lambda e: ("challenge", {"github": {"repository": "a/b", "issue": 1}, "target": "ab" * 32, "stance": "x"})), \
+            mock.patch.object(RCT, "body_of", lambda *a: {"target": "ab" * 32, "merge": "1" * 40, "how": "solo"}), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        def code(make, at):
+            try:
+                return make(at)
+            except (Refused, GT.Refused) as e:                 # a command answers in words, never with its store's own exception
+                return repr(e)[:40]
+        for name, make in makers.items():
+            at = br.home / name
+            shelf = at / ".warrant" / "archive"
+            shelf.mkdir(parents=True)
+            (shelf / "current").symlink_to("first")
+            codes = [code(make, at), code(make, at)]
+            wrote = sorted(p.name for p in (at / ".warrant").iterdir())
+            (shelf / "current").unlink()
+            made[name] = codes, wrote, code(make, at), (at / ".warrant" / "records.jsonl").is_file()
+    check("LNK15 who keeps a store of its own makes none where a link is: refused each time, nothing written, and made once the link is out (Codex 7cff5c73 on #906)",
+          made == {n: ([c, c], ["archive"], 0, True) for n, c in (("commons", 1), ("bridge", 2), ("receipt", 2))}, made)
     check("LNK6 nor does a stamped root found in such a commit alone stand for a store (Codex dce0247c on #906)",
           {k: v[0] for k, v in found.items()} == {r0: c0, r2: c2}, (found.keys(), c0, c1, c2))
-    from unittest import mock
     fetched = {}
     for name, c in (("whole", c0), ("linked", c1)):
         with mock.patch.object(SN, "git", wraps=SN.git) as shows, mock.patch.object(GT, "objects", wraps=GT.objects) as loads:

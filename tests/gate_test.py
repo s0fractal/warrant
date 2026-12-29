@@ -2400,26 +2400,18 @@ def rules_cases():
     check("RC30 a head whose .warrant/v3.json nests past any limit, or parses and has no canonical bytes (a float, a lone "
           "surrogate), refuses its pull request (RULES_PROJECTION) and never stops the gate's run over the others",
           set(map(str, foreign.values())) == {str({"RULES_PROJECTION"})}, foreign)
-    def no_file(how):
-        def put(p):
-            f = p.r.dot / "v3.json"
-            if how == "link":
-                text = f.read_text()
-                (p.r.root / "rules.json").write_text(text)
-                f.unlink()
-                f.symlink_to("../rules.json")
-            else:
-                f.chmod(0o755)
-        return put
-
-    def seen(**k):
+    def seen(link=False, **k):
+        """What the gate says of the pull request; with `link`, of its head with the rules file a link in its tree alone, since no writer files a record in a
+        checkout that holds one."""
+        p = PR(**k)
         try:
-            a = PR(**k).assess()
+            a = p.assess(head=grown(p.r, p.head, {".warrant/v3.json": ("120000", b"../rules.json")}) if link else None)
             return rcodes(a) | (codes(a) & {"STORE_ENTRY"})
         except GT.Refused as e:
             return str(e)
-    shapes = {(how, at): seen(before_base=genesis, before_x=no_file(how)) if at else seen(before_x=lambda p, how=how: (genesis(p), no_file(how)(p)))
-              for how in ("link", "run") for at in (True, False)}
+    run = lambda p: (p.r.dot / "v3.json").chmod(0o755)
+    shapes = {("link", True): seen(link=True, before_base=genesis), ("link", False): seen(link=True, before_x=genesis),
+              ("run", True): seen(before_base=genesis, before_x=run), ("run", False): seen(before_x=lambda p: (genesis(p), run(p)))}
     check("RC45 a .warrant/v3.json that is a link or an executable is no file of the rules: the pull request is refused, a link as any in a store, the other with the rule's own code, "
           "beside a genesis too, and nothing is raised",
           shapes == {(how, at): {"STORE_ENTRY" if how == "link" else "RULES_PROJECTION" if at else "RULES_GENESIS"} for how in ("link", "run") for at in (True, False)}, shapes)

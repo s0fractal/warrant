@@ -38,7 +38,7 @@ DIGESTS = {
     "warrant/pins.py": "f99b4b0e036dbe20842baf88be962fa96f0d9d48cdae4844986359fb3ebc57ab",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
     "warrant/graph.py": "9097b5223529725dc0785ae03be683f5050c8b8727ea93f7a6f57bfb3feb2625",
-    "warrant/store.py": "e3acb613f3dbdd707c477fe6b571af13341ee5f5a7f5b09696f576fcd4d39cf3",
+    "warrant/store.py": "a94528e27f2bc0a4905f5d01920fef199033f887a5d2246a636ce63f0b28b1be",
     "warrant/engine.py": "2bdddb2add34c27916b8144cae07339cd4d1e7e8a3df8a90db5da54427ed2841",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
@@ -2243,6 +2243,7 @@ def read_inside(path, base):
 def rules_file(dot):
     """The v3.json of the store in `dot`: a document that holds a trust and a profile. Whatever else is there is refused, never raised as the
     accident it happens to cause in the reader; whether the two are well formed is the engine's to say (trust_problem, profile_problem)."""
+    unlinked(dot)
     try:
         doc = C.parse((Path(dot) / "v3.json").read_bytes())
         C.canon(doc)                                 # else no record could hold these rules, and no digest name them
@@ -2587,12 +2588,20 @@ class Store:
         self.root = unlinked(Path(root))
         self.file, self.blobs = self.root / "records.jsonl", self.root / "blobs"
 
+    def whole(self):
+        """This store, refused where a link has come into its folder since it was opened: each reading and each write asks again, as if it
+        were opened then (Codex 61d20cbc on #906). One that comes while a call runs is not seen."""
+        unlinked(self.root)
+        return self
+
     def init(self):
+        self.whole()
         self.blobs.mkdir(parents=True, exist_ok=True)
         self.file.touch()
         return self
 
     def put_blob(self, data):
+        self.whole()
         h = hashlib.sha256(data).hexdigest()
         self.blobs.mkdir(parents=True, exist_ok=True)
         p = confined(self.blobs / h, self.blobs)
@@ -2615,11 +2624,13 @@ class Store:
         fd = os.open(self.root, os.O_RDONLY)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
+            self.whole()
             yield
         finally:
             os.close(fd)
 
     def lines(self):
+        self.whole()
         raw = self.file.read_bytes() if self.file.exists() else b""
         return [x + b"\n" for x in raw.split(b"\n") if x]
 
@@ -2690,6 +2701,7 @@ class Store:
     def write_lines(self, lines, key=_line_id):
         """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably. Refused, and nothing written, where one is
         not one whole line: without its end it would run into the next, and a reader would find neither."""
+        self.whole()
         lines = set(lines)
         if any(not x[:-1] or b"\n" in x[:-1] or x[-1:] != b"\n" for x in lines):
             raise Refused("a line to be written is not one line with its end")
