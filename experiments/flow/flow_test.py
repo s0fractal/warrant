@@ -201,16 +201,21 @@ def meaning_cases():
         doc = json.loads((v.root / ".warrant" / "v3.json").read_text())
         doc["profile"]["roles"][F.OWNER] = list(who)
         (v.root / ".warrant" / "v3.json").write_text(json.dumps(doc))
-    owners("bob", "dave")
-    S = v.source(100)
-    g = v.grant(S, 10_000, yes=False)
-    Repo(v.root).file("bob", KEYS["bob"], [R.record("attest", "bob", 0, {"target": g, "verdict": "accept"}, refs=[g])])
-    v.spend(g, None, limit=80)
-    seen = [(v.node(g)["live"], F.room(v.figure(), g), len(v.figure()["waiting"]))]
-    owners("dave")                          # who accepted the grant is no owner now
-    f = v.figure()
-    seen.append((F.find(f, g) and F.find(f, g)["live"], F.room(f, S), len(f["waiting"])))
-    check("FL32 a grant whose acceptance no longer counts waits for another, and what runs on it is held by its giver still", seen == [(True, 20, 0), (False, 20, 1)] and f["apart"] == [], (seen, f))
+    seen = []
+    for direct in (True, False):            # the run is on the grant itself, or on one passed on twice from it
+        owners("bob", "dave")
+        S = v.source(100)
+        g = v.grant(S, 10_000, yes=False)
+        Repo(v.root).file("bob", KEYS["bob"], [R.record("attest", "bob", 0, {"target": g, "verdict": "accept"}, refs=[g])])
+        low = g if direct else v.grant(v.grant(g, 10_000, to="alice", state="passed", actor="alice"), 10_000, to="bob", state="passed", actor="alice")
+        v.spend(low, None, limit=80)
+        seen.append((v.node(g)["live"], F.room(v.figure(), low), len(v.figure()["waiting"])))
+        owners("dave")                      # who accepted the grant is no owner now
+        f = v.figure()
+        n = F.find(f, g) or {"live": None}
+        seen.append((n["live"], F.room(f, S), len(f["waiting"])))
+    check("FL32 a grant whose acceptance no longer counts waits for another, and what runs on it, or under it, is held by its giver still",
+          seen == [(True, 20, 0), (False, 20, 1), (True, 20, 0), (False, 20, 2)] and f["apart"] == [], (seen, f))
     next_, same = w.source(60, cycle=W2, until=W2, back=W1), w.source(500, cycle=W1, until=W1, back=W1)
     f = w.figure()
     check("FL14 (rule 6) what a cycle's work brought back is counted to that cycle and flows in a later one; into its own it does not flow",
