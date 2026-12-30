@@ -41,7 +41,7 @@ from . import gate as GT
 from . import plain as PL
 from . import records as R
 from . import shapes as S
-from .repo import Failed, Repo, checker_problem, code_tree, dump, emit, env_root, identity, load_key, main
+from .repo import Failed, Repo, checker_problem, code_tree, dump, emit, env_root, identity, least_guard, load_key, main
 from .store import Args
 
 REPLAYER = "review-replayer"          # the replay checker's actor: one key, bound once; its code is in each attest
@@ -419,7 +419,7 @@ def _pr_record(repo, rep, a, name):
         waits = [GT.AWAITS + c for c in sorted(set(a.awaits))] + [GT.AWAITS_FAMILY] * a.awaits_family
         if waits:
             body["residual"] = waits
-        return R.record("entity", a.actor, 0, body, PR_HEAD, lineage=leaf, refs=a.answers, guard=schema["states"][state])
+        return R.record("entity", a.actor, 0, body, PR_HEAD, lineage=leaf, refs=a.answers, guard=least_guard(rep, PR_HEAD, state))
     merge = git(repo.root, "rev-parse", "--verify", f"{a.merge}^{{commit}}")
     tip = git(repo.root, "rev-parse", f"{merge}^2")
     return R.record("attest", a.actor, 0, {"target": leaf, "verdict": "merged", "merge": merge, "tip": tip,

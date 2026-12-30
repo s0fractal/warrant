@@ -31,7 +31,7 @@ from . import records as R
 from . import rules as RU
 from .gate import ACTOR_FAMILIES, Refused, actor_families_problem, due_for, first_parent, git, reverted_rules, schemas_due
 from .pins import linked
-from .repo import Failed, Repo, dump, emit, env_root, load_key, main
+from .repo import Failed, Repo, dump, emit, env_root, least_guard, load_key, main
 from .sources import RECORDS
 from .store import Args
 
@@ -208,7 +208,7 @@ def unreachable(rep, profile, now, days=UNREACHABLE_DAYS):
         answer   the last version is challenged and not stood by: its author stands, or one who may file the next version does (followers: the root's actor, unless the schema names roles);
         accept   it waits only for attests, and one actor may still give one: it holds the role, is not the author, and its
                  acceptance is not counted yet. Who noted it, declined it or challenged it may still accept (Codex 13dde9470438);
-        close    it is open: one who may file the next version closes or revises it.
+        close    it is open: one who may file the next version closes or revises it; `revise` where the schema lets nobody close it.
 
     Not listed: what waits for another obligation (that one is), and what nobody may accept (`check` and the frontier)."""
     recs, last = rep["_recs"], {}
@@ -220,14 +220,15 @@ def unreachable(rep, profile, now, days=UNREACHABLE_DAYS):
         if lin["schema"] not in OBLIGATIONS or not v:
             continue
         row, stands = rep["versions"][v], G.stood(rep, v, recs)
-        author, next_ = recs[v]["actor"], followers(rep, profile, L, "open")[0] | followers(rep, profile, L, "done")[0]
+        author, closes = recs[v]["actor"], followers(rep, profile, L, "done")[0]
+        next_ = closes | followers(rep, profile, L, "open")[0]
         if any(c not in stands for c in row["challenged_by"]):
             act, may = "answer", {author} | next_
         elif row["guard"] == "PENDING":
             act, may = "accept", {a for role in row["roles"] for a in profile["roles"].get(role, [])} - {author, *row["accepted_by"]}
             may = set() if row["open"] else may
         else:
-            act, may = "close", next_ if recs[v]["body"].get("state") == "open" else set()
+            act, may = "close" if closes else "revise", next_ if recs[v]["body"].get("state") == "open" else set()
         if len(may) == 1:
             who = may.pop()
             if last.get(who, recs[v]["at"]) <= now - days * DAY:
@@ -568,9 +569,8 @@ def _successor(rep, a, L, prev, state, **notes):
     body = {"state": state, "statement": prev["statement"], "answers": prev.get("answers"), "serves": prev.get("serves", []),
             **notes}
     schema = rep["lineages"][L]["schema"]
-    g = rep["_recs"][rep["schemas"][schema]]["body"]["states"].get(state) if schema in rep["schemas"] else None
     return R.record("entity", a.actor, 0, {k: v for k, v in body.items() if v is not None}, schema, lineage=rep["lineages"][L]["leaf"],
-                    refs=([body["answers"]] if body["answers"] else []) + body["serves"], guard=g)
+                    refs=([body["answers"]] if body["answers"] else []) + body["serves"], guard=least_guard(rep, schema, state))
 
 
 def _revision(rep, a, profile):
@@ -602,7 +602,9 @@ def _closure(rep, a, profile):
     body = {"state": "done", "statement": prev["statement"], "answers": prev.get("answers"), "serves": prev.get("serves", []),
             "evidence": sorted(a.evidence), "refs": a.ref, "established": a.established, "residual": a.residual}
     schema = rep["lineages"][L]["schema"]
-    g = dict(rep["_recs"][rep["schemas"][schema]]["body"]["states"]["done"], requires=sorted(a.requires))
+    g = least_guard(rep, schema, "done")
+    if a.requires:
+        g = dict(g or R.guard(), requires=sorted({*(g["requires"] if g else ()), *a.requires}))
     return R.record("entity", a.actor, 0, {k: v for k, v in body.items() if v is not None}, schema,
                     lineage=rep["lineages"][L]["leaf"], refs=[*a.evidence, *a.requires] + ([body["answers"]] if body["answers"] else [])
                     + body["serves"], guard=g)

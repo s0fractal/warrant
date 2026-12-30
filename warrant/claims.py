@@ -63,7 +63,7 @@ from . import records as R
 from . import pins as P
 from .pins import blobs
 from .store import Args, Snapshot, Store, _line_id
-from .repo import Failed, Repo, checker_code, checker_problem, code_tree, dump, emit, env_root, git, identity, inside, load_key, main, tree_id
+from .repo import Failed, Repo, checker_code, checker_problem, code_tree, dump, emit, env_root, git, identity, inside, least_guard, load_key, main, tree_id
 
 CONFIG = "claims/1"
 CLAIM = "claim@1"
@@ -450,7 +450,7 @@ def view(rep, root):
 
 
 def schema_guard(rep, state):
-    return rep["_recs"][rep["schemas"][CLAIM]]["body"]["states"][state]
+    return least_guard(rep, CLAIM, state)
 
 
 def file_claims(repo, actor, key, doc):
