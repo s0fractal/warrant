@@ -2998,7 +2998,7 @@ def chain_join_cases():
     def by_agent(x):
         repo = RP.Repo(x.root)
         new = CH.join_records(repo.view(), "alice", repo.head("alice"))
-        new = WK._chained(x.store.snapshot(), x.trust, "alice", new) if new else []
+        new = WK._chained(x.store.snapshot(), x.trust, "alice", new, repo.view().recs) if new else []
         x.store.add_lines([R.line(y, KEYS["alice"])[1] for y in new])
         return len(new)
 
@@ -7101,6 +7101,21 @@ def listed_cases():
     got = [put("alice", "join", "--at", str(t + n)) for n in (1, 61)]
     check("LP5 `join --at` before the branch it is to take in is refused, not told as joined; after it, it joins",
           [x[0] for x in got] == [2, 0] and got[0][2] and not CH.forks(RP.Repo(r.root).view())["open"], got)
+    from warrant import commons as CM
+    r = Repo(git_init=True)                                                  # Codex 0d35dc8e on #906: his own last record is dated ahead, by his clock then or by a version he followed
+    base = r.store.lines()
+    r.put("dave", "entity", duty, "obligation@1", at=r.t + 10)
+    moved_to_source(r, base, "dave")
+    mine = r.put("dave", "entity", dict(duty, statement="mine"), "obligation@1", at=ahead)
+    other = [*entity, json.dumps(dict(duty, statement="another"))]
+    got = [put("dave", *other, "--at", str(ahead - 1)), put("dave", *other), put("dave", "join")]
+    dates = [e[0]["record"]["at"] for e in r.store.snapshot().lines.values() if e[0]["record"]["actor"] == "dave"]
+    voice = r.home / "voice"
+    CM.say(voice, mine, "one", KEYS["dave"], at=ahead)
+    with contextlib.suppress(Refused):
+        CM.say(voice, mine, "two", KEYS["dave"])
+    check("LP9 a writer whose own last record is dated ahead of this clock files the next one no earlier, by `put`, `join` and in the commons; `put` asked for an earlier date refuses",
+          [x[0] for x in got] == [2, 0, 0] and got[0][2] and sorted(dates) == [ahead, ahead, ahead + 1] and len(CM.voices(voice)) == 2, (got, dates, CM.voices(voice)))
 
 
 def odd_name_cases():

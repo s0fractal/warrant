@@ -197,7 +197,7 @@ def put(a, kind, body, schema=None, lineage=None, refs=(), guard=None):
         from .repo import begun
         why = begun(recs, *views(store, now, trust, profile, lambda *terms: _sourced(store, *terms)[0]))
         return [why] if why else []
-    return Store(store).append(r, key, trust, expect_head=a.expect_head, admit=admit, profile=profile,
+    return Store(store).append(r, key, trust, expect_head=a.expect_head, admit=admit, no_earlier=a.at is None, profile=profile,
                                joined=lambda *terms: _sourced(store, *terms)[0])
 
 

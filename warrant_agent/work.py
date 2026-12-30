@@ -244,11 +244,11 @@ def _built(api, ws, repo, rep, view, snap, actor, req):
         raise AgentError("NOT_FOUND", f"not in this store: {e}") from None
 
 
-def _chained(snap, trust, actor, records):
-    """The records dated now (never before the actor's head or a date they bring) and chained on its head, as
-    Repo.file files them."""
+def _chained(snap, trust, actor, records, dated):
+    """The records dated now (never before the actor's head, a date they bring or the version one of them succeeds: `dated`, the records a
+    reader of the repository reads, its sources' too) and chained on its head, as Repo.file files them."""
     h = E.head(snap, trust, actor)
-    at, prev, out = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records)), h["id"], []
+    at, prev, out = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records), *(dated[r["lineage"]]["at"] for r in records if r["lineage"] in dated)), h["id"], []
     for r in records:
         r = dict(r, actor=actor, at=at, prev=prev)
         R.check(r)
@@ -297,7 +297,7 @@ def act(api, cfg, req):
     loose, built = CH.join_records(view, actor, E.head(own, trust, actor)["id"], adds=True), _built(api, ws, repo, rep, view, snap, actor, req)
     # as the CLI does (warrant.review run): none with a head; of many, the oldest that one act can file with the rest
     joins = [] if req["act"] == "review-head" else loose[:MAX_ACT - len(built)]
-    records = _chained(own, trust, actor, [*joins, *built])
+    records = _chained(own, trust, actor, [*joins, *built], view.recs)
     why = _refusals_all(snap, view, trust, profile, records)
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
     api._taken(ws, own, view, trust, profile, records)
