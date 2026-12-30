@@ -55,25 +55,38 @@ def _push_container(stack, v, depth):
 _ASTRAL = re.compile("[\U00010000-\U0010ffff]")
 
 
-def _plain(v, depth):
+def _plain(v):
     """Whether `v` is in the domain with nothing json.dumps would write otherwise than RFC 8785 does: only exact
     JSON types, integers within ±(2^53-1), no lone surrogate, no key outside the Basic Multilingual Plane (there
     sort_keys's code point order and RFC 8785's UTF-16 order agree), nesting within MAX_DEPTH. Then canon is one
     json.dumps call; anything else, an error included, takes the token-by-token path. The vectors hold both."""
-    t = type(v)
-    if t is str:
-        return v.isascii() or not _SURROGATE.search(v)
-    if v is None or t is bool:
-        return True
-    if t is int:
-        return -MAX_INT <= v <= MAX_INT
-    if t in (list, dict) and depth >= MAX_DEPTH:     # a container at depth 256 would be the 257th, empty or not
-        return False
-    if t is list:
-        return all(_plain(x, depth + 1) for x in v)
-    if t is dict:
-        return all(type(k) is str and (k.isascii() or not (_SURROGATE.search(k) or _ASTRAL.search(k)))
-                   and _plain(x, depth + 1) for k, x in v.items())
+    level = [v]                                      # the values at one depth; a frame of the interpreter's per level made the answer hang on the caller's own depth
+    for depth in range(MAX_DEPTH + 1):
+        inner = []
+        for x in level:
+            t = type(x)
+            if t is str:
+                if not x.isascii() and _SURROGATE.search(x):
+                    return False
+            elif t is dict:
+                if depth == MAX_DEPTH:               # a container at depth 256 would be the 257th, empty or not
+                    return False
+                for k in x:
+                    if type(k) is not str or not k.isascii() and (_SURROGATE.search(k) or _ASTRAL.search(k)):
+                        return False
+                inner.extend(x.values())
+            elif t is list:
+                if depth == MAX_DEPTH:
+                    return False
+                inner.extend(x)
+            elif t is int:
+                if not -MAX_INT <= x <= MAX_INT:
+                    return False
+            elif x is not None and t is not bool:
+                return False
+        if not inner:
+            return True
+        level = inner
     return False
 
 
@@ -82,8 +95,11 @@ def canon(value):
     outside ±(2^53-1), floats and lone surrogates are refused. Iterative, so
     nesting depth is bounded by MAX_DEPTH, not by the interpreter's stack: at most MAX_DEPTH arrays and objects
     inside one another, an empty innermost one counted too (a value at depth d lies inside d containers)."""
-    if _plain(value, 0):
-        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    if _plain(value):
+        try:
+            return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        except RecursionError:       # up to 3.11 its levels count as the interpreter's frames
+            pass
     out = []
     stack = [("v", value, 0)]
     while stack:

@@ -662,6 +662,46 @@ def ungated():
           "gate) has its roadmap versions woken unless GitHub lists an open verdict pull request from its own branch", got)
 
 
+def carried():
+    """W50: the gate's carry of a verdict pull request, a branch it may open no pull request from, is opened by the waker."""
+    import types
+    top = Path(tempfile.mkdtemp(prefix="codex-waker-carried-"))
+    e, _ = served_repo(top, "s0fractal/myc", "main")
+    work = top / "origin" / "s0fractal__myc"
+    g = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@invalid", "-C", str(work), *a], check=True,   # noqa: E731
+                                  capture_output=True, text=True).stdout.strip()
+    tree = g("rev-parse", "HEAD^{tree}")
+    make = lambda text, *parents: g("commit-tree", tree, *(y for p in parents for y in ("-p", p)), "-m", text)   # noqa: E731
+    first = g("rev-parse", "HEAD")
+    base, head = make("the base moved on", first), make("a verdict", first)
+    name = f"{WAKER.VERDICT_BRANCH}{base[:12]}-from-9"
+    merged, alien = make("carry", head, base), make("not the carry", first, base)
+    found = {"due": [], "not_due": [
+        {"pr": 9, "head": head, "branch": WAKER.VERDICT_BRANCH + "x-0", "head_repo": "s0fractal/myc", "title": "T"},
+        {"pr": 8, "head": head, "branch": WAKER.VERDICT_BRANCH + "y-0", "head_repo": "stranger/myc", "title": "a fork"},
+        {"pr": 7, "head": head, "branch": "topic", "head_repo": "s0fractal/myc", "title": "work"}]}
+    for n in (7, 8):
+        g("update-ref", f"refs/heads/{WAKER.VERDICT_BRANCH}{base[:12]}-from-{n}", merged)
+
+    def run(tip, before=(), fails=False):
+        opened = []
+        g(*(("update-ref", f"refs/heads/{name}", tip) if tip else ("update-ref", "-d", f"refs/heads/{name}")))
+
+        def open_(*a):
+            opened.append(a[:2])
+            if fails:
+                raise RuntimeError("gh said no")
+            return 10
+        w = types.SimpleNamespace(repository="s0fractal/myc", mirror=e["mirror"], forge=types.SimpleNamespace(pulls=lambda _b: list(before), open=open_))
+        return WAKER.carries(w, base, found), opened
+    none, one, other, was, no = run(None), run(merged), run(alien), run(merged, [(10, "CLOSED")]), run(merged, fails=True)
+    check("W50", none == ([], []) and one[1] == [(name, "T")] and "opened as #10" in one[0][0] and len(one[0]) == 1
+          and other[1] == [] and "not opened" in other[0][0] and was == ([], []) and "gh said no" in no[0][0],
+          "a branch the gate carried an open verdict pull request on, with no pull request ever opened from it, is opened by the waker: only "
+          "one that merges exactly that head and this base, of this repository's verdict branches; a failure is a line, not the run's end (myc#79)",
+          (none, one, other, was, no))
+
+
 def configuration():
     """repositories.json (W12) and install's default (C14)."""
     from unittest.mock import patch
@@ -1251,6 +1291,7 @@ if __name__ == "__main__":
     seeds()
     serving()
     ungated()
+    carried()
     configuration()
     reviewers()
     carrying()

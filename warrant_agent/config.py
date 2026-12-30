@@ -102,6 +102,11 @@ class Workspace:
             need(why is None, "BAD_REQUEST", f"workspace {self.name!r}: {why}")
         return trust, profile
 
+    def admit(self, size):
+        """Refused where a store of `size` bytes is more than this workspace reads."""
+        need(size <= self.limits["store_bytes"], "RESOURCE_LIMIT",
+             f"the store holds {size} bytes; this workspace admits {self.limits['store_bytes']}")
+
     def open(self):
         """The store, admitted by size before a byte is parsed (the workspace's bound; the engine's LIMITS
         bound the rest of the assessment)."""
@@ -111,9 +116,7 @@ class Workspace:
             st = Store(self.store)
         except Refused as e:
             raise AgentError("BAD_REQUEST", f"workspace {self.name!r}: {e}") from None
-        size = held(st)
-        need(size <= self.limits["store_bytes"], "RESOURCE_LIMIT",
-             f"the store holds {size} bytes; this workspace admits {self.limits['store_bytes']}")
+        self.admit(held(st))
         return st
 
     def holds(self, st, lines, blobs=()):

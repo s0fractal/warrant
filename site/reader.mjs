@@ -363,7 +363,7 @@ async function ownIds(lines, store, backend) {
   return own;
 }
 
-const isRules = (r) => r?.kind === "entity" && r.schema === RULES && isPlain(r.body) && r.body.state === "in force";
+const isRules = (r) => r?.kind === "entity" && r.schema === RULES && isPlain(r.body) && r.body.state === "in force" && (r.guard ?? null) === null;   // a guarded version waits: it is no rules
 
 // Whether the store's .warrant/v3.json, as it was served, is what its own rules@1 records lead to: warrant/rules.py
 // `rules`, the same answer {state, identity, version, number, why} (impl_js_test J29). The file is signed by nobody, so
@@ -476,11 +476,26 @@ function resolveFiles(files, blobs) {
   return files;
 }
 
+// warrant/graph.py places: {record id: its place in its actor's own chain}, by which the later of an actor's two words dated in one second is known. Built once per read.
+function placesOf(r) {
+  if (r._places) return r._places;
+  const at = r._places = new Map();
+  for (const [i, { actor }] of r.recs) {
+    const path = [];
+    let x = i;
+    while (r.recs.has(x) && !at.has(x) && r.recs.get(x).actor === actor) { path.push(x); x = r.recs.get(x).prev; }
+    let base = at.has(x) && r.recs.get(x).actor === actor ? at.get(x) : -1;
+    for (const y of path.reverse()) at.set(y, ++base);
+  }
+  return at;
+}
+
 function acceptances(r) {
   const basis = new Map(r.rep.graph.nodes.map((n) => [n[0], n[5]]));
   const blobs = r.store?.blobs;
-  const out = new Map();
-  for (const [id, rec] of [...r.recs].sort((a, b) => utf16(a[0], b[0]))) {
+  const out = new Map(), place = placesOf(r);
+  // the newest first, as warrant/drift.py pinned lists them: of several that no longer hold the card names the last word's files
+  for (const [id, rec] of [...r.recs].sort((a, b) => b[1].at - a[1].at || place.get(b[0]) - place.get(a[0]) || utf16(a[0], b[0]))) {
     if (rec.kind !== "attest" || basis.get(id) !== "SIGNED" || !isMap(rec.body) || rec.body.verdict !== "accept") continue;
     const own = rec.actor === CHECKER;
     const files = resolveFiles(rec.body.files, blobs);
@@ -1846,18 +1861,21 @@ function askedOf(r, byRoot, author, acted, actor) {
   return out;
 }
 
-// warrant/graph.py declined_by: each lineage's latest version whose body asks the actor and that the actor answered
-// with an attest of verdict `decline` ("I cannot", apart from no answer), with its reason (a string with a character
-// outside ASCII's " \t\n\r\f\v", graph.py BLANK, else null: not trim(), whose whitespace is not Python's strip()). Edges in Python's order: by (rel, from), the first decline found.
+// warrant/graph.py declined_by: each lineage's latest version whose body asks the actor and whose last answer by the actor
+// (its attests and challenges by `at`, then its own chain: placesOf) is an attest of verdict `decline` ("I cannot", apart from no answer), with its reason (a string with a character
+// outside ASCII's " \t\n\r\f\v", graph.py BLANK, else null: not trim(), whose whitespace is not Python's strip()).
 function declinedBy(r, byRoot, author, actor) {
   const into = new Map();
-  for (const [a, rel, b] of r.rep.graph.edges) if (rel === "attest") (into.get(b) ?? into.set(b, []).get(b)).push(a);
-  const out = [];
+  const at = new Map(r.rep.graph.nodes.map((n) => [n[0], n[4]]));
+  for (const [a, rel, b] of r.rep.graph.edges) {
+    if ((rel === "attest" || rel === "challenge") && author.get(a) === actor) (into.get(b) ?? into.set(b, []).get(b)).push([a, rel]);
+  }
+  const out = [], place = placesOf(r);
   for (const [root, lin] of byRoot) {
     const v = lin.leaf;
     if (v === null || author.get(v) === actor || openedFor(r.recs.get(v)?.body) !== actor) continue;
-    const a = (into.get(v) ?? []).slice().sort(cmp).find((x) => author.get(x) === actor && r.recs.get(x)?.body?.verdict === "decline");
-    if (a === undefined) continue;
+    const [a, rel] = (into.get(v) ?? []).sort(([x], [y]) => at.get(x) - at.get(y) || place.get(x) - place.get(y) || cmp(x, y)).at(-1) ?? [];
+    if (rel !== "attest" || r.recs.get(a)?.body?.verdict !== "decline") continue;
     const reason = r.recs.get(a).body.reason;
     out.push({ version: v, lineage: root, schema: lin.schema, decline: a, reason: typeof reason === "string" && !/^[ \t\n\r\f\v]*$/.test(reason) ? reason : null });
   }

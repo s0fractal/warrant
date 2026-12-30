@@ -574,14 +574,17 @@ def _gate(rep, recs, x, action, rule, operators=None, history=None):
     return EV.remember(check(b), b, operators, history, rule, check)
 
 
-def _ask(o, what, as_actor=None):
-    """{address, store, what, matched, answered: [...], anchored: [...]}: the verdict on each lineage `what` names."""
+def _ask(o, what, as_actor=None, pick=None):
+    """{address, store, what, matched, answered: [...], anchored: [...]}: the verdict on each lineage `what` names, the first MAX of them. With `pick`, a lineage's root to
+    the version of it to answer for, or None for a lineage that is not meant: on every one that it picks."""
     ws, view, rep, rows = o["ws"], o["view"], o["rep"], o["rows"]
     ids = matches(view.recs, what)
     roots = _roots(rep, ids)
-    targets = _targets(rep, ids, roots, is_id(what.strip().lower()))
+    targets = _targets(rep, ids, roots, is_id(what.strip().lower())) if pick is None else [v for v in map(pick, roots) if v is not None]
     _compare(o, targets)
-    caps = api.context(RM._Cfg(ws), {"workspace": "remote", "targets": sorted(set(targets))[:64]})["targets"] if targets else {}
+    caps, each = {}, sorted(set(targets))[:None if pick else 64]
+    for n in range(0, len(each), MAX):                 # a few at a time: an answer of context is bounded in targets and in bytes
+        caps |= api.context(RM._Cfg(ws), {"workspace": "remote", "targets": each[n:n + MAX]})["targets"]
     answered = [_pins(_row(t, caps.get(t) or {}, o["closed"], as_actor=as_actor), ws) for t in targets]
     if o.get("operators") is not None:
         answered = [dict(x, behind=G.behind(rep, x["version"], o["operators"], ws.doc["trust"]["keys"], by_key=True)
@@ -624,23 +627,46 @@ def release_key(version):
     return (tuple(nums), {"a": 0, "b": 1, "rc": 2, None: 3}[m[2]], int(m[3] or 0))
 
 
+def _ends(lin, recs):
+    """The versions of a lineage that no version follows: one, or in a fork each of its ends, of which it has no leaf."""
+    return set(lin["versions"]) - {recs[v]["lineage"] for v in lin["versions"]}
+
+
 def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None, rule=None, history=None,
              identity=None, measured=None):
     """{address, package, store, latest, releases: [...]}: `_ask` of every ref `PACKAGE==VERSION` the store's entities
-    name exactly, newest first; `latest` is the newest of them. Read once (the published page, site/releases.txt, is
+    name exactly, newest first; `latest` is the newest of them. A release is answered by the versions that name it now: one that a later version of
+    its lineage no longer names is not answered by that version's acceptance, and one that only a record outside every lineage names is none
+    of the store's (antigravity, reading #659). Read once (the published page, site/releases.txt, is
     this over the store at one commit)."""
     o = dict(_open(url, limits, anchors, allow, identity), operators=operators, rule=rule, history=history, measured=measured)
     head = package + "=="
     refs = {n for r in o["view"].recs.values() if r.get("kind") == "entity" and isinstance(r.get("body"), dict)
             for n in _names(r["body"]) if n.startswith(head) and release_key(n[len(head):]) is not None}
-    order = sorted(refs, key=lambda n: release_key(n[len(head):]), reverse=True)
-    rows = []
-    for ref in order:
-        a = _ask(o, ref, as_actor=as_actor)
-        rows.append({"ref": ref, "version": ref[len(head):], "answered": a["answered"], "lineages": a["lineages"]})
-    one = _ask(o, order[0], as_actor=as_actor) if order else _ask(o, head, as_actor=as_actor)
+    order = {}                                             # one release under each of its spellings (1.0 and 1.0.0 are one, PEP 440): which came first out of a set said another verdict each time
+    for n in sorted(refs, key=lambda n: (len(n), n)):
+        order.setdefault(release_key(n[len(head):]), []).append(n)
+    rows, named = [], lambda i: _names(o["view"].recs[i]["body"])
+
+    def names_now(refs):
+        """What answers for a lineage on a release, named by one of `refs`: its newest version, or the one in force, where that names it; else None, and it takes no other lineage's place."""
+        def pick(root):
+            lin = o["rep"]["lineages"].get(root)
+            if lin is None:                                # a record outside every lineage
+                return None
+            newest, force = _targets(o["rep"], (), [root], False)[0], lin["effective"]
+            if any(refs & named(v) for v in (_ends(lin, o["view"].recs) if lin["forks"] else (newest,))):      # a fork answers by its root, and names what its ends do
+                return newest
+            return force if force and refs & named(force) else None            # one that waits and drops the name hides nothing the version in force says
+        return pick
+    for _, (ref, *others) in sorted(order.items(), reverse=True):
+        now = {x["version"]: x for n in (ref, *others) for x in _ask(o, n, as_actor=as_actor, pick=names_now({ref, *others}))["answered"]}
+        now = [now[v] for v in sorted(now, key=lambda v: (now[v]["lineage"] or "", v))]
+        if now:
+            rows.append({"ref": ref, "version": ref[len(head):], "answered": now, "lineages": len({x["lineage"] for x in now})})
+    one = _ask(o, rows[0]["ref"] if rows else head, as_actor=as_actor)
     return {"address": url, "package": package, "store": one["store"], "anchored": one["anchored"],
-            "latest": order[0][len(head):] if order else None, "releases": rows}
+            "latest": rows[0]["version"] if rows else None, "releases": rows}
 
 
 def releases_text(r, address):
@@ -660,16 +686,18 @@ def releases_text(r, address):
         return " / ".join(vals) if vals else "none"
     top = r["releases"][0]
     out = [f"{pkg} {r['latest']} (latest): {word(top)}, {who(top)}",
-           f"  {top['answered'][0]['why'] if top['answered'] else ''}",
+           *(f"  {why}" for why in dict.fromkeys((f"{y['verdict']}: " if len(top["answered"]) > 1 else "") + y["why"] for y in top["answered"])),
            *(f"  {line}" for line in dict.fromkeys(s for x in top["answered"] for s in sensitivity_text(x["sensitivity"]))),
            "RELY means the release was admitted under the rules it was published with (its release duty closed and "
            "accepted as its guard requires); it does not mean stable: a version with a, b or rc is a pre-release, "
            "and pip finds it only with --pre.",
            "",
-           f"store {st['repository'] or ''} snapshot {st['snapshot'][:12]}, {st['records']} records, read at {r['address']}",
+           f"store {st['repository'] or ''} snapshot {st['snapshot'][:12]}, {st['records']} records, read at {r['address']}"
+           + (f"; NOT READ: {', '.join(st['sources_not_read'])}" if st["sources_not_read"] else ""),
+           *_anchor_lines(r["anchored"]),
            "recompute it yourself (no clone):",
-           f"  pip install --pre \"{pkg}>={r['latest']}\"",
-           f"  warrant-agent rely {address} \"{top['ref']}\"",
+           "  pip install --pre warrant-graph",
+           f"  warrant-agent rely {address} --releases \"{pkg}\"",            # this very question: asked of the ref alone, a lineage that has moved on from it answers too
            "", "every release, newest first:"]
     for x in r["releases"]:
         v = x["answered"][0]["version"][:12] if x["answered"] else "-"

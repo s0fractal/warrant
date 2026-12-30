@@ -17,17 +17,28 @@ from . import graph as G
 
 def code_id(root, tool=None):
     """What decides a view besides the records, trust and profile: the working tree outside the store as one git tree id
-    (a temporary index over every file Git would add, so two different uncommitted edits are two ids, not one `dirty`
-    flag; None for a store with no checkout), the bytes of .warrant/claims.json (which shapes CLAIMS.md; the store's directory is not in that tree) and
+    (a temporary index over every file Git tracks or would add, so two different uncommitted edits are two ids, not one
+    `dirty` flag; None for a store with no checkout), the bytes of .warrant/claims.json (which shapes CLAIMS.md; the store's directory is not in that tree) and
     the bytes of `tool`, the file that rendered it when it is not this package (whose digest the report's `code`
-    names), which may come from another checkout (Codex 21eb439d on G11)."""
+    names), which may come from another checkout (Codex 21eb439d on G11). To ask writes nothing in the repository: the
+    objects of that tree go to a temporary directory beside the index."""
     with tempfile.TemporaryDirectory() as d:
-        env = dict(os.environ, GIT_INDEX_FILE=str(Path(d) / "index"))
+        env = dict(os.environ)
+        (Path(d) / "objects").mkdir()       # Git takes a repository whose object directory is absent for none
+
+        def git(*a, data=None):
+            return subprocess.run(["git", "--no-replace-objects", "-C", str(root), *a], env=env, input=data, capture_output=True, check=True).stdout
         try:
-            subprocess.run(["git", "--no-replace-objects", "-C", str(root), "add", "-A", "--", ".", ":!.warrant"], env=env,
-                           capture_output=True, check=True)
-            tree = subprocess.run(["git", "--no-replace-objects", "-C", str(root), "write-tree"], env=env,
-                                  capture_output=True, text=True, check=True).stdout.strip()
+            store = os.path.join(os.path.abspath(root), os.fsdecode(git("rev-parse", "--git-path", "objects").removesuffix(b"\n")))
+            hidden = git("ls-files", "-z", "--cached", "--ignored", "--exclude-standard", "--", ".", ":!.warrant")     # tracked, though .gitignore names them: `add` into an empty index passes them over
+            env |= {"GIT_INDEX_FILE": str(Path(d) / "index"), "GIT_OBJECT_DIRECTORY": str(Path(d) / "objects"),
+                    "GIT_ALTERNATE_OBJECT_DIRECTORIES": os.pathsep.join(['"' + store.replace("\\", "\\\\").replace('"', '\\"') + '"', *filter(None, [env.get("GIT_ALTERNATE_OBJECT_DIRECTORIES")])])}
+            git("add", "-A", "--", ".", ":!.warrant")
+            at = lambda f: os.path.join(os.fsencode(root), f)  # noqa: E731
+            linked = lambda f: any(os.path.islink(at(f[:i])) for i, c in enumerate(f) if c == 47)      # noqa: E731  # it lies behind a link: Git takes none of it
+            there = [f for f in hidden.split(b"\0") if f and not linked(f) and (os.path.islink(at(f)) or os.path.exists(at(f)) and not os.path.isdir(at(f)))]
+            git("update-index", "-z", "--add", "--stdin", data=b"".join(f + b"\0" for f in there))
+            tree = git("write-tree").decode().strip()
         except subprocess.CalledProcessError:
             tree = None               # a store with no checkout of its own: no working tree decides the view
     claims = Path(root) / ".warrant" / "claims.json"

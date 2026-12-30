@@ -702,6 +702,207 @@ def act_hands_cases():
     check("HA7 rechain is a boolean, and goes with the records of a preview", (err(act(act="review-open", records=late, rechain=1)), err(act(act="review-open", pr=14, title="x", rechain=True))) == ("BAD_REQUEST",) * 2, None)
 
 
+def blocked_cases():
+    """Why a pull request is not merged, in words, for the agent that waits on it (warrant_agent.blocked)."""
+    import ast
+    from gate_test import MERGE, PR, green
+    from warrant import gate as GT
+    from warrant_agent import blocked as BL
+    from warrant_agent.config import held
+    given = {n.elts[0].value for n in ast.walk(ast.parse((ROOT / "warrant/gate.py").read_text())) if isinstance(n, ast.Tuple) and len(n.elts) == 2
+             and isinstance(n.elts[0], ast.Constant) and isinstance(n.elts[0].value, str) and re.fullmatch(r"[A-Z]+(_[A-Z]+)+", n.elts[0].value)}
+    reads = [f for f in ast.parse((ROOT / "warrant/gate.py").read_text()).body if isinstance(f, ast.FunctionDef) and f.name in ("store_at", "_store_at", "store_entries", "entries", "objects")]
+    given |= {n.args[1].value for f in reads for n in ast.walk(f) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "Refused"}       # what reading the head's store refuses is a reason too
+    check("BL1 every code the gate gives a pull request is said in words, with who can change it and what they do, and no other; `explain` knows each",
+          given == set(BL.MEANS) and all(len(x) == 3 and all(x) and x[1] in ("author", "reviewer", "owner", "time", "github") for x in BL.MEANS.values())
+          and set(BL.MEANS) <= set(GL.TERMS), sorted(given ^ set(BL.MEANS)))
+
+    cfg_limits = {}
+
+    def ask(p, pulls=None, checks=green, tip=None, **pr):
+        head = GT.git(str(p.r.root), "rev-parse", "HEAD").decode().strip()
+        facts = dict({"number": 7, "state": "open", "draft": False, "base": "master", "head": head, "labels": [], "branch": "feature", "head_repo": "s0fractal/warrant", "title": "t"}, **pr)
+
+        class Hub:
+            def __init__(self, repo):
+                self.repo = repo
+
+            def tip(self, _branch):
+                return tip or p.base
+
+            def pulls(self, _branch):
+                return [facts] if pulls is None else pulls
+
+            def pull(self, _n):
+                return facts
+
+            def checks(self, sha):
+                return checks(sha)
+        with mock.patch.object(GT, "GitHub", Hub), mock.patch.object(GT, "fetch", lambda *_a, **_k: head):
+            return api.call(cfg_of(p.r, "bob", **({"limits": cfg_limits} if cfg_limits else {})), "blocked", {"workspace": "w", "pr": 7})
+    now = int(time.time())
+    silent = dict(MERGE, solo={"window_hours": 1})
+
+    def reviewers(p):                    # silence merges a reviewer's own change alone
+        p.r.profile["roles"]["pr/acceptor"] = ["alice", "bob"]
+        p.r.write_config()
+    p = PR(accept=False, merge=silent, before_base=reviewers)
+    before = p.r.store.lines()
+    waits = ask(p, checks=lambda h: green(h, completed=now - 60)).get("ok", {})
+    passed = ask(p, checks=lambda h: green(h, completed=now - 7200)).get("ok", {})
+    check("BL2 of a change nobody has read yet it says that a reviewer can accept it and from when silence merges it; once that has passed, that the next run takes it",
+          [(x["code"], x["who"]) for x in waits.get("reasons", [])] == [("NO_ACCEPT", "reviewer")] and waits["silent_from"] == now - 60 + 3600 and waits["mergeable"] is False
+          and passed.get("mergeable") is True and passed["reasons"] == [] and passed["silent_from"] is None and p.r.store.lines() == before, (waits, passed))
+    from warrant import records as REC
+    from collections import Counter
+    with mock.patch.object(JCS, "decoded", wraps=JCS.decoded) as read, mock.patch.object(REC, "verifies", wraps=REC.verifies) as verified:
+        ask(p, checks=lambda h: green(h, completed=now - 60))
+    lines = {x.rstrip(b"\n") for x in before}
+    reads, signs = Counter(c.args[0] for c in read.call_args_list if c.args[0] in lines), Counter((c.args[1], JCS.canon(c.args[2])) for c in verified.call_args_list)
+    check("BL27 however many moments and commits one question looks at, each line of their stores is decoded once, whoever asks for it, and its signature checked once; and nothing is kept for the next",
+          set(reads) == lines and set(reads.values()) == {1} and set(signs.values()) == {1} and GT._KEPT.get() is None, (reads.most_common(2), signs.most_common(2)))
+    red = ask(p, checks=lambda h: dict(green(h, completed=now - 60), check_runs=[dict(green(h, completed=now - 60)["check_runs"][0], conclusion="failure")])).get("ok", {})
+    alone = ask(PR(accept=False), checks=lambda h: green(h, completed=now - 60)).get("ok", {})
+    check("BL3 it promises no silence where something else stands in the way, or where the rules have no such window",
+          {x["code"]: x["who"] for x in red.get("reasons", [])} == {"NO_ACCEPT": "reviewer", "CHECK_RED": "author"} and red["silent_from"] is None
+          and alone.get("silent_from", 0) is None and len(alone["reasons"]) == 1, (red, alone))
+    strangers = ask(PR(accept=False, merge=silent), checks=lambda h: green(h, completed=now - 60)).get("ok", {})
+    q = PR(accept=False, merge=silent, before_base=reviewers)
+    q.r.put("bob", "challenge", {"target": q.head_v, "statement": "wrong"}, refs=[q.head_v])
+    q.r.entity("alice", "pr-head@1", {"state": "head", "commit": q.x, "tree": GT.git(str(q.r.root), "rev-parse", f"{q.x}^{{tree}}").decode().strip()}, lineage=q.head_v)
+    q.r.commit("a head that passes the finding over")
+    over = ask(q, checks=lambda h: green(h, completed=now - 60)).get("ok", {})
+    check("BL5 nor for a change whose author is no reviewer, or whose head passes a finding over: that is said now, not when the window has run out",
+          strangers.get("silent_from", 0) is None and over.get("silent_from", 0) is None and [x["code"] for x in over["reasons"]] == ["NO_ACCEPT", "FINDING_UNANSWERED"], (strangers, over))
+    tier = lambda one, two: dict(silent, watched={"paths": ["code.py"], "window_hours": one, "solo_window_hours": two, "families": 2})  # noqa: E731
+    fresh = lambda h: green(h, completed=now - 60)  # noqa: E731
+    both = ask(PR(merge=tier(1, 24), before_base=reviewers), checks=fresh).get("ok", {})
+    one = ask(PR(accept=False, merge=tier(1, 24), before_base=reviewers), checks=fresh).get("ok", {})
+    check("BL6 a change two families stand behind waits its own window, not the longer one of silence, and is told that it waits for nobody; one that a single family stands "
+          "behind is told of the longer, and that an acceptance still waits the shorter",
+          [([x["code"] for x in y.get("reasons", [])], y.get("silent_from"), y.get("note", "")[:40]) for y in (both, one)]
+          == [(["WATCHED_WINDOW"], now - 60 + 3600, "It has the acceptances it needs: it merg"),
+              (["NO_ACCEPT", "WATCHED_FAMILIES", "WATCHED_WINDOW"], now - 60 + 24 * 3600, "Another family's acceptance merges it on")], (both, one))
+    runs = ask(p, checks=lambda h: dict(green(h), check_runs=[dict(green(h)["check_runs"][0], status="in_progress", conclusion=None)])).get("ok", {})
+    check("BL8 while a required check runs no moment is promised, for the window opens when it ends", {x["code"] for x in runs.get("reasons", [])} == {"NO_ACCEPT", "CHECK_PENDING"}
+          and runs["silent_from"] is None, runs)
+    fuse = dict(MERGE, solo={"window_hours": 1, "veto_role": "pr/owner", "fuse_hours": 24}, watched={"paths": ["elsewhere.py"], "window_hours": 24, "solo_window_hours": 72, "families": 2})
+    told = []
+    for reproduced in (False, True):
+        v = PR(accept=False, merge=fuse, before_base=reviewers)
+        no = v.r.put("dave", "challenge", {"target": v.head_v, "statement": "hold on"}, refs=[v.head_v])
+        lit = v.r.t
+        if reproduced:
+            v.r.put("carol", "attest", {"target": no, "on": v.head_v, "verdict": "reproduces"}, refs=[no, v.head_v])
+        v.r.commit("a veto")
+        got = ask(v, checks=lambda h: green(h, completed=lit - 7200)).get("ok", {})                      # noqa: B023
+        told.append(("OWNER_VETO" in [x["code"] for x in got.get("reasons", [])], got.get("silent_from", 0) and got["silent_from"] - lit))
+    check("BL9 a veto that nobody reproduced ends with its fuse, and the moment told is that one, not the end of a window of files the change leaves alone; one that was reproduced "
+          "ends by no clock", told == [(True, 24 * 3600), (True, None)], told)
+    vetoed = dict(MERGE, presence={"login": "owner", "days": 1, "since": 1}, watched={"paths": ["code.py"], "families": 2, "veto_role": "pr/owner", "fuse_hours": 1, "window_hours": 3, "solo_window_hours": 6})
+    v = PR(merge=vetoed, before_base=reviewers)
+    v.r.put("dave", "challenge", {"target": v.head_v, "statement": "wait"}, refs=[v.head_v])
+    v.r.commit("a veto")
+    at, told = v.r.t, []
+    for until in (at + 60, at + 7200, None):                       # the owner's presence, which takes the windows away, ends before the fuse, after it, or is not
+        with mock.patch.object(GT, "presence_until", lambda *_a, until=until: until), mock.patch.object(GT.time, "time", lambda: at):
+            told.append((ask(v, checks=lambda h: green(h, completed=at)).get("ok", {}).get("silent_from") or 0) - at)      # noqa: B023
+    check("BL23 what is to come is read by who is present then, not by who is now: a window that the owner's presence takes away is there again once that has ended",
+          told == [3 * 3600, 3600, 3 * 3600], told)
+    big = PR(before_base=reviewers)
+    big.r.blob(b"what it rests on" * 40)
+    big.r.commit("a file beside the records")
+    here, there = [BL.held_at(str(big.r.root), c) for c in (big.base, GT.git(str(big.r.root), "rev-parse", "HEAD").decode().strip())]
+
+    def within(size, on=None, tip=big.base, head=None):
+        """What `blocked` and `context` say where the workspace admits `size` bytes; `on`: the commit checked out; `tip`, `head`: the base's and the pull request's."""
+        head = head or last
+        cfg = cfg_of(big.r, limits={"store_bytes": size, "context_bytes": 65536, "read_bytes": 4096})
+        facts = {"number": 7, "state": "open", "draft": False, "base": "master", "head": head, "labels": [], "branch": "feature", "head_repo": "s0fractal/warrant", "title": "t"}
+        hub = mock.Mock(**{"return_value.tip.return_value": tip, "return_value.pulls.return_value": [facts], "return_value.checks.side_effect": green})
+        if on:
+            subprocess.run(["git", "-C", str(big.r.root), "checkout", "-q", on], check=True, capture_output=True)
+        with mock.patch.object(GT, "GitHub", hub), mock.patch.object(GT, "fetch", lambda *_a, **_k: head), mock.patch.object(GT, "assess", wraps=GT.assess) as read:
+            a = api.call(cfg, "blocked", {"workspace": "w", "pr": 7})
+        return a.get("error"), api.call(cfg, "context", {"workspace": "w"}).get("error"), read.called
+    last = GT.git(str(big.r.root), "rev-parse", "HEAD").decode().strip()
+    exact = there == held(big.r.store)
+    got = [within(there), within(there - 1), within(there - 1, on=big.base), within(there - 1, tip=last, head=big.base), within(here - 1)]
+    check("BL24 the store of the checkout, of the base and of the pull request's head are each admitted by their size before a record is read, as every store is: one byte over is RESOURCE_LIMIT",
+          here < there and exact and got == [(None, None, True), ("RESOURCE_LIMIT", "RESOURCE_LIMIT", False), *[("RESOURCE_LIMIT", None, False)] * 2, ("RESOURCE_LIMIT", "RESOURCE_LIMIT", False)], (here, there, exact, got))
+    kept = {}
+
+    def draft(p):                        # a commit of the branch whose record the next one takes out again
+        was = p.r.store.lines()
+        p.r.entity("alice", "obligation@1", {"state": "open", "statement": "draft " * 900, "serves": []})
+        p.r.commit("a draft")
+        kept["size"], kept["line"] = held(p.r.store), (set(p.r.store.lines()) - set(was)).pop().rstrip(b"\n")
+        p.r.store.write_lines(was)
+    p = PR(accept=False, merge=silent, before_base=reviewers, before_x=draft)
+    seen = []
+    for size in (kept["size"], kept["size"] - 1):
+        with mock.patch.dict(cfg_limits, store_bytes=size, context_bytes=65536, read_bytes=4096), mock.patch.object(JCS, "decoded", wraps=JCS.decoded) as read:
+            a = ask(p, checks=lambda h: green(h, completed=now - 60))
+        seen.append((a.get("error"), "RECORDS_REMOVED" in [x["code"] for x in a.get("ok", {}).get("reasons", [])], kept["line"] in [c.args[0] for c in read.call_args_list]))
+    check("BL32 the store of an earlier commit of the branch is admitted by its size too, before a record of it is read: what it held is asked where silence would merge",
+          held(p.r.store) < kept["size"] and seen == [(None, True, True), ("RESOURCE_LIMIT", False, False)], seen)
+    odd = []
+    for path, mode in ((b".warrant/link", b"120000 blob "), (b".warrant/\xff", b"100644 blob "), (b".warrant/records.jsonl", b"160000 commit "), (b".warrant/records.jsonl", b"100644 blob ")):
+        q = PR(before_base=reviewers)
+        root, tip = str(q.r.root), GT.git(str(q.r.root), "rev-parse", "HEAD").decode().strip()
+        run = lambda *a, stdin=None: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@invalid", "-C", root, *a], input=stdin, check=True, capture_output=True).stdout      # noqa: B023, E731
+        rows = [x for x in run("ls-tree", "-z", tip + ":.warrant").split(b"\0") if x and not x.endswith(b"\t" + path.split(b"/")[1])]
+        blob = b"1" * 40 if path.endswith(b"jsonl") else run("hash-object", "-w", "--stdin", stdin=b"elsewhere").strip()      # an object Git lacks, as in a partial clone
+        inner = run("mktree", "--missing", "-z", stdin=b"\0".join([*rows, mode + (tip.encode() if b"commit" in mode else blob) + b"\t" + path.split(b"/")[1], b""])).strip()
+        outer = [x for x in run("ls-tree", "-z", tip).split(b"\0") if x and not x.endswith(b"\t.warrant")]
+        tree = run("mktree", "-z", stdin=b"\0".join([*outer, b"040000 tree " + inner + b"\t.warrant", b""])).strip().decode()
+        bad = run("commit-tree", tree, "-p", tip, "-m", "odd").decode().strip()
+        for place in ("head", "base") if b"commit" not in mode else ("head",):       # no pull request brings a base such a one: STORE_ENTRY
+            facts = {"number": 7, "state": "open", "draft": False, "base": "master", "head": bad if place == "head" else tip, "labels": [], "branch": "feature", "head_repo": "s0fractal/warrant", "title": "t"}
+            hub = mock.Mock(**{"return_value.tip.return_value": q.base if place == "head" else bad, "return_value.pulls.return_value": [facts], "return_value.checks.side_effect": green})
+            with mock.patch.object(GT, "GitHub", hub), mock.patch.object(GT, "fetch", lambda *_a, **_k: facts["head"]):      # noqa: B023
+                try:
+                    a = api.call(cfg_of(q.r, "bob"), "blocked", {"workspace": "w", "pr": 7})
+                except Exception as e:                      # NOSONAR: a traceback is no answer
+                    a = {"error": repr(e)}
+            odd.append((place, a.get("error"), [x["code"] for x in a.get("ok", {}).get("reasons", [])][:1]))
+    check("BL25 a link, a name that is no UTF-8, a commit in place of a file or a file whose bytes Git lacks in the store of a pull request's head is the gate's reason why it is not merged, and in the base's a refusal or the gate's own error, never a crash",
+          odd == [("head", None, ["STORE_ENTRY"]), ("base", "REFUSED", []), ("head", None, ["HEAD_UNREADABLE"]), ("base", "REFUSED", []), ("head", None, ["STORE_ENTRY"]),
+                  ("head", None, ["GIT_OBJECT"]), ("base", None, ["GATE_ERROR"])], odd)
+    real, broken = GT.assess, []
+    for when in ("ever", "later"):
+        def stops(*a, now=None, when=when, **k):
+            if when == "ever" or now is not None:
+                raise ZeroDivisionError("a defect")
+            return real(*a, now=now, **k)
+        with mock.patch.object(GT, "assess", stops), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                a = ask(p, checks=fresh).get("ok", {})
+                broken.append((a.get("mergeable"), "GATE_ERROR" in [x["code"] for x in a.get("reasons", [])]))
+            except Exception as e:                      # NOSONAR: a traceback is no answer
+                broken.append(repr(e))
+    check("BL26 a defect of the gate on a pull request, met now or at a later moment, is the reason it gives (GATE_ERROR), as the gate's own run does, never a crash",
+          broken == [(False, True)] * 2, broken)
+    odd_answers = []
+    for said in (b"<html>", b"{}", b"[]", b"null", b'{"commit": null}'):
+        with mock.patch.object(GT.GitHub, "__init__", lambda self, repo, said=said: vars(self).update(repo=repo, gh="gh", _run=lambda *_a, **_k: subprocess.CompletedProcess([], 0, said, b""))):
+            try:
+                odd_answers.append(api.call(cfg_of(p.r, "bob"), "blocked", {"workspace": "w", "pr": 7}).get("error"))
+            except Exception as e:                      # NOSONAR: a traceback is no answer
+                odd_answers.append(repr(e))
+    check("BL28 an answer of GitHub's in another shape than was asked for (a proxy's page, a member short) is a refusal, never a crash", odd_answers == ["REFUSED"] * 5, odd_answers)
+    unseen = ask(p, pulls=[], checks=fresh)
+    check("BL7 of a pull request that came into the base while it was read, which the gate assessed nothing of, it says to ask again, never that it can be merged",
+          unseen.get("error") == "REFUSED" and "ask again" in unseen["message"], unseen)
+    shut = ask(p, pulls=[], state="closed").get("ok", {})
+    elsewhere = ask(p, pulls=[], base="other").get("ok", {})
+    gone = ask(p, tip="e" * 40)
+    odd = [api.call(cfg_of(p.r, "bob"), "blocked", {"workspace": "w", "pr": x}).get("error") for x in (True, "7", 0, None)]
+    check("BL4 a pull request that is closed, or into another branch, is said to be; a base that cannot be had, or a number that is none, is a refusal and no crash",
+          [[x["code"] for x in y.get("reasons", [])] for y in (shut, elsewhere)] == [["PR_NOT_OPEN"], ["PR_BASE"]] and gone.get("error") == "REFUSED" and odd == ["BAD_REQUEST"] * 4,
+          (shut, elsewhere, gone, odd))
+
+
 def begun_cases():
     """What two agents prepared side by side has one beginning too, though neither moved the other's chain (Codex on #906)."""
     r = Repo(git_init=True)
@@ -1773,6 +1974,42 @@ def rely_cases():
                "branch": RL.address("https://github.com/o/n/tree/dev"),
                "short": [RL.address(a) for a in ("o/n.js", "o/n/tree/dev", "host.org/n", "https://host.org/n", "o/n/x")], "done": RL.answer(url, "pkg==1.0")["answered"][0],
                "releases": RL.releases(url, "pkg")}
+        many = Repo()
+        two = many.entity("alice", "obligation@1", {"state": "open", "statement": "release", "serves": [], "refs": ["pkg==2.0"]})
+        one = many.entity("alice", "obligation@1", {"state": "done", "statement": "release", "serves": [], "refs": ["pkg==1.0"]}, lineage=two)
+        many.attest("bob", one)
+        many.entity("eve", "obligation@1", {"state": "done", "statement": "release", "serves": [], "refs": ["pkg==9.9"]}, lineage=one)
+        for n in range(3):
+            opened = many.entity("alice", "obligation@1", {"state": "open", "statement": f"look at it, {n}", "serves": []})
+            looked = many.entity("alice", "obligation@1", {"state": "done", "statement": f"look at it, {n}", "serves": [], "refs": ["pkg==1.0"]}, lineage=opened)
+        against = many.put("bob", "challenge", {"statement": "it broke", "target": looked}, refs=[looked])
+        many.attest("bob", looked)
+        still = many.entity("alice", "obligation@1", {"state": "open", "statement": "the first", "serves": [], "refs": ["pkg==0.1"]})
+        many.entity("alice", "obligation@1", {"state": "done", "statement": "the first", "serves": []}, lineage=still)
+        six = [many.entity("alice", "obligation@1", {"state": "open", "statement": f"moved on, {n}", "serves": [], "refs": ["pkg==0.7"]}) for n in range(7)]
+        for root in sorted(six)[:-1]:                        # all but the last in order of id say now that they were another release
+            many.entity("alice", "obligation@1", {"state": "open", "statement": "moved on", "serves": [], "refs": ["pkg==0.6"]}, lineage=root)
+        torn = many.entity("alice", "obligation@1", {"state": "open", "statement": "torn", "serves": [], "refs": ["pkg==3.0"]})        # nor what it was begun for
+        torn = many.entity("alice", "obligation@1", {"state": "open", "statement": "torn", "serves": [], "refs": ["pkg==0.4"]}, lineage=torn)       # a release that neither end names
+        for word in ("one", "another"):
+            many.entity("alice", "obligation@1", {"state": "done", "statement": f"torn, {word}", "serves": [], "refs": ["pkg==0.5"]}, lineage=torn)
+        (many.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+            {"name": "the-checker", "ref": "refs/heads/stores/x", "actors": ["carol"]}]}))
+        shutil.copytree(many.dot, r.root / "many" / ".warrant")
+        got["many"] = RL.releases(url + "many/", "pkg", anchors=["http://127.0.0.1:1/"], allow={"127.0.0.1"})
+        got["page"] = RL.releases_text(got["many"], "github.com/o/n")
+        spelt = Repo()
+        for n, ref in enumerate(("pkg==1.0", "pkg==1.0.0", "pkg==0.9")):       # one release under two spellings: accepted under one, open under the other
+            v = spelt.entity("alice", "obligation@1", {"state": "open" if n == 1 else "done", "statement": ref, "serves": [], "refs": [ref]})
+            if n != 1:
+                spelt.attest("bob", v)
+        shutil.copytree(spelt.dot, r.root / "spelt" / ".warrant")
+        got["spelt"] = [(x["version"], x["lineages"], sorted(y["verdict"] for y in x["answered"])) for x in RL.releases(url + "spelt/", "pkg", allow={"127.0.0.1"})["releases"]]
+        crowd = Repo()
+        for n in range(66):                                  # more than one answer of context takes
+            crowd.entity("alice", "obligation@1", {"state": "open", "statement": f"part {n}", "serves": [], "refs": ["pkg==1.0"]})
+        shutil.copytree(crowd.dot, r.root / "crowd" / ".warrant")
+        got["crowd"] = [(x["lineages"], [y["verdict"] for y in x["answered"]]) for x in RL.releases(url + "crowd/", "pkg", allow={"127.0.0.1"})["releases"]]
         vf = r.root / "operators.json"
         vf.write_text(json.dumps({"warrant": "operators/1", "actors": {"alice": {"operator": "ann", "keys": [KEYS["alice"].public]},
                                                                          "bob": {"operator": "ann", "family": "qwen", "keys": [KEYS["bob"].public]}}}))
@@ -1853,7 +2090,20 @@ def rely_cases():
                         "1.0a9": ["NOT DONE"], "1.0.0a1": ["NOT DONE"]}
           and page.startswith("pkg 3.0 (latest): WAITING, accepted by no one\n")
           and "  1.0        RELY             accepted by bob;" in page and "it does not mean stable" in page
-          and 'warrant-agent rely github.com/o/n "pkg==3.0"' in page, (order, words, page))
+          and 'warrant-agent rely github.com/o/n --releases "pkg"\n' in page, (order, words, page))
+    now = [(x["version"], sorted({y["verdict"] for y in x["answered"]})) for x in got["many"]["releases"]]
+    check("A56b a release that no version now names is not answered by its lineage's acceptance, and a record outside every lineage makes no newest release; one the "
+          "version in force names stays while a version without it waits, and so does one that the ends of a fork name and its beginning does not; "
+          "lineages that named it once take no place of one that names it now, and however many name it, each is read",
+          now[:1] == [("1.0", ["DO NOT RELY", "RELY", "WAITING"])] and now[1:4] == [("0.7", ["NOT DONE"]), ("0.6", ["NOT DONE"]), ("0.5", ["DO NOT RELY"])] and [v for v, _ in now] == ["1.0", "0.7", "0.6", "0.5", "0.1"]
+          and [x["lineages"] for x in got["many"]["releases"][1:3]] == [1, 6] and got["many"]["latest"] == "1.0", now)
+    check("A56h two spellings of one release (1.0, 1.0.0) are one release, answered on every lineage that names it under either",
+          got["spelt"] == [("1.0", 2, ["NOT DONE", "RELY"]), ("0.9", 1, ["RELY"])], got["spelt"])
+    check("A56f a release that more lineages name than one answer of `context` takes is answered on every one of them", got["crowd"] == [(66, ["NOT DONE"] * 66)], got["crowd"])
+    check("A56c the page says why for each answer on the newest release, a challenge above all, and which source and which anchor it could not read",
+          against[:12] in got["page"] and "NOT READ: the-checker" in got["page"] and "anchors in http://127.0.0.1:1/" in got["page"], got["page"])
+    check("A56d what the reader is told to install is the reader, whatever package was asked about", "pip install --pre warrant-graph\n" in got["page"]
+          and "install --pre \"pkg" not in got["page"] + page, got["page"])
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         rc_local = RL.main([".", "all"])
@@ -2931,9 +3181,9 @@ def mcp_cases():
           not pre.is_error and not filed.is_error and not box.is_error
           and (filed.structured_content or {}).get("filed") == (pre.structured_content or {}).get("ids") and len(got) == 2,
           (pre, filed, box, found))
-    check("M01 stdio MCP: fifteen tools; prepare and commit sign as the configured signer; a refusal is a tool error with its JSON",
+    check("M01 stdio MCP: sixteen tools; prepare and commit sign as the configured signer; a refusal is a tool error with its JSON",
           names == sorted(["warrant_" + n for n in ("workspace", "context", "read", "graph", "across", "handoff", "prepare", "commit", "explain",
-                                                         "find", "inbox", "act", "remote", "whatif", "batch")])
+                                                         "find", "inbox", "blocked", "act", "remote", "whatif", "batch")])
           and not c.is_error and (c.structured_content or {}).get("filed", {}).get("actor") == "bob"
           and bad.is_error and "NOT_FOUND" in bad.content[0].text, (names, c, bad))
 
@@ -3552,6 +3802,14 @@ def lean_cases():
           "its time has passed is late",
           before["state"] == "waits" and at["state"] == "late" and before["target"] == v and before["work"] == mine
           and space.report("w")["versions"][v]["guard"] == "PENDING" and [x["id"] for x in read()] == [first], (before, at))
+    pairs, z = [], Repo()
+    ground = duty("the ground", "carol", z)
+    for n in range(8):                               # two leans of one work on one lineage, signed in one second
+        rec = [LN.leaning(RP.Repo(z.root).report(), {}, "alice", work, ground, now=noon - 9, do=f"way {k}", if_it_falls="out") for work in [duty(f"work {n}", repo=z)] for k in range(2)]
+        pairs.append([z.put("alice", "attest", x["body"], refs=x["refs"], at=z.t + 1 - k) for k, x in enumerate(rec)])
+    now_held = {x["id"] for x in LN.leans({"z": RP.Repo(z.root).report()}, noon - 1, every=True)["leans"]}
+    check("LE1b of two leans of one work in one second the later on the actor's own chain is the one that stands",
+          all(b in now_held and a not in now_held for a, b in pairs) and {a < b for a, b in pairs} == {True, False}, pairs)
     c = r.put("bob", "challenge", {"target": v, "statement": "not done"}, refs=[v])
     fell = of(first, now=noon)
     r.attest("carol", v, verdict="stand", answers=c, reason="it is done")
@@ -4542,6 +4800,11 @@ def changes_cases():
           and "бачили 1, і ніхто не прийняв і не заперечив" in after_read and "ти бачив останню версію" in after_read
           and "ти бачив версію 1 з 2" in behind and "ти бачив останню версію" in caught_up
           and newer in two.report("w")["_recs"], (read_d, read_lone, bad_lens, len(views)))
+    chain = [("f" * 64, None), ("0" * 64, "f" * 64)]              # two views in one second, the later of the lesser id
+    twice = {"_recs": {i: {"actor": "bob", "prev": p} for i, p in chain}}
+    with mock.patch.object(SV, "_is_view", return_value=True):
+        last = SV.last_view(twice, {"versions": [{"on": [{"id": i, "at": 5, "sentence": ("bob",)} for i, _ in chain]}]}, "bob")
+    check("SV9b of a reader's two views in one second the later on their own chain is the last", last == "0" * 64, last)
     lost = SV.App(two, "bob", KEYS["bob"], mine="nowhere")
     w_now, me_now = len(two.report("w")["_recs"]), len(two.report("me")["_recs"])
     try:                                   # a crash is this case's FAIL, never a missing line
@@ -5276,7 +5539,7 @@ if __name__ == "__main__":
         admission_cases,
         reading_cases,
         shared_view_cases,
-        many_hands_cases, act_hands_cases, begun_cases,
+        many_hands_cases, act_hands_cases, begun_cases, blocked_cases,
         init_cases,
         memory_cases,
         roadmap_parity_cases,

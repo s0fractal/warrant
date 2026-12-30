@@ -220,24 +220,42 @@ def bare(rep):
 
 def declined_by(rep, nodes, into, actor, recs=None):
     """[{version, lineage, schema, decline, reason}], sorted: each lineage's latest version whose body asks `actor`
-    (`opened.for`) and that `actor` answered with an attest of verdict `decline`: "I cannot", apart from no answer.
+    (`opened.for`) and whose last answer by `actor`, of its attests and challenges by `at` and then its own chain (`places`), is an attest of verdict `decline`: "I cannot",
+    apart from no answer. Who declined and then answered declines no longer (antigravity, reading #450).
     Any attest or challenge answers an ask (asked_of); a decline is the answer that says it settles nothing, and with
     why (`reason`, a string with a character outside BLANK, else None: a decline that names no reason is shown as one). No guard counts it:
     a guard waits for the verdict its match names (accept, reproduces), and decline is none of them."""
     recs = recs if recs is not None else rep.get("_recs") or {}
-    out = []
+    out, place = [], None
     for root, lin in sorted(rep["lineages"].items()):
         v = lin["leaf"]
         if v is None or nodes[v]["actor"] == actor or opened_for((recs.get(v) or {}).get("body")) != actor:
             continue
-        for rel, a in sorted(into.get(v, ())):
-            body = (recs.get(a) or {}).get("body") or {}
-            if rel == "attest" and nodes[a]["actor"] == actor and body.get("verdict") == DECLINE:
-                reason = body.get("reason")
-                out.append({"version": v, "lineage": root, "schema": lin["schema"], "decline": a,
-                            "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})
-                break
+        place = places(recs, actor) if place is None else place
+        _, _, a, rel = max(((nodes[a]["at"], place.get(a, -1), a, rel) for rel, a in into.get(v, ()) if rel in ("attest", "challenge") and nodes[a]["actor"] == actor), default=(0, 0, None, None))
+        body = (recs.get(a) or {}).get("body") or {}
+        if rel == "attest" and body.get("verdict") == DECLINE:
+            reason = body.get("reason")
+            out.append({"version": v, "lineage": root, "schema": lin["schema"], "decline": a,
+                        "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})
     return out
+
+
+def places(recs, actor=None):
+    """{record id: its place in its actor's own chain}, of every actor's records or of `actor`'s: each record's `prev` is the one its actor signed before it (docs/V3.md §7), so
+    of an actor's two words dated in one second the later is known, whatever their ids say (Codex on #914)."""
+    mine = {i: r for i, r in recs.items() if actor is None or r.get("actor") == actor}
+    at = {}
+    for i in mine:
+        path, x = [], i
+        while x in mine and x not in at and mine[x].get("actor") == mine[i].get("actor"):
+            path.append(x)
+            x = mine[x].get("prev")
+        base = at[x] if x in at and mine[x].get("actor") == mine[i].get("actor") else -1
+        for y in reversed(path):
+            base += 1
+            at[y] = base
+    return at
 
 
 def opened_for(body):
@@ -796,8 +814,10 @@ def _followed(vs, rec, root, void):
 
 
 def _is_rules(r):
+    """Whether record `r` is a version of the rules. One with a guard is none: it says of itself that it waits, and a reader who took it for the rules in
+    force would read under what one author wrote and nobody accepted."""
     b = r.get("body") if isinstance(r, dict) else None
-    return isinstance(b, dict) and r.get("kind") == "entity" and r.get("schema") == RULES and b.get("state") == "in force"
+    return isinstance(b, dict) and r.get("kind") == "entity" and r.get("schema") == RULES and b.get("state") == "in force" and r.get("guard") is None
 
 
 def _signed_under(body, i, env):

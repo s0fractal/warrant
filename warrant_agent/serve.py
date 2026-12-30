@@ -607,7 +607,8 @@ def last_seen(rep, d, reader):
 def last_view(rep, d, reader):
     """The id of the reader's latest signed view of this lineage, or None."""
     views = [x for v in d["versions"] for x in v["on"] if _is_view(rep, x) and x["sentence"][0] == reader]
-    return max(views, key=lambda x: (x["at"], x["id"]))["id"] if views else None
+    place = G.places(rep["_recs"], reader) if views else {}
+    return max(views, key=lambda x: (x["at"], place.get(x["id"], -1), x["id"]))["id"] if views else None
 
 
 def sources_html(rep, store, d, reader=None):

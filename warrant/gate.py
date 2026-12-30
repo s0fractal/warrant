@@ -53,6 +53,8 @@ branch again just before (TOCTOU), giving GitHub the assessed head (it refuses t
 moved), and then dispatches the required workflows on the base branch (a GITHUB_TOKEN merge starts none)."""
 import base64
 import calendar
+import contextlib
+import contextvars
 import difflib
 import importlib.machinery
 import json
@@ -68,7 +70,7 @@ from . import engine as E
 from . import graph as G
 from . import jcs as C
 from . import shapes as S
-from .store import Args, Snapshot, _line_id
+from .store import Args, Reading, Snapshot, _line_id
 
 GATE = "warrant-review/gate@1"
 GATE_FIELDS = ("gate", "base", "required", "owner_paths")
@@ -222,6 +224,8 @@ def objects(root, oids):
 
 def files_at(root, commit, paths):
     """{path: bytes} of the regular files `paths` at `commit` (an absent one left out; any other mode refused)."""
+    if RECORDS in paths:
+        _admit(root, commit)
     rows = {p: (m, t, o) for m, t, o, p in entries(root, commit, ".") if p in paths}
     for p, (m, t, _) in rows.items():
         if (m, t) != (REGULAR, "blob"):
@@ -243,7 +247,56 @@ def store_entries(root, commit):
     return rows
 
 
+_KEPT = contextvars.ContextVar("kept", default=None)       # what `reading_once` keeps
+
+
+class NotAdmitted(Exception):
+    """A store that the caller of `reading_once` does not read: no reason against a pull request and no defect of the gate, so nothing here answers for it."""
+
+
+class _Kept:
+    def __init__(self, admit):
+        self.admit, self.admitted, self.stores, self.reading = admit, set(), {}, Reading()
+
+
+@contextlib.contextmanager
+def reading_once(admit=None):
+    """Under it each commit's store is read once (a commit's bytes do not change), and a line that several commits hold is decoded and its signature checked once: for a caller
+    that asks the gate about one pull request at several moments (docs/V3.md §13). `admit(root, commit)` is asked of each commit, or tree, once before a record of it is read,
+    and raises NotAdmitted for one that the caller does not take."""
+    token = _KEPT.set(_Kept(admit))
+    try:
+        yield
+    finally:
+        _KEPT.reset(token)
+
+
 def store_at(root, commit):
+    """`_store_at`, or what it said of the same commit before under `reading_once`."""
+    kept = _KEPT.get()
+    if kept is None:
+        return _store_at(root, commit)
+    at = str(root), commit
+    if at not in kept.stores:
+        _admit(root, commit)
+        kept.stores[at] = _store_at(root, commit, known=kept)
+    return kept.stores[at]
+
+
+def _admit(root, commit):
+    kept = _KEPT.get()
+    if kept is not None and kept.admit is not None and (str(root), commit) not in kept.admitted:
+        kept.admit(root, commit)
+        kept.admitted.add((str(root), commit))
+
+
+def _record_id(raw):
+    """The id of the record object that a stored line holds, in whatever spelling and signed or not (the head's own rejected lines refuse it elsewhere), or None for a line that
+    holds none; decoded once under `reading_once`."""
+    return (kept.reading if (kept := _KEPT.get()) else Reading()).key(raw)[0] or None
+
+
+def _store_at(root, commit, known=None):
     """(Snapshot, problems) of .warrant/records.jsonl and .warrant/blobs/ in the tree of `commit`, from Git objects
     only. An entry that is not a regular file, or a blob not named by its hash, is a problem and left out."""
     problems, want = [], []
@@ -264,7 +317,7 @@ def store_at(root, commit):
             blobs[p[len(BLOBS):]] = data[oid]
         else:
             problems.append(("STORE_ENTRY", f"{p} is not named by its hash"))
-    return Snapshot(lines, blobs), problems
+    return Snapshot(lines, blobs, known=known), problems
 
 
 def tail(root, x, head):
@@ -706,13 +759,15 @@ def latest_check(c, checks, head):
 def stalled(required, checks, head):
     """The workflows of the required checks whose latest check run at `head` is missing or ended without checking
     (cancelled, skipped, ...): what the gate's revert dispatches again. Read by the same choice of run as the check
-    itself, so the retry and the gate's reading never disagree (Codex 7325d8e5: a workflow run's id is no attempt's)."""
+    itself, so the retry and the gate's reading never disagree (Codex 7325d8e5: a workflow run's id is no attempt's). Not one with a run still going: a
+    job that needs others has no check run until they end, so its check reads missing all that time (antigravity, reading #558)."""
+    going = {w.get("path") for w in checks.get("workflow_runs", []) if w.get("head_sha") == head and (w.get("status") or "completed") != "completed"}
     out = set()
     for c in required:
         last = latest_check(c, checks, head)
         if last is None or (last.get("status") == "completed" and last.get("conclusion") in ENDED_WITHOUT_CHECK):
             out.add(c["workflow"])
-    return sorted(out)
+    return sorted(out - going)
 
 
 def checks_completed(required, checks, head):
@@ -893,25 +948,34 @@ def reverted_rules(root, commit, also=()):
     return frozenset(out)
 
 
+def _rules_file(root, commit):
+    """What .warrant/v3.json at `commit` says, or None: absent, no regular file (a link, an executable), no JSON, or JSON with no canonical bytes (a float,
+    a lone surrogate)."""
+    try:
+        doc = C.parse(files_at(root, commit, [RULES_FILE])[RULES_FILE])
+        C.canon(doc)
+    except (KeyError, ValueError, Refused):
+        return None
+    return doc
+
+
 def rules_at(root, commit, also=()):
     """warrant.graph.rules of the store and the file at `commit`: whether .warrant/v3.json there is what the store's own signed
     rules@1 records lead to, read under no rules but theirs. {"state": "OTHER"} for a file that cannot be read."""
-    try:
-        doc = C.parse(files_at(root, commit, [RULES_FILE])[RULES_FILE])
-    except (KeyError, ValueError):
+    doc = _rules_file(root, commit)
+    if doc is None:
         return {"state": "OTHER", "why": f"{RULES_FILE} cannot be read as canonical JSON"}
     return G.rules(store_at(root, commit)[0], doc, void=reverted_rules(root, commit, also))
 
 
-def _genesis(root, b, head, rep, now, why):
+def _genesis(root, b, head, rep, L, now, why, void):
     """[(code, detail)] of a head that brings the first rules@1 version to a base that records none: it must record the
-    base's file, and the head's file must be the base's, canonically: the genesis records the rules and changes none."""
-    try:
-        same = C.canon(C.parse(files_at(root, head, [RULES_FILE])[RULES_FILE])) == C.canon(b.v3)
-    except (KeyError, ValueError):
-        same = False
+    base's file, and the head's file must be the base's, canonically: the genesis records the rules and changes none. It is
+    the only version not void: a first one that says other rules, put right by a second, would be the store's identity for good."""
+    file = _rules_file(root, head)
     body = {k: v for k, v in rep["_recs"][now]["body"].items() if k != "state"} if now else None
-    if why or now is None or not same or body is None or C.canon(body) != C.canon(b.v3):
+    alone = [v for v in rep["lineages"][L]["path"] if v not in void] == [now]
+    if why or not alone or file is None or C.canon(file) != C.canon(b.v3) or C.canon(body) != C.canon(b.v3):
         return [why or ("RULES_GENESIS", f"the first {RULES} version is the base's {RULES_FILE} unchanged, in a pull "
                         "request that changes nothing else of the rules (the analysis session on #400)")]
     return []
@@ -932,7 +996,8 @@ def rules_reasons(root, b, head, rep, revert=()):
     if not hasattr(b, "_rules"):                    # once per base: every pull request is judged against it
         b._unled = rules_at(root, b.commit)["why"]
         b._void = reverted_rules(root, b.commit)
-        b._rules = rules_in_force(assess_snapshot(b, store_at(root, b.commit)[0]), b._void)
+        rep0 = assess_snapshot(b, store_at(root, b.commit)[0])
+        b._rules, b._versions = rules_in_force(rep0, b._void), set(rep0["versions"])
     if b._unled and not (is_ancestor(root, b.commit, head) and rules_at(root, head, revert)["state"] == "CURRENT"):
         # whoever put the file there gave the keys and roles this head would be judged by (G16)
         return [("BASE_RULES", f"nothing is judged under the base's {RULES_FILE}: {b._unled}. A head that holds the base and "
@@ -942,14 +1007,20 @@ def rules_reasons(root, b, head, rep, revert=()):
         return [why]
     void = b._void | reverted_rules(root, head, revert) if revert else b._void
     L, now, why = rules_in_force(rep, void)
+    path = [] if L is None else rep["lineages"][L]["path"]
+    comes = path[:path.index(now) + 1] if now in path else []                  # what the head puts in force, one the base holds waiting among them
+    guarded = [v for v in path if (v not in b._versions or v in comes) and rep["_recs"][v].get("guard")]
+    if guarded:
+        return [("RULES_GUARD", f"the head brings, or puts in force, {RULES} version {guarded[0][:12]} with a guard: a version of the rules is in force as it is filed, and one that waits "
+                 "would leave the version in force without a next one for good")]
     if before is None:                              # no rules recorded at the base: v3.json is governed as before,
-        return [] if L is None else _genesis(root, b, head, rep, now, why)       # unless the head brings the first
+        return [] if L is None else _genesis(root, b, head, rep, L, now, why, void)       # unless the head brings the first
     if why or now is None:
         return [why or ("RULES_UNRECORDED", f"no {RULES} version is in force at the head under the base's rules")]
-    try:
-        file = C.canon(C.parse(files_at(root, head, [RULES_FILE])[RULES_FILE]))
-    except (KeyError, ValueError):                  # no JSON, or JSON with no canonical bytes (a float, a lone surrogate)
+    file = _rules_file(root, head)
+    if file is None:
         return [("RULES_PROJECTION", f"{RULES_FILE} at the head cannot be read as canonical JSON")]
+    file = C.canon(file)
     body = {k: v for k, v in rep["_recs"][now]["body"].items() if k != "state"}
     out = []
     if C.canon(body) != file:
@@ -983,13 +1054,7 @@ def _lineage(b, rep, n):
 
 
 def _ids(lines):
-    out = []
-    for raw in lines:
-        try:
-            out.append(C.doc_id(C.loads(raw.rstrip(b"\n"))["record"]))
-        except (ValueError, KeyError, TypeError):
-            out.append(None)
-    return out
+    return [_record_id(raw) for raw in lines]
 
 
 def _uncited(rep, added, blobs):
@@ -1116,10 +1181,8 @@ def _filed(root, commit):
     also the hash of a blob that holds its text, and one put in the record's place is no record."""
     out = {("blob", p[len(BLOBS):]) for _, _, _, p in entries(root, commit, ".warrant") if p.startswith(BLOBS)}
     for raw in lines_of(files_at(root, commit, [RECORDS]).get(RECORDS, b"")):
-        try:
-            out.add(("record", C.doc_id(C.loads(raw.rstrip(b"\n"))["record"])))
-        except (ValueError, KeyError, TypeError, RecursionError):
-            out.add(("line", C.digest(raw)))                # no reader reads it, and it was there
+        i = _record_id(raw)
+        out.add(("record", i) if i is not None else ("line", C.digest(raw)))                # no reader reads it, and it was there
     return out
 
 
@@ -2105,12 +2168,14 @@ def fetch(root, n, remote="origin"):
     return git(root, "rev-parse", "--verify", ref).decode().strip()
 
 
-def _assess_one(root, b, pr, checks, hold, present_):
+def _assess_one(root, b, pr, checks, hold, present_, now=None):
     """`assess`, an error of which refuses its pull request (GATE_ERROR) and not the run: anyone may open a pull request,
     and one whose bytes stop the gate would stop every other's merge. An error is the gate's own defect: the job's log
     names it as one."""
     try:
-        return assess(root, b, pr, checks, hold=hold, present=present_)
+        return assess(root, b, pr, checks, hold=hold, now=now, present=present_)
+    except NotAdmitted:
+        raise
     except Exception as e:
         a = Assessment(pr, b.commit)
         a.shared.append(("GATE_ERROR", f"#{pr['number']}: the gate could not assess it: {type(e).__name__}"))
@@ -2388,6 +2453,8 @@ def cmd_gate(root, base, merge=False, hold=False, summary=None, prs=(), remote="
         print(line(x))
     for m in tried:
         print("MERGE " + describe(m))
+    for n, o in noticed:                 # in the log as in the summary, which only a browser shows (myc#79 stood for a day)
+        print(f"NOTICE #{n}: {' '.join(str(o).split())}")
     _write_receipt(receipt, merged)
     if as_json_:
         print(json.dumps({"base": base, "assessments": [as_json(x) for x in found], "merge": merged}, indent=1))

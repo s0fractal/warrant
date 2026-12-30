@@ -2,6 +2,8 @@
 it does not establish. Nothing in this table comes from a record, a request or the configuration; a
 test holds it to the engine's and the interface's tuples (every word they can answer with has an entry)."""
 
+from .blocked import MEANS
+
 NOT_TRUTH = "It does not establish that the record's text or evidence is true."
 NOTHING_WRITTEN = "Nothing was written."
 TERMS = {
@@ -81,6 +83,10 @@ TERMS = {
     "REFUSED": ("The store refused the write (for example a record dated before the signer's head).",
                 NOTHING_WRITTEN),
 }
+
+
+TERMS.update({code: (f"{means} Who can change it: {who}. {do}", "It is what the merge gate read at one moment. It does not establish that the change is right or wrong.")
+              for code, (means, who, do) in MEANS.items()})       # why a pull request is not merged
 
 
 def explain(word):
