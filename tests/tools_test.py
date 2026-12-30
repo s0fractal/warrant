@@ -3750,6 +3750,36 @@ def brought_home_cases():
                    "another file of its name": {"records": 0, "blobs": 1}, "brought home": {"records": 0, "blobs": 0}}, seen)
 
 
+def moved_source_cases():
+    """What a source n read held is lost when its actor is read at another place that lacks it, and a tag of no v3.json is read by its sources.json (mutants of #914)."""
+    r = Repo(git_init=True)
+    base = r.store.lines()
+    r.entity("carol", "obligation@1", {"state": "open", "statement": "carol's", "serves": []})
+    git(r.root, "update-ref", "refs/heads/stores/c", r.commit("a source"))
+    r.store.write_lines(base)
+    r.entity("carol", "obligation@1", {"state": "open", "statement": "carol's other", "serves": []})
+    git(r.root, "update-ref", "refs/heads/stores/d", r.commit("another"))
+    r.store.write_lines(base)
+    names = lambda at: (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": at, "ref": f"refs/heads/stores/{at}", "actors": ["carol"]}]}))  # noqa: E731
+    names("c")
+    r.commit("n")
+    git(r.root, "tag", "v0.6")
+    rules = r.dot / "v3.json"
+    held = rules.read_bytes()
+    rules.unlink()
+    r.commit("n, of a time when a store had no v3.json")
+    git(r.root, "tag", "v0.7")
+    rules.write_bytes(held)
+    seen = {}
+    for tag in ("v0.6", "v0.7"):
+        names("c")
+        same = len(DF.rewritten(r.root, tag)["records"])
+        names("d")
+        seen[tag] = same, len(DF.rewritten(r.root, tag)["records"])
+    check("D17 what an actor's source held is lost when this store reads the actor at another place without it, though the actor is the same; a tag that has no v3.json is read by its "
+          "sources.json", seen == {"v0.6": (0, 1), "v0.7": (0, 1)}, seen)
+
+
 def changed_mutants_cases():
     """tests/changed_mutants.py: mutants made on the lines a change touches, whose survivors its author reads (obligation b71bddea6968)."""
     import changed_mutants as CM
@@ -9521,7 +9551,7 @@ if __name__ == "__main__":
         home_cases,
         impact_cases,
         differential_cases,
-        release_sources_cases, brought_home_cases, changed_mutants_cases,
+        release_sources_cases, brought_home_cases, moved_source_cases, changed_mutants_cases,
         ledger_cases,
         canary_cases,
         foreign_json_cases,

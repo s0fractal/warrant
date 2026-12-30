@@ -665,6 +665,7 @@ def ungated():
 def carried():
     """W50: the gate's carry of a verdict pull request, a branch it may open no pull request from, is opened by the waker."""
     import types
+    from unittest.mock import patch
     top = Path(tempfile.mkdtemp(prefix="codex-waker-carried-"))
     e, _ = served_repo(top, "s0fractal/myc", "main")
     work = top / "origin" / "s0fractal__myc"
@@ -700,6 +701,19 @@ def carried():
           "a branch the gate carried an open verdict pull request on, with no pull request ever opened from it, is opened by the waker: only "
           "one that merges exactly that head and this base, of this repository's verdict branches; a failure is a line, not the run's end (myc#79)",
           (none, one, other, was, no))
+    quiet = {"due": [], "not_due": []}
+
+    def once(dry, held, hold):
+        asked, home = [], Path(tempfile.mkdtemp(prefix="codex-waker-tick-"))
+        if hold:
+            (home / "HOLD").touch()
+        w = types.SimpleNamespace(repository="s0fractal/myc", branch="main", home=home, clock=lambda: 0, fetch=lambda: base, foreign=lambda _b: None, due=lambda _b: quiet)
+        with patch.multiple(WAKER, carries=lambda *x: asked.append(x[1:]) or ["  carried"], retry_lines=lambda *_x: [], acceptance_lines=lambda *_x: []):
+            said = WAKER.tick(w, dry, held)
+        return len(asked), all(x == (base, quiet) for x in asked), "  carried" in said
+    got = [once(*x) for x in ((False, False, False), (True, False, False), (False, True, False), (False, False, True))]
+    check("W53", got == [(1, True, True), (0, True, False), (0, True, False), (0, True, False)], "each round opens what the gate carried and says so; a round that only looks, or one "
+          "that is held by its caller or by the file HOLD, opens nothing", got)
 
 
 def configuration():
