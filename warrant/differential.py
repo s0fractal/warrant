@@ -291,8 +291,8 @@ def rewritten(root, ref):
             return None, [], {}
     sound = {name: data for name, had in copies.items() for data in had if C.digest(data) == name}       # a file under another's name is named lost, below
     named = _named(Snapshot([x + b"\n" for x in now], sound, sort=True), sources.config_doc(root), doc)
-    for src in _at_tag(root, ref):              # one that n read and this store reads no longer, or not for all its actors: what it holds is n's history too
-        if not any(src["ref"] == s["ref"] and set(src["actors"]) <= set(s["actors"]) for s in named):
+    for src in _at_tag(root, ref):              # one that n read and this store reads no longer, or not for all its actors, or as another store: what it holds is n's history too
+        if not any(src["ref"] == s["ref"] and set(src["actors"]) <= set(s["actors"]) and src.get("identity") in (None, s.get("identity")) for s in named):
             commit, lines, held = held_by(src)
             if commit is None:
                 unavailable.append(src["name"])

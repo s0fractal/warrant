@@ -624,6 +624,11 @@ def release_key(version):
     return (tuple(nums), {"a": 0, "b": 1, "rc": 2, None: 3}[m[2]], int(m[3] or 0))
 
 
+def _ends(lin, recs):
+    """The versions of a lineage that no version follows: one, or in a fork each of its ends, of which it has no leaf."""
+    return set(lin["versions"]) - {recs[v]["lineage"] for v in lin["versions"]}
+
+
 def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None, rule=None, history=None,
              identity=None, measured=None):
     """{address, package, store, latest, releases: [...]}: `_ask` of every ref `PACKAGE==VERSION` the store's entities
@@ -640,8 +645,9 @@ def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=
     for ref in order:
         now = []
         for x in _ask(o, ref, as_actor=as_actor)["answered"]:
-            force = (o["rep"]["lineages"].get(x["lineage"]) or {}).get("effective")
-            if x["lineage"] and ref in named(x["version"]):
+            lin = o["rep"]["lineages"].get(x["lineage"]) or {}
+            force = lin.get("effective")
+            if x["lineage"] and (ref in named(x["version"]) or lin.get("forks") and any(ref in named(v) for v in _ends(lin, o["view"].recs))):
                 now.append(x)
             elif force and ref in named(force):            # one that waits and drops the name hides nothing the version in force says
                 now += _ask(o, force, as_actor=as_actor)["answered"]

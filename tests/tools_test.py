@@ -3740,6 +3740,26 @@ def brought_home_cases():
                    "another file of its name": {"records": 0, "blobs": 1}, "brought home": {"records": 0, "blobs": 0}}, seen)
 
 
+def another_store_cases():
+    """A source is the store it is named as: one that n read by its identity is n's history though the ref is read now without it (antigravity on #914)."""
+    from warrant import subscriptions as SUB
+    r = Repo(git_init=True)
+    base, ref = r.store.lines(), "refs/heads/stores/c"
+    r.entity("carol", "obligation@1", {"state": "open", "statement": "carol's", "serves": []})
+    git(r.root, "update-ref", ref, r.commit("a source"))
+    r.store.write_lines(base)
+    r.put("alice", "schema", SUB.STORE_SCHEMA)
+    to = {"state": "read", "where": [ref], "name": "c", "actors": ["carol"], "identity": "ab" * 32}
+    first = r.put("alice", "entity", to, schema=SUB.SCHEMA)
+    r.commit("n")
+    git(r.root, "tag", "v0.5")
+    lost, seen = lambda: DF.rewritten(r.root, "v0.5"), []                       # noqa: E731
+    r.put("alice", "entity", {k: v for k, v in to.items() if k != "identity"}, schema=SUB.SCHEMA, lineage=first)
+    seen.append(lost())
+    check("D16 a source n read as one store, whose ref is read now as whatever lies there, is asked for as the store it was: it is another, and that is said",
+          seen == [{"records": [], "blobs": [], "sources": ["c"]}], seen)
+
+
 def differential_cases():
     """warrant.differential (roadmap G12): the published release n and this package on one store."""
     r = Repo(git_init=True)
@@ -9397,7 +9417,7 @@ if __name__ == "__main__":
         home_cases,
         impact_cases,
         differential_cases,
-        release_sources_cases, brought_home_cases,
+        release_sources_cases, brought_home_cases, another_store_cases,
         ledger_cases,
         canary_cases,
         foreign_json_cases,

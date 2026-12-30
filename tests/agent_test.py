@@ -770,6 +770,22 @@ def blocked_cases():
           [([x["code"] for x in y.get("reasons", [])], y.get("silent_from"), y.get("note", "")[:40]) for y in (both, one)]
           == [(["WATCHED_WINDOW"], now - 60 + 3600, "It has the acceptances it needs: it merg"),
               (["NO_ACCEPT", "WATCHED_FAMILIES", "WATCHED_WINDOW"], now - 60 + 24 * 3600, "Another family's acceptance merges it on")], (both, one))
+    runs = ask(p, checks=lambda h: dict(green(h), check_runs=[dict(green(h)["check_runs"][0], status="in_progress", conclusion=None)])).get("ok", {})
+    check("BL8 while a required check runs no moment is promised, for the window opens when it ends", {x["code"] for x in runs.get("reasons", [])} == {"NO_ACCEPT", "CHECK_PENDING"}
+          and runs["silent_from"] is None, runs)
+    fuse = dict(MERGE, solo={"window_hours": 1, "veto_role": "pr/owner", "fuse_hours": 24}, watched={"paths": ["elsewhere.py"], "window_hours": 24, "solo_window_hours": 72, "families": 2})
+    told = []
+    for reproduced in (False, True):
+        v = PR(accept=False, merge=fuse, before_base=reviewers)
+        no = v.r.put("dave", "challenge", {"target": v.head_v, "statement": "hold on"}, refs=[v.head_v])
+        lit = v.r.t
+        if reproduced:
+            v.r.put("carol", "attest", {"target": no, "on": v.head_v, "verdict": "reproduces"}, refs=[no, v.head_v])
+        v.r.commit("a veto")
+        got = ask(v, checks=lambda h: green(h, completed=lit - 7200)).get("ok", {})                      # noqa: B023
+        told.append(("OWNER_VETO" in [x["code"] for x in got.get("reasons", [])], got.get("silent_from", 0) and got["silent_from"] - lit))
+    check("BL9 a veto that nobody reproduced ends with its fuse, and the moment told is that one, not the end of a window of files the change leaves alone; one that was reproduced "
+          "ends by no clock", told == [(True, 24 * 3600), (True, None)], told)
     unseen = ask(p, pulls=[], checks=fresh)
     check("BL7 of a pull request that came into the base while it was read, which the gate assessed nothing of, it says to ask again, never that it can be merged",
           unseen.get("error") == "REFUSED" and "ask again" in unseen["message"], unseen)
@@ -1865,6 +1881,9 @@ def rely_cases():
         many.attest("bob", looked)
         still = many.entity("alice", "obligation@1", {"state": "open", "statement": "the first", "serves": [], "refs": ["pkg==0.1"]})
         many.entity("alice", "obligation@1", {"state": "done", "statement": "the first", "serves": []}, lineage=still)
+        torn = many.entity("alice", "obligation@1", {"state": "open", "statement": "torn", "serves": []})
+        for word in ("one", "another"):
+            many.entity("alice", "obligation@1", {"state": "done", "statement": f"torn, {word}", "serves": [], "refs": ["pkg==0.5"]}, lineage=torn)
         (many.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
             {"name": "the-checker", "ref": "refs/heads/stores/x", "actors": ["carol"]}]}))
         shutil.copytree(many.dot, r.root / "many" / ".warrant")
@@ -1953,8 +1972,8 @@ def rely_cases():
           and 'warrant-agent rely github.com/o/n "pkg==3.0"' in page, (order, words, page))
     now = [(x["version"], sorted({y["verdict"] for y in x["answered"]})) for x in got["many"]["releases"]]
     check("A56b a release that no version now names is not answered by its lineage's acceptance, and a record outside every lineage makes no newest release; one the "
-          "version in force names stays while a version without it waits",
-          now[:1] == [("1.0", ["DO NOT RELY", "RELY", "WAITING"])] and [v for v, _ in now] == ["1.0", "0.1"] and got["many"]["latest"] == "1.0", now)
+          "version in force names stays while a version without it waits, and so does one that the ends of a fork name and its beginning does not",
+          now[:1] == [("1.0", ["DO NOT RELY", "RELY", "WAITING"])] and now[1:2] == [("0.5", ["DO NOT RELY"])] and [v for v, _ in now] == ["1.0", "0.5", "0.1"] and got["many"]["latest"] == "1.0", now)
     check("A56c the page says why for each answer on the newest release, a challenge above all, and which source and which anchor it could not read",
           against[:12] in got["page"] and "NOT READ: the-checker" in got["page"] and "anchors in http://127.0.0.1:1/" in got["page"], got["page"])
     check("A56d what the reader is told to install is the reader, whatever package was asked about", "pip install --pre warrant-graph\n" in got["page"]

@@ -69,12 +69,17 @@ MEANS = {
 }
 
 
-def moments(b, a, checks):
-    """The moments still ahead at which a window of the gate's rules ends for `a`, by the clock its required checks completed on, in order: a change two families stand
-    behind waits another window than one that silence merges, and each tier has its own."""
+def moments(root, b, a, checks):
+    """The moments still ahead at which something that stops `a` ends by itself, in order: a window of the gate's rules, by the clock its required checks completed on (a
+    change two families stand behind waits another than one that silence merges, and each tier has its own), and the fuse of a veto nobody reproduced."""
     done = GT.checks_completed(b.gate["required"], checks, a.pr["head"])
     hours = {b.gate[t][k] for t in (GT.WATCHED, GT.CONSTITUTIONAL, GT.SOLO) for k in ("window_hours", "solo_window_hours") if k in b.gate.get(t, {})}
-    return [] if done is None else sorted({max(int(done + h * 3600), int(time.time())) for h in hours})
+    ends = {done + h * 3600 for h in hours} if done is not None else set()
+    if ends and a.facts.get("active_fuses"):
+        recs = GT.assess_snapshot(b, GT.store_at(root, a.pr["head"])[0])["_recs"]
+        fuses = {b.gate[t][GT.FUSE_HOURS] for t in (GT.WATCHED, GT.CONSTITUTIONAL, GT.SOLO) if b.gate.get(t, {}).get(GT.FUSE_HOURS) is not None}
+        ends |= {recs[c]["at"] + h * 3600 for c in a.facts["active_fuses"] for h in fuses}
+    return sorted({max(int(x), int(time.time())) for x in ends})
 
 
 def told(a, then=None, at=None):
@@ -86,8 +91,8 @@ def told(a, then=None, at=None):
             "reasons": [{"code": c, "means": MEANS[c][0], "who": MEANS[c][1], "do": MEANS[c][2], "detail": d} for c, d in reasons],
             "note": ("The gate would take it: it merges on its next run, which GitHub starts when it gets to it." if a.eligible else
                      "It has the acceptances it needs: it merges by itself from `silent_from` on (seconds since the epoch)." if waits and not {"NO_ACCEPT", "WATCHED_FAMILIES"} & set(a.codes()) else
-                     "Another family's acceptance merges it once the window named above has passed, or silence does from `silent_from` on (seconds since the epoch)."
-                     if waits and "WATCHED_WINDOW" in a.codes() else
+                     "Another family's acceptance merges it once what ends by itself has ended (a window, or the fuse of a veto), or silence does from `silent_from` on (seconds since the epoch)."
+                     if waits and {"WATCHED_WINDOW", "OWNER_VETO"} & set(a.codes()) else
                      "Another family's acceptance merges it, or silence does from `silent_from` on (seconds since the epoch)." if waits else
                      "Another family's acceptance merges it once every other reason is gone; silence as things stand does not."),
             "not_read": "The repository's variable that holds all merges; and whether the change is right: this is what the gate reads, at one moment."}
@@ -119,7 +124,7 @@ def blocked(api, cfg, req):
             need(a.reasons, "REFUSED", "the pull request was opened, or put on this base, while it was read: ask again")      # never "mergeable" of what nobody assessed
             found = [a]
         a = found[0]
-        for at in moments(b, a, checks[a.pr["head"]]) if not a.eligible and a.pr["head"] in checks else ():
+        for at in moments(root, b, a, checks[a.pr["head"]]) if not a.eligible and a.pr["head"] in checks else ():
             then = GT.assess(root, b, a.pr, checks[a.pr["head"]], now=at, present=after)
             if then.eligible:
                 break
