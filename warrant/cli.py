@@ -625,7 +625,10 @@ def out_of_reach(rep, trust, profile, recs):
                 continue
             begins = any(len(accept - {a}) >= need for a in may)
             if not file:
-                why = f"nobody who may sign holds {' or '.join(named)}, who alone may file it" if named else "nobody here may sign"
+                why = "nobody here may sign" if named is None else (f"nobody who may sign holds {' or '.join(named)}, who alone may file it" if named
+                                                                    else "its schema names no role that may file a next version there")
+            elif need and not g["roles"]:
+                why = f"it asks for {need} and names no role whose acceptance counts"
             elif len(accept) < need:
                 why = f"it asks for {need} of {' or '.join(g['roles'])}, and " + (f"{len(accept)} may sign: {', '.join(sorted(accept))}" if accept
                                                                                  else "nobody who may sign holds that")

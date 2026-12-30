@@ -857,6 +857,9 @@ MUTANTS = [
     ("NW3M", "warrant/cli.py", "            begins = any(len(accept - {a}) >= need for a in may)", "            begins = bool(may)", TOOLS, ["NW2"]),
     ("NW4M", "warrant/cli.py", "if any(E.may_sign(trust, a, k) for k in keys)}\n\n    def held", "}\n\n    def held", TOOLS, ["NW3"]),
     ("NW5M", "warrant/cli.py", 'rep["versions"][x["leaf"]]["guard"] == "PENDING" and recs', 'x["reliance"] == "PENDING" and recs', TOOLS, ["NW1"]),
+    ("NW9M", "warrant/cli.py", 'why = "nobody here may sign" if named is None else', 'why = "nobody here may sign" if not named else', TOOLS, ["NW5"]),
+    ("NW10M", "warrant/cli.py", '            elif need and not g["roles"]:', '            elif False:', TOOLS, ["NW5"]),
+    ("NW11M", "warrant/review.py", "    if not roles:       ", "    if roles is None:   ", TOOLS, ["R01d"]),
     ("NW7M", "warrant/cli.py", "file, accept = may if named is None else held(named),", "file, accept = may,", TOOLS, ["NW2"]),
     ("NW8M", "warrant/cli.py", 'used = [x for x in found if x["used"]]', "used = found", TOOLS, ["NW1"]),
     # the figure of a flow and its launcher (experiments/flow, WAR-21 and WAR-22): a rule of its README turned off, one at a time
