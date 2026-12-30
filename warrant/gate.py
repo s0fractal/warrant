@@ -53,6 +53,8 @@ branch again just before (TOCTOU), giving GitHub the assessed head (it refuses t
 moved), and then dispatches the required workflows on the base branch (a GITHUB_TOKEN merge starts none)."""
 import base64
 import calendar
+import contextlib
+import contextvars
 import difflib
 import importlib.machinery
 import json
@@ -243,7 +245,32 @@ def store_entries(root, commit):
     return rows
 
 
+_KEPT = contextvars.ContextVar("kept", default=None)       # the stores read under `reading_once`, by (root, commit)
+
+
+@contextlib.contextmanager
+def reading_once():
+    """Under it each commit's store is read once (a commit's bytes do not change), and a line that several commits hold is parsed and its signature checked once: for a caller
+    that asks the gate about one pull request at several moments (docs/V3.md §13)."""
+    token = _KEPT.set({})
+    try:
+        yield
+    finally:
+        _KEPT.reset(token)
+
+
 def store_at(root, commit):
+    """`_store_at`, or what it said of the same commit before under `reading_once`."""
+    kept = _KEPT.get()
+    if kept is None:
+        return _store_at(root, commit)
+    at = str(root), commit
+    if at not in kept:
+        kept[at] = _store_at(root, commit, known=next((snap for snap, _ in kept.values()), None))
+    return kept[at]
+
+
+def _store_at(root, commit, known=None):
     """(Snapshot, problems) of .warrant/records.jsonl and .warrant/blobs/ in the tree of `commit`, from Git objects
     only. An entry that is not a regular file, or a blob not named by its hash, is a problem and left out."""
     problems, want = [], []
@@ -264,7 +291,7 @@ def store_at(root, commit):
             blobs[p[len(BLOBS):]] = data[oid]
         else:
             problems.append(("STORE_ENTRY", f"{p} is not named by its hash"))
-    return Snapshot(lines, blobs), problems
+    return Snapshot(lines, blobs, known=known), problems
 
 
 def tail(root, x, head):
