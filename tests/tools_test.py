@@ -152,6 +152,19 @@ def claims_cases():
     except (RP.Failed, Refused) as e:
         before = str(e)
     check("C05b its retirement files the guard the schema asks of that state", RP.Repo(r.root).report()["lineages"][v2]["state"] == "retired", before)
+    r = claims_repo()                                                    # and by whom the schema names for that state, whoever opened it
+    r.put("alice", "schema", dict(kept, successors={"retired": ["roadmap/owner"]}), lineage=r.schemas["claim@1"])
+    r.profile["roles"]["roadmap/owner"] = ["bob"]
+    r.write_config()
+    v2 = claim(r, source=RETIRED, id="SPEC-1-1")
+    filed = []
+    for who in ("alice", "bob"):
+        try:
+            filed.append(len(CL.retire_v2(RP.Repo(r.root), who, RP.load_key(str(r.seed(who)), r.root))))
+        except (RP.Failed, Refused) as e:
+            filed.append(str(e))
+    check("C05c where the schema names a role for `retired`, its holder retires another's claim and the opener without it files nothing",
+          filed == [0, 1] and RP.Repo(r.root).report()["lineages"][v2]["state"] == "retired", filed)
     r = claims_repo()
     claim(r, mutants=["Z2"])
     check("C06 a mutant whose cases are not among the claim's witnesses is refused", codes(r) == ["MUTANT_OFF_CLAIM"], codes(r))

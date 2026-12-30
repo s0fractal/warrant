@@ -133,7 +133,8 @@ def verdict(kind, name, version, conf):
     seen = [x for x in doc.get("answered") or [] if isinstance(x, dict)]
     if not seen:
         return "WOULD_STOP", "the store names no such version", store
-    why = "; ".join(dict.fromkeys(str((x.get("gate") or {}).get("code") or x.get("verdict")) for x in seen))
+    # what the policy refused it for, as `rely` names it, else the store's word (antigravity 5867f9d0 on #906)
+    why = "; ".join(dict.fromkeys(str(x["gate"].get("reason") if isinstance(x.get("gate"), dict) and not x["gate"].get("allowed") else x.get("verdict")) for x in seen))
     return ("RELY" if r.returncode == 0 else "WOULD_STOP"), why, store
 
 

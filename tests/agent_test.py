@@ -1871,6 +1871,10 @@ def rely_cases():
                 asked = {str(q): GD.verdict(*q, conf)[:2] for q in (("pypi", "pkg", "1.0"), ("pypi", "pkg", "3.0"), ("pypi", "pkg", "7.7"),
                                                                    ("pypi", "other", None), ("pypi", "far", "1.0"), ("npm", "pkg", "1.0"))}
                 newest = GD.verdict("pypi", "pkg", None, conf)
+                by_policy = []
+                for least in (0, 9):
+                    (r.root / "policy.json").write_text(json.dumps({"warrant": "action-policy/1", "actions": {"install": {"min_provenance": "retold", "min_families": least}}}))
+                    by_policy.append(GD.verdict("pypi", "pkg", "1.0", dict(conf, policy=str(r.root / "policy.json")))[:2])
             check("GD1 the plugin's guard, asking `rely` itself: an accepted release RELY; one that waits, one the store does not name and a "
                   "package it names no release of WOULD_STOP; a package no store is named for NO_STORE and nothing is asked; a store that cannot be "
                   "read NOT_ASKED, no stop; with no version given it is the newest release that is asked about",
@@ -1879,6 +1883,8 @@ def rely_cases():
                       "('pypi', 'other', None)": "WOULD_STOP", "('pypi', 'far', '1.0')": "NO_STORE", "('npm', 'pkg', '1.0')": "NOT_ASKED"}
                   and asked["('pypi', 'pkg', '3.0')"][1] == "WAITING" and newest[0] == "WOULD_STOP" and "its newest, 3.0" in newest[1]
                   and not any("far" in str(c) for c in calls) and str(vf) in calls[0], (asked, newest, calls[:2]))
+            check("GD5 a release the store lets be relied on and the machine's own policy refuses is a stop, written down with the policy's reason",
+                  by_policy[1][0] == "WOULD_STOP" and by_policy[1][1] in RL.REFUSED, by_policy)
             vf.write_text("{}")
             with contextlib.redirect_stdout(io.StringIO()):
                 refused = RL.main([url, "pkg==1.0", "--operators", str(vf)])

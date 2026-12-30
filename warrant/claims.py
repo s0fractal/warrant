@@ -63,7 +63,7 @@ from . import records as R
 from . import pins as P
 from .pins import blobs
 from .store import Args, Snapshot, Store, _line_id
-from .repo import Failed, Repo, checker_code, checker_problem, code_tree, dump, emit, env_root, git, identity, inside, least_guard, load_key, main, tree_id
+from .repo import Failed, Repo, checker_code, checker_problem, code_tree, dump, emit, enters, env_root, git, identity, inside, least_guard, load_key, main, tree_id
 
 CONFIG = "claims/1"
 CLAIM = "claim@1"
@@ -476,12 +476,14 @@ def file_claims(repo, actor, key, doc):
 
 
 def retire_v2(repo, actor, key):
-    cfg = config(repo.root)
+    """Retire each live claim of a retired source `actor` may: whoever opened it, or who the schema names for the state (antigravity 3db1dcc3 on #906)."""
+    cfg, profile = config(repo.root), repo.config()[1]
     rep = repo.report()
     recs = []
     for L, b in sorted(live(rep).items()):
         lin = rep["lineages"][L]
-        if b["source"] not in cfg["retired"] or lin["leaf"] is None or rep["_recs"][L]["actor"] != actor:
+        if b["source"] not in cfg["retired"] or lin["leaf"] is None \
+                or actor not in enters(rep["_recs"][rep["schemas"][CLAIM]]["body"], rep["_recs"][L]["actor"], profile, "retired")[0]:
             continue
         body = dict(b, state="retired", reason=f"a claim of {b['source']}, a retired source: "
                     f"{', '.join(sources(cfg))}'s claims are the current ones")

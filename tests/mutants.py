@@ -1178,6 +1178,8 @@ MUTANTS = [
     ("BR8M", "warrant/bridge.py", 'in OS.signed(dot, trust, ACTOR).items():', 'in ((i, e[0]["record"]) for i, e in Store(dot).snapshot().lines.items()):', TOOLS, ["BR8"]),
     ("RV3M", "warrant/review.py", '([case], [case + ":"])', '([case],)', TOOLS, ["R03c"]),
     ("GD1M", GUARD, 'if not isinstance(doc, dict) or "error" in doc:', 'if not isinstance(doc, dict):', AGENT, ["GD1"]),
+    ("GD14M", GUARD, 'x["gate"].get("reason") if isinstance', 'x["gate"].get("code") if isinstance', AGENT, ["GD5"]),
+    ("NV15M", "warrant/claims.py", 'profile, "retired")[0]:', 'dict(profile, roles={}), "retired")[0]:', TOOLS, ["C05c"]),
     ("GD2M", GUARD, '"RELY" if r.returncode == 0 else "WOULD_STOP"', '"RELY"', AGENT, ["GD1", "GD3"]),
     ("GD3M", GUARD, '        return "NO_STORE", "no store is named for it on this machine", None', '        store = "github.com/unknown/unknown"', AGENT, ["GD1"]),
     ("GD4M", GUARD, '        return got, f"no version was given', '        return "RELY", f"no version was given', AGENT, ["GD1"]),
