@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Which proven faults of a head's four readings are one fault, and which are real, by two answers that do not know the readings (WAR-27; PLAN.md).
 
-    same.py ask ID READINGS DESKS CLONE [1|2] -- COMMAND…     # a desk of the head without its records, the list, and COMMAND run there
-    same.py found READINGS DESKS                              # what `compare.py say` takes
+    same.py ask ID DESKS CLONE [1|2] -- COMMAND…     # a desk of the head without its records, the list, and COMMAND run there; it writes ANSWER.json, a line of answers.jsonl
+    same.py found                                    # what `compare.py say` takes
 
-READINGS holds ID-cold-2.json, ID-history-1.json, ID-history-2.json as `reader.py judge` wrote them; the first cold reading is ../refutations/claude.jsonl's.
+readings.jsonl holds what `reader.py judge` said of the 27 readings; the first cold reading of each head is ../refutations/claude.jsonl's.
 """
 import hashlib
 import json
@@ -39,20 +39,21 @@ def rows(path):
     return [json.loads(x) for x in Path(path).read_text().splitlines() if x]
 
 
-def proven(i, readings):
+def proven(i):
     """[(reading 0-3, finding)] whose own test prints FAIL on the head, in no order that tells the reading."""
     first = next(x for x in rows(HERE.parent / "refutations/claude.jsonl") if x["id"] == i)
-    four = [first, *(json.loads((Path(readings) / f"{i}-{k}.json").read_text()) for k in ("cold-2", "history-1", "history-2"))]
+    later = {x["reading"]: x for x in rows(HERE / "readings.jsonl") if x["id"] == i}
+    four = [first, *(later[k] for k in ("cold-2", "history-1", "history-2"))]
     return [(k, f) for k, r in enumerate(four) for f in r["findings"] if f.get("here") == "reproduces"]
 
 
-def listed(i, readings, turn):
-    return sorted(proven(i, readings), key=lambda x: hashlib.sha256(f"{turn} {x[1]['statement']} {x[0]}".encode()).hexdigest())
+def listed(i, turn):
+    return sorted(proven(i), key=lambda x: hashlib.sha256(f"{turn} {x[1]['statement']} {x[0]}".encode()).hexdigest())
 
 
-def ask(i, readings, desks, clone, turn, command):
+def ask(i, desks, clone, turn, command):
     it = next(x for x in rows(HERE.parent / "refutations/items.jsonl") if x["id"] == i)
-    items = listed(i, readings, turn)
+    items = listed(i, turn)
     if not items:
         return 0
     at = reader.desk(it, Path(desks) / f"{i}-same-{turn}", clone)
@@ -62,12 +63,12 @@ def ask(i, readings, desks, clone, turn, command):
     return reader.ask(at, command, 2400)
 
 
-def answer(i, readings, desks, turn):
+def answer(i, turn):
     """{(reading, statement): (which fault, whether real)}; an answer that does not name each number once is none."""
-    items = listed(i, readings, turn)
+    items = listed(i, turn)
     if not items:
         return {}
-    faults = json.loads((Path(desks) / f"{i}-same-{turn}/ANSWER.json").read_text())["faults"]
+    faults = next(x for x in rows(HERE / "answers.jsonl") if (x["id"], x["turn"]) == (i, turn))["faults"]
     if sorted(n for f in faults for n in f["items"]) != list(range(1, len(items) + 1)) or not all(type(f["real"]) is bool for f in faults):
         raise SystemExit(f"{i}, answer {turn}: not every number once, or real is no boolean")
     return {(items[n - 1][0], items[n - 1][1]["statement"]): (k, f["real"]) for k, f in enumerate(faults) for n in f["items"]}
@@ -85,11 +86,10 @@ def joined(one, two):
 def main(argv):
     if argv[:1] == ["ask"] and "--" in argv:
         k = argv.index("--")
-        i, readings, desks, clone, turn = argv[1:k]
-        return ask(i, readings, desks, clone, int(turn), argv[k + 1:])
-    if argv[:1] == ["found"] and len(argv) == 3:
-        ids = [x["id"] for x in rows(HERE.parent / "refutations/items.jsonl") if (Path(argv[1]) / f"{x['id']}-cold-2.json").exists()]
-        print(json.dumps({i: joined(*(answer(i, *argv[1:], t) for t in (1, 2))) for i in ids}, indent=1))
+        i, desks, clone, turn = argv[1:k]
+        return ask(i, desks, clone, int(turn), argv[k + 1:])
+    if argv == ["found"]:
+        print(json.dumps({i: joined(*(answer(i, t) for t in (1, 2))) for i in sorted({x["id"] for x in rows(HERE / "readings.jsonl")})}, indent=1))
         return 0
     print(__doc__, file=sys.stderr)
     return 2
