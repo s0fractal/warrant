@@ -31,7 +31,7 @@ from . import records as R
 from . import rules as RU
 from .gate import ACTOR_FAMILIES, Refused, actor_families_problem, due_for, first_parent, git, reverted_rules, schemas_due
 from .pins import linked
-from .repo import Failed, Repo, dump, emit, env_root, least_guard, load_key, main
+from .repo import Failed, Repo, dump, emit, enters, env_root, least_guard, load_key, main
 from .sources import RECORDS
 from .store import Args
 
@@ -542,7 +542,7 @@ def _obligation(rep, a):
         raise Failed("GOAL", f"{a.goal} is forked: no version of it is the last" if named else f"no goal {a.goal}")
     schema = OBLIGATION2 if OBLIGATION2 in rep["schemas"] else OBLIGATION
     return R.record("entity", a.actor, 0, {"state": "open", "statement": a.statement, "answers": g, "serves": sorted(a.serves)},
-                    schema, refs=[g, *a.serves])
+                    schema, refs=[g, *a.serves], guard=least_guard(rep, schema, "open"))
 
 
 def _lineage(rep, a):
@@ -558,12 +558,12 @@ def followers(rep, profile, L, state):
     names none the root's actor alone (docs/V3.md §3). Anyone else's the assessment excludes (LINEAGE_NOT_AUTHOR), so a tool refuses it before it is signed."""
     schema, opener = rep["lineages"][L]["schema"], rep["_recs"][L]["actor"]
     b = rep["_recs"][rep["schemas"][schema]]["body"] if schema in rep["schemas"] else {"states": None, "successors": {}}
+    may, roles = enters(b, opener, profile, state)
     if b["states"] is not None and state not in b["states"]:
-        return set(), f"{L[:12]}: {schema} has no state {state!r}, so nobody"
-    roles = b["successors"].get(state)
+        return may, f"{L[:12]}: {schema} has no state {state!r}, so nobody"
     if roles is None:
-        return {opener}, f"{L[:12]} was opened by {opener}: only that actor"
-    return {x for role in roles for x in profile["roles"].get(role, [])}, f"{L[:12]}: only a holder of {' or '.join(roles) or 'no role at all'}"
+        return may, f"{L[:12]} was opened by {opener}: only that actor"
+    return may, f"{L[:12]}: only a holder of {' or '.join(roles) or 'no role at all'}"
 
 
 def _successor(rep, a, L, prev, state, **notes):
