@@ -840,6 +840,20 @@ def blocked_cases():
             odd.append((place, a.get("error"), [x["code"] for x in a.get("ok", {}).get("reasons", [])][:1]))
     check("BL25 a link, a name that is no UTF-8 or a commit in place of a file in the store of a pull request's head is the gate's reason why it is not merged, and in the base's a refusal, never a crash",
           odd == [("head", None, ["STORE_ENTRY"]), ("base", "REFUSED", []), ("head", None, ["HEAD_UNREADABLE"]), ("base", "REFUSED", []), ("head", None, ["STORE_ENTRY"])], odd)
+    real, broken = GT.assess, []
+    for when in ("ever", "later"):
+        def stops(*a, now=None, when=when, **k):
+            if when == "ever" or now is not None:
+                raise ZeroDivisionError("a defect")
+            return real(*a, now=now, **k)
+        with mock.patch.object(GT, "assess", stops), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                a = ask(p, checks=fresh).get("ok", {})
+                broken.append((a.get("mergeable"), "GATE_ERROR" in [x["code"] for x in a.get("reasons", [])]))
+            except Exception as e:                      # NOSONAR: a traceback is no answer
+                broken.append(repr(e))
+    check("BL26 a defect of the gate on a pull request, met now or at a later moment, is the reason it gives (GATE_ERROR), as the gate's own run does, never a crash",
+          broken == [(False, True)] * 2, broken)
     unseen = ask(p, pulls=[], checks=fresh)
     check("BL7 of a pull request that came into the base while it was read, which the gate assessed nothing of, it says to ask again, never that it can be merged",
           unseen.get("error") == "REFUSED" and "ask again" in unseen["message"], unseen)

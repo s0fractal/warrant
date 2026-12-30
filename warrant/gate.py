@@ -2123,12 +2123,12 @@ def fetch(root, n, remote="origin"):
     return git(root, "rev-parse", "--verify", ref).decode().strip()
 
 
-def _assess_one(root, b, pr, checks, hold, present_):
+def _assess_one(root, b, pr, checks, hold, present_, now=None):
     """`assess`, an error of which refuses its pull request (GATE_ERROR) and not the run: anyone may open a pull request,
     and one whose bytes stop the gate would stop every other's merge. An error is the gate's own defect: the job's log
     names it as one."""
     try:
-        return assess(root, b, pr, checks, hold=hold, present=present_)
+        return assess(root, b, pr, checks, hold=hold, now=now, present=present_)
     except Exception as e:
         a = Assessment(pr, b.commit)
         a.shared.append(("GATE_ERROR", f"#{pr['number']}: the gate could not assess it: {type(e).__name__}"))
