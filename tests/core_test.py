@@ -1709,6 +1709,16 @@ def deleted_line_cases():
     nodes, _, into = G.index(rep)
     got = G.declined_by(rep, nodes, into, "bob")
     check("DL5 an ask declined twice is listed once, with the reason given last", [(x["version"], x["decline"], x["reason"]) for x in got] == [(ask, twice[1], "still none")], got)
+    w = World()
+    asked = [w.put("alice", "entity", {"state": "open", "statement": f"ask {n}", "serves": [], "opened": {"for": "bob"}}, "obligation@1") for n in range(16)]
+    said, then = [], w.t + 1
+    for n, ask in enumerate(asked):                  # two words in one second, whose ids say no order: every other ask is declined last
+        said.append([w.put("bob", "attest", {"verdict": x, "target": ask}, refs=[ask], at=then) for x in (("decline", "accept") if n % 2 else ("accept", "decline"))])
+    rep = dict(w.report(), _recs={R.rid(r): r for r in (json.loads(x)["record"] for x in w.lines)})
+    nodes, _, into = G.index(rep)
+    got = {x["version"]: x["decline"] for x in G.declined_by(rep, nodes, into, "bob")}
+    check("DL7 of an actor's two answers in one second the later on its own chain is the last, whatever their ids (docs/V3.md §7)",
+          got == {asked[n]: said[n][1] for n in range(0, 16, 2)} and {a < b for a, b in said} == {True, False}, got)
     got = []
     for then in ("accept", "answered", "challenge", "bob accepts"):
         w = World()

@@ -2049,7 +2049,7 @@ def rely_cases():
                         "1.0a9": ["NOT DONE"], "1.0.0a1": ["NOT DONE"]}
           and page.startswith("pkg 3.0 (latest): WAITING, accepted by no one\n")
           and "  1.0        RELY             accepted by bob;" in page and "it does not mean stable" in page
-          and 'warrant-agent rely github.com/o/n "pkg==3.0"' in page, (order, words, page))
+          and 'warrant-agent rely github.com/o/n --releases "pkg"\n' in page, (order, words, page))
     now = [(x["version"], sorted({y["verdict"] for y in x["answered"]})) for x in got["many"]["releases"]]
     check("A56b a release that no version now names is not answered by its lineage's acceptance, and a record outside every lineage makes no newest release; one the "
           "version in force names stays while a version without it waits, and so does one that the ends of a fork name and its beginning does not; "
@@ -3759,6 +3759,14 @@ def lean_cases():
           "its time has passed is late",
           before["state"] == "waits" and at["state"] == "late" and before["target"] == v and before["work"] == mine
           and space.report("w")["versions"][v]["guard"] == "PENDING" and [x["id"] for x in read()] == [first], (before, at))
+    pairs, z = [], Repo()
+    ground = duty("the ground", "carol", z)
+    for n in range(8):                               # two leans of one work on one lineage, signed in one second
+        rec = [LN.leaning(RP.Repo(z.root).report(), {}, "alice", work, ground, now=noon - 9, do=f"way {k}", if_it_falls="out") for work in [duty(f"work {n}", repo=z)] for k in range(2)]
+        pairs.append([z.put("alice", "attest", x["body"], refs=x["refs"], at=z.t + 1 - k) for k, x in enumerate(rec)])
+    now_held = {x["id"] for x in LN.leans({"z": RP.Repo(z.root).report()}, noon - 1, every=True)["leans"]}
+    check("LE1b of two leans of one work in one second the later on the actor's own chain is the one that stands",
+          all(b in now_held and a not in now_held for a, b in pairs) and {a < b for a, b in pairs} == {True, False}, pairs)
     c = r.put("bob", "challenge", {"target": v, "statement": "not done"}, refs=[v])
     fell = of(first, now=noon)
     r.attest("carol", v, verdict="stand", answers=c, reason="it is done")
@@ -4749,6 +4757,11 @@ def changes_cases():
           and "бачили 1, і ніхто не прийняв і не заперечив" in after_read and "ти бачив останню версію" in after_read
           and "ти бачив версію 1 з 2" in behind and "ти бачив останню версію" in caught_up
           and newer in two.report("w")["_recs"], (read_d, read_lone, bad_lens, len(views)))
+    chain = [("f" * 64, None), ("0" * 64, "f" * 64)]              # two views in one second, the later of the lesser id
+    twice = {"_recs": {i: {"actor": "bob", "prev": p} for i, p in chain}}
+    with mock.patch.object(SV, "_is_view", return_value=True):
+        last = SV.last_view(twice, {"versions": [{"on": [{"id": i, "at": 5, "sentence": ("bob",)} for i, _ in chain]}]}, "bob")
+    check("SV9b of a reader's two views in one second the later on their own chain is the last", last == "0" * 64, last)
     lost = SV.App(two, "bob", KEYS["bob"], mine="nowhere")
     w_now, me_now = len(two.report("w")["_recs"]), len(two.report("me")["_recs"])
     try:                                   # a crash is this case's FAIL, never a missing line

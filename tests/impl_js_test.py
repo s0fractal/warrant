@@ -3274,6 +3274,13 @@ def browser_envelope_cases():
     ids["two of one family"] = work("two of one family", "bob", "dave")
     ids["pinned"] = work("pinned", "bob", files={"lib.py": blob("lib.py")}, **pins)
     ids["pin changed"] = work("pin changed", "bob", files={"lib.py": blob("lib.py"), "gone.py": blob("gone.py")}, **pins)
+    (f.root / "late.py").write_text("C = 1\n")
+    f.commit("one more file")
+    twice, at = [work(f"pinned twice {n}") for n in range(8)], f.t + 9
+    for names in (("gone.py",), ("gone.py", "late.py")):                    # two that no longer hold, in one second: the card names the files of the last
+        for v in twice:
+            f.put("bob", "attest", {"verdict": "accept", "target": v, "files": {p: blob(p) for p in names}, **pins}, refs=[v], at=at)
+    ids |= {f"pinned twice {n}": v for n, v in enumerate(twice)}
     # the fresh one read first, and second: acceptances are read in the order of their ids, so pairs are made until both came
     orders, n = set(), -1
     while n < 3 or len(orders) < 2:
@@ -3302,6 +3309,7 @@ def browser_envelope_cases():
     ids["answers"] = f.entity("alice", "obligation@1", {"state": "open", "statement": "answers", "serves": [], "answers": goal}, refs=[goal])
     f.entity("alice", "goal@1", {"state": "open", "key": "G2", "text": "asked, naming its answer"}, lineage=goal, refs=[ids["answers"]])
     (f.root / "gone.py").write_text("B = 2\n")
+    (f.root / "late.py").write_text("C = 2\n")
     f.commit("one file changes, the records beside them")
     everything = sorted(_report(f.root)["_recs"])
 
@@ -3362,6 +3370,7 @@ console.log(JSON.stringify(Object.fromEntries(Object.keys(r.rep.lineages).map((L
           and ids["beside the cycle"] not in [v for v, _ in seen["beside the cycle"]["grounding"]["failing"]] and "CYCLE" in words["beside the cycle"]
           and "CYCLE" not in words["answers"] and [seen[n]["horizon"]["expired_count"] for n in ("expired", "in force", "saw all", "saw less")] == [1, 0, 0, 1]
           and [seen[n]["drift"]["status"] for n in ("stands", "pinned", "pin changed")] == ["UNPINNED", "UNCHANGED", "CHANGED"]
+          and all(seen[f"pinned twice {n}"]["drift"]["changed_files"] == ["gone.py", "late.py"] for n in range(8))
           and seen["pin changed"]["drift"]["changed_files"] == ["gone.py"] and seen["fork one"]["next_actions"] == ["resolve_fork"]
           and seen["challenged"]["next_actions"] == ["answer_challenge"] and seen["waits"]["next_actions"] == ["accept_pending"]
           and [seen[n]["lineage"]["holds"] for n in ("contract@1 active", "contract@1 retired", "contract@2 active", "contract@2 retired",
@@ -3465,6 +3474,11 @@ def browser_frontier_cases():
         else:
             f.attest("carol", q, verdict=then, reason="after all")
         q_again = q
+    both = [f.entity("alice", "goal@1", {"state": "open", "key": f"Q{30 + n}", "text": "two words in one second", "opened": {"for": "carol"}}) for n in range(16)]
+    then = f.t + 1
+    for n, q in enumerate(both):                   # every other one is declined last
+        for word in ("decline", "answered") if n % 2 else ("answered", "decline"):
+            f.put("carol", "attest", {"verdict": word, "target": q}, refs=[q], at=then)
     odd = {}                                       # code points trim() and strip() disagree on (Codex on #450)
     for k, ch in enumerate(("\u0085", "\u001c", "\ufeff", "\u00a0", " \t\n")):
         q = f.entity("alice", "goal@1", {"state": "open", "key": f"Q{7 + k}", "text": "odd reason", "opened": {"for": "carol"}})
@@ -3498,7 +3512,7 @@ def browser_frontier_cases():
           and replaced not in may and newer not in py["alice"]["pending"] and py["nobody"]["roles"] == []
           and forged not in json.dumps(bob)
           and [x["version"] for x in py["carol"].get("asked", [])] == [asks] and py["alice"].get("asked") == []
-          and sorted((x["version"], x["reason"]) for x in py["carol"].get("declined", [])) == sorted([(cannot, "no tools here"), (mute, None), (q_again, "after all"), *odd.items()], key=str), py)
+          and sorted((x["version"], x["reason"]) for x in py["carol"].get("declined", [])) == sorted([(cannot, "no tools here"), (mute, None), (q_again, "after all"), *odd.items(), *((q, None) for q in both[::2])], key=str), py)
     check("J15 differential: the reader's frontier (reader.mjs --actor) equals warrant.graph.frontier for every actor of "
           "the fixture, an actor with no role, a name no profile holds and a prefix of a role holder's name included, "
           "member for member",

@@ -694,7 +694,7 @@ def releases_text(r, address):
            *_anchor_lines(r["anchored"]),
            "recompute it yourself (no clone):",
            "  pip install --pre warrant-graph",
-           f"  warrant-agent rely {address} \"{top['ref']}\"",
+           f"  warrant-agent rely {address} --releases \"{pkg}\"",            # this very question: asked of the ref alone, a lineage that has moved on from it answers too
            "", "every release, newest first:"]
     for x in r["releases"]:
         v = x["answered"][0]["version"][:12] if x["answered"] else "-"

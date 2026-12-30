@@ -81,8 +81,8 @@ def pinned(rep):
     as `warrant_verify` reads it, and is not taken for one that names none) and that the version's guard counts, and
     the claims checker's even when it names none (`files` None). `rule` is one of RULES for any other actor's (its files are
     what it says it rests on) and the claims checker's own `closure` for its."""
-    out, _blobs = {}, rep.get("_blobs")
-    for i, r in sorted(rep["_recs"].items(), key=lambda x: (-x[1]["at"], x[0])):       # the newest first: of several alike an answer shows the last word
+    out, _blobs, place = {}, rep.get("_blobs"), G.places(rep["_recs"])
+    for i, r in sorted(rep["_recs"].items(), key=lambda x: (-x[1]["at"], -place[x[0]], x[0])):       # the newest first: of several alike an answer shows the last word
         b = r["body"] if isinstance(r.get("body"), dict) else {}
         if r["kind"] != "attest" or rep["_basis"].get(i) != "SIGNED" or b.get("verdict") != "accept":
             continue

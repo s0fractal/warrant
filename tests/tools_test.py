@@ -1152,6 +1152,19 @@ def drift_cases():
     d, _ = gated(r, L)
     check("DR90 of several stale acceptances the answer names the last, and what changed since it",
           d.get("commit") == accepted and [f["detail"] for f in d["files"] if f["path"] == "lib/code.py"] == [f"since {last[:12]}"], (d, accepted, last))
+    r = Repo(git_init=True)
+    works, words = [r.entity("alice", "obligation@1", {"state": "done", "statement": f"w{n}", "serves": []}) for n in range(8)], {}
+    then = r.t + 1
+    for x in ("one", "two"):
+        (r.root / "lib").write_text(x)
+        accepted = r.commit(x)
+        for v in works:                                  # both of a version's acceptances in one second
+            words.setdefault(v, []).append(r.put("bob", "attest", {"target": v, "verdict": "accept", "commit": accepted, "files": {"lib": P.blobs(r.root, accepted)["lib"]}}, refs=[v], at=then))
+    (r.root / "lib").write_text("three")
+    last = r.commit("three")
+    ds = D.drift(RP.Repo(r.root).report(), r.root)
+    check("DR91 of an actor's two stale acceptances in one second the answer names the later on its own chain, and what changed since it",
+          {(ds[v]["commit"], ds[v]["files"][0]["detail"]) for v in works} == {(accepted, f"since {last[:12]}")} and {a < b for a, b in words.values()} == {True, False}, ds)
     r, L = drift_repo()
     git(r.root, "mv", "lib/code.py", "lib/moved.py")
     (r.root / "tests" / "mutants.py").write_text(HARNESS.replace("warrant/engine.py", "lib/moved.py"))

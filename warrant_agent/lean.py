@@ -132,12 +132,13 @@ def leans(reports, now, by=None, every=False):
     of each actor's work on each lineage, what fell first."""
     good, last = {n: r for n, r in reports.items() if "_error" not in r}, {}
     for n, rep in sorted(good.items()):
+        place = G.places(rep["_recs"])
         for i, r in rep["_recs"].items():
             if _is_lean(rep, i, r) and (by is None or r["actor"] == by):
                 far = _held(good, n, r["body"]["target"])
                 on = G.lineage_of(good[far], r["body"]["target"]) if far else r["body"]["target"]
                 k = (n, r["actor"], G.lineage_of(rep, r["body"]["work"]), on)
-                if k not in last or (last[k][1]["at"], last[k][0]) < (r["at"], i):
+                if k not in last or (last[k][1]["at"], place[last[k][0]], last[k][0]) < (r["at"], place[i], i):
                     last[k] = (i, r)
     rows = [_row(good, k[0], i, r, now) for k, (i, r) in last.items()]
     order = [*NOW, *(s for s in WORDS if s not in NOW)]
