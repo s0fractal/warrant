@@ -2376,9 +2376,10 @@ def roadmap_cases():
           got == [2, 2, 0, 0] and all(f"only a holder of roadmap/acceptor {x} it" in said.getvalue() for x in ("revises", "closes")) and (waits.get("actor"), waits.get("act")) == ("bob", "close"),
           (got, said.getvalue(), waits))
     got = {}                                            # Codex d597a0b1, fd7a5e25 on #906: a schema that asks no guard of `done`, and one that lets nobody enter it
-    for name, states, done in (("bare", {"done": None}, ["roadmap/acceptor"]), ("shut", {}, [])):
+    for name, states, done in (("bare", {"done": None}, ["roadmap/acceptor"]), ("shut", {}, []), ("less", None, None)):      # and one with no such state (185144be)
         s = Repo()
-        s.put("alice", "schema", dict(was, states=dict(was["states"], **states), successors=dict(was["successors"], open=["roadmap/acceptor"], done=done)),
+        s.put("alice", "schema", dict(was, states=dict(was["states"], **states), successors=dict(was["successors"], open=["roadmap/acceptor"], done=done)) if states is not None else
+              dict(was, states={k: g for k, g in was["states"].items() if k != "done"}, closed=[], successors=dict(was["successors"], open=["roadmap/acceptor"])),
               lineage=s.schemas["obligation@1"])
         s.profile["roles"]["roadmap/acceptor"] = ["bob"]
         s.write_config()
@@ -2390,10 +2391,10 @@ def roadmap_cases():
         rep = RP.Repo(s.root).report()
         leaves = [rep["_recs"][rep["lineages"][x]["leaf"]]["guard"] for x in (one, two)]
         got[name] = away, codes, [rep["lineages"][x]["state"] for x in (one, two)], [g and (g["quorum"], g["requires"]) for g in leaves], one
-    check("P03d `close` files a version with no guard where the schema asks none of `done`, and with what it is to wait for where that is named; where nobody may enter `done`, "
+    check("P03d `close` files a version with no guard where the schema asks none of `done`, and with what it is to wait for where that is named; where nobody may enter `done`, or there is no such state, "
           "the one who may go on is told to revise, not to close",
           got["bare"][:3] == ({"close"}, [0, 0], ["done", "done"]) and got["bare"][3] == [None, (0, [got["bare"][4]])]
-          and got["shut"][:3] == ({"revise"}, [2, 2], ["open", "open"]), got)
+          and got["shut"][:3] == got["less"][:3] == ({"revise"}, [2, 2], ["open", "open"]), got)
     bare = {"schemas": {"x@1": "i"}, "_recs": {"i": {"body": {"states": None}}}}
     check("P03e the least guard of a state is none where the schema names no states, or not this one, or is not counted",
           [RP.least_guard(bare, n, "done") for n in ("x@1", "y@1")] == [None, None]

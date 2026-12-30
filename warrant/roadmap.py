@@ -556,8 +556,11 @@ def _lineage(rep, a):
 def followers(rep, profile, L, state):
     """(who may file the next version of L in `state`, how to say it): the holders of the roles its schema's `successors` names for the state, and where it
     names none the root's actor alone (docs/V3.md §3). Anyone else's the assessment excludes (LINEAGE_NOT_AUTHOR), so a tool refuses it before it is signed."""
-    i, opener = rep["schemas"].get(rep["lineages"][L]["schema"]), rep["_recs"][L]["actor"]
-    roles = rep["_recs"][i]["body"]["successors"].get(state) if i else None
+    schema, opener = rep["lineages"][L]["schema"], rep["_recs"][L]["actor"]
+    b = rep["_recs"][rep["schemas"][schema]]["body"] if schema in rep["schemas"] else {"states": None, "successors": {}}
+    if b["states"] is not None and state not in b["states"]:
+        return set(), f"{L[:12]}: {schema} has no state {state!r}, so nobody"
+    roles = b["successors"].get(state)
     if roles is None:
         return {opener}, f"{L[:12]} was opened by {opener}: only that actor"
     return {x for role in roles for x in profile["roles"].get(role, [])}, f"{L[:12]}: only a holder of {' or '.join(roles) or 'no role at all'}"
