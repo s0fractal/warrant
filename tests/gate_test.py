@@ -1685,6 +1685,15 @@ def refresh_cases():
           and "FAILED" in got_during[0][1] and not closed(during) and not deleted(during)
           and closed(after) and not deleted(after) and "kept" in got_after[0][1] and "FAILED" not in got_after[0][1],
           (got_before, got_during, got_after))
+    class Quiet:
+        tip = staticmethod(lambda _b: base)
+        pulls = staticmethod(lambda _b: [])
+    told = io.StringIO()
+    with (mock.patch.multiple(GT, presence_until=lambda *_: None, announce_away=lambda *_: None, enforce_brakes=lambda *_: [],
+                              refresh_verdicts=lambda *_: [(9, "refresh FAILED: not permitted\n::error::x")]), contextlib.redirect_stdout(told)):
+        GT.cmd_gate(r.root, base, merge=True, gh=Quiet)
+    check("NX3 what the gate did or failed to do beside a merge is in its log, on one line, not in the summary alone (myc#79: a carry failed run "
+          "after run unseen)", told.getvalue().splitlines() == ["NOTICE #9: refresh FAILED: not permitted ::error::x"], told.getvalue())
     # E93: a run GitHub holds for approval at a verdicts-only head is approved by the gate, and no other
     class Held:
         def __init__(self, live=None, state="open"):
@@ -2269,7 +2278,11 @@ def revert_ci_cases():
 
     class Hub:
         def __init__(self, *runs):                 # each run: (check run id, workflow run id, status, conclusion)
-            self.runs, self.calls = runs, []
+            self.runs, self.calls, self.going = runs, [], []
+
+        def but(self, *going):                     # workflow runs whose required job has no check run yet: (head, status)
+            self.going = going
+            return self
 
         def api(self, path, method="GET", body=None, pages=False):
             self.calls.append((path, method))
@@ -2282,7 +2295,9 @@ def revert_ci_cases():
                                     "app": {"slug": GT.ACTIONS_APP}, "check_suite": {"id": 1000 + wid}}
                                    for c in req for cid, wid, st, co in self.runs],
                     "workflow_runs": [{"check_suite_id": 1000 + wid, "path": c["workflow"], "head_sha": head}
-                                      for c in req for _, wid, _, _ in self.runs]}
+                                      for c in req for _, wid, _, _ in self.runs]
+                    + [{"check_suite_id": 2000 + n, "path": c["workflow"], "head_sha": at, "status": st}
+                       for c in req for n, (at, st) in enumerate(self.going)]}
 
         def dispatch(self, workflow, ref):
             self.calls.append(("dispatch", workflow, ref))
@@ -2300,6 +2315,10 @@ def revert_ci_cases():
         "older success, latest cancelled": (Hub((5, 5, "completed", "success"), (9, 9, "completed", "cancelled")), red, want),
         "a re-run of an older run cancelled": (Hub((5, 9, "completed", "success"), (12, 5, "completed", "cancelled")), red, want),
         "an older cancel, latest passed": (Hub((5, 5, "completed", "cancelled"), (9, 9, "completed", "success")), revert, []),
+        "its other jobs still run": (Hub().but((head, "in_progress")), revert, []),
+        "cancelled, and queued again": (Hub((9, 9, "completed", "cancelled")).but((head, "queued")), red, []),
+        "a run ended with no check": (Hub().but((head, "completed")), revert, want),
+        "a run of another head": (Hub().but(("f" * 40, "in_progress")), revert, want),
         "code": (Hub(), as_({}, "CHECK_MISSING"), []),
         "verdicts": (Hub(), as_({"verdicts": ["v"]}, "CHECK_MISSING"), []),
     }
@@ -2381,6 +2400,38 @@ def rules_cases():
     check("RC30 a head whose .warrant/v3.json nests past any limit, or parses and has no canonical bytes (a float, a lone "
           "surrogate), refuses its pull request (RULES_PROJECTION) and never stops the gate's run over the others",
           set(map(str, foreign.values())) == {str({"RULES_PROJECTION"})}, foreign)
+    def seen(link=False, **k):
+        """What the gate says of the pull request; with `link`, of its head with the rules file a link in its tree alone, since no writer files a record in a
+        checkout that holds one."""
+        p = PR(**k)
+        try:
+            a = p.assess(head=grown(p.r, p.head, {".warrant/v3.json": ("120000", b"../rules.json")}) if link else None)
+            return rcodes(a) | (codes(a) & {"STORE_ENTRY"})
+        except GT.Refused as e:
+            return str(e)
+    run = lambda p: (p.r.dot / "v3.json").chmod(0o755)
+    shapes = {("link", True): seen(link=True, before_base=genesis), ("link", False): seen(link=True, before_x=genesis),
+              ("run", True): seen(before_base=genesis, before_x=run), ("run", False): seen(before_x=lambda p: (genesis(p), run(p)))}
+    check("RC45 a .warrant/v3.json that is a link or an executable is no file of the rules: the pull request is refused, a link as any in a store, the other with the rule's own code, "
+          "beside a genesis too, and nothing is raised",
+          shapes == {(how, at): {"STORE_ENTRY" if how == "link" else "RULES_PROJECTION" if at else "RULES_GENESIS"} for how in ("link", "run") for at in (True, False)}, shapes)
+
+    def waits(p):
+        p.w = p.r.put("bob", "entity", dict(doc_of(p.r), state="in force"), RULES, lineage=p.g, guard=R.guard(1, ["nobody/ever"]))
+    brought = [seen(before_base=genesis, before_x=waits), seen(before_x=lambda p: (genesis(p), waits(p))),
+               seen(before_base=genesis, before_x=lambda p: (waits(p), p.r.put("bob", "entity", dict(doc_of(p.r), state="in force"), RULES, lineage=p.w)))]
+    held = seen(before_base=lambda p: (genesis(p), waits(p)))
+    check("RC46 a rules version with a guard is not brought to the base, where no version could follow the one in force again (RULES_GUARD), nor beside a genesis or "
+          "under a next version; a base that holds one already refuses nobody for it", (brought, held) == ([{"RULES_GUARD"}] * 3, set()), (brought, held))
+
+    def forged(p):
+        said = doc_of(p.r)
+        p.r.put("alice", "schema", SCHEMA)
+        first = p.r.put("alice", "entity", dict(said, repository="x/y", state="in force"), RULES)
+        p.r.put("bob", "entity", dict(said, state="in force"), RULES, lineage=first)
+    begun = seen(before_x=genesis), seen(before_x=forged)
+    check("RC47 the first rules version is the base's file: one that says other rules, put right by a second in the same pull request, is refused, for it "
+          "would be the store's identity for good (RULES_GENESIS)", begun == (set(), {"RULES_GENESIS"}), begun)
     good = PR(before_base=genesis)
     head = git(good.r.root, "rev-parse", "HEAD")
 

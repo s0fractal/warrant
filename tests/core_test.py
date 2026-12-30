@@ -917,11 +917,25 @@ def canon_cases():
     edges = [{"\U00010000": 1, "\ue000": 2, "\uffff": 3, "a": 4}, {"\ue000": {"\U0001f600": [1]}}, "\ud800",
              {"\udc00": 1}, 2**53, -(2**53), 1.0, {1: 2}, (1, 2), deep, empty256, empty257, {"a": empty256},
              [True, 1, "1"], {"": None}]
+    objects = {}
+    for _ in range(C.MAX_DEPTH):                      # the 257th an object
+        objects = {"a": objects}
+    edges.append(objects)
     parted = [v for v in sample + edges if both(v)[0] != both(v)[1]]
     check("K40 canon's one-call path writes what its token path writes: 3000 seeded values and each edge (a key outside "
           "the BMP beside U+E000..U+FFFF ones, a lone surrogate as text or key, an integer past 2^53-1, a float, a key "
           "that is no string, a tuple, nesting past MAX_DEPTH) give the same bytes or the same refusal",
           not parted and both(edges[0])[0] == tokens(edges[0]), parted[:3])
+
+    def under(n, f):                                  # `f` asked from `n` frames down
+        return under(n - 1, f) if n else f()
+    had, deepest = [], empty256
+    for left in (450, 200):                           # what the interpreter still allows where it is asked
+        try:
+            had.append(under(sys.getrecursionlimit() - left, lambda: C.canon(deepest) == tokens(deepest)))
+        except RecursionError:
+            had.append("stack")
+    check("K47 the bytes of a value nested to the limit do not hang on how deep the caller stands (antigravity, reading #519)", had == [True, True], had)
 
 
 STEP = {"name": "step@1", "fields": {"state": "str", "n": "int"}, "states": {"open": None, "done": None}, "closed": ["done"],
@@ -1694,7 +1708,24 @@ def deleted_line_cases():
     rep = dict(w.report(), _recs={R.rid(r): r for r in (json.loads(x)["record"] for x in w.lines)})
     nodes, _, into = G.index(rep)
     got = G.declined_by(rep, nodes, into, "bob")
-    check("DL5 an ask declined twice is listed once", len(got) == 1 and got[0]["version"] == ask and got[0]["decline"] in twice, got)
+    check("DL5 an ask declined twice is listed once, with the reason given last", [(x["version"], x["decline"], x["reason"]) for x in got] == [(ask, twice[1], "still none")], got)
+    got = []
+    for then in ("accept", "answered", "challenge", "bob accepts"):
+        w = World()
+        ask = w.put("alice", "entity", {"state": "open", "statement": "s", "serves": [], "opened": {"for": "carol"}}, "obligation@1")
+        w.attest("carol", ask, verdict="decline", reason="no key")
+        if then == "challenge":
+            w.put("carol", "challenge", {"target": ask, "statement": "not so"}, refs=[ask])
+        else:
+            w.attest("bob" if then == "bob accepts" else "carol", ask, verdict="accept" if then == "bob accepts" else then)
+        for again in (False, True):
+            if again:
+                w.attest("carol", ask, verdict="decline", reason="after all")
+            rep = dict(w.report(), _recs={R.rid(r): r for r in (json.loads(x)["record"] for x in w.lines)})
+            nodes, _, into = G.index(rep)
+            got.append((then, [x["reason"] for x in G.declined_by(rep, nodes, into, "carol")]))
+    check("DL6 who declined and then answered declines no longer, whatever the answer; one who declines again does, and another's word answers for nobody",
+          got == [(t, x) for t in ("accept", "answered", "challenge", "bob accepts") for x in (["no key"] if t == "bob accepts" else [], ["after all"])], got)
 
     def on_cycles(edges):
         """The nodes that reach themselves, one at a time: slow and plain."""

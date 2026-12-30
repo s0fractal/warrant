@@ -1166,7 +1166,7 @@ def main():
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
     if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
-        return run_sections([command_line_cases, overlay_receiver_cases, vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, browser_sources_cases, browser_admitted_marks_cases, readers_agree_cases, cards_agree_cases])
+        return run_sections([command_line_cases, overlay_receiver_cases, vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_frontier_cases, browser_pins_cases, browser_sources_cases, browser_admitted_marks_cases, readers_agree_cases, cards_agree_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -2566,10 +2566,11 @@ def browser_rules_file_cases():
         base, ids = json.loads((r.dot / "v3.json").read_text()), []
         docs = []
         for after, who, key, change, *form in bodies:
+            guard = form.pop() if form and isinstance(form[-1], dict) else None
             doc = json.loads(json.dumps(base))
             change(doc)
             docs.append(doc)
-            rec = R.record("entity", who, r.t, dict(doc, state="in force"), GT.RULES, None if after is None else ids[after], [], None)
+            rec = R.record("entity", who, r.t, dict(doc, state="in force"), GT.RULES, None if after is None else ids[after], [], guard)
             r.t += 1
             i, line = R.line(rec, KEYS[key], *form)
             r.store.add_lines([line])
@@ -2600,7 +2601,7 @@ def browser_rules_file_cases():
 
     def ending(value):                               # what a body calls `ended` may be any JSON value
         return lambda d: d["trust"].update(ended=value)
-    g = (None, "bob", "bob", same)
+    g, waits = (None, "bob", "bob", same), R.guard(1, ["pr/acceptor"])
     stores = dict([
         store("none", []), store("one", [g], 0), store("file changed", [g], more), store("a float in it", [g], lambda d: d.update(x=1.5)),
         store("two versions", [g, (0, "bob", "bob", rekey)], 1), store("older", [g, (0, "bob", "bob", rekey)], 0),
@@ -2613,6 +2614,8 @@ def browser_rules_file_cases():
         store("by a key the rules ended", [g, (0, "bob", "bob", ends), (1, "bob", "bob", more)], 1),
         store("by the key beside it", [g, (0, "bob", "bob", ends), (1, "bob", "dave", more)], 2),
         *(store(f"a genesis whose `ended` is {v!r}", [(None, "bob", "bob", ending(v))], lambda d: d["trust"].pop("ended")) for v in (1, None, "x", [KEYS["bob"].public], [], {KEYS["bob"].public: 1})),
+        store("one that waits", [g, (0, "bob", "bob", rekey, waits)], 0), store("one that waits, served", [g, (0, "bob", "bob", rekey, waits)], 1),
+        store("one beside it", [g, (0, "bob", "bob", rekey, waits), (0, "bob", "bob", more)], 2), store("a genesis that waits", [(None, "bob", "bob", same, waits)], 0),
         store("a profile of no roles", [(None, "bob", "bob", odd), (0, "bob", "bob", same)], 1)])
     py = {k: RU.of(r.dot, r.store.snapshot()) for k, r in stores.items()}
     js, servers = {}, []
@@ -2640,7 +2643,8 @@ def browser_rules_file_cases():
           js == py and set(states.values()) == {"UNRECORDED", "CURRENT", "OLDER", "OTHER", "FORK", "TWO"}
           and states["by the key taken out"] == states["by the new key"] == "CURRENT" and py["by the new key"]["number"] == 3
           and {x for k, x in states.items() if k.startswith("a genesis whose")} == {"UNRECORDED"}
-          and states["by a key the rules ended"] == states["by the key beside it"] == "CURRENT" and py["by a key the rules ended"]["number"] == 2,
+          and states["by a key the rules ended"] == states["by the key beside it"] == "CURRENT" and py["by a key the rules ended"]["number"] == 2
+          and [states[k] for k in ("one that waits", "one that waits, served", "one beside it", "a genesis that waits")] == ["CURRENT", "OTHER", "CURRENT", "UNRECORDED"],
           {k: (py[k], js.get(k)) for k in py if js.get(k) != py[k]} or states)
     check("J29 a rules record only a source holds is not the store's own; a store read beside the main one carries why its file is refused",
           foreign == "UNRECORDED" and others == [py["file changed"]["why"], None], (foreign, others))
@@ -3453,6 +3457,14 @@ def browser_frontier_cases():
     f.attest("carol", cannot, verdict="decline", reason="no tools here")
     mute = f.entity("alice", "goal@1", {"state": "open", "key": "Q6", "text": "declined, no reason", "opened": {"for": "carol"}})
     f.attest("carol", mute, verdict="decline")
+    for k, then in enumerate(("answered", "challenge", "decline")):
+        q = f.entity("alice", "goal@1", {"state": "open", "key": f"Q{20 + k}", "text": "declined, then more", "opened": {"for": "carol"}})
+        f.attest("carol", q, verdict="decline", reason="at first")
+        if then == "challenge":
+            f.put("carol", "challenge", {"target": q, "statement": "not so"}, refs=[q])
+        else:
+            f.attest("carol", q, verdict=then, reason="after all")
+        q_again = q
     odd = {}                                       # code points trim() and strip() disagree on (Codex on #450)
     for k, ch in enumerate(("\u0085", "\u001c", "\ufeff", "\u00a0", " \t\n")):
         q = f.entity("alice", "goal@1", {"state": "open", "key": f"Q{7 + k}", "text": "odd reason", "opened": {"for": "carol"}})
@@ -3486,7 +3498,7 @@ def browser_frontier_cases():
           and replaced not in may and newer not in py["alice"]["pending"] and py["nobody"]["roles"] == []
           and forged not in json.dumps(bob)
           and [x["version"] for x in py["carol"].get("asked", [])] == [asks] and py["alice"].get("asked") == []
-          and sorted((x["version"], x["reason"]) for x in py["carol"].get("declined", [])) == sorted([(cannot, "no tools here"), (mute, None), *odd.items()], key=str), py)
+          and sorted((x["version"], x["reason"]) for x in py["carol"].get("declined", [])) == sorted([(cannot, "no tools here"), (mute, None), (q_again, "after all"), *odd.items()], key=str), py)
     check("J15 differential: the reader's frontier (reader.mjs --actor) equals warrant.graph.frontier for every actor of "
           "the fixture, an actor with no role, a name no profile holds and a prefix of a role holder's name included, "
           "member for member",

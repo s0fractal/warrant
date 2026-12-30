@@ -1139,6 +1139,21 @@ def drift_cases():
           text.startswith("CHANGED ") and {"verdict": "CHANGED", "path": "lib/code.py", "detail": f"since {x[:12]}"} in d1.get("files", [])
           and "lib/code.py" in text.splitlines()[1] and "STALE" in text.splitlines()[0], (text, d1))
     r, L = drift_repo()
+    words = lambda: [i for i, x in RP.Repo(r.root).report()["_recs"].items() if x["kind"] == "attest" and x["actor"] == CL.CHECKER]   # noqa: E731
+    for n in range(2, 40):                       # until the last word is not the least id, which the order of ids would show
+        (r.root / "lib" / "code.py").write_text(f"X = {n}\n")
+        accepted, had = r.commit(f"the mutated file changes, {n}"), set(words())
+        with mock.patch("time.time", return_value=time.time() + 100 * n):
+            CL.replay(RP.Repo(r.root), CHECKER_KEY)
+        r.commit("accepted again")
+        if min(words()) in had:
+            break
+    (r.root / "lib" / "code.py").write_text("X = 'last'\n")
+    last = r.commit("and once more")
+    d, _ = gated(r, L)
+    check("DR90 of several stale acceptances the answer names the last, and what changed since it",
+          d.get("commit") == accepted and [f["detail"] for f in d["files"] if f["path"] == "lib/code.py"] == [f"since {last[:12]}"], (d, accepted, last))
+    r, L = drift_repo()
     git(r.root, "mv", "lib/code.py", "lib/moved.py")
     (r.root / "tests" / "mutants.py").write_text(HARNESS.replace("warrant/engine.py", "lib/moved.py"))
     r.commit("the mutated file moves, its bytes unchanged")
@@ -2088,6 +2103,28 @@ def view_binding_cases():
           seen["clean"] == seen["clean again"] == seen["edit undone"] == seen["restored"]
           and len({seen[k] for k in ("clean", "edit one", "edit two", "untracked", "claims config")}) == 5
           and "tool" in TG.code_id(r.root) and status == "", (seen, status))
+    (r.root / ".gitignore").write_text("hidden.py\n")
+    odd = r.root / "hidden.py"
+    odd.write_text("X = 1\n")
+    git(r.root, "add", "-f", "hidden.py")
+    r.commit("a file that Git keeps though .gitignore names it")
+    objects = lambda: sorted(str(x) for x in (r.root / ".git" / "objects").rglob("*"))  # noqa: E731
+    was, seen = objects(), {"kept": lens()}
+    odd.write_text("X = 2\n")
+    (r.root / "lib" / "code.py").write_text("X = 9\n")
+    seen["edited"] = lens()
+    (r.root / "lib" / "code.py").write_text("X = 1\n")
+    seen["the kept one alone"] = lens()
+    odd.unlink()
+    seen["gone"], trees = lens(), [TG.code_id(r.root)["tree"]]
+    odd.mkdir()                             # and a directory in its place
+    trees.append(TG.code_id(r.root)["tree"])
+    odd.rmdir()
+    odd.write_text("X = 1\n")
+    (r.root / "lib" / "code.py").write_text("X = 1\n")
+    seen["back"] = lens()
+    check("VB3 a file that Git tracks though .gitignore names it is in the lens, its edit and its loss too, and to ask writes no object into the repository "
+          "(antigravity's reading of #591)", seen["kept"] == seen["back"] and len(set(seen.values())) == 4 and objects() == was and trees[0] == trees[1] is not None, (seen, trees, len(was), len(objects())))
     r2, _ = drift_repo()
     r2.commit("records after the acceptance: HEAD is not the accepted commit")
     shallow = r2.home / "shallow"
@@ -2437,6 +2474,14 @@ def roadmap_cases():
         by_root = tool("revise", "--obligation", o, "--statement", "new words", "--actor", "alice", "--key", str(r.seed("alice")))
     rep = rp.report()
     lin = rep["lineages"][o]
+    told, was = [], r.store.lines()
+    who = ("--actor", "alice", "--key", str(r.seed("alice")))
+    for argv in (("close", "--obligation", o, "--evidence", "it was seen to work"), ("close", "--obligation", o, "--requires", o[:12]),
+                 ("oblige", "--goal", "G1", "--statement", "s", "--serves", o[:12])):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            told.append((tool(*argv, *who), f"REFUSED ID {argv[-2]} takes the whole id of a record" in err.getvalue(), "--established" in err.getvalue()))
+    check("P03i an option that takes ids refuses a sentence or a prefix by the option's name, and says where a sentence goes; nothing is filed",
+          told == [(2, True, True), (2, True, False), (2, True, False)] and r.store.lines() == was, told)
     check("P03 `revise` files an open version with the new statement by the lineage's root actor, and refuses anyone else",
           by_other == 2 and "only that actor revises it" in said.getvalue() and by_root == 0 and lin["state"] == "open" and len(lin["versions"]) == 2
           and rep["_recs"][lin["effective"]]["body"]["statement"] == "new words", (by_other, by_root, lin))
@@ -3582,6 +3627,70 @@ def impact_cases():
     check("DR17 a lineage removed by the later report is read in the earlier one, whatever else has its address",
           blob == x and x not in {n[0] for n in rep1["graph"]["nodes"]}
           and isinstance(got, dict) and got["gone"] and got["schema"] == "obligation@1" and got["state"] == "open", got)
+
+
+def release_sources_cases():
+    """What a release is admitted by is the store as it is read, its sources with it (antigravity, reading #582)."""
+    from warrant import subscriptions as SUB
+
+    def here(cmd, **k):                             # the script run by this package, as n's own would run it
+        return subprocess.run([sys.executable, "-c", *cmd[3:]], capture_output=True, cwd=k["cwd"], check=False, env=dict(os.environ, PYTHONPATH=str(ROOT)))
+    got = {}
+    for where in ("here", "source"):
+        r = Repo(git_init=True)
+        o = r.entity("alice", "obligation@1", {"state": "open", "statement": "release 1.0", "serves": []})
+        done = r.entity("alice", "obligation@1", {"state": "done", "statement": "release 1.0", "serves": [], "refs": ["warrant-graph==1.0"]}, lineage=o)
+        r.attest("bob", done)
+        said, base = [len(DF.release_duties("py", r.root, "1.0", run=here))], r.store.lines()
+        r.put("alice", "challenge", {"target": done, "statement": "hold it", "report": r.blob(b"why")}, refs=[done])
+        if where == "source":
+            moved_to_source(r, base, "alice")
+        said.append(len(DF.release_duties("py", r.root, "1.0", run=here)))
+        n = DF.published_report("py", r.root, run=here)
+        got[where] = said, DF.head_report(r.root)["lineages"][o]["reliance"], n["lineages"][o]["reliance"], n["snapshot"] == DF.head_report(r.root)["snapshot"]
+    check("D13 an objection that lies in a source of the store stands against its release, as one here does, by n's reading and by this one's",
+          got == {w: ([1, 0], "CHALLENGED", "CHALLENGED", True) for w in ("here", "source")}, got)
+
+    got = {}
+    for how in ("sources.json", "a store@1 record"):
+        r = Repo(git_init=True)
+        base = r.store.lines()
+        for who in ("carol", "eve"):
+            r.entity(who, "obligation@1", {"state": "open", "statement": f"{who}'s", "serves": []})
+        theirs = [x for x in r.store.lines() if x not in base]
+        ref = "refs/heads/stores/both"
+        git(r.root, "update-ref", ref, r.commit("a source"))
+        r.store.write_lines(base)
+        to = {"name": "both", "ref": ref, "actors": ["carol", "eve"]}
+        names = lambda *actors: (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [dict(to, actors=list(actors))]}))      # noqa: B023, E731
+        if how == "sources.json":
+            names("carol", "eve")
+        else:
+            r.put("alice", "schema", SUB.STORE_SCHEMA)
+            r.put("alice", "entity", {"state": "read", "where": [ref], "name": "both", "actors": ["carol", "eve"]}, schema=SUB.SCHEMA)
+        r.commit("n")
+        git(r.root, "tag", "v0.2")
+        kept, lost = r.store.lines(), lambda: {k: len(v) for k, v in DF.rewritten(r.root, "v0.2").items()}                                   # noqa: B023
+        seen = [lost()]
+        (r.dot / "sources.json").unlink(missing_ok=True)
+        r.store.write_lines(base)                                                    # named no longer; a store@1 record of n's is itself lost with it
+        seen.append(lost())
+        names("carol")
+        seen.append(lost())
+        (r.dot / "sources.json").unlink()
+        r.store.write_lines(sorted({*kept, *theirs}))                                # brought home
+        seen.append(lost())
+        names("carol", "eve")
+        r.store.write_lines(base)
+        git(r.root, "update-ref", "-d", ref)
+        seen.append(lost().get("sources"))
+        (r.dot / "sources.json").unlink()
+        seen.append(lost().get("sources"))
+        got[how] = seen
+    whole = {"records": 0, "blobs": 0}
+    check("D14 what n read in a source is n's history: a source named no longer, or for fewer of its actors, is lost with what it holds, unless that was brought home; one that is gone is named",
+          got == {"sources.json": [whole, dict(whole, records=2), dict(whole, records=1), whole, 1, 1],
+                  "a store@1 record": [whole, dict(whole, records=4), dict(whole, records=3), whole, 1, 1]}, got)
 
 
 def differential_cases():
@@ -9291,6 +9400,7 @@ if __name__ == "__main__":
         home_cases,
         impact_cases,
         differential_cases,
+        release_sources_cases,
         ledger_cases,
         canary_cases,
         foreign_json_cases,

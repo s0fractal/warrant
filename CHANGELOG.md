@@ -9,6 +9,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **A draft of the second version of the in-toto predicate** (docs/intoto/acceptance-v2.md): it says itself what an acceptance does not establish, for readers of the statement alone took it for
   more than it says in 28 of 54 answers; it writes the time as RFC 3339 does and ignores a member it does not know. `warrant intoto verify` reads both versions and says which
   one it read; `export` writes version 1, unchanged, unless `--draft-v2` is given.
+- **`warrant roadmap close` says which of its options takes what.** A sentence given to `--evidence`, which takes records' ids, was refused as "refs is a sorted list of distinct
+  hex64", a member nobody had written. It is refused by the option's name now, with where the sentence goes (`--established`), and `--help` says it of each.
+- **An agent can ask why a pull request is not merged.** `warrant_blocked {workspace, pr}` (and `blocked` of the Python API and `warrant-agent`) gives the merge gate's own reading of it now, each
+  reason in words: what it means, who can change it (its author, a reviewer, the owner, time, GitHub) and by what act, and from when silence alone would merge it. `warrant_explain` knows
+  every code the gate can give.
 - **Two sessions of one actor no longer fork what they change at once.** Each read the store, wrote the next version after the same one, and was told it was filed:
   the obligation (or claim, or schema) had two heads from then on, no state, and no way back, for a version names one predecessor. The second to write is now refused as
   `LINEAGE_FORK`, under the writers' lock, and run again it follows the first. Two branches that each hold a version still fork when they meet, as they must.
@@ -40,6 +45,24 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   it to the store's own: an actor whose newer branch lay in a source was told `CHAIN_MOVED` every time, with `rechain` too. `act` already read it rightly.
   And the last check of `commit` and `act`, under the writers' lock, reads the sources as the first did: the next version of a lineage that only a source holds was refused as `LINEAGE_BROKEN`.
 
+- **A view's lens sees every file that Git keeps, and asking for it writes nothing.** The lens over a generated view names the working tree it was made from. A tracked
+  file that `.gitignore` names was not in it, so an edit to one gave other code under the same lens; and each asking left objects in `.git/objects`, which a read-only
+  checkout refused (found by antigravity, reading an old pull request again).
+- **The gate takes a version of the rules only as one in force.** A `rules@1` version whose guard nobody had met could be merged, and after it no version could follow the one in force:
+  the rules were stuck for good. One with a guard is refused (`RULES_GUARD`), and a reader at a distance, Python's and the browser's, who took it for the rules in force, does so no more. So is a first version that says other rules than the base's file and is put right by a second in the same pull request
+  (`RULES_GENESIS`): the first one is the store's identity. A `.warrant/v3.json` that is a link or an executable is refused with the rule's own code, not as an error of the gate.
+- **An "I cannot" that was answered after all is over.** The frontier listed a question under `declined` for good, also when the same actor had since accepted, answered or challenged it, and of two
+  refusals gave the reason of either. The last word decides now, in the package and in the browser reader.
+- **A release is admitted by the store as it is read.** `warrant.differential --release` had n assess the store's own records alone: an objection that lay in a source the store names did
+  not hold a release, and a source n read could be dropped with its history. The sources are read with it now, those of `store@1` records too.
+- **A record nested deep is read alike wherever it is asked.** Its canonical bytes were checked by a function calling itself for each level, so a program already deep in its own
+  calls had a valid record of up to 256 levels rejected, and the store read without it. The levels are walked now, a fifth faster too.
+- **The gate does not start a revert's checks twice.** While the workflow of its revert still ran, the required job that waits for the others had no check yet, which read as missing, and
+  every run of the gate started the workflow once more.
+- **`rely --releases` answers for what the store names now.** A release that a later version of its lineage no longer named was answered by that version's acceptance; a record outside
+  every lineage made itself the newest release; and of several answers on the newest one the page gave one reason, not the challenge. It now says too which source or anchor it could not
+  read, and tells its reader to install `warrant-graph`, not the package asked about.
+- **`drift` names the last acceptance.** Of several that no longer hold it showed the one with the least id, an old one as well as the last, with files that had not changed since.
 - **A schema is held to the same rule.** The word that first puts a schema in force is refused where a merge left two next versions of one thing waiting under it; a next version of a schema
   nobody holds is not filed; and a schema that counts by a migration keeps its name against a second one, which was taken and left everything filed under the first out.
   Nor does that word open one review twice where a merge left two openings waiting, or the word that has another store read beside this one. And `review open` or an agent's act takes in the one tip of its signer's chain that a source holds

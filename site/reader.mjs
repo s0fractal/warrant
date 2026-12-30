@@ -363,7 +363,7 @@ async function ownIds(lines, store, backend) {
   return own;
 }
 
-const isRules = (r) => r?.kind === "entity" && r.schema === RULES && isPlain(r.body) && r.body.state === "in force";
+const isRules = (r) => r?.kind === "entity" && r.schema === RULES && isPlain(r.body) && r.body.state === "in force" && (r.guard ?? null) === null;   // a guarded version waits: it is no rules
 
 // Whether the store's .warrant/v3.json, as it was served, is what its own rules@1 records lead to: warrant/rules.py
 // `rules`, the same answer {state, identity, version, number, why} (impl_js_test J29). The file is signed by nobody, so
@@ -1846,18 +1846,21 @@ function askedOf(r, byRoot, author, acted, actor) {
   return out;
 }
 
-// warrant/graph.py declined_by: each lineage's latest version whose body asks the actor and that the actor answered
-// with an attest of verdict `decline` ("I cannot", apart from no answer), with its reason (a string with a character
-// outside ASCII's " \t\n\r\f\v", graph.py BLANK, else null: not trim(), whose whitespace is not Python's strip()). Edges in Python's order: by (rel, from), the first decline found.
+// warrant/graph.py declined_by: each lineage's latest version whose body asks the actor and whose last answer by the actor
+// (its attests and challenges by `at`, then id) is an attest of verdict `decline` ("I cannot", apart from no answer), with its reason (a string with a character
+// outside ASCII's " \t\n\r\f\v", graph.py BLANK, else null: not trim(), whose whitespace is not Python's strip()).
 function declinedBy(r, byRoot, author, actor) {
   const into = new Map();
-  for (const [a, rel, b] of r.rep.graph.edges) if (rel === "attest") (into.get(b) ?? into.set(b, []).get(b)).push(a);
+  const at = new Map(r.rep.graph.nodes.map((n) => [n[0], n[4]]));
+  for (const [a, rel, b] of r.rep.graph.edges) {
+    if ((rel === "attest" || rel === "challenge") && author.get(a) === actor) (into.get(b) ?? into.set(b, []).get(b)).push([a, rel]);
+  }
   const out = [];
   for (const [root, lin] of byRoot) {
     const v = lin.leaf;
     if (v === null || author.get(v) === actor || openedFor(r.recs.get(v)?.body) !== actor) continue;
-    const a = (into.get(v) ?? []).slice().sort(cmp).find((x) => author.get(x) === actor && r.recs.get(x)?.body?.verdict === "decline");
-    if (a === undefined) continue;
+    const [a, rel] = (into.get(v) ?? []).sort(([x], [y]) => at.get(x) - at.get(y) || cmp(x, y)).at(-1) ?? [];
+    if (rel !== "attest" || r.recs.get(a)?.body?.verdict !== "decline") continue;
     const reason = r.recs.get(a).body.reason;
     out.push({ version: v, lineage: root, schema: lin.schema, decline: a, reason: typeof reason === "string" && !/^[ \t\n\r\f\v]*$/.test(reason) ? reason : null });
   }

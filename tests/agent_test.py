@@ -702,6 +702,74 @@ def act_hands_cases():
     check("HA7 rechain is a boolean, and goes with the records of a preview", (err(act(act="review-open", records=late, rechain=1)), err(act(act="review-open", pr=14, title="x", rechain=True))) == ("BAD_REQUEST",) * 2, None)
 
 
+def blocked_cases():
+    """Why a pull request is not merged, in words, for the agent that waits on it (warrant_agent.blocked)."""
+    import ast
+    from gate_test import MERGE, PR, green
+    from warrant import gate as GT
+    from warrant_agent import blocked as BL
+    given = {n.elts[0].value for n in ast.walk(ast.parse((ROOT / "warrant/gate.py").read_text())) if isinstance(n, ast.Tuple) and len(n.elts) == 2
+             and isinstance(n.elts[0], ast.Constant) and isinstance(n.elts[0].value, str) and re.fullmatch(r"[A-Z]+(_[A-Z]+)+", n.elts[0].value)}
+    check("BL1 every code the gate gives a pull request is said in words, with who can change it and what they do, and no other; `explain` knows each",
+          given == set(BL.MEANS) and all(len(x) == 3 and all(x) and x[1] in ("author", "reviewer", "owner", "time", "github") for x in BL.MEANS.values())
+          and set(BL.MEANS) <= set(GL.TERMS), sorted(given ^ set(BL.MEANS)))
+
+    def ask(p, pulls=None, checks=green, tip=None, **pr):
+        head = GT.git(str(p.r.root), "rev-parse", "HEAD").decode().strip()
+        facts = dict({"number": 7, "state": "open", "draft": False, "base": "master", "head": head, "labels": [], "branch": "feature", "head_repo": "s0fractal/warrant", "title": "t"}, **pr)
+
+        class Hub:
+            def __init__(self, repo):
+                self.repo = repo
+
+            def tip(self, _branch):
+                return tip or p.base
+
+            def pulls(self, _branch):
+                return [facts] if pulls is None else pulls
+
+            def pull(self, _n):
+                return facts
+
+            def checks(self, sha):
+                return checks(sha)
+        with mock.patch.object(GT, "GitHub", Hub), mock.patch.object(GT, "fetch", lambda *_a, **_k: head):
+            return api.call(cfg_of(p.r, "bob"), "blocked", {"workspace": "w", "pr": 7})
+    now = int(time.time())
+    silent = dict(MERGE, solo={"window_hours": 1})
+
+    def reviewers(p):                    # silence merges a reviewer's own change alone
+        p.r.profile["roles"]["pr/acceptor"] = ["alice", "bob"]
+        p.r.write_config()
+    p = PR(accept=False, merge=silent, before_base=reviewers)
+    before = p.r.store.lines()
+    waits = ask(p, checks=lambda h: green(h, completed=now - 60)).get("ok", {})
+    passed = ask(p, checks=lambda h: green(h, completed=now - 7200)).get("ok", {})
+    check("BL2 of a change nobody has read yet it says that a reviewer can accept it and from when silence merges it; once that has passed, that the next run takes it",
+          [(x["code"], x["who"]) for x in waits.get("reasons", [])] == [("NO_ACCEPT", "reviewer")] and waits["silent_from"] == now - 60 + 3600 and waits["mergeable"] is False
+          and passed.get("mergeable") is True and passed["reasons"] == [] and passed["silent_from"] is None and p.r.store.lines() == before, (waits, passed))
+    red = ask(p, checks=lambda h: dict(green(h, completed=now - 60), check_runs=[dict(green(h, completed=now - 60)["check_runs"][0], conclusion="failure")])).get("ok", {})
+    alone = ask(PR(accept=False), checks=lambda h: green(h, completed=now - 60)).get("ok", {})
+    check("BL3 it promises no silence where something else stands in the way, or where the rules have no such window",
+          {x["code"]: x["who"] for x in red.get("reasons", [])} == {"NO_ACCEPT": "reviewer", "CHECK_RED": "author"} and red["silent_from"] is None
+          and alone.get("silent_from", 0) is None and len(alone["reasons"]) == 1, (red, alone))
+    strangers = ask(PR(accept=False, merge=silent), checks=lambda h: green(h, completed=now - 60)).get("ok", {})
+    q = PR(accept=False, merge=silent, before_base=reviewers)
+    q.r.put("bob", "challenge", {"target": q.head_v, "statement": "wrong"}, refs=[q.head_v])
+    q.r.entity("alice", "pr-head@1", {"state": "head", "commit": q.x, "tree": GT.git(str(q.r.root), "rev-parse", f"{q.x}^{{tree}}").decode().strip()}, lineage=q.head_v)
+    q.r.commit("a head that passes the finding over")
+    over = ask(q, checks=lambda h: green(h, completed=now - 60)).get("ok", {})
+    check("BL5 nor for a change whose author is no reviewer, or whose head passes a finding over: that is said now, not when the window has run out",
+          strangers.get("silent_from", 0) is None and over.get("silent_from", 0) is None and [x["code"] for x in over["reasons"]] == ["NO_ACCEPT", "FINDING_UNANSWERED"], (strangers, over))
+    shut = ask(p, pulls=[], state="closed").get("ok", {})
+    elsewhere = ask(p, pulls=[], base="other").get("ok", {})
+    gone = ask(p, tip="e" * 40)
+    odd = [api.call(cfg_of(p.r, "bob"), "blocked", {"workspace": "w", "pr": x}).get("error") for x in (True, "7", 0, None)]
+    check("BL4 a pull request that is closed, or into another branch, is said to be; a base that cannot be had, or a number that is none, is a refusal and no crash",
+          [[x["code"] for x in y.get("reasons", [])] for y in (shut, elsewhere)] == [["PR_NOT_OPEN"], ["PR_BASE"]] and gone.get("error") == "REFUSED" and odd == ["BAD_REQUEST"] * 4,
+          (shut, elsewhere, gone, odd))
+
+
 def begun_cases():
     """What two agents prepared side by side has one beginning too, though neither moved the other's chain (Codex on #906)."""
     r = Repo(git_init=True)
@@ -1773,6 +1841,23 @@ def rely_cases():
                "branch": RL.address("https://github.com/o/n/tree/dev"),
                "short": [RL.address(a) for a in ("o/n.js", "o/n/tree/dev", "host.org/n", "https://host.org/n", "o/n/x")], "done": RL.answer(url, "pkg==1.0")["answered"][0],
                "releases": RL.releases(url, "pkg")}
+        many = Repo()
+        two = many.entity("alice", "obligation@1", {"state": "open", "statement": "release", "serves": [], "refs": ["pkg==2.0"]})
+        one = many.entity("alice", "obligation@1", {"state": "done", "statement": "release", "serves": [], "refs": ["pkg==1.0"]}, lineage=two)
+        many.attest("bob", one)
+        many.entity("eve", "obligation@1", {"state": "done", "statement": "release", "serves": [], "refs": ["pkg==9.9"]}, lineage=one)
+        for n in range(3):
+            opened = many.entity("alice", "obligation@1", {"state": "open", "statement": f"look at it, {n}", "serves": []})
+            looked = many.entity("alice", "obligation@1", {"state": "done", "statement": f"look at it, {n}", "serves": [], "refs": ["pkg==1.0"]}, lineage=opened)
+        against = many.put("bob", "challenge", {"statement": "it broke", "target": looked}, refs=[looked])
+        many.attest("bob", looked)
+        still = many.entity("alice", "obligation@1", {"state": "open", "statement": "the first", "serves": [], "refs": ["pkg==0.1"]})
+        many.entity("alice", "obligation@1", {"state": "done", "statement": "the first", "serves": []}, lineage=still)
+        (many.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+            {"name": "the-checker", "ref": "refs/heads/stores/x", "actors": ["carol"]}]}))
+        shutil.copytree(many.dot, r.root / "many" / ".warrant")
+        got["many"] = RL.releases(url + "many/", "pkg", anchors=["http://127.0.0.1:1/"], allow={"127.0.0.1"})
+        got["page"] = RL.releases_text(got["many"], "github.com/o/n")
         vf = r.root / "operators.json"
         vf.write_text(json.dumps({"warrant": "operators/1", "actors": {"alice": {"operator": "ann", "keys": [KEYS["alice"].public]},
                                                                          "bob": {"operator": "ann", "family": "qwen", "keys": [KEYS["bob"].public]}}}))
@@ -1854,6 +1939,14 @@ def rely_cases():
           and page.startswith("pkg 3.0 (latest): WAITING, accepted by no one\n")
           and "  1.0        RELY             accepted by bob;" in page and "it does not mean stable" in page
           and 'warrant-agent rely github.com/o/n "pkg==3.0"' in page, (order, words, page))
+    now = [(x["version"], sorted({y["verdict"] for y in x["answered"]})) for x in got["many"]["releases"]]
+    check("A56b a release that no version now names is not answered by its lineage's acceptance, and a record outside every lineage makes no newest release; one the "
+          "version in force names stays while a version without it waits",
+          now[:1] == [("1.0", ["DO NOT RELY", "RELY", "WAITING"])] and [v for v, _ in now] == ["1.0", "0.1"] and got["many"]["latest"] == "1.0", now)
+    check("A56c the page says why for each answer on the newest release, a challenge above all, and which source and which anchor it could not read",
+          against[:12] in got["page"] and "NOT READ: the-checker" in got["page"] and "anchors in http://127.0.0.1:1/" in got["page"], got["page"])
+    check("A56d what the reader is told to install is the reader, whatever package was asked about", "pip install --pre warrant-graph\n" in got["page"]
+          and "install --pre \"pkg" not in got["page"] + page, got["page"])
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         rc_local = RL.main([".", "all"])
@@ -2931,9 +3024,9 @@ def mcp_cases():
           not pre.is_error and not filed.is_error and not box.is_error
           and (filed.structured_content or {}).get("filed") == (pre.structured_content or {}).get("ids") and len(got) == 2,
           (pre, filed, box, found))
-    check("M01 stdio MCP: fifteen tools; prepare and commit sign as the configured signer; a refusal is a tool error with its JSON",
+    check("M01 stdio MCP: sixteen tools; prepare and commit sign as the configured signer; a refusal is a tool error with its JSON",
           names == sorted(["warrant_" + n for n in ("workspace", "context", "read", "graph", "across", "handoff", "prepare", "commit", "explain",
-                                                         "find", "inbox", "act", "remote", "whatif", "batch")])
+                                                         "find", "inbox", "blocked", "act", "remote", "whatif", "batch")])
           and not c.is_error and (c.structured_content or {}).get("filed", {}).get("actor") == "bob"
           and bad.is_error and "NOT_FOUND" in bad.content[0].text, (names, c, bad))
 
@@ -5276,7 +5369,7 @@ if __name__ == "__main__":
         admission_cases,
         reading_cases,
         shared_view_cases,
-        many_hands_cases, act_hands_cases, begun_cases,
+        many_hands_cases, act_hands_cases, begun_cases, blocked_cases,
         init_cases,
         memory_cases,
         roadmap_parity_cases,

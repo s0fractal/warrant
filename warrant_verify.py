@@ -30,14 +30,14 @@ import types
 
 # Built by tools/build_verify.py from the files below, each byte for byte; edit those and build again.
 DIGESTS = {
-    "warrant/jcs.py": "4d2fbc4e4212065c6251134e2546993f85a174c8f429f620e693559161aad0f3",
+    "warrant/jcs.py": "afce4231857793db15d854d0e6f2258591d305c6b2287cb8e6217c36beb4f9b0",
     "warrant/shapes.py": "290685204b8457314661d2055ab973115a4c1356f6e03ed8b5cae2ad6f0a4761",
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "c8ebbcb9cacacf4a4b7d712e17daaacac469d8fe161db76ad158c5d4415e8130",
     "warrant/ots.py": "29632b5a395621128305aeea09a2a4d94e8ab44cf071a9c8c25c828a37b17f67",
     "warrant/pins.py": "f99b4b0e036dbe20842baf88be962fa96f0d9d48cdae4844986359fb3ebc57ab",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
-    "warrant/graph.py": "b36bb4c8d9dda4ad26f28317db217aabdcc3839abd255561eba5c3cd92973aab",
+    "warrant/graph.py": "9097b5223529725dc0785ae03be683f5050c8b8727ea93f7a6f57bfb3feb2625",
     "warrant/store.py": "a94528e27f2bc0a4905f5d01920fef199033f887a5d2246a636ce63f0b28b1be",
     "warrant/engine.py": "2bdddb2add34c27916b8144cae07339cd4d1e7e8a3df8a90db5da54427ed2841",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
@@ -103,25 +103,38 @@ def _push_container(stack, v, depth):
 _ASTRAL = re.compile("[\U00010000-\U0010ffff]")
 
 
-def _plain(v, depth):
+def _plain(v):
     """Whether `v` is in the domain with nothing json.dumps would write otherwise than RFC 8785 does: only exact
     JSON types, integers within ±(2^53-1), no lone surrogate, no key outside the Basic Multilingual Plane (there
     sort_keys's code point order and RFC 8785's UTF-16 order agree), nesting within MAX_DEPTH. Then canon is one
     json.dumps call; anything else, an error included, takes the token-by-token path. The vectors hold both."""
-    t = type(v)
-    if t is str:
-        return v.isascii() or not _SURROGATE.search(v)
-    if v is None or t is bool:
-        return True
-    if t is int:
-        return -MAX_INT <= v <= MAX_INT
-    if t in (list, dict) and depth >= MAX_DEPTH:     # a container at depth 256 would be the 257th, empty or not
-        return False
-    if t is list:
-        return all(_plain(x, depth + 1) for x in v)
-    if t is dict:
-        return all(type(k) is str and (k.isascii() or not (_SURROGATE.search(k) or _ASTRAL.search(k)))
-                   and _plain(x, depth + 1) for k, x in v.items())
+    level = [v]                                      # the values at one depth; a frame of the interpreter's per level made the answer hang on the caller's own depth
+    for depth in range(MAX_DEPTH + 1):
+        inner = []
+        for x in level:
+            t = type(x)
+            if t is str:
+                if not x.isascii() and _SURROGATE.search(x):
+                    return False
+            elif t is dict:
+                if depth == MAX_DEPTH:               # a container at depth 256 would be the 257th, empty or not
+                    return False
+                for k in x:
+                    if type(k) is not str or not k.isascii() and (_SURROGATE.search(k) or _ASTRAL.search(k)):
+                        return False
+                inner.extend(x.values())
+            elif t is list:
+                if depth == MAX_DEPTH:
+                    return False
+                inner.extend(x)
+            elif t is int:
+                if not -MAX_INT <= x <= MAX_INT:
+                    return False
+            elif x is not None and t is not bool:
+                return False
+        if not inner:
+            return True
+        level = inner
     return False
 
 
@@ -130,8 +143,11 @@ def canon(value):
     outside ±(2^53-1), floats and lone surrogates are refused. Iterative, so
     nesting depth is bounded by MAX_DEPTH, not by the interpreter's stack: at most MAX_DEPTH arrays and objects
     inside one another, an empty innermost one counted too (a value at depth d lies inside d containers)."""
-    if _plain(value, 0):
-        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    if _plain(value):
+        try:
+            return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        except RecursionError:       # up to 3.11 its levels count as the interpreter's frames
+            pass
     out = []
     stack = [("v", value, 0)]
     while stack:
@@ -1536,7 +1552,8 @@ def bare(rep):
 
 def declined_by(rep, nodes, into, actor, recs=None):
     """[{version, lineage, schema, decline, reason}], sorted: each lineage's latest version whose body asks `actor`
-    (`opened.for`) and that `actor` answered with an attest of verdict `decline`: "I cannot", apart from no answer.
+    (`opened.for`) and whose last answer by `actor`, of its attests and challenges by (`at`, id), is an attest of verdict `decline`: "I cannot",
+    apart from no answer. Who declined and then answered declines no longer (antigravity, reading #450).
     Any attest or challenge answers an ask (asked_of); a decline is the answer that says it settles nothing, and with
     why (`reason`, a string with a character outside BLANK, else None: a decline that names no reason is shown as one). No guard counts it:
     a guard waits for the verdict its match names (accept, reproduces), and decline is none of them."""
@@ -1546,13 +1563,12 @@ def declined_by(rep, nodes, into, actor, recs=None):
         v = lin["leaf"]
         if v is None or nodes[v]["actor"] == actor or opened_for((recs.get(v) or {}).get("body")) != actor:
             continue
-        for rel, a in sorted(into.get(v, ())):
-            body = (recs.get(a) or {}).get("body") or {}
-            if rel == "attest" and nodes[a]["actor"] == actor and body.get("verdict") == DECLINE:
-                reason = body.get("reason")
-                out.append({"version": v, "lineage": root, "schema": lin["schema"], "decline": a,
-                            "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})
-                break
+        _, a, rel = max(((nodes[a]["at"], a, rel) for rel, a in into.get(v, ()) if rel in ("attest", "challenge") and nodes[a]["actor"] == actor), default=(0, None, None))
+        body = (recs.get(a) or {}).get("body") or {}
+        if rel == "attest" and body.get("verdict") == DECLINE:
+            reason = body.get("reason")
+            out.append({"version": v, "lineage": root, "schema": lin["schema"], "decline": a,
+                        "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})
     return out
 
 
@@ -2112,8 +2128,10 @@ def _followed(vs, rec, root, void):
 
 
 def _is_rules(r):
+    """Whether record `r` is a version of the rules. One with a guard is none: it says of itself that it waits, and a reader who took it for the rules in
+    force would read under what one author wrote and nobody accepted."""
     b = r.get("body") if isinstance(r, dict) else None
-    return isinstance(b, dict) and r.get("kind") == "entity" and r.get("schema") == RULES and b.get("state") == "in force"
+    return isinstance(b, dict) and r.get("kind") == "entity" and r.get("schema") == RULES and b.get("state") == "in force" and r.get("guard") is None
 
 
 def _signed_under(body, i, env):
