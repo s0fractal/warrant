@@ -653,7 +653,7 @@ def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=
             if lin is None:                                # a record outside every lineage
                 return None
             newest, force = _targets(o["rep"], (), [root], False)[0], lin["effective"]
-            if ref in named(newest) or lin["forks"] and any(ref in named(v) for v in _ends(lin, o["view"].recs)):
+            if any(ref in named(v) for v in (_ends(lin, o["view"].recs) if lin["forks"] else (newest,))):      # a fork answers by its root, and names what its ends do
                 return newest
             return force if force and ref in named(force) else None            # one that waits and drops the name hides nothing the version in force says
         return pick

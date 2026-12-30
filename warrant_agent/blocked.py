@@ -83,10 +83,10 @@ def moments(root, b, a, checks):
 
 
 def held_at(root, commit):
-    """The bytes of the store in the tree of `commit`, its records and its blobs, as Git knows them: none is read (config.held is this of a store on the disk)."""
-    ids = [o for _, t, o, p in GT.store_entries(root, commit) if t == "blob" and (p == GT.RECORDS or p.startswith(GT.BLOBS))]
-    said = subprocess.run(["git", "--no-replace-objects", "-C", root, "cat-file", "--batch-check=%(objectsize)"], input="".join(f"{o}\n" for o in ids), capture_output=True, text=True, check=True)
-    return sum(map(int, said.stdout.split()))
+    """The bytes of the store in the tree of `commit`, its records and its blobs, as Git knows them: none is read (config.held is this of a store on the disk), and no
+    entry is judged: a link, or a name that is no UTF-8, is the gate's to refuse, with its own reason."""
+    said = subprocess.run(["git", "--no-replace-objects", "-C", root, "ls-tree", "-r", "-l", "-z", "--full-tree", commit, "--", GT.RECORDS, GT.BLOBS], capture_output=True, check=True).stdout
+    return sum(int(size) for _, typ, _, size in (row.split(b"\t", 1)[0].split() for row in said.split(b"\0") if row) if typ == b"blob")
 
 
 def told(a, then=None, at=None):

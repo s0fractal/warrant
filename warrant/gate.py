@@ -954,9 +954,11 @@ def rules_reasons(root, b, head, rep, revert=()):
         return [why]
     void = b._void | reverted_rules(root, head, revert) if revert else b._void
     L, now, why = rules_in_force(rep, void)
-    guarded = [] if L is None else [v for v in rep["lineages"][L]["path"] if v not in b._versions and rep["_recs"][v].get("guard")]
+    path = [] if L is None else rep["lineages"][L]["path"]
+    comes = path[:path.index(now) + 1] if now in path else []                  # what the head puts in force, one the base holds waiting among them
+    guarded = [v for v in path if (v not in b._versions or v in comes) and rep["_recs"][v].get("guard")]
     if guarded:
-        return [("RULES_GUARD", f"the head brings {RULES} version {guarded[0][:12]} with a guard: a version of the rules is in force as it is filed, and one that waits "
+        return [("RULES_GUARD", f"the head brings, or puts in force, {RULES} version {guarded[0][:12]} with a guard: a version of the rules is in force as it is filed, and one that waits "
                  "would leave the version in force without a next one for good")]
     if before is None:                              # no rules recorded at the base: v3.json is governed as before,
         return [] if L is None else _genesis(root, b, head, rep, L, now, why, void)       # unless the head brings the first
