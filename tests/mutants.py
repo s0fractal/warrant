@@ -2738,6 +2738,7 @@ MUTANTS = [
     ("T359E", "warrant/differential.py", '            if commit is None:\n                unavailable.append(src["name"])\n            then', "            then", TOOLS, ["D14"]),
     ("T359F", "warrant/differential.py", 'return _named(Snapshot(lines, tag_blobs(root, ref), sort=True), doc, held["v3.json"])', "return sources.declared(doc)", TOOLS, ["D14"]),
     ('T359G', "warrant/differential.py", '            if p.is_file() and not p.is_symlink():', '            if p.name in blobs and p.is_file() and not p.is_symlink():', TOOLS, ['D15']),
+    ("D09N", "warrant/differential.py", "if p.is_file() and not p.is_symlink():", "if not p.is_symlink():", TOOLS, ["D09c"]),
     ('T358', 'warrant/differential.py', '    lost = sorted(n for n, data in blobs.items() if data not in copies.get(n, []))', '    lost = sorted(n for n in blobs if n not in copies)', TOOLS, ['D09c']),
     ('T359', 'warrant/drift.py', '            else:                                   # in no lineage: an attest, a challenge, a schema (Codex 692bdd73)', '            elif x.view.recs[i]["kind"] in ("attest", "challenge"):', TOOLS, ['DR37']),
     ('T363', 'warrant/drift.py', '            else:                                   # in no lineage: an attest, a challenge, a schema (Codex 692bdd73)', '            elif False:', TOOLS, ['DR36']),

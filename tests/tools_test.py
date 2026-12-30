@@ -4047,6 +4047,12 @@ def differential_cases():
     (r.dot / "blobs" / spare).write_bytes(b"other bytes")
     swapped["here, other bytes"] = release("0.2", [closed])
     lost = DF.rewritten(r.root, "v0.2")["blobs"]                   # asked of the history alone: compared by bytes, not by name
+    (r.dot / "blobs" / "a-folder").mkdir()                         # what is no file is passed over
+    try:
+        lost += DF.rewritten(r.root, "v0.2")["blobs"]
+    except OSError as e:
+        lost.append(repr(e))
+    (r.dot / "blobs" / "a-folder").rmdir()
     (r.dot / "blobs" / spare).write_bytes(real)
     git(r.root, "update-ref", "-d", "refs/heads/stores/bl")
     (r.dot / "sources.json").unlink()
@@ -4055,7 +4061,7 @@ def differential_cases():
           "one of its name with other bytes is lost, in a source or here, where the store itself refuses it and no verdict is made "
           "(UNMADE) (Codex a38145f2 on the 3.0.0a9 closure)",
           got == {"source, same bytes": (0, "SAME", 0), "source, other bytes": (1, "REFUSED", 1),
-                  "here, other bytes": (2, "UNMADE", None)} and lost == [spare], (got, lost))
+                  "here, other bytes": (2, "UNMADE", None)} and lost == [spare] * 2, (got, lost))
     stages["no tag"] = release("0.3", [closed])
     stages["not a version"] = release("0.2^{}", [closed])         # git would read v0.2^{} as v0.2's commit
     git(r.root, "branch", "v0.4")                                   # a branch, not a tag (Codex finding 9b3268821dd4)
