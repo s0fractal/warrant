@@ -2956,7 +2956,7 @@ MUTANTS = [
     ('P110', 'integrations/warrant-review/waker/waker.py', 'if what == "accept" and set(rest) <=', 'if set(rest) <=', WAKER, ['W43']),
     ('P111', 'integrations/warrant-review/waker/waker.py', '            isinstance(v, list) and 0 < len(v) <= MAX_SAID', '            0 < len(v) <= MAX_SAID', WAKER, ['W43']),
     ('P112', 'integrations/warrant-review/waker/waker.py', 'return len(said) <= 300 and', 'return', WAKER, ['W52']),
-    ('FC4M', 'warrant/cli.py', 'x["body"].get("target") == i and x["body"].get("verdict") == "accept" and x["actor"] in v', 'x["body"].get("verdict") == "accept" and x["actor"] in v', TOOLS, ['FC4']),
+    ("FC4T", "warrant/cli.py", 'x["body"].get("target") == i and x["body"].get("verdict") == "accept" and x["actor"] in v', 'x["body"].get("verdict") == "accept" and x["actor"] in v', TOOLS, ['FC4']),
     ('FC4N', 'warrant/cli.py', 'x["body"].get("target") == i and x["body"].get("verdict") == "accept" and x["actor"] in v', 'x["body"].get("target") == i and x["actor"] in v', TOOLS, ['FC4']),
     ('FC4R', 'warrant/cli.py', 'for k in ("checked", "residual") if', 'for k in ("checked",) if', TOOLS, ['FC4']),
     ("P99", "integrations/warrant-review/waker/waker.py", "self.worktree(a, len(doc[\"attempts\"]))", "self.worktree(a)", WAKER, ["C22"]),
