@@ -42,6 +42,7 @@ MEANS = {
     "TAIL_RECORD_UNREVIEWED": ("Records were added after the commit under review that are neither verdicts nor about this review.", AUTHOR, _HEAD),
     "RECORDS_REMOVED": ("Records that the base or this branch held are gone from the head.", AUTHOR, "Bring them back: a store only grows."),
     "STORE_ENTRY": ("A file under .warrant is not what its place says.", AUTHOR, _STORE),
+    "GIT_OBJECT": ("A file of the head's store is named by its tree and is not among the objects Git has here.", AUTHOR, "Push it, if it is missing on GitHub too; where only this clone lacks it, fetch it and ask again."),
     "STORE_PROBLEMS": ("Read under the base's rules, the head's store has a rejected line or a problem.", AUTHOR, _STORE),
     "STORE_NOT_CANONICAL": ("The records are not in canonical order, as after a merge.", AUTHOR, "Run `warrant fmt`, commit, file a head version and push."),
     "BASE_CONFIG": ("The base's own merge.json or rules cannot be read, so nothing is judged.", OWNER, "The base is repaired first; this change waits."),
@@ -84,9 +85,9 @@ def moments(root, b, a, checks):
 
 def held_at(root, commit):
     """The bytes of the store in the tree of `commit`, its records and its blobs, as Git knows them: none is read (config.held is this of a store on the disk), and no
-    entry is judged: a link, or a name that is no UTF-8, is the gate's to refuse, with its own reason."""
+    entry is judged: a link, a name that is no UTF-8, or a file whose bytes Git lacks (no size, `BAD`) is the gate's to refuse, with its own reason."""
     said = subprocess.run(["git", "--no-replace-objects", "-C", root, "ls-tree", "-r", "-l", "-z", "--full-tree", commit, "--", GT.RECORDS, GT.BLOBS], capture_output=True, check=True).stdout
-    return sum(int(size) for _, typ, _, size in (row.split(b"\t", 1)[0].split() for row in said.split(b"\0") if row) if typ == b"blob")
+    return sum(int(size) for _, typ, _, size in (row.split(b"\t", 1)[0].split() for row in said.split(b"\0") if row) if typ == b"blob" and size.isdigit())
 
 
 def told(a, then=None, at=None):
