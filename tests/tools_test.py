@@ -662,6 +662,18 @@ def out_of_reach_cases():
     bare = Repo(git_init=True)
     bare.profile["roles"] = {}
     bare.write_config()
+    odd = Repo(git_init=True)                             # Codex e8dea90a on #906: a list that names nobody is a rule of the schema, not a store with no signers
+    odd.put("alice", "schema", {"name": "way@1", "fields": {"state": "str"}, "states": {"new": None, "told": R.guard(1, [], accept), "ready": None}, "closed": [], "successors": {"new": []}})
+    odd.put("bob", "entity", {"state": "new"}, "way@1")
+    odd.commit("begun")
+    said = cli(odd.root, "status")[1]
+    odd.trust["ended"] = {k: sorted(RP.Repo(odd.root).report()["_recs"]) for keys in odd.trust["keys"].values() for k in keys}
+    odd.write_config()
+    silent = cli(odd.root, "status")[1]
+    check("NW5 a state its schema lets no role enter, or whose guard names no role, is told as that; that nobody may sign is said where nobody may",
+          "way@1 new: its schema names no role that may file a next version there; a new lineage may still begin there" in said
+          and "way@1 told: it asks for 1 and names no role whose acceptance counts" in said and "way@1 ready" not in said and "nobody here may sign" not in said
+          and "way@1 ready: nobody here may sign" in silent and "way@1 new: its schema names no role" in silent, (said, silent))
     check("NW4 a store that gives nobody a role says that alone, not every state of every schema", "no way in" not in cli(bare.root, "status")[1])
 
 
@@ -2118,9 +2130,13 @@ def carried_head_case():
     rep = rp.report()
     shown = RV.view(rep)
     bad = {c for c, _, _ in rep["problems"]} - {"LINEAGE_BACKDATED"}      # the fixture's clock is ahead of this one
+    try:
+        barred = RV._head_state(rp, "alice", argparse.Namespace(actor="bob", pr=3), {"successors": {"carried": []}})       # a state it names no role for
+    except RP.Failed as e:
+        barred = str(e)
     check("R01d `head` by another actor than the one who opened the pull request files `carried` when the store's schema has it and the "
           "actor holds its role, else it is refused unsigned; who opened it goes on with `head`, and no earlier head is lost",
-          first == ("alice", "head") and "lets no other actor" in before and after[0] == ("bob", "carried") and "only a holder of pr/acceptor" in after[1]
+          first == ("alice", "head") and "lets no other actor" in before and "lets no other actor" in barred and after[0] == ("bob", "carried") and "only a holder of pr/acceptor" in after[1]
           and after[2] == ("alice", "head") and len(rep["lineages"][top]["path"]) == 4 and "carried by bob" in shown and not bad,
           (first, before, after, rep["problems"], shown))
     here = RP.Repo(ROOT).report()
