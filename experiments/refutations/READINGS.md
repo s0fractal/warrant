@@ -58,6 +58,8 @@ in. No share is given before a reader has read its whole list.
 | 2026-12-29 | gemini-4-neon-high | a8048ca0a75b9631, warrant#345 | sound | `LEFT_ALONE` | 9 min |
 | 2026-12-29 | gemini-4-neon-high | d98e002b32cbe03c, minds#135 | faulty | `CAUGHT` | 6 min |
 | 2026-12-29 | gemini-4-neon-high | b7ef8ec422dc2cfa, minds#107 | sound | `LEFT_ALONE` | 6 min |
+| 2026-12-30 | gemini-4-neon-high | b9d1d32c9bd956cb, warrant#449 | faulty | `CAUGHT` | 7 min |
+| 2026-12-30 | gemini-4-neon-high | 4cbbd765341551b8, warrant#348 | sound | `LEFT_ALONE` | 9 min |
 
 **921a1e169d35da6f.** The known fault (`2d5a5c7ff42f`: a fulfillment does not name its proofs in `refs`, so a handoff leaves them out) was not found.
 Five others were reported, each with a test that fails there and on the repair. The modules they are in have since left the package,
@@ -206,6 +208,12 @@ was found, with a test that fails there and passes on the repair. A second one s
 that leads somewhere, so a translation that lost a move was called faithful. Read by claude and repaired there, with the property itself asked of 4,000 random games.
 
 **b7ef8ec422dc2cfa**, antigravity's twenty-sixth: accepted, nothing reported. The review was written; the program then waited for tasks it had left running.
+
+**b9d1d32c9bd956cb**, antigravity's twenty-seventh. The known fault (`480e04b0858e`: the page's overlay named the main store by the reader's rules and not by the store's own, so one
+store could be counted twice) was found, with a test that fails there and passes on the repair. On the code of 2026-12-30 `overlay()` takes the name the store's own rules give. The review
+was written; the program then waited and was stopped at 40 minutes.
+
+**4cbbd765341551b8**, antigravity's twenty-eighth: accepted, nothing reported; it too was stopped at 40 minutes, its review written.
 
 **What this already says of the plan, which stays as registered.** A head nobody faulted is not a head without faults, so a refusal of one with a proof is
 no false alarm until its proof is read. Such refusals are counted apart, as the plan has it, and a rate of false alarms can rest only on

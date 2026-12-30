@@ -1,0 +1,12 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": ["site/reader.mjs:527"],
+      "statement": "overlay() keys the main store using r.identity (computed under the reader's rules) instead of own.identity (computed under the store's own rules), so when the reader's rules differ from the publisher's it either drops the store's rules@1 identity (counting the same store twice at two addresses and diverging by URL from warrant_agent.overlay) or fabricates an identity for a store that has none under its own rules.",
+      "test": "review_1_test",
+      "case": "F1"
+    }
+  ]
+}
