@@ -41,7 +41,7 @@ from . import gate as GT
 from . import plain as PL
 from . import records as R
 from . import shapes as S
-from .repo import Failed, Repo, checker_problem, code_tree, dump, emit, env_root, identity, least_guard, load_key, main
+from .repo import Failed, Repo, checker_problem, code_tree, dump, emit, enters, env_root, identity, least_guard, load_key, main
 from .store import Args
 
 REPLAYER = "review-replayer"          # the replay checker's actor: one key, bound once; its code is in each attest
@@ -386,16 +386,20 @@ def range_snapshots(root, rng):
 
 
 def _head_state(repo, opener, a, schema):
-    """The state a head by `a.actor` is filed in: `head` by who opened the pull request's lineage, else `carried`, when
-    this store's schema has it and the actor holds its role. Another's head would be excluded, so it is refused unsigned."""
-    if a.actor == opener:
-        return "head"
-    roles, held = schema["successors"].get("carried"), repo.config()[1]["roles"]
-    if not roles:                                    # not named, or named with no role that may enter it
+    """The state a head by `a.actor` is filed in: `head` by who may enter it (enters: who opened the pull request's lineage, unless the schema
+    names roles), else `carried`, where this store's schema has it and lets the actor. Another's head would be excluded, so it is refused unsigned."""
+    profile = repo.config()[1]
+    may, roles = {s: enters(schema, opener, profile, s) for s in ("head", "carried")}, {}
+    for state in may:
+        if a.actor in may[state][0]:
+            return state
+        roles[state] = may[state][1]
+    if roles["head"] is not None:                    # a rule of the schema's own on who files a head at all
+        who = sorted(may["head"][0] | may["carried"][0])
+        raise Failed("REVIEW", f"the {PR_HEAD} this store counts lets {f'only {chr(44).join(who)}' if who else 'nobody'} file #{a.pr}'s head")
+    if not roles["carried"]:                         # not named, or named with no role that may enter it
         raise Failed("REVIEW", f"#{a.pr} is {opener}'s, and the {PR_HEAD} this store counts lets no other actor file its head")
-    if not any(a.actor in held.get(r, []) for r in roles):
-        raise Failed("REVIEW", f"#{a.pr} is {opener}'s: only a holder of {', '.join(roles)} may carry it")
-    return "carried"
+    raise Failed("REVIEW", f"#{a.pr} is {opener}'s: only a holder of {', '.join(roles['carried'])} may carry it")
 
 
 def _pr_record(repo, rep, a, name):
@@ -406,7 +410,7 @@ def _pr_record(repo, rep, a, name):
         if was:
             raise Failed("REVIEW", f"#{a.pr} is open already, as {was[0][:12]}: a second opening would leave it with two histories and no head. File its head")
         return R.record("entity", a.actor, 0, {"state": "open", "repository": name, "pr": a.pr, "title": a.title,
-                                               "serves": sorted(a.serves)}, PR_HEAD, refs=a.serves)
+                                               "serves": sorted(a.serves)}, PR_HEAD, refs=a.serves, guard=least_guard(rep, PR_HEAD, "open"))
     L = lineage_of(rep, name, a.pr)
     leaf = rep["lineages"][L]["leaf"]
     if leaf is None:

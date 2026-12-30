@@ -487,7 +487,7 @@ def retire_v2(repo, actor, key):
                     f"{', '.join(sources(cfg))}'s claims are the current ones")
         for k in ("established", "residual", "opened", "subject", "because", "counter", "challenge", "evidence"):
             body.pop(k, None)
-        recs.append(R.record("entity", actor, 0, body, CLAIM, lineage=lin["leaf"], refs=R.body_refs({}, body)))
+        recs.append(R.record("entity", actor, 0, body, CLAIM, lineage=lin["leaf"], refs=R.body_refs({}, body), guard=schema_guard(rep, "retired")))
     return repo.file(actor, key, recs)
 
 

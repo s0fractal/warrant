@@ -143,6 +143,15 @@ def claims_cases():
     check("C05 a live Warrant 2 claim is refused until retired; retired, it stays in the store as history",
           before == ["V2_CLAIM_LIVE"] and codes(r) == [] and rep["lineages"][v2]["state"] == "retired"
           and len(rep["lineages"][v2]["versions"]) == 2, (before, codes(r)))
+    r = claims_repo()                                                    # and with the guard the schema asks of a retired one
+    kept = next(x["body"] for x in RP.Repo(r.root).report()["_recs"].values() if x["kind"] == "schema" and x["body"]["name"] == "claim@1")
+    r.put("alice", "schema", dict(kept, states=dict(kept["states"], retired=R.guard())), lineage=r.schemas["claim@1"])
+    v2 = claim(r, source=RETIRED, id="SPEC-1-1")
+    try:
+        CL.retire_v2(RP.Repo(r.root), "alice", RP.load_key(str(r.seed("alice")), r.root))
+    except (RP.Failed, Refused) as e:
+        before = str(e)
+    check("C05b its retirement files the guard the schema asks of that state", RP.Repo(r.root).report()["lineages"][v2]["state"] == "retired", before)
     r = claims_repo()
     claim(r, mutants=["Z2"])
     check("C06 a mutant whose cases are not among the claim's witnesses is refused", codes(r) == ["MUTANT_OFF_CLAIM"], codes(r))
@@ -2131,9 +2140,24 @@ def carried_head_case():
     shown = RV.view(rep)
     bad = {c for c, _, _ in rep["problems"]} - {"LINEAGE_BACKDATED"}      # the fixture's clock is ahead of this one
     try:
-        barred = RV._head_state(rp, "alice", argparse.Namespace(actor="bob", pr=3), {"successors": {"carried": []}})       # a state it names no role for
+        barred = RV._head_state(rp, "alice", argparse.Namespace(actor="bob", pr=3), {"states": None, "successors": {"carried": []}})       # a state it names no role for
     except RP.Failed as e:
         barred = str(e)
+    s = Repo(git_init=True)                    # and by a rule of the schema's own on who files a head: `open` and `head` go by it, whoever opened the pull request
+    s.profile["roles"]["roadmap/owner"] = ["carol"]
+    s.write_config()
+    asks = R.guard()
+    s.put("alice", "schema", dict(RV.PR_HEAD_SCHEMA, states=dict(RV.PR_HEAD_SCHEMA["states"], open=asks), successors={"head": ["roadmap/owner"], "carried": []}),
+          lineage=s.schemas["pr-head@1"])
+    s.commit("a rule")
+    ruled = []
+    for who, *argv in (("alice", "open", "--pr", "9", "--title", "t"), ("alice", "head", "--pr", "9"), ("carol", "head", "--pr", "9")):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+            ruled.append((RP.main(RV.run, ["--root", str(s.root), *argv, "--actor", who, "--key", str(s.seed(who))]), said.getvalue()))
+    own = RP.Repo(s.root).report()
+    lin = next((x for x in own["lineages"].values() if x["schema"] == "pr-head@1"), {"versions": []})
+    check("R01f where the schema names who files a head, its holder does and who opened the pull request is refused and told who may; `open` waits for what the schema asks of it",
+          [c for c, _ in ruled] == [0, 2, 0] and "lets only carol file #9" in ruled[1][1] and [(own["_recs"][v]["actor"], own["_recs"][v]["body"]["state"]) for v in lin["versions"]] == [("alice", "open"), ("carol", "head")], (ruled, lin))
     check("R01d `head` by another actor than the one who opened the pull request files `carried` when the store's schema has it and the "
           "actor holds its role, else it is refused unsigned; who opened it goes on with `head`, and no earlier head is lost",
           first == ("alice", "head") and "lets no other actor" in before and "lets no other actor" in barred and after[0] == ("bob", "carried") and "only a holder of pr/acceptor" in after[1]
@@ -2390,6 +2414,12 @@ def roadmap_cases():
         rep = RP.Repo(s.root).report()
         leaves = [rep["_recs"][rep["lineages"][x]["leaf"]]["guard"] for x in (one, two)]
         got[name] = away, codes, [rep["lineages"][x]["state"] for x in (one, two)], [g and (g["quorum"], g["requires"]) for g in leaves], one
+    s = Repo()
+    s.put("alice", "schema", dict(was, states=dict(was["states"], open=R.guard())), lineage=s.schemas["obligation@1"])
+    s.entity("alice", "goal@1", {"state": "open", "key": "G", "text": "x"})
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+        begun = RP.main(RM.run, ["--root", str(s.root), "oblige", "--goal", "G", "--statement", "x", "--actor", "alice", "--key", str(s.seed("alice"))])
+    check("P03f `oblige` files the guard the schema asks of an open obligation", begun == 0, said.getvalue())
     check("P03d `close` files a version with no guard where the schema asks none of `done`, and with what it is to wait for where that is named; where nobody may enter `done`, or there is no such state, "
           "the one who may go on is told to revise, not to close",
           got["bare"][:3] == ({"close"}, [0, 0], ["done", "done"]) and got["bare"][3] == [None, (0, [got["bare"][4]])]

@@ -179,6 +179,15 @@ def least_guard(rep, schema, state):
     return (rep["_recs"][i]["body"]["states"] or {}).get(state) if i else None
 
 
+def enters(schema, opener, profile, state):
+    """(who may file the next version, in `state`, of a lineage `opener` began under the schema of this body, the roles its `successors` names for the state):
+    the holders of those roles, and where it names none (None) the opener alone (docs/V3.md §3); nobody where the schema has no such state."""
+    roles = schema["successors"].get(state)
+    if schema["states"] is not None and state not in schema["states"]:
+        return set(), []
+    return {opener} if roles is None else {x for role in roles for x in profile["roles"].get(role, [])}, roles
+
+
 def inside(path, root=None):
     """The real path of a file a tool reads or writes on an operator's word, refused unless it lies in the checkout."""
     real, base = os.path.realpath(path), os.path.realpath(root if root is not None else default_root())

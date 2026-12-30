@@ -3992,10 +3992,11 @@ def question_cases():
           [x[0] for x in said] == [2, 2] and said[0] == said[1] and code == 4 and er.getvalue().count("SIGNER") == 2 and len(space.report("w")["_recs"]) == n + 2, (er.getvalue(), len(space.report("w")["_recs"]) - n, said, code))
     s = Repo()                                      # Codex ba70e43b on #906: bob asks in a thing alice began, where the schema lets a role go on with it
     was = next(x[0]["record"]["body"] for x in s.store.snapshot().lines.values() if x[0]["record"]["body"].get("name") == "obligation@1")
-    s.put("alice", "schema", dict(was, successors=dict(was["successors"], open=["roadmap/acceptor"])), lineage=s.schemas["obligation@1"])
-    begun = s.entity("alice", "obligation@1", {"state": "open", "statement": "study", "serves": []})
+    s.put("alice", "schema", dict(was, states=dict(was["states"], open=R.guard()), successors=dict(was["successors"], open=["roadmap/acceptor"])),
+          lineage=s.schemas["obligation@1"])         # and asks a guard of an open one
+    begun = s.entity("alice", "obligation@1", {"state": "open", "statement": "study", "serves": []}, guard=R.guard())
     asked = s.entity("bob", "obligation@1", {"state": "open", "statement": "go?", "serves": [], "opened": {
-        "by": "bob", "for": "carol", "answers": [ans("yes", "go"), ans("no", "stop")], "silence": silence}}, lineage=begun)
+        "by": "bob", "for": "carol", "answers": [ans("yes", "go"), ans("no", "stop")], "silence": silence}}, lineage=begun, guard=R.guard())
     again = {"question": "go now?", "for": "carol", "answers": [ans("yes", "go"), ans("no", "stop")], "silence": silence, "revises": asked}
 
     def anew(who, *flags):
@@ -4006,6 +4007,9 @@ def question_cases():
     row = [(x["question"], x["by"]) for x in QU.queue({"w": RP.Repo(s.root).report()}, s.t)["waiting"]]
     check("QU18 a question is its asker's to put again, as the queue names him, whoever began the thing it is put in",
           [x[0] for x in got] == [2, 0, 0] and "is no open question that alice put" in got[0][1] and row == [("go now?", "bob")], (got, row))
+    del again["revises"]
+    first = anew("alice")
+    check("QU41 a new question files the guard its schema asks of an open obligation", first[0] == 0, first)
     twin = r.home / "twin" / r.root.name
     twin.mkdir(parents=True)
     errs = []

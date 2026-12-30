@@ -39,7 +39,7 @@ from warrant import plain as PL
 from warrant import records as R
 from warrant import roadmap as RM
 from warrant import sources as SRC
-from warrant.repo import Failed, Repo, dump, load_key, main as run_main
+from warrant.repo import Failed, Repo, dump, least_guard, load_key, main as run_main
 from warrant.store import Args, takes
 
 from . import voices as VC
@@ -293,7 +293,8 @@ def asking(rep, actor, doc):
     opened = {"by": actor, "for": doc["for"], "answers": answers, "silence": doc.get("silence")}
     lineage = _revised(rep, actor, doc["revises"]) if "revises" in doc else None
     was = rep["_recs"][lineage]["body"] if lineage else {}
-    schema, guard = RM.OBLIGATION2 if RM.OBLIGATION2 in rep["schemas"] else RM.OBLIGATION, None
+    schema = RM.OBLIGATION2 if RM.OBLIGATION2 in rep["schemas"] else RM.OBLIGATION
+    guard = least_guard(rep, schema, "open")
     if lineage:
         schema, guard = rep["_recs"][lineage]["schema"], rep["_recs"][lineage]["guard"]
     if schema in (RM.OBLIGATION, RM.OBLIGATION2):
