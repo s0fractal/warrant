@@ -30,6 +30,10 @@ from warrant.store import Refused           # noqa: E402
 GRACE, SLACK, LATE, UNTOLD, UNITS = 10, 0.5, 124, 125, {"s": 1, "m": 60, "h": 3600}      # SLACK: seconds left to end a group by force and to see it gone
 
 
+class Unbegun(Exception):
+    """The command never started."""
+
+
 class Untold(Exception):
     """The command ran, and the store did not take the record of it."""
 
@@ -131,7 +135,11 @@ def launch(root, meter, key, by, what, command, grant=None, limit=None, unplanne
         if why:
             raise Refused(why)
         began = time.monotonic()
-        status = _run(command, limit, grace)
+        try:
+            status = _run(command, limit, grace)
+        except Unbegun as e:                # no second of anybody's was spent (Codex 1fbc7d92 on #906)
+            print(PL.lines([f"it could not begin: {e}"]), file=sys.stderr)
+            status, began, why = 127, None, "the command could not begin"
     finally:                                # also when it could not begin, and when the launcher itself is told to end
         took = 0 if began is None else math.ceil(time.monotonic() - began)
         try:
@@ -149,15 +157,14 @@ def launch(root, meter, key, by, what, command, grant=None, limit=None, unplanne
 
 
 def _run(command, limit, grace):
-    """The exit status of `command`. All of it, its ending too, fits in `limit` seconds from now."""
+    """The exit status of `command`; Unbegun where nothing of it ran. All of it, its ending too, fits in `limit` seconds from now."""
     began = time.monotonic()
     slack = 0 if limit is None else min(SLACK, limit / 4)
     grace = grace if limit is None else min(grace, limit / 4)
     try:
         p = subprocess.Popen(command, start_new_session=True)
-    except OSError as e:
-        print(PL.lines([f"it could not begin: {e}"]), file=sys.stderr)
-        return 127
+    except (OSError, ValueError) as e:
+        raise Unbegun(str(e)) from None
     try:
         return p.wait(None if limit is None else max(0, began + limit - grace - slack - time.monotonic()))
     except subprocess.TimeoutExpired:

@@ -519,7 +519,7 @@ def launch_cases():
                 return L.launch(w.root, meter, KEYS[meter], by, "a case", command or [*py, sound], grant, limit, grace=1, **kw)
             except Refused as e:
                 return str(e)
-            except (OSError, TypeError, IndexError) as e:          # what no caller of the launcher is to meet
+            except (OSError, TypeError, IndexError, ValueError) as e:          # what no caller of the launcher is to meet
                 return "BROKE", repr(e)
 
     def spends():
@@ -561,8 +561,10 @@ def launch_cases():
           status == L.LATE and took < 15 and spends()[X]["exit"] == L.LATE and 1 <= spends()[X]["amount"] <= 2 and hard == [(L.LATE, True)] * 2 and short == 0, (status, took, hard, short))
     time.sleep(max(0, 6 - (time.monotonic() - began)))
     check("FR6 nothing the work began goes on after the limit", not left_.exists(), "a child wrote after the end")
-    status, X = go(["/no/such/command"])
-    check("FR7 a command that could not begin is measured too, and holds nothing", status == 127 and spends()[X]["state"] == "measured", (status, X))
+    never = [(st, *(spends().get(Y, {}).get(k) for k in ("state", "amount"))) for c in ("/no/such/command", "a\0b") for st, Y in [go([c])]]
+    status, X = go([*py, "raise SystemExit(127)"])
+    check("FR7 a command that could not begin is measured at nothing, and holds nothing; one that ran and ended with the same 127 took its time",
+          never == [(127, "measured", 0)] * 2 and status == 127 and spends()[X]["amount"] >= 1, (never, status, spends()[X]))
     first = L.file(Repo(w.root), "carol", KEYS["carol"], {"state": "running", "grant": a, "cycle": c0, "currency": "s", "limit": 450, "what": "lost", "by": "alice"})
     said = go(limit=60)
     check("FR8 a run that never came back holds its limit: the next one is not promised the same time", isinstance(said, str) and "left in" in said and w.node(a, c0)["not_measured"] == 1, (first, said))
