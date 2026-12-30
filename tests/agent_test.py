@@ -714,7 +714,7 @@ def blocked_cases():
           given == set(BL.MEANS) and all(len(x) == 3 and all(x) and x[1] in ("author", "reviewer", "owner", "time", "github") for x in BL.MEANS.values())
           and set(BL.MEANS) <= set(GL.TERMS), sorted(given ^ set(BL.MEANS)))
 
-    def ask(p, pulls=None, checks=green, tip=None, **pr):
+    def ask(p, pulls=None, checks=green, tip=None, n=7, **pr):
         head = GT.git(str(p.r.root), "rev-parse", "HEAD").decode().strip()
         facts = dict({"number": 7, "state": "open", "draft": False, "base": "master", "head": head, "labels": [], "branch": "feature", "head_repo": "s0fractal/warrant", "title": "t"}, **pr)
 
@@ -734,7 +734,7 @@ def blocked_cases():
             def checks(self, sha):
                 return checks(sha)
         with mock.patch.object(GT, "GitHub", Hub), mock.patch.object(GT, "fetch", lambda *_a, **_k: head):
-            return api.call(cfg_of(p.r, "bob"), "blocked", {"workspace": "w", "pr": 7})
+            return api.call(cfg_of(p.r, "bob"), "blocked", {"workspace": "w", "pr": n})
     now = int(time.time())
     silent = dict(MERGE, solo={"window_hours": 1})
 
@@ -773,12 +773,63 @@ def blocked_cases():
     runs = ask(p, checks=lambda h: dict(green(h), check_runs=[dict(green(h)["check_runs"][0], status="in_progress", conclusion=None)])).get("ok", {})
     check("BL8 while a required check runs no moment is promised, for the window opens when it ends", {x["code"] for x in runs.get("reasons", [])} == {"NO_ACCEPT", "CHECK_PENDING"}
           and runs["silent_from"] is None, runs)
+    fuse = dict(MERGE, solo={"window_hours": 1, "veto_role": "pr/owner", "fuse_hours": 24}, watched={"paths": ["elsewhere.py"], "window_hours": 24, "solo_window_hours": 72, "families": 2})
+    told = []
+    for reproduced in (False, True):
+        v = PR(accept=False, merge=fuse, before_base=reviewers)
+        no = v.r.put("dave", "challenge", {"target": v.head_v, "statement": "hold on"}, refs=[v.head_v])
+        lit = v.r.t
+        if reproduced:
+            v.r.put("carol", "attest", {"target": no, "on": v.head_v, "verdict": "reproduces"}, refs=[no, v.head_v])
+        v.r.commit("a veto")
+        got = ask(v, checks=lambda h: green(h, completed=lit - 7200)).get("ok", {})                      # noqa: B023
+        told.append(("OWNER_VETO" in [x["code"] for x in got.get("reasons", [])], got.get("silent_from", 0) and got["silent_from"] - lit))
+    check("BL9 a veto that nobody reproduced ends with its fuse, and the moment told is that one, not the end of a window of files the change leaves alone; one that was reproduced "
+          "ends by no clock", told == [(True, 24 * 3600), (True, None)], told)
     unseen = ask(p, pulls=[], checks=fresh)
     check("BL7 of a pull request that came into the base while it was read, which the gate assessed nothing of, it says to ask again, never that it can be merged",
           unseen.get("error") == "REFUSED" and "ask again" in unseen["message"], unseen)
     shut = ask(p, pulls=[], state="closed").get("ok", {})
     elsewhere = ask(p, pulls=[], base="other").get("ok", {})
     gone = ask(p, tip="e" * 40)
+    first = ask(p, checks=fresh, number=1, n=1)
+    words = {"takes it": passed, "nobody": both, "either, later": one, "either": waits, "somebody": red}
+    begins = {"takes it": "The gate would take it", "nobody": "It has the acceptances it needs: it merges by itself", "either, later": "Another family's acceptance merges it once what ends by itself",
+              "either": "Another family's acceptance merges it, or silence does", "somebody": "Another family's acceptance merges it once every other reason is gone; silence as things stand does not."}
+    check("BL10 what is to come is said in words that differ: the next run takes it, time alone, an acceptance or silence, the acceptance too after a window, an acceptance alone; "
+          "each reason is told whole, and the first pull request of a repository is one", all(words[k].get("note", "").startswith(x) for k, x in begins.items())
+          and [(x["means"], x["who"], x["do"]) for x in waits["reasons"]] == [BL.MEANS["NO_ACCEPT"]] and first.get("ok", {}).get("pr") == 1, ({k: x.get("note") for k, x in words.items()}, first))
+    shy = _stores(("w", p.r), operations=["read"])
+
+    def without(what, k=None):
+        """The answer when the machine has no `what`."""
+        with mock.patch.object(GT, "GitHub", mock.Mock(side_effect=what)):
+            try:
+                return api.call(cfg_of(p.r, "bob"), "blocked", dict({"workspace": "w", "pr": 7}, **(k or {}))).get("error")
+            except OSError as e:
+                return repr(e)
+    lone = Repo()
+    for x in ("trust", "profile"):
+        (lone.home / x).write_text(json.dumps(getattr(lone, x)))
+    lone = Config({"agent_api": "warrant-agent/3", "workspaces": {"w": {"store": str(lone.dot), "trust": str(lone.home / "trust"), "profile": str(lone.home / "profile"), "operations": ["context"]}}})
+    behind = Path(tempfile.mkdtemp()) / "clone"
+    subprocess.run(["git", "clone", "-q", str(p.r.root), str(behind)], check=True, capture_output=True)
+    run = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@invalid", "-C", str(p.r.root), *a], check=True, capture_output=True, text=True).stdout.strip()  # noqa: E731
+    ahead = run("commit-tree", f"{p.base}^{{tree}}", "-p", p.base, "-m", "the base moved on")
+    run("update-ref", "refs/heads/onward", ahead)
+    run("config", "uploadpack.allowAnySHA1InWant", "true")
+    here = p.r.root
+    try:
+        p.r.root = behind
+        moved = ask(p, tip=ahead, checks=fresh)
+    finally:
+        p.r.root = here
+    got = {"unknown field": without(OSError, {"head": "x"}), "no gh": without(FileNotFoundError("gh")), "no answer of gh": without(subprocess.CalledProcessError(1, "gh")),
+           "the gate's own no": without(GT.Refused("GATE_CONFIG", "no")), "a store alone": api.call(lone, "blocked", {"workspace": "w", "pr": 7}).get("error"),
+           "no permission": api.call(shy, "blocked", {"workspace": "w", "pr": 7}).get("error"), "a base this clone lacks": moved.get("ok", {}).get("base")}
+    check("BL11 a machine without gh, a gate that refuses, a store with no checkout, a workspace that may not be asked and a field nobody knows are refusals, each its own; a base that "
+          "moved on since this clone was made is fetched", got == {"unknown field": "BAD_REQUEST", "no gh": "REFUSED", "no answer of gh": "REFUSED", "the gate's own no": "REFUSED",
+                                                                    "a store alone": "BAD_REQUEST", "no permission": "NOT_PERMITTED", "a base this clone lacks": ahead}, got)
     odd = [api.call(cfg_of(p.r, "bob"), "blocked", {"workspace": "w", "pr": x}).get("error") for x in (True, "7", 0, None)]
     check("BL4 a pull request that is closed, or into another branch, is said to be; a base that cannot be had, or a number that is none, is a refusal and no crash",
           [[x["code"] for x in y.get("reasons", [])] for y in (shut, elsewhere)] == [["PR_NOT_OPEN"], ["PR_BASE"]] and gone.get("error") == "REFUSED" and odd == ["BAD_REQUEST"] * 4,
@@ -1868,11 +1919,15 @@ def rely_cases():
         many.attest("bob", looked)
         still = many.entity("alice", "obligation@1", {"state": "open", "statement": "the first", "serves": [], "refs": ["pkg==0.1"]})
         many.entity("alice", "obligation@1", {"state": "done", "statement": "the first", "serves": []}, lineage=still)
+        torn = many.entity("alice", "obligation@1", {"state": "open", "statement": "torn", "serves": []})
+        for word in ("one", "another"):
+            many.entity("alice", "obligation@1", {"state": "done", "statement": f"torn, {word}", "serves": [], "refs": ["pkg==0.5"]}, lineage=torn)
         (many.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
             {"name": "the-checker", "ref": "refs/heads/stores/x", "actors": ["carol"]}]}))
         shutil.copytree(many.dot, r.root / "many" / ".warrant")
         got["many"] = RL.releases(url + "many/", "pkg", anchors=["http://127.0.0.1:1/"], allow={"127.0.0.1"})
         got["page"] = RL.releases_text(got["many"], "github.com/o/n")
+        none_named = {k: v for k, v in RL.releases(url, "nothing-of-this-name").items() if k in ("latest", "releases")}
         vf = r.root / "operators.json"
         vf.write_text(json.dumps({"warrant": "operators/1", "actors": {"alice": {"operator": "ann", "keys": [KEYS["alice"].public]},
                                                                          "bob": {"operator": "ann", "family": "qwen", "keys": [KEYS["bob"].public]}}}))
@@ -1956,12 +2011,16 @@ def rely_cases():
           and 'warrant-agent rely github.com/o/n "pkg==3.0"' in page, (order, words, page))
     now = [(x["version"], sorted({y["verdict"] for y in x["answered"]})) for x in got["many"]["releases"]]
     check("A56b a release that no version now names is not answered by its lineage's acceptance, and a record outside every lineage makes no newest release; one the "
-          "version in force names stays while a version without it waits",
-          now[:1] == [("1.0", ["DO NOT RELY", "RELY", "WAITING"])] and [v for v, _ in now] == ["1.0", "0.1"] and got["many"]["latest"] == "1.0", now)
+          "version in force names stays while a version without it waits, and so does one that the ends of a fork name and its beginning does not",
+          now[:1] == [("1.0", ["DO NOT RELY", "RELY", "WAITING"])] and now[1:2] == [("0.5", ["DO NOT RELY"])] and [v for v, _ in now] == ["1.0", "0.5", "0.1"] and got["many"]["latest"] == "1.0", now)
     check("A56c the page says why for each answer on the newest release, a challenge above all, and which source and which anchor it could not read",
           against[:12] in got["page"] and "NOT READ: the-checker" in got["page"] and "anchors in http://127.0.0.1:1/" in got["page"], got["page"])
     check("A56d what the reader is told to install is the reader, whatever package was asked about", "pip install --pre warrant-graph\n" in got["page"]
           and "install --pre \"pkg" not in got["page"] + page, got["page"])
+    single, many_rows = page.splitlines()[1], [x for x in got["page"].splitlines()[1:12] if x.startswith(("  RELY: ", "  DO NOT RELY: ", "  WAITING: "))]
+    check("A56e the reason of a newest release that one lineage answers stands alone, and of one that several do each has its verdict before it; a page whose sources were all read names "
+          "none unread; a store that names no version of the package has no newest release", single.startswith("  ") and not single.startswith("  WAITING:") and [x.split(":")[0].strip() for x in many_rows] == ["WAITING", "WAITING", "DO NOT RELY", "RELY"]
+          and "NOT READ" not in page and none_named == {"latest": None, "releases": []}, (single, many_rows, none_named))
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         rc_local = RL.main([".", "all"])
