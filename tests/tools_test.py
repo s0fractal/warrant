@@ -8112,6 +8112,8 @@ class _Log:
 
 def shown_store_cases():
     """What a log was shown, held against the store (warrant.removed.lost), and the command that shows (warrant_agent/tlog.py)."""
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
     from warrant_agent import tlog as SHOW
     r = Repo(git_init=True)
     goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g", "horizon": "h"})
@@ -8141,11 +8143,24 @@ def shown_store_cases():
     try:
         code, said, _ = show("--accepts")
         rows = TL.read((r.root / "shown.jsonl").read_bytes(), {LOG: LOG_KEY.public})
-        wire = json.dumps(log.asked)
+        wire, recs = json.dumps(log.asked), RP.Repo(r.root).report()["_recs"]
+
+        def told(asked, i):
+            """Whether `asked` says the digest of record `i`, a key, and that key's signature of the digest, and has no other member: a name is not looked for in the text, where
+            three letters of a random key's base64 are one now and then (CI on #914, 2026-12-30)."""
+            hr = asked["hashedRekordRequestV002"]
+            by = hr["signature"]["verifier"]
+            if asked != {"hashedRekordRequestV002": {"digest": base64.b64encode(TL.digest(recs[i])).decode(), "signature": {"content": hr["signature"]["content"], "verifier": {
+                "publicKey": {"rawBytes": by["publicKey"]["rawBytes"]}, "keyDetails": "PKIX_ECDSA_P256_SHA_256"}}}}:
+                return False
+            key = serialization.load_der_public_key(base64.b64decode(by["publicKey"]["rawBytes"]))
+            key.verify(base64.b64decode(hr["signature"]["content"]), TL.message(recs[i]), ec.ECDSA(hashes.SHA256()))         # raises where it does not hold
+            return True
         check("LG1 every acceptance of the store is shown and the log's answers kept, each beside its line; the log is told the digest and a key made for the entry, "
               "and neither text, actor nor key of the record",
               code == 0 and {x["record"] for x in said["shown"]} == {one, two} == {g["record"] for g in rows} and all(g["problem"] is None for g in rows)
-              and [p for p, _ in log.asked] == ["/api/v2/log/entries"] * 2 and not any(x in wire for x in (one, two, goal, "bob", KEYS["bob"].public, KEYS["bob"].id))
+              and [p for p, _ in log.asked] == ["/api/v2/log/entries"] * 2 and not any(x in wire for x in (one, two, goal, KEYS["bob"].public, KEYS["bob"].id))
+              and any(all(told(a, i) for (_, a), i in zip(log.asked, order, strict=True)) for order in ((one, two), (two, one)))
               and len({a["hashedRekordRequestV002"]["signature"]["verifier"]["publicKey"]["rawBytes"] for _, a in log.asked}) == 2, (code, said))
         again = show("--accepts")
         other = show(goal)

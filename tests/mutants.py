@@ -433,6 +433,7 @@ MUTANTS = [
     ("KE82M", "warrant_agent/api.py", "            weigh(st.root, st.snapshot(), lines, trust, profile, joined, pkg_snap)\n", "            weigh(st.root, st.snapshot(), lines, trust, profile, joined)\n", "tests/agent_test.py", ["A13b"]),
     ("KE69M", "warrant/store.py", "        if readable is not None:\n            weigh(self.root, self.snapshot(), lines", "        if False:\n            weigh(self.root, self.snapshot(), lines", TOOLS, ["EN20"]),
     ("KE70M", "warrant/ended.py", ', readable=(doc["trust"], doc["profile"], SRC.joined(Path(root))))', ")", TOOLS, ["EN20"]),
+    ("TL66M", "warrant_agent/tlog.py", '"keyDetails": "PKIX_ECDSA_P256_SHA_256"}}}}', '"keyDetails": "PKIX_ECDSA_P256_SHA_256", "actor": r["actor"]}}}}', TOOLS, ["LG1"]),
     ("TL61M", "warrant_agent/tlog.py", "    had = {k for k, g in taken.items() if T.signed(g, trust)}\n", "    had = set(taken)\n", TOOLS, ["LG14"]),
     ("TL62M", "warrant_agent/tlog.py", "        if g is not None: ", "        if False: ", TOOLS, ["LG14"]),
     ("TL63M", "warrant_agent/tlog.py", ", key=lambda g: T.signed(g, trust))}", ", key=lambda g: not T.signed(g, trust))}", TOOLS, ["LG14"]),
