@@ -3820,15 +3820,15 @@ def changed_mutants_cases():
         ran.append((test, (extra or {}).get("WARRANT_SECTION")))
         text = (copy / "pkg" / "m.py").read_text()
         return (1 if ran[-1][1] == "sharp" and "x > 5" not in text else 0), ""
-    here = {("t", s): {("pkg/m.py", 6)} for s in ("sharp", "blunt")} | {("t", "elsewhere"): {("pkg/m.py", 2)}}
-    took = {("t", "sharp"): 2, ("t", "blunt"): 1, ("t", "elsewhere"): 0}
+    here = {("t", s): {("pkg/m.py", 6)} for s in ("sharp", "blunt")} | {("t", "elsewhere"): {("pkg/m.py", 2)}} | {j: {("pkg/m.py", 6)} for j in CM.BUILT}
+    took = {j: 0 for j in CM.BUILT} | {("t", "sharp"): 2, ("t", "blunt"): 1, ("t", "elsewhere"): 0}
     was = (r.root / "pkg" / "m.py").read_bytes()
     with mock.patch.object(CM.M, "run", run):
         m = ms["> made >="]
         seen = [CM.judge(m, here, took, r.root, None), list(ran)]
         seen += [CM.judge(m, {k: v for k, v in here.items() if k[1] != "sharp"}, took, r.root, None)[0], CM.judge(m, {("t", "elsewhere"): {("pkg/m.py", 2)}}, took, r.root, None)[0],
                  CM.judge(m, here, took, r.root, None, seconds=-1)]
-    check("CM3 a mutant is asked of the sections that reach its statement and of no other, the quickest first, until one does not end well; one that none notices, or none reaches, is said, "
+    check("CM3 a mutant is asked of the sections that reach its statement and of no other, nor of one that only holds a built file to its sources, the quickest first, until one does not end well; one that none notices, or none reaches, is said, "
           "and so is how many were asked when the time ran out; the file is as it was",
           seen == [("NOTICED", "t sharp"), [("t", "blunt"), ("t", "sharp")], "SURVIVED", "NOT_REACHED", ("SURVIVED", "0 of 2 sections run in -1 s")]
           and (r.root / "pkg" / "m.py").read_bytes() == was, seen)

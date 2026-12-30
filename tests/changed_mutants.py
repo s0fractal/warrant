@@ -28,6 +28,7 @@ from pathlib import Path
 import mutants as M
 
 SKIP = re.compile(r"(^|/)(tests/|test_[^/]*$|[^/]*_test\.py$)|^warrant_verify\.py$")          # the tests, and the file built from the package
+BUILT = {(M.VERIFY, "single_cases")}                # it holds a built file to its sources' bytes, so it would notice every change of them and say nothing of any
 EVERY = [M.CORE, M.AGENT, M.GATE, M.TOOLS, M.VERIFY]                                             # for a file no row of tests/mutants.py names
 SWAP = {ast.Lt: "<=", ast.LtE: "<", ast.Gt: ">=", ast.GtE: ">", ast.Eq: "!=", ast.NotEq: "==", ast.In: "not in", ast.NotIn: "in", ast.Is: "is not", ast.IsNot: "is"}
 TRACER = '''import atexit, os, sys
@@ -195,7 +196,7 @@ def judge(m, hits, took, copy, tmp, seconds=600):
     """(outcome, by) of one mutant: NOTICED with the first section that did, SURVIVED, or NOT_REACHED. No section is begun past `seconds`: a line that every section
     reaches would be asked of all of them, and how many were asked is said."""
     st = range(m["statement"][0], m["statement"][1] + 1)
-    jobs = [j for j, h in hits.items() if any((m["file"], n) in h for n in st)]
+    jobs = [j for j, h in hits.items() if j not in BUILT and any((m["file"], n) in h for n in st)]
     if not jobs:
         return "NOT_REACHED", None
     f = copy / m["file"]
