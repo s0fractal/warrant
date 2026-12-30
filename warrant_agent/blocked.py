@@ -69,14 +69,25 @@ MEANS = {
 }
 
 
-def told(a, then=None):
-    """The assessment `a` in words. `then`: the gate's assessment of the same at the moment its window of silence ends. If it merges there, `silent_from` is that moment;
-    what stands in the way there alone (a finding passed over) is a reason already now."""
+def moments(b, a, checks):
+    """The moments still ahead at which a window of the gate's rules ends for `a`, by the clock its required checks completed on, in order: a change two families stand
+    behind waits another window than one that silence merges, and each tier has its own."""
+    done = GT.checks_completed(b.gate["required"], checks, a.pr["head"])
+    hours = {b.gate[t][k] for t in (GT.WATCHED, GT.CONSTITUTIONAL, GT.SOLO) for k in ("window_hours", "solo_window_hours") if k in b.gate.get(t, {})}
+    return [] if done is None else sorted({max(int(done + h * 3600), int(time.time())) for h in hours})
+
+
+def told(a, then=None, at=None):
+    """The assessment `a` in words. `then`: the gate's assessment of the same at `at`, the first moment it would merge with nobody saying more, or the last at which a
+    window ends. If it merges there, `silent_from` is that moment; what stands in the way there alone (a finding passed over) is a reason already now."""
     waits = not a.eligible and then is not None and then.eligible
     reasons = a.reasons + [r for r in (then.reasons if then is not None else []) if r[0] not in a.codes()]
-    return {"pr": a.pr["number"], "head": a.pr["head"], "base": a.base, "mergeable": a.eligible, "silent_from": a.facts["solo_from"] if waits else None,
+    return {"pr": a.pr["number"], "head": a.pr["head"], "base": a.base, "mergeable": a.eligible, "silent_from": at if waits else None,
             "reasons": [{"code": c, "means": MEANS[c][0], "who": MEANS[c][1], "do": MEANS[c][2], "detail": d} for c, d in reasons],
             "note": ("The gate would take it: it merges on its next run, which GitHub starts when it gets to it." if a.eligible else
+                     "It has the acceptances it needs: it merges by itself from `silent_from` on (seconds since the epoch)." if waits and not {"NO_ACCEPT", "WATCHED_FAMILIES"} & set(a.codes()) else
+                     "Another family's acceptance merges it once the window named above has passed, or silence does from `silent_from` on (seconds since the epoch)."
+                     if waits and "WATCHED_WINDOW" in a.codes() else
                      "Another family's acceptance merges it, or silence does from `silent_from` on (seconds since the epoch)." if waits else
                      "Another family's acceptance merges it once every other reason is gone; silence as things stand does not."),
             "not_read": "The repository's variable that holds all merges; and whether the change is right: this is what the gate reads, at one moment."}
@@ -101,16 +112,19 @@ def blocked(api, cfg, req):
         b = GT.Base(root, tip)
         ask, after = hub.checks, GT.brake_after(b, GT.presence_until(root, b, hub))
         hub.checks = lambda sha: checks.setdefault(sha, ask(sha))
-        found, then = GT.survey(root, b, hub, {pr}, present_=after), None
+        found, then, at = GT.survey(root, b, hub, {pr}, present_=after), None, None
         if not found:                                  # not among the open ones into the base: what it is says why
             a = GT.Assessment(hub.pull(pr), tip)
             a.reasons += GT.pr_reasons(b, a.pr)
+            need(a.reasons, "REFUSED", "the pull request was opened, or put on this base, while it was read: ask again")      # never "mergeable" of what nobody assessed
             found = [a]
         a = found[0]
-        if not a.eligible and a.facts.get("solo_from") is not None:
-            then = GT.assess(root, b, a.pr, checks[a.pr["head"]], now=max(a.facts["solo_from"], int(time.time())), present=after)
+        for at in moments(b, a, checks[a.pr["head"]]) if not a.eligible and a.pr["head"] in checks else ():
+            then = GT.assess(root, b, a.pr, checks[a.pr["head"]], now=at, present=after)
+            if then.eligible:
+                break
     except GT.Refused as e:
         raise AgentError("REFUSED", str(e), gate=e.code) from None
     except (OSError, subprocess.CalledProcessError) as e:
         raise AgentError("REFUSED", f"git or gh could not be asked: {type(e).__name__}") from None
-    return told(a, then)
+    return told(a, then, at)

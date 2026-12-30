@@ -2125,6 +2125,32 @@ def view_binding_cases():
     seen["back"] = lens()
     check("VB3 a file that Git tracks though .gitignore names it is in the lens, its edit and its loss too, and to ask writes no object into the repository "
           "(antigravity's reading of #591)", seen["kept"] == seen["back"] and len(set(seen.values())) == 4 and objects() == was and trees[0] == trees[1] is not None, (seen, trees, len(was), len(objects())))
+    odd.unlink()
+    (r.root / "away").mkdir()
+    (r.root / "away" / "in.py").write_text("X = 5\n")
+    odd.symlink_to("lib")
+    (r.root / ".gitignore").write_text("hidden.py\nkept/\n")
+    (r.root / "kept").mkdir()
+    (r.root / "kept" / "in.py").write_text("X = 4\n")
+    git(r.root, "add", "-f", "hidden.py", "kept/in.py")
+    r.commit("a kept link to a directory, and a kept file in one")
+    tree, seen = lambda: TG.code_id(r.root)["tree"], {}                # noqa: E731
+    seen["to lib"] = tree()
+    odd.unlink()
+    odd.symlink_to("away")
+    seen["to away"] = tree()
+    odd.unlink()
+    odd.symlink_to("nowhere")
+    seen["to nothing"] = tree()
+    odd.unlink()
+    seen["no link"] = tree()
+    shutil.rmtree(r.root / "kept")
+    seen["no file in it"] = tree()
+    (r.root / "kept").symlink_to("away")
+    seen["its directory a link"] = tree()
+    check("VB4 a link that Git tracks though .gitignore names it is in the lens by where it points, to a directory too; a file whose directory became a link is gone, and leaves "
+          "the lens a tree (antigravity on #914)", None not in seen.values() and len(set(seen.values())) >= 5
+          and len({seen[k] for k in ("to lib", "to away", "to nothing", "no link", "no file in it")}) == 5, seen)
     r2, _ = drift_repo()
     r2.commit("records after the acceptance: HEAD is not the accepted commit")
     shallow = r2.home / "shallow"
@@ -3691,6 +3717,101 @@ def release_sources_cases():
     check("D14 what n read in a source is n's history: a source named no longer, or for fewer of its actors, is lost with what it holds, unless that was brought home; one that is gone is named",
           got == {"sources.json": [whole, dict(whole, records=2), dict(whole, records=1), whole, 1, 1],
                   "a store@1 record": [whole, dict(whole, records=4), dict(whole, records=3), whole, 1, 1]}, got)
+
+
+def brought_home_cases():
+    """What a source n read held is kept when it is brought home, its files as its records (antigravity on #914)."""
+    r = Repo(git_init=True)
+    base = r.store.lines()
+    o = r.entity("carol", "obligation@1", {"state": "open", "statement": "carol's", "serves": []})
+    said = r.blob(b"why carol holds it")
+    r.put("carol", "challenge", {"target": o, "statement": "wait", "report": said}, refs=[o])
+    theirs, file = r.store.lines(), r.dot / "blobs" / said
+    held = file.read_bytes()
+    git(r.root, "update-ref", "refs/heads/stores/c", r.commit("a source"))
+    names = r.dot / "sources.json"
+    names.write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "c", "ref": "refs/heads/stores/c", "actors": ["carol"]}]}))
+    r.store.write_lines(base)
+    file.unlink()
+    r.commit("n")
+    git(r.root, "tag", "v0.3")
+    lost = lambda: {k: len(v) for k, v in DF.rewritten(r.root, "v0.3").items()}  # noqa: E731
+    seen = {"as n read it": lost()}
+    names.unlink()
+    seen["named no longer"] = lost()
+    r.store.write_lines(theirs)
+    seen["the records alone"] = lost()
+    file.write_bytes(held + b"!")
+    seen["another file of its name"] = lost()
+    file.write_bytes(held)
+    seen["brought home"] = lost()
+    check("D15 a file that n read in a source is kept by a copy here, when the source is named no longer: by one of its bytes, and by no other",
+          seen == {"as n read it": {"records": 0, "blobs": 0}, "named no longer": {"records": 2, "blobs": 1}, "the records alone": {"records": 0, "blobs": 1},
+                   "another file of its name": {"records": 0, "blobs": 1}, "brought home": {"records": 0, "blobs": 0}}, seen)
+
+
+def changed_mutants_cases():
+    """tests/changed_mutants.py: mutants made on the lines a change touches, whose survivors its author reads (obligation b71bddea6968)."""
+    import changed_mutants as CM
+    src = ('"""doc"""\nKINDS = {"one", "two"}\n\n\ndef f(a, b):\n    """doc"""\n    if a < 3 and not b:\n        g(a)\n        return a\n'
+           '    return {"k": a}.get("k")\n')
+    say = lambda on=None: [(x[4][0], x[3]) for x in CM.edits(src, on)]                    # noqa: E731
+    want = {(2, 'left out of the set: "one"'), (2, 'left out of the set: "two"'), (7, "condition always true"), (7, "condition always false"), (7, "dropped from and: a < 3"),
+            (7, "dropped from and: not b"), (7, "not dropped"), (7, "< made <="), (7, "3 made 4"), (8, "statement deleted"), (9, "return emptied"), (10, "return emptied"),
+            (10, "key 'k' made another")}
+    whole = []
+    for a, b, new, *_ in CM.edits(src):
+        ast.parse(src[:a] + new + src[b:])
+        whole.append(src[:a] + new + src[b:])
+    wide = "x = 'є' if y == 'ї' else 1\n"
+    a, b, new, *_ = next(x for x in CM.edits(wide) if x[3] == "== made !=")
+    check("CM1 each operator changes one thing on the line it names, every result is a program and no two are one, no word of a docstring is touched, and only the lines asked for are changed",
+          set(say()) == want and len(say()) == len(want) == len(set(whole)) and {x[0] for x in say({2, 8})} == {2, 8}
+          and (wide.encode()[:a] + new.encode() + wide.encode()[b:]).decode().split() == "x = 'є' if y != 'ї' else 1".split(), sorted(set(say()) ^ want))
+
+    r = Repo(git_init=True)
+    (r.root / "pkg").mkdir()
+    (r.root / "tests").mkdir()
+    (r.root / "pkg" / "m.py").write_text("def f(x):\n    return x > 1\n\n\ndef g(x):\n    return x > 2\n\n\ndef h(x):\n    return x > 3\n")
+    (r.root / "tests" / "m_test.py").write_text("X = 1\n")
+    r.commit("before")
+    git(r.root, "checkout", "-q", "-b", "topic")
+    (r.root / "pkg" / "m.py").write_text((r.root / "pkg" / "m.py").read_text().replace("x > 2", "x > 5"))
+    (r.root / "tests" / "m_test.py").write_text("X = 2\n")
+    r.commit("a change")
+    (r.root / "pkg" / "m.py").write_text((r.root / "pkg" / "m.py").read_text().replace("x > 3", "x > 6"))
+    lines = CM.changed(r.root, "master")
+    check("CM2 the lines are those a change added since it left its base, what is not committed yet too, of Python files that are no tests", lines == {"pkg/m.py": {6, 10}}, lines)
+
+    ms = {m["what"]: m for m in CM.made(r.root, {"pkg/m.py": {6}})}
+    ran = []
+
+    def run(test, copy, _tmp, extra=None):
+        ran.append((test, (extra or {}).get("WARRANT_SECTION")))
+        text = (copy / "pkg" / "m.py").read_text()
+        return (1 if ran[-1][1] == "sharp" and "x > 5" not in text else 0), ""
+    here = {("t", s): {("pkg/m.py", 6)} for s in ("sharp", "blunt")} | {("t", "elsewhere"): {("pkg/m.py", 2)}}
+    took = {("t", "sharp"): 2, ("t", "blunt"): 1, ("t", "elsewhere"): 0}
+    was = (r.root / "pkg" / "m.py").read_bytes()
+    with mock.patch.object(CM.M, "run", run):
+        m = ms["> made >="]
+        seen = [CM.judge(m, here, took, r.root, None), list(ran)]
+        seen += [CM.judge(m, {k: v for k, v in here.items() if k[1] != "sharp"}, took, r.root, None)[0], CM.judge(m, {("t", "elsewhere"): {("pkg/m.py", 2)}}, took, r.root, None)[0],
+                 CM.judge(m, here, took, r.root, None, seconds=-1)]
+    check("CM3 a mutant is asked of the sections that reach its statement and of no other, the quickest first, until one does not end well; one that none notices, or none reaches, is said, "
+          "and so is how many were asked when the time ran out; the file is as it was",
+          seen == [("NOTICED", "t sharp"), [("t", "blunt"), ("t", "sharp")], "SURVIVED", "NOT_REACHED", ("SURVIVED", "0 of 2 sections run in -1 s")]
+          and (r.root / "pkg" / "m.py").read_bytes() == was, seen)
+
+    away = Path(tempfile.mkdtemp())
+    (away / "sitecustomize.py").write_text(CM.TRACER)
+    (away / "prog.py").write_text("import sys\nif len(sys.argv) > 1:\n    print('never')\nprint('ran', [m for m in sys.modules.values() if getattr(m, '__file__', None) and 'sitecustomize' in str(m)])\n")
+    (away / "out").mkdir()
+    env = dict(os.environ, PYTHONPATH=str(away), WARRANT_LINES=str(away / "out"), WARRANT_LINES_OF=str(away))
+    out = subprocess.run([sys.executable, "-B", str(away / "prog.py")], capture_output=True, text=True, env=env).stdout
+    got = sorted({tuple(x.split("\t")) for p in (away / "out").iterdir() for x in p.read_text().splitlines()})
+    check("CM4 the lines a process ran are written down, by a module that shows no file of its own", not hasattr(sys, "monitoring")
+          or [int(b) for a, b in got if a == "prog.py"] == [1, 2, 4] and out.strip() == "ran []", (got, out))
 
 
 def differential_cases():
@@ -9400,7 +9521,7 @@ if __name__ == "__main__":
         home_cases,
         impact_cases,
         differential_cases,
-        release_sources_cases,
+        release_sources_cases, brought_home_cases, changed_mutants_cases,
         ledger_cases,
         canary_cases,
         foreign_json_cases,

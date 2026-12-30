@@ -115,6 +115,10 @@ whose programs the words were not fitted to read them; plan and bar were committ
 - **Of the seven whose mistakes the words were written on** three now read §6 rightly, where none had, and none reads §4.
 - The new words name the inputs of the coding that change nothing, as the control does: they close a question the old ones left open, and do not show that a reader without this coding would ask it.
 
+- **The judges were strangers to the words and not to the two questions** (antigravity's challenge, 2026-12-30): nine of the ten had read older wordings of them on 2026-12-22, and only
+  `muse-glimmer-1.5:30b-nvfp4` had read none. Counted by readers who had met neither rule, one judge decides nothing. The words stay; that strangers read them rightly is not shown, and WAR-15 is put
+  off until there are such readers.
+
 ## Limits
 
 One author wrote the questions, the references and the new words. The same models answered both times, once each, so a difference of one or
