@@ -1,0 +1,18 @@
+{"verdict": "refuse",
+ "findings": [
+  {"severity": "P1", "where": ["warrant/witness.py:364"],
+   "statement": "The verified_acts loop never reads an act's own `refuted` flag, so a certificate counting an act marked refuted:true (with refuted_ids empty) passes min_mass and max_refuted 0, against the documented 'zero counted refutations'.",
+   "test": "review_1_test", "case": "F1"},
+  {"severity": "P2", "where": ["warrant/witness.py:364"],
+   "statement": "The verified_acts loop never reads an act's `origin`, so acts explicitly marked forked or retold, which the non-counting list exists to hold, are counted as verified mass.",
+   "test": "review_2_test", "case": "F2"},
+  {"severity": "P2", "where": ["warrant/witness.py:328"],
+   "statement": "A malformed require_empty_relations (\"true\", 1) is silently ignored instead of refused, so a certificate with relations passes a spec that asks for none, while other malformed parameters fail closed with BAD_PARAM_*.",
+   "test": "review_3_test", "case": "F3"},
+  {"severity": "P2", "where": ["warrant/witness.py:318"],
+   "statement": "require_ancestor is searched in the whole provenance chain, which ends in the node itself, so a genesis node with no ancestor satisfies a requirement to descend from its own id.",
+   "test": "review_4_test", "case": "F4"},
+  {"severity": "P2", "where": ["warrant/witness.py:374"],
+   "statement": "step_idx is checked only against horizon and never against step_count, so a trajectory of zero steps can claim verified mass from an act at step 50.",
+   "test": "review_5_test", "case": "F5"}
+ ]}

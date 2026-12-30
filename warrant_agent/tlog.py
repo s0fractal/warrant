@@ -13,6 +13,7 @@ with the stored line it is about; a record PROOFS already has from that log is n
 the store cannot cut it too."""
 import argparse
 import base64
+import http.client
 import json
 import os
 import sys
@@ -28,7 +29,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from warrant import engine as E
 from warrant import tlog as T
 from warrant.repo import Failed, Repo
-from warrant.store import Args, Refused, confined
+from warrant.store import Args, confined
 
 ANSWER_MAX = 1 << 20
 AT_ONCE = 8                 # a log answers when its next checkpoint is signed, seconds later: entries wait side by side
@@ -77,7 +78,7 @@ def show(r, address, logs, timeout=30, opener=None):
         raise Failed("LOG", f"the log answered {e.code}: {e.read(300).decode('utf-8', 'replace')}") from None
     except T.Bad as e:
         raise Failed("PROOF", f"the log's answer does not hold: {e}") from None
-    except (OSError, ValueError) as e:
+    except (OSError, http.client.HTTPException, ValueError) as e:
         raise Failed("LOG", f"{type(e).__name__}: {e}") from None
 
 
@@ -157,7 +158,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         out = run(a)
-    except (Failed, Refused, OSError, ValueError) as e:
+    except (Failed, OSError, ValueError) as e:
         print(f"REFUSED {e}", file=sys.stderr)
         return 2
     print(json.dumps(out, sort_keys=True))

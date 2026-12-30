@@ -36,7 +36,7 @@ from . import jcs as C
 from . import rules as RU
 from . import shapes as S
 from . import sources as SRC
-from .store import Refused, Snapshot, Store, confined
+from .store import Refused, Snapshot, Store
 
 FORMAT = "across/1"
 QUERIES = ("stores", "actor", "open", "challenges", "rests")
@@ -63,10 +63,7 @@ def _short(s):
 
 
 def snapshot_of(st, limit=STORE_BYTES):
-    """The snapshot of a Store, its bytes admitted first. `records.jsonl` and `blobs/` lie in the store, by real path: a
-    link never makes one store's records read as another's. A file that is not regular would block the whole read."""
-    confined(st.file, st.root)
-    confined(st.blobs, st.root)
+    """The snapshot of a Store, its bytes admitted first. A file that is not regular would block the whole read."""
     if st.file.exists() and not st.file.is_file():
         raise Refused(f"{st.file} is not a regular file")
     size = (st.file.stat().st_size if st.file.is_file() else 0) + \
@@ -89,14 +86,13 @@ class Reading:
             snap, trust, profile, self.repository, *ruled = read()
             self.rules = ruled[0]["why"] if ruled and ruled[0] else None
             self.view = snap.reading.view(snap, trust, profile)
-            self.rep = self.view.report()
+            self.rep = G.reported(self.view)
             self.identity = G.identity(self.rep, snap)["identity"]
-            self.rep["_recs"], self.rep["_basis"], self.rep["_blobs"] = self.view.recs, self.view.basis, self.view.snap.blobs
             if root is not None:
                 D.gate(self.rep, root)
             else:              # no checkout beside it: a pinned lineage reads PINS_NOT_CHECKED, never ELIGIBLE (§10)
                 D.not_checked(self.rep)
-            del self.rep["_recs"], self.rep["_basis"], self.rep["_blobs"]
+            self.rep = G.bare(self.rep)
             # one identity read under other rules, or beside another checkout, is another reading: its key names the
             # receiver and the checkout too (Codex on #466, and 1ae0f910: a checkout decides STALE), so two readings of
             # one genesis never overwrite each other in root and lens, and no Home name chooses a reliance

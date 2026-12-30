@@ -58,11 +58,12 @@ from . import chains as CH
 from . import engine as E
 from . import imports as IM
 from . import jcs as C
+from . import plain as PL
 from . import records as R
 from . import pins as P
 from .pins import blobs
 from .store import Args, Snapshot, Store, _line_id
-from .repo import Failed, Repo, checker_code, checker_problem, code_tree, dump, emit, env_root, git, identity, inside, load_key, main, tree_id
+from .repo import Failed, Repo, checker_code, checker_problem, code_tree, dump, emit, enters, env_root, git, identity, inside, least_guard, load_key, main, tree_id
 
 CONFIG = "claims/1"
 CLAIM = "claim@1"
@@ -116,7 +117,7 @@ def config(root):
             '"witnesses": [...], "mutants": ...}) or use `warrant status` / `warrant assess` without claims',
         )
     try:
-        doc = json.loads(path.read_text())
+        doc = C.parse(path.read_text())
     except (OSError, ValueError) as e:
         raise Failed("CONFIG", f".warrant/claims.json: {type(e).__name__} {e}") from None
     srcs = doc.get("source") if isinstance(doc, dict) else None
@@ -161,11 +162,25 @@ def cases(root):
     return {name: set(CASE_LINE.findall(p.read_text())) for name, p in witness_files(root).items()}
 
 
-def live(rep):
-    """{lineage: leaf body} of the claim@1 lineages not retired (a forked one under its root's body)."""
-    recs = rep["_recs"]
-    return {L: recs[lin["leaf"] or L]["body"] for L, lin in rep["lineages"].items()
-            if lin["schema"] == CLAIM and (recs[lin["leaf"]]["body"]["state"] if lin["leaf"] else None) != "retired"}
+def live(rep, *, leaves_only=False):
+    """Claims to check, by lineage. A proposed retirement leaves the effective claim in force.
+    Writers and replay need only actual non-retired leaves: never attest a retirement using its predecessor's tests."""
+    recs, out = rep["_recs"], {}
+    for L, lin in rep["lineages"].items():
+        if lin["schema"] != CLAIM:
+            continue
+        leaf = lin["leaf"]
+        if leaves_only and not leaf:
+            continue
+        body = recs[leaf or L]["body"]  # check a fork under its root
+        if leaf and body["state"] == "retired":
+            if leaves_only or lin["state"] == "retired":
+                continue
+            # Without an effective version, keep checking the last proposal that would otherwise disappear.
+            previous = lin["effective"] or next((v for v in reversed(lin["path"]) if recs[v]["body"]["state"] != "retired"), L)
+            body = recs[previous]["body"]
+        out[L] = body
+    return out
 
 
 def unclaimed(text, sentences, keywords):
@@ -263,11 +278,7 @@ def test_path(name, root):
 
 def checked(rep):
     """{version: [commits]} of the claims checker's signed acceptances."""
-    out = {}
-    for i, r in sorted(rep["_recs"].items()):
-        if r["kind"] == "attest" and r["actor"] == CHECKER and rep["_basis"].get(i) == "SIGNED" and r["body"].get("verdict") == "accept":
-            out.setdefault(r["body"]["target"], []).append(r["body"].get("commit"))
-    return out
+    return {v: [commit for commit, _, _ in rows] for v, rows in acceptances(rep).items()}
 
 
 def acceptances(rep):
@@ -439,9 +450,11 @@ def view(rep, root):
         where = f"{b['source']} " if len(srcs) > 1 else ""
         lin = rep["lineages"][L]
         g = rep["versions"].get(lin["leaf"] or L, {})
-        state = f"{lin['state'] or 'none effective'}, leaf {b['state']} {g.get('guard')}"
-        if done.get(lin["leaf"]):
-            xs = done[lin["leaf"]]
+        leaf_state = recs[lin["leaf"] or L]["body"]["state"]
+        state = f"{lin['state'] or 'none effective'}, leaf {leaf_state} {g.get('guard')}"
+        checked_version = lin["effective"] if leaf_state == "retired" else lin["leaf"]
+        if done.get(checked_version):
+            xs = done[checked_version]
             state += ", checked at this tree" if at_tree(root, xs, here) else f", checked at {', '.join(str(x)[:12] for x in xs)}, not this tree"
         lines += [f"- **{cid}** ({where}§{section}; {state}; {lin['reliance']}; leaf `{lin['leaf'] or L}`) {b['text']}",
                   f"  witnesses: {', '.join(b['witnesses']) or 'none'}; mutants: {', '.join(b['mutants']) or 'none'}"
@@ -449,11 +462,11 @@ def view(rep, root):
     for old in cfg["retired"]:
         n = sum(1 for L, lin in rep["lineages"].items() if lin["schema"] == CLAIM and recs[L]["body"]["source"] == old)
         lines += ["", f"Claims of the retired source {old} (history): {n} lineages."]
-    return "\n".join(lines) + "\n"
+    return PL.lines(lines) + "\n"
 
 
 def schema_guard(rep, state):
-    return rep["_recs"][rep["schemas"][CLAIM]]["body"]["states"][state]
+    return least_guard(rep, CLAIM, state)
 
 
 def file_claims(repo, actor, key, doc):
@@ -479,18 +492,20 @@ def file_claims(repo, actor, key, doc):
 
 
 def retire_v2(repo, actor, key):
-    cfg = config(repo.root)
+    """Retire each live claim of a retired source `actor` may: whoever opened it, or who the schema names for the state (antigravity 3db1dcc3 on #906)."""
+    cfg, profile = config(repo.root), repo.config()[1]
     rep = repo.report()
     recs = []
-    for L, b in sorted(live(rep).items()):
+    for L, b in sorted(live(rep, leaves_only=True).items()):
         lin = rep["lineages"][L]
-        if b["source"] not in cfg["retired"] or lin["leaf"] is None or rep["_recs"][L]["actor"] != actor:
+        if b["source"] not in cfg["retired"] or lin["leaf"] is None \
+                or actor not in enters(rep["_recs"][rep["schemas"][CLAIM]]["body"], rep["_recs"][L]["actor"], profile, "retired")[0]:
             continue
         body = dict(b, state="retired", reason=f"a claim of {b['source']}, a retired source: "
                     f"{', '.join(sources(cfg))}'s claims are the current ones")
         for k in ("established", "residual", "opened", "subject", "because", "counter", "challenge", "evidence"):
             body.pop(k, None)
-        recs.append(R.record("entity", actor, 0, body, CLAIM, lineage=lin["leaf"], refs=R.body_refs({}, body)))
+        recs.append(R.record("entity", actor, 0, body, CLAIM, lineage=lin["leaf"], refs=R.body_refs({}, body), guard=schema_guard(rep, "retired")))
     return repo.file(actor, key, recs)
 
 
@@ -557,7 +572,7 @@ def shelve(dest, here=None, keep=KEEP):
     whose files change is accepted again at each merge, so its older acceptances name bytes no checkout holds: on
     2026-12-15 they were 12 000 of the 16 145 records every reader of this repository fetched, 42 MB of 46, and no
     lineage's reliance or pin rested on them. Nothing is withdrawn: a shelf is a store anyone can read. A record another one
-    cites (in `dest` or in snapshot `here`), what was signed last and any record that is not an acceptance stay. The shelf
+    cites (in `dest` or in snapshot `here`), what was signed last (with `keep` at 2 or more what it is chained on too, or it would be no head) and any record that is not an acceptance stay. The shelf
     is written before the store, so a run cut off between the two leaves a line in both, never in neither."""
     with dest.locked():
         lines, by, cited = dest.lines(), {}, set()
@@ -599,15 +614,16 @@ def replay(repo, key, into=None):
         raise Failed("CHECK", f"{len(problems)} problem(s): the checker accepts nothing over a failing check")
     known, listed, memo = harness(root), blobs(root, commit), {}
     done = acceptances(rep)
-    now = {L: files_of(b, root, known, listed, memo) for L, b in live(rep).items() if b["state"] == "backed"}
+    leaves = live(rep, leaves_only=True)
+    now = {L: files_of(b, root, known, listed, memo) for L, b in leaves.items() if b["state"] == "backed"}
 
-    rules = {L: rule_of(b, root, known) for L, b in live(rep).items() if L in now}
+    rules = {L: rule_of(b, root, known) for L, b in leaves.items() if L in now}
 
     def fresh(L):
         leaf = rep["lineages"][L]["leaf"]
         return (rep["versions"][leaf]["guard"] != "PENDING" and now[L] is not None
                 and any(c == rules[L] and files == now[L] for _, files, c in done.get(leaf, [])))
-    todo = {L: b for L, b in live(rep).items() if L in now and not fresh(L)}
+    todo = {L: b for L, b in leaves.items() if L in now and not fresh(L)}
     runner = {"runner": runner_of(root)} if any(rules[L] == ALONE for L in todo) else {}     # refused before anything runs
     ran, killed = run_claims(root, list(todo.values()), [now[L] for L in todo], known)
     dest = repo.store if into is None else Store(Path(into))
@@ -628,7 +644,7 @@ def replay(repo, key, into=None):
         # its whole chain, shelves included: a record whose successor is shelved is no loose tip
         beside = repo.view().snap
         whole = Snapshot([*beside.raw, *dest.lines(), *shelved(dest)], {}, sort=True)
-        joins = CH.join_records(E.View(whole, *repo.config()[:2]), CHECKER)
+        joins = CH.join_records(E.View(whole, *repo.config()[:2]), CHECKER, repo.head(CHECKER, into), adds=bool(recs))
         if joins:
             print(f"claims checker: {len(joins)} loose tip(s) of its chain taken in")
         recs = joins + recs
@@ -681,6 +697,9 @@ def _records_at(root, commit):
     drift, which imports it) do not depend on the gate, the module that changes most (the import closure of every
     claim whose witness reads drift would hold it)."""
     x = P.git(root, "rev-parse", "--verify", "--end-of-options", f"{commit}^{{commit}}")
+    link = P.linked(root, x)
+    if link is not None:
+        raise Failed("STORE", f"{link} at {x[:12]} is a link; a store holds its files themselves")
     try:
         raw = P.git(root, "show", f"{x}:.warrant/records.jsonl", raw=True)
     except subprocess.CalledProcessError:
@@ -699,7 +718,7 @@ def _reexecuted(repo, x, rows, pins, said):
             return [f"{i[:12]}: CLAIM_PREFLIGHT the claims check at {x[:12]} has {len(problems_x)} problem(s), the first "
                     f"{' '.join(problems_x[0])[:100]}" for i, _, _ in rows]
         srcs = sources(config(wt))
-        leaves = {at_x["lineages"][L]["leaf"] for L, b in live(at_x).items() if b["source"] in srcs and b["state"] == "backed"}
+        leaves = {at_x["lineages"][L]["leaf"] for L, b in live(at_x, leaves_only=True).items() if b["source"] in srcs and b["state"] == "backed"}
         off = [(i, t, b) for i, t, b in rows if t not in leaves]
         bad = [f"{i[:12]}: CLAIM_PREFLIGHT {b['id']} {t[:12]} is not the leaf of a live backed claim at {x[:12]}" for i, t, b in off]
         rows = [row for row in rows if row not in off]
@@ -804,7 +823,7 @@ def _verify_cmd(repo, a, root):
 def _check_cmd(repo, root):
     rep, out = check(repo)
     for c, d in out:
-        print(f"{c} {d}")
+        print(PL.line(f"{c} {d}"))
     srcs = sources(config(root))
     n = len([1 for b in live(rep).values() if b["source"] in srcs])
     print(f"claims: {n} live of {', '.join(srcs)}; {len(out)} problem(s)")
@@ -833,7 +852,7 @@ def run(argv=None):
     if a.cmd == "replay":
         dump({"filed": replay(repo, key, into=a.into and str(inside(a.into, root) / ".warrant"))})
     elif a.cmd == "file":
-        dump({"filed": file_claims(repo, a.actor, key, json.loads(inside(a.src, root).read_text()))})
+        dump({"filed": file_claims(repo, a.actor, key, C.parse(inside(a.src, root).read_text()))})
     else:
         dump({"filed": retire_v2(repo, a.actor, key)})
     return 0

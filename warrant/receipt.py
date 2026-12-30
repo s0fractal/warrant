@@ -30,16 +30,16 @@ makes the store not the gate's (Broken), so a forged line can neither stand in f
 Limits: one receipt per merge commit; a revert of a vetoed merge gets none (it targets a commit, not a record: the
 revert's own message names the merge it reverts)."""
 import json
-import os
 import re
 import sys
 import time
 from pathlib import Path
 
-from . import keys as K
+from . import ownstore as OS
 from . import records as R
 from . import shapes as S
-from .engine import _authentic, head
+from .engine import head
+from .ownstore import Broken
 from .review import merged_how
 from .store import Args, Refused as StoreRefused
 from .store import Store
@@ -47,16 +47,11 @@ from .store import Store
 ACTOR = "merge-gate"
 SEED_ENV = "WARRANT_GATE_SEED"
 NAME = "receipts/merge-gate"
-V3 = "v3.json"
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 
 
 class Refused(Exception):
     """The inputs do not describe one merge the gate made; nothing is filed."""
-
-
-class Broken(Exception):
-    """The receipt cannot be filed (its seed, its store): an error of the run."""
 
 
 SOURCE_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
@@ -108,49 +103,24 @@ def body_of(merge, pull, commit, repository):
 
 def doc_for(public):
     """The configuration of the receipts' store: one name bound to one key, no roles."""
-    return {"warrant": "repository/3", "repository": NAME,
-            "trust": {"warrant": "trust/3", "keys": {ACTOR: [public]}}, "profile": {"warrant": "profile/3", "roles": {}}}
+    return OS.doc_for(NAME, ACTOR, public)
 
 
 def is_receipt_store(doc, public):
-    """Whether a store's configuration is the gate's: it trusts the one name, bound to this key among its keys, and
-    gives nobody a role."""
-    if not (isinstance(doc, dict) and doc.get("warrant") == "repository/3" and isinstance(doc.get("trust"), dict)
-            and isinstance(doc.get("profile"), dict) and doc["profile"].get("roles") == {}):
-        return False
-    keys = doc["trust"].get("keys")
-    return isinstance(keys, dict) and set(keys) == {ACTOR} and isinstance(keys[ACTOR], list) and public in keys[ACTOR]
+    return OS.is_own(doc, ACTOR, public)
 
 
 def init(store, key):
-    """The receipts' store at `store` (a directory holding `.warrant/`), made when absent; an existing one is used only
-    when it is the gate's."""
-    dot = Path(store).resolve() / ".warrant"   # NOSONAR S8707: the workflow names its own checkout of the receipts branch; any other store is refused below
-    if (dot / V3).exists():
-        try:
-            doc = json.loads((dot / V3).read_text())
-        except ValueError:
-            doc = None
-        if not is_receipt_store(doc, key.public):
-            raise Broken("the store is not the gate's: its trust is not the one name merge-gate bound to this key, or it gives a role")
-        return dot, doc
-    dot.mkdir(parents=True, exist_ok=True)
-    doc = doc_for(key.public)
-    (dot / V3).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
-    Store(dot).init()
-    return dot, doc
+    """The receipts' store at `store` (warrant.ownstore.init): made when absent, used only when it is the gate's."""
+    return OS.init(store, doc_for(key.public), lambda doc: is_receipt_store(doc, key.public), lambda _: Broken(
+        "the store is not the gate's: its trust is not the one name merge-gate bound to this key, or it gives a role"))
 
 
 def filed_for(dot, trust, body):
     """The id of the receipt the store already holds for this body's merge commit, or None. Only a record signed under
-    the key the store binds to merge-gate stands for a receipt: a line that is not one (unsigned, signed by another key,
-    another actor's) makes the store not the gate's, and so does a signed receipt for the same merge that says
-    something else; either is Broken, never a reason to skip signing."""
-    snap = Store(dot).snapshot()
-    recs, basis, _, _ = _authentic(snap, trust, None)
-    if set(snap.lines) - {i for i in recs if basis[i] == "SIGNED" and recs[i]["actor"] == ACTOR}:
-        raise Broken("the store holds a line that is not signed under merge-gate's key: it is not the gate's")
-    for rid, r in recs.items():
+    the key the store binds to merge-gate stands for a receipt (ownstore.signed); a signed receipt for the same merge that
+    says something else is Broken too, never a reason to skip signing."""
+    for rid, r in OS.signed(dot, trust, ACTOR).items():
         if isinstance(r["body"], dict) and r["body"].get("merge") == body["merge"]:
             if (r["kind"], r["refs"], r["body"]) != ("attest", [body["target"]], body):
                 raise Broken("the store holds a signed receipt for this merge that says something else")
@@ -176,13 +146,6 @@ def file(store, merge, pull, commit, repository, key, at=None):
         raise Broken(f"the store did not take the receipt: {e}") from None
 
 
-def _key():
-    seed = os.environ.get(SEED_ENV, "").strip()
-    if not seed:
-        raise Broken(f"no {SEED_ENV} in the environment")
-    return K.Key.from_seed_hex(seed)
-
-
 def _json(path, what):
     try:
         return json.loads(Path(path).read_text())   # NOSONAR S8707: the runner's own files
@@ -202,7 +165,7 @@ def main(argv=None):
     sub.add_parser("public", help="the gate's public key")
     a = ap.parse_args(argv)
     try:
-        key = _key()
+        key = OS.key_from(SEED_ENV)
         if a.cmd == "public":
             print(key.public)
             return 0
@@ -210,7 +173,7 @@ def main(argv=None):
     except Refused as e:
         print(json.dumps({"refused": str(e)}, sort_keys=True))
         return 3
-    except Broken as e:
+    except (Broken, StoreRefused) as e:
         print(json.dumps({"error": str(e)}, sort_keys=True))
         return 2
     print(json.dumps(out, sort_keys=True))

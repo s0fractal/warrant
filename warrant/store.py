@@ -58,8 +58,38 @@ class Args(argparse.ArgumentParser):
 def dot_of(root):
     """A repository's store directory, `<root>/.warrant`, refused unless its real path lies in `root`: a `.warrant`
     link out of the repository never leads a reader or a writer into another store (Codex findings 24b91d75f065,
-    1c3f12bcf1a9)."""
-    return Path(confined(Path(root) / ".warrant", root))
+    1c3f12bcf1a9). Nor is it a link to a place inside, for what `unlinked` says of a link in it (Codex on #906)."""
+    here = Path(root) / ".warrant"
+    dot = Path(confined(here, root))
+    unlinked(here)
+    return dot
+
+
+def unlinked(dot):
+    """The store directory `dot`, refused where it is a `.warrant` that is a link, or anything in it, at any depth, is one. Git keeps a link's name and not what lies behind it, so
+    whoever reads the store in a commit would find other records, blobs or rules there than a reader of the folder (antigravity on #906)."""
+    if os.path.basename(dot) == ".warrant" and os.path.islink(dot):
+        raise Refused(f"{dot}: a link; a repository's store is the folder .warrant itself")
+    for at, dirs, files in os.walk(dot):
+        for name in (*dirs, *files):
+            if os.path.islink(os.path.join(at, name)):
+                raise Refused(f"{os.path.join(at, name)}: a link; a store holds its files themselves")
+    return dot
+
+
+def links_on(path):
+    """Each link that `path` leads through, its last name included, by the name it is reached by: `realpath` says only where they end."""
+    todo, at, met = [p for p in os.path.join(os.getcwd(), path).split(os.sep) if p][::-1], os.sep, 0
+    while todo:
+        name = todo.pop()
+        at = os.path.dirname(at) if name == ".." else at if name == "." else os.path.join(at, name)
+        if name not in (".", "..") and os.path.islink(at):
+            yield at
+            met, to = met + 1, os.readlink(at)
+            if met > 40:
+                raise Refused(f"{path}: links without an end")
+            at = os.sep if os.path.isabs(to) else os.path.dirname(at)
+            todo += [p for p in to.split(os.sep) if p][::-1]
 
 
 def read_inside(path, base):
@@ -67,6 +97,22 @@ def read_inside(path, base):
     `.warrant/v3.json`) is read from that repository only, never through a link to a file outside it (Codex finding
     d6127c0fd71d)."""
     return Path(confined(path, base)).read_bytes()
+
+
+def rules_file(dot):
+    """The v3.json of the store in `dot`: a document that holds a trust and a profile. Whatever else is there is refused, never raised as the
+    accident it happens to cause in the reader; whether the two are well formed is the engine's to say (trust_problem, profile_problem)."""
+    unlinked(dot)
+    try:
+        doc = C.parse((Path(dot) / "v3.json").read_bytes())
+        C.canon(doc)                                 # else no record could hold these rules, and no digest name them
+    except Refused:
+        raise
+    except ValueError as e:
+        raise Refused(f"{dot}/v3.json is no JSON a record could hold: {e}") from None
+    if not (isinstance(doc, dict) and isinstance(doc.get("trust"), dict) and isinstance(doc.get("profile"), dict)):
+        raise Refused(f"{dot}/v3.json is not a receiver configuration: it holds no trust and profile")
+    return doc
 
 
 class Reading:
@@ -235,27 +281,136 @@ def _own_terms(dot):
     if not os.path.lexists(dot / "v3.json"):
         return None
     try:
-        doc = json.loads(read_inside(dot / "v3.json", dot))
-        trust, profile = doc["trust"], doc["profile"]
-        return None if trust_problem(trust) or profile_problem(profile) else (trust, profile)
-    except (ValueError, KeyError, TypeError, RecursionError):
+        doc = rules_file(dot)
+    except Refused:
         return None
+    trust, profile = doc["trust"], doc["profile"]
+    return None if trust_problem(trust) or profile_problem(profile) else (trust, profile)
 
 
-def _weigh(dot, snap, data, trust, profile, joined=None, beside=None):
+ENDED = "KEY_ENDED: the trust has ended this key, and nothing it signs now counts"
+
+
+def _terms(dot, trust, profile, stand_in=None):
+    """[(trust, profile)] of those who read the store at `dot`: the writer's and, where they are others, the store's own. `stand_in` (actor, key, the keys it stands for):
+    a key that signs only to try what a write would say counts in the store's own rules where one it stands for does (Codex on #906)."""
+    from .engine import may_sign
+    own = None if dot is None else _own_terms(dot)
+    if own is not None and stand_in is not None:
+        (actor, key, real), t = stand_in, own[0]
+        if real and all(k in t.get("ended", {}) for k in real):
+            raise Refused(ENDED)
+        if any(may_sign(t, actor, k) for k in real):
+            own = dict(t, keys=dict(t["keys"], **{actor: sorted({key, *t["keys"][actor]})})), own[1]
+    return [(trust, profile), *([own] if own not in (None, (trust, profile)) else [])]
+
+
+def views(dot, snap, trust, profile, joined=None):
+    """What each of those who read the store at `dot` (_terms) sees in `snap`, its sources beside it: what another began may count for one of them alone."""
+    out = []
+    for terms in _terms(Path(dot), trust, profile):
+        if terms[1] is not None:
+            read = joined(snap, *terms) if joined else snap
+            out.append(read.reading.view(read, *terms))
+    return out
+
+
+def weigh(dot, snap, data, trust, profile, joined=None, beside=None, stand_in=None):
     """_read_back under the terms the writer goes by and, where they are not the store's own (`--trust FILE`), under the store's own too: whoever
     opens the store reads it by those, and a chain too short to count under the writer's may stand at its limit there (Codex on #898).
-    Not for the store of a source (`beside`): it is read by the terms of the repository it stands beside."""
-    _read_back(snap, data, trust, profile, joined, beside)
-    own = _own_terms(dot) if beside is None else None
-    if own not in (None, (trust, profile)):
-        _read_back(snap, data, *own, joined)
+    `dot` None: the store of a source, which is read by the terms of the repository it stands beside."""
+    for terms in _terms(dot, trust, profile, stand_in):
+        _read_back(snap, data, *terms, joined, beside)
+
+
+def _after(snap, beside, data):
+    """The store `snap`, with what is read beside it, as the lines `data` would leave it."""
+    return Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
+
+
+ONE_OPENING = "pr-head@1"          # a review has one history: no second opening of it counts for anything, whoever knew of the first
+OPENS = ("repository", "pr")       # what an opening of a review is of
+
+
+def _openings(view):
+    """{what a review is of: the roots that open it}, of the reviews with more than one: the tools and the gate go on from neither."""
+    of = {}
+    for root in view.lineages:
+        r = view.recs[root]
+        if r["schema"] == ONE_OPENING and all(r["body"].get(k) is not None for k in OPENS):       # one that names no review opens none
+            of.setdefault(C.canon([r["body"][k] for k in OPENS]), []).append(root)
+    return {k: sorted(roots) for k, roots in of.items() if len(roots) > 1}
+
+
+def _forks(view):
+    """{a version: those that succeed it}, of the versions with more than one."""
+    return {p: nexts for lin in view.lineages.values() for p, nexts in lin["forks"]}
+
+
+def _joins(now, was):
+    """Whether one stands in a conflict `now` who did not before: where one only leaves it is mended in part, and that is no new one (Codex on #906)."""
+    return bool(set(now) - set(was))
+
+
+def _schemas_said(snap, beside, records, trust, profile, joined):
+    """The schemas a word among `records` is of, which it may put in force; a source may hold the schema."""
+    said = {r["body"]["target"] for r in records if r["kind"] == "attest" and r["schema"] is None}
+    at = [x.lines for x in (snap, beside) if x]
+    if joined and any(not any(i in x for x in at) for i in said):
+        at.append(joined(_after(snap, beside, []), trust, profile).lines)
+    return {i for i in said if any(i in x and x[i][0]["record"]["kind"] == "schema" for x in at)}
+
+
+def _brings(snap, beside, data, trust, profile, joined):
+    """Whether the lines `data` bring in others, or blobs, or take some out: a word that puts a store@1 record in force has the store it names read beside this
+    one, or read no more."""
+    if not joined:
+        return False
+    before, after = (joined(_after(snap, beside, x), trust, profile) for x in ([], data))
+    return set(after.raw) != set(before.raw) | set(data) or set(after.blobs) != set(before.blobs)          # a map of a migration is a blob (§9)
+
+
+def _all_counted(snap, beside, records, data, trust, profile, joined=None):
+    """Refused where a reader would list one of `records` as a problem, or read a schema as having no version in force, or a thing as having two next
+    versions, or a review two openings, that has one now or is not there yet. The first was told to its writer as filed and counted for nobody, or for all the day its schema or its
+    predecessor came: two openings of one review, two next versions of one duty. The others have no state from then on, for good (docs/V3.md §3): another writer
+    filed the other after this one read the store, a merge left two that waited for what is written here, or it is the word given to a second schema that forks
+    them, or to a record that has another store read beside this one, or no more. One reading before and one after, each with the sources and the blobs beside the store, as a reader reads it (Codex on #906)."""
+    if profile is None:
+        return
+    ids = _schemas_said(snap, beside, records, trust, profile, joined)
+    if not ids and all(r["kind"] in ("attest", "challenge") and r["schema"] is None for r in records) and not _brings(snap, beside, data, trust, profile, joined):
+        return                                               # a word on a version, or against one, forks nothing where it is of no schema and brings no other store in, nor takes one out
+
+    def read(lines):
+        s = _after(snap, beside, lines)
+        s = joined(s, trust, profile) if joined else s
+        return s.reading.view(s, trust, profile)
+
+    view, ids = read(data), ids | {R.rid(r) for r in records}
+    asks = lambda v: v.schema_clashes, _forks, _openings
+    after = [f(view) for f in asks]
+    was = read([]) if any(after) else None                       # what stood against each other before keeps nobody from filing something else
+    against, forked, twice = ({k: x for k, x in now.items() if _joins(x, f(was).get(k, ()))} for f, now in zip(asks, after))
+    if against:
+        raise Refused(f"SCHEMA_CONFLICT: with this {', '.join(f'{len(x)} schema lineages name {k}' if '@' in k else f'{k[:12]}: its lineage forks, {len(x)} next versions' for k, x in sorted(against.items()))}"
+                      ", and the schema would count for nothing from then on. Nothing was written: another version of it is in force")
+    for code, i, why in view.problems:
+        if i in ids:
+            raise Refused(f"{code}: {why}. A reader would list the record as a problem, so nothing was written")
+    for p, nexts in sorted(forked.items()):
+        root = next(L for L, lin in view.lineages.items() if p in dict(lin["forks"]))
+        raise Refused(f"LINEAGE_FORK: {p[:12]} would have {'two' if len(nexts) == 2 else len(nexts)} next versions, {' and '.join(x[:12] for x in nexts[:2])}, and its lineage {root[:12]} no state for good. "
+                      "Nothing was written: run this again, on what the store holds now")
+    for k, roots in sorted(twice.items()):
+        raise Refused(f"BEGUN_TWICE: {' and '.join(x[:12] for x in roots[:2])} would open one review, {'#'.join(str(x) for x in C.parse(k))}, and no tool nor the gate "
+                      "would go on from either. Nothing was written")
 
 
 def _read_back(snap, data, trust, profile, joined=None, beside=None):
     """Refused where a reader would not read the store `snap` with the lines `data` in it: a line it rejects, or a limit that refuses the whole."""
     from .engine import readable
-    after = Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
+    after = _after(snap, beside, data)
     refused = [after.rejected[h] for h in (hashlib.sha256(x).hexdigest() for x in data) if h in after.rejected]
     if refused:
         raise Refused(f"no reader would read the record back: {refused[0]}")
@@ -265,17 +420,47 @@ def _read_back(snap, data, trust, profile, joined=None, beside=None):
         raise Refused(f"no reader would read the store with this record in it: {e}") from None
 
 
+def _once(joined):
+    """`joined`, asked once of the same bytes under the same rules: each asking reads every source through Git."""
+    had = {}
+
+    def ask(snap, trust, profile):
+        k = C.canon([snap.digest, snap.canonical, trust, profile])
+        if k not in had:
+            had[k] = joined(snap, trust, profile)
+        return had[k]
+    return ask
+
+
+def takes(dot, snap, records, data, trust, profile, joined=None, beside=None, stand_in=None):
+    """Refused where the store `snap` at `dot` is not to take `records`, whose lines are `data`: what every write is held to, and what a tool that only
+    prepares a record asks, so that it offers none the write would refuse (Codex on #906)."""
+    dot = None if beside else dot
+    joined = _once(joined) if joined else None
+    weigh(dot, snap, data, trust, profile, joined, beside, stand_in)
+    for terms in _terms(dot, trust, profile, stand_in):                    # the store's own readers too, as `weigh` (antigravity on #906)
+        _all_counted(snap, beside, records, data, *terms, joined)
+
+
 class Store:
     def __init__(self, root):
-        self.root = Path(root)
+        self.root = unlinked(Path(root))
         self.file, self.blobs = self.root / "records.jsonl", self.root / "blobs"
 
+    def whole(self):
+        """This store, refused where a link has come into its folder since it was opened: each reading and each write asks again, as if it
+        were opened then (Codex 61d20cbc on #906). One that comes while a call runs is not seen."""
+        unlinked(self.root)
+        return self
+
     def init(self):
+        self.whole()
         self.blobs.mkdir(parents=True, exist_ok=True)
         self.file.touch()
         return self
 
     def put_blob(self, data):
+        self.whole()
         h = hashlib.sha256(data).hexdigest()
         self.blobs.mkdir(parents=True, exist_ok=True)
         p = confined(self.blobs / h, self.blobs)
@@ -298,11 +483,13 @@ class Store:
         fd = os.open(self.root, os.O_RDONLY)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
+            self.whole()
             yield
         finally:
             os.close(fd)
 
     def lines(self):
+        self.whole()
         raw = self.file.read_bytes() if self.file.exists() else b""
         return [x + b"\n" for x in raw.split(b"\n") if x]
 
@@ -329,7 +516,7 @@ class Store:
         with self.locked():
             own = _own_terms(self.root)                         # as they are now: the key may have ended since the caller read them
             if any(key.public in t.get("ended", {}) for t in (trust, own[0] if own else {})):
-                raise Refused("KEY_ENDED: the trust has ended this key, and nothing it signs now counts")
+                raise Refused(ENDED)
             snap = self.snapshot(known)
             actor = records[0]["actor"]
             h = head(Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap, trust, actor)
@@ -353,7 +540,7 @@ class Store:
             why = admit(snap, chained) if admit else []
             if why:
                 raise Inadmissible(why)
-            _weigh(self.root, snap, data, trust, profile, joined, beside)
+            takes(self.root, snap, chained, data, trust, profile, joined, beside)
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out
 
@@ -367,12 +554,13 @@ class Store:
         """add_lines for a caller that holds the lock."""
         lines = list(lines)                                     # once: what was weighed is what is written, of an iterator too
         if readable is not None:
-            _weigh(self.root, self.snapshot(), lines, *readable)
+            weigh(self.root, self.snapshot(), lines, *readable)
         self.write_lines(self.lines() + lines)
 
     def write_lines(self, lines, key=_line_id):
         """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably. Refused, and nothing written, where one is
         not one whole line: without its end it would run into the next, and a reader would find neither."""
+        self.whole()
         lines = set(lines)
         if any(not x[:-1] or b"\n" in x[:-1] or x[-1:] != b"\n" for x in lines):
             raise Refused("a line to be written is not one line with its end")

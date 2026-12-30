@@ -14,11 +14,12 @@ import os
 import re
 from pathlib import Path
 
+from . import jcs as C
 from . import engine as E
 from . import keys as K
 from . import shapes as S
 from . import subscriptions as SUB
-from .store import Refused, Store, confined, dot_of, read_inside
+from .store import Refused, Store, dot_of, rules_file
 
 FORMAT = "warrant-home/1"
 NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}\Z")        # a repository's handle, as the agent interface's workspaces
@@ -95,7 +96,7 @@ def load(p=None):
         raise Refused(f"{p}: a Home is a regular file, not a link")
     _private(p.parent, "the Home's directory")
     _private(p, "the Home")
-    doc = json.loads(p.read_text())
+    doc = C.parse(p.read_text())
     why = problem(doc)
     if why:
         raise Refused(f"{p}: {why}")
@@ -141,9 +142,8 @@ def update(change, p=None):
 def receiver(repo_path):
     """(trust, profile, repository name) of a repository directory: its .warrant/v3.json."""
     dot = dot_of(repo_path)
-    doc = json.loads(read_inside(dot / "v3.json", dot))         # never through a link out of the store (d6127c0fd71d)
-    if not (isinstance(doc, dict) and doc.get("warrant") == RECEIVER and isinstance(doc.get("trust"), dict)
-            and isinstance(doc.get("profile"), dict)):
+    doc = rules_file(dot)
+    if doc.get("warrant") != RECEIVER:
         raise Refused(f"{repo_path}/.warrant/v3.json is not a {RECEIVER} document")
     return doc["trust"], doc["profile"], doc.get("repository")
 
@@ -194,7 +194,7 @@ def store_of(doc, name):
     if name not in doc["repositories"]:
         raise Refused(f"no repository is registered as {name!r} (warrant home add DIR)")
     root = os.path.expanduser(doc["repositories"][name]["path"])
-    return confined(os.path.join(root, ".warrant"), root)
+    return str(dot_of(root))
 
 
 _IDENTITY_CACHE = {}  # {(snap.digest, trust_id, profile_id): identity or None}
@@ -205,7 +205,6 @@ def identity_of(store_path, trust, profile, *, snap=None):
     root of its one self-signed rules@1 lineage), or None. Cached per (snapshot digest, trust, profile) so
     resolve.Place and home.listing assess each snapshot at most once (obligation 72e71e44)."""
     from . import graph as G                                # late: the engine reads no Home
-    from . import jcs as C
     from .store import Store
     snap = Store(store_path).snapshot() if snap is None else snap
     key = (snap.digest, C.doc_id(trust), C.doc_id(profile), None if snap.own is None else frozenset(snap.own))
@@ -246,7 +245,7 @@ def _pick_home_path(ident, paths):
     for p in paths:
         try:
             trust, profile, _ = receiver(p)
-            got = identity_of(confined(os.path.join(p, ".warrant"), p), trust, profile)
+            got = identity_of(str(dot_of(p)), trust, profile)
         except Exception as e:             # NOSONAR S112: a location that cannot be read is named, and the next one tried
             why.append(f"{p}: {getattr(e, 'code', type(e).__name__)}")
             continue

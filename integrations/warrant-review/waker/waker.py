@@ -56,7 +56,7 @@ One wake per head, and per closure: one whose attempt exited 0 is never woken ag
 to wake it again). An attempt that exited otherwise (or never finished) is retried after BACKOFF
 seconds, doubled each time, at most MAX_TRIES attempts in all; then the memo says it gave up. A run that ended at
 its agent's usage limit (Codex: LIMIT, the last line of its log; antigravity: settle, its JSON envelope) reviewed nothing
-and is no attempt: the memo keeps it under `limited`, and HOME/resting.json holds every wake of that reviewer for this
+and is no attempt, whatever it left (its worktree is moved aside): the memo keeps it under `limited`, and HOME/resting.json holds every wake of that reviewer for this
 repository for LIMIT_WAIT seconds, or until the reset the agent named (at most MAX_REST). Meanwhile the next reviewer of
 the roster who may give the verdict is asked in its place, and the verdict's pull request says so; once the rest is over
 the first is asked first again. No head or closure is given up over a limit. An acceptance wake is done only once its verdict reached GitHub: a pull request from its branch of this
@@ -271,7 +271,8 @@ def agy_profile(desk, tmp, home):
     asked to, 2026-12-24): of the user's home it reads its desk, its temporary directory, its own state and the Keychain
     (its login is there; so is what else the Keychain gives without asking, GitHub's token too), and writes the first two
     and its state but not its settings; it starts nothing outside through launchd or Apple events, and reaches no port of this
-    machine. The public network is open: the model is there. Later rules win."""
+    machine and no Unix socket but its own and the one that looks names up (an ssh-agent's would sign as the user). The public
+    network is open: the model is there. Later rules win."""
     def q(p):
         s = str(Path(p).resolve())
         if '"' in s or "\\" in s:
@@ -287,7 +288,9 @@ def agy_profile(desk, tmp, home):
         f'(allow file-read* {own} (subpath {q(state)}) (subpath {q(Path(home) / "Library/Keychains")}))',
         "(deny appleevent-send)",
         '(deny process-exec* (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/bin/launchctl"))',
-        '(deny network-outbound (remote ip "localhost:*"))', "(allow pseudo-tty)",
+        '(deny network-outbound (remote ip "localhost:*"))', "(deny network-outbound (remote unix-socket))",
+        f'(allow network-outbound {own} (literal "/private/var/run/mDNSResponder"))',
+        "(allow pseudo-tty)",
         '(allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))',
         '(allow file-read* file-write* (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))', ""])
 
@@ -860,9 +863,10 @@ class Waker:
         p = self.home / "wakes" / f"{self.key(a)}.json"
         return p, (json.loads(p.read_text()) if p.is_file() else None)
 
-    def worktree(self, a):
-        """A detached worktree of the mirror at the pull request's head, its own for this wake."""
-        path = self.trees / f"{number(a['pr'])}-{commit(a['head'])[:12]}"
+    def worktree(self, a, n=1):
+        """A detached worktree of the mirror at the pull request's head, its own for this wake and attempt `n` (a retry
+        starts clean, as an acceptance's does: what an earlier attempt signed in part is no part of this one's verdict)."""
+        path = self.trees / (f"{number(a['pr'])}-{commit(a['head'])[:12]}" + (f"-{n}" if n > 1 else ""))
         if not path.exists():
             self.trees.mkdir(parents=True, exist_ok=True)
             git("-C", str(self.mirror), "worktree", "add", "--detach", "--quiet", str(path), a["head"])
@@ -954,7 +958,7 @@ class Waker:
                                  + "".join(f"; {x['actor']} abstained: {x['abstained']}" for x in (doc or {}).get("abstained", [])))
         doc = doc or {"pr": a["pr"], "head": a["head"], "base": a["base"], "facts": a["facts"], "attempts": []}
         doc["reviewer"] = rev["actor"]
-        started, line = self.attempt(p, doc, self.key(a), lambda: self.worktree(a),
+        started, line = self.attempt(p, doc, self.key(a), lambda: self.worktree(a, len(doc["attempts"])),
                                      lambda path: self.command(a, path, incomplete, rev), rev["actor"],
                                      wanted={"base": a["base"], "target": (a.get("facts") or {}).get("closure"), "form": "head",
                                              "x": (a.get("facts") or {}).get("x")})
@@ -1086,14 +1090,19 @@ class Waker:
             doc["abstained"] = [*doc.get("abstained", []), dict(attempt, actor=who)]
             p.write_text(json.dumps(doc, indent=1))
             return False, f"{who} abstained: {attempt['abstained']}"
-        limited = rest is not None and not left
+        limited = rest is not None
+        if limited and left:                 # what the limit cut short is kept, and the next run starts clean beside it
+            aside = next(q for q in (path.with_name(f"{path.name}-limited-{i}") for i in range(1, 10 ** 6)) if not q.exists())
+            git("-C", str(self.mirror), "worktree", "move", str(path), str(aside))
+            attempt["worktree"] = str(aside)
         if limited:
             doc["attempts"].pop()
             doc["limited"] = [*doc.get("limited", []), attempt][-20:]
             self.rest(who, attempt["finished"] + rest)
         p.write_text(json.dumps(doc, indent=1))
         if limited:
-            return False, f"not reviewed: {who} is at its usage limit; asked again after {iso(attempt['finished'] + rest)}"
+            return False, (f"not reviewed: {who} is at its usage limit; asked again after {iso(attempt['finished'] + rest)}"
+                           + (f"; what it left: {attempt['worktree']}" if left else ""))
         return True, f"woken, {who} exited {attempt['exit']}" + (f"; worktree kept: {path}" if left else "")
 
     def rest(self, who, until):

@@ -1268,9 +1268,50 @@ export async function inspectAlone(pkg, trust, profile, backend, code) {
 
 // ---------------------------------------------------------------- the store directory, a case, the CLI
 
+// Python's store.links_on: each link a path leads through, its last name included, by the name it is reached by.
+function linksOn(fs, path, p) {
+  const isLink = (q) => fs.lstatSync(q, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+  const names = (q) => q.split(path.sep).filter(Boolean).reverse();
+  const met = [], todo = names(path.isAbsolute(p) ? p : process.cwd() + path.sep + p);
+  let at = path.sep;
+  while (todo.length) {
+    const name = todo.pop();
+    if (name === ".") continue;
+    if (name === "..") { at = path.dirname(at); continue; }
+    at = path.join(at, name);
+    if (!isLink(at)) continue;
+    met.push(at);
+    if (met.length > 40) throw new Refused(`${p}: links without an end`);
+    const to = fs.readlinkSync(at);
+    at = path.isAbsolute(to) ? path.sep : path.dirname(at);
+    todo.push(...names(to));
+  }
+  return met;
+}
+
+// V3 §8: a repository's own store is the directory .warrant, not reached through a link, and nothing in a store is one
+// (Python's store.unlinked and sources.checkout_of).
+function unlinked(fs, path, dir) {
+  const said = (p) => new Refused(`${p}: a link; a store holds its files themselves`);
+  const through = linksOn(fs, path, dir).find((p) => path.basename(p) === ".warrant");
+  if (through) throw said(through);
+  const real = fs.realpathSync(dir);
+  for (let d = path.dirname(real); ; d = path.dirname(d)) {
+    const own = path.join(d, ".warrant");
+    if (fs.lstatSync(own, { throwIfNoEntry: false })?.isSymbolicLink() && fs.existsSync(own) && fs.realpathSync(own) === real) throw said(own);
+    if (d === path.dirname(d)) break;
+  }
+  const inside = (at) => { for (const x of fs.readdirSync(at, { withFileTypes: true })) {
+    if (x.isSymbolicLink()) throw said(path.join(at, x.name));
+    if (x.isDirectory()) inside(path.join(at, x.name));
+  } };
+  if (fs.statSync(dir).isDirectory()) inside(dir);
+}
+
 async function readStore(dir, backend) {
   const fs = await import("node:fs");
   const path = await import("node:path");
+  unlinked(fs, path, dir);
   const file = path.join(dir, "records.jsonl"), bdir = path.join(dir, "blobs");
   const raw = fs.existsSync(file) ? new Uint8Array(fs.readFileSync(file)) : new Uint8Array();
   const lines = [];
@@ -1317,30 +1358,59 @@ function receiverOf(text) {
   return doc;
 }
 
+// {option: its value, or true for a flag} of a command line; `_`: what is no option. Refused, since each was read as
+// "nothing asked" and answered over a store nobody meant: an option the command has not, one given twice, one with no
+// value after it, an empty value (an unset shell variable). `many`: the options that may be repeated, each a list of its values, an
+// empty one among them for the command to name.
+export function options(argv, valued, flags, rest = 0, many = []) {
+  const out = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i], flag = flags.includes(a);
+    if (!a.startsWith("--")) { out._.push(a); continue; }
+    if (!flag && !valued.includes(a) && !many.includes(a)) throw new Refused(`${a} is no option of this command`);
+    if (Object.hasOwn(out, a) && !many.includes(a)) throw new Refused(`${a} is given twice`);
+    if (!flag && (i + 1 >= argv.length || argv[i + 1].startsWith("--"))) throw new Refused(`${a} is given no value`);
+    if (!flag && argv[i + 1] === "" && !many.includes(a)) throw new Refused(`${a} is given as an empty string: an unset variable?`);
+    if (many.includes(a)) (out[a] ??= []).push(argv[++i]);
+    else out[a] = flag ? true : argv[++i];
+  }
+  if (out._.length !== rest) throw new Refused(`${rest} argument(s) expected beside the options, ${out._.length} given`);
+  return out;
+}
+
+const COMMANDS = { assess: [["--store", "--config", "--as-of"], ["--engine"]], verify: [["--config"], [], 1], batch: [[], [], 1], code: [[], []] };
+
 async function main(argv) {
   const fs = await import("node:fs");
   const backend = argv.includes("--webcrypto") ? webBackend() : await nodeBackend();
   argv = argv.filter((a) => a !== "--webcrypto");
   const code = await codeIdentity(new Uint8Array(fs.readFileSync(new URL(import.meta.url))), backend);
-  const opt = (name) => { const k = argv.indexOf(name); return k >= 0 ? argv[k + 1] : undefined; };
   const out = (v) => process.stdout.write(canonStr(v) + "\n");
   const [cmd] = argv;
   try {
+    const opt = Object.hasOwn(COMMANDS, cmd ?? "") ? options(argv.slice(1), ...COMMANDS[cmd]) : {};
+    const file = (name) => {
+      if (opt[name] === undefined) throw new Refused(`${name} is required`);
+      if (!fs.existsSync(opt[name])) throw new Refused(`${name}: ${opt[name]} is not there`);
+      return opt[name];
+    };
     if (cmd === "assess") {
-      const doc = receiverOf(fs.readFileSync(opt("--config"), "utf8"));
-      const asOf = opt("--as-of") === undefined ? null : Number(opt("--as-of"));
-      const st = await readStore(opt("--store"), backend);
+      const doc = receiverOf(fs.readFileSync(file("--config"), "utf8"));
+      const at = opt["--as-of"] ?? null;
+      if (at !== null && !/^-?[0-9]+$/.test(at)) throw new Refused(`--as-of: ${at} is no integer`);
+      const asOf = at === null ? null : Number(at);
+      const st = await readStore(file("--store"), backend);
       const input = { ...st, trust: doc.trust, profile: doc.profile, as_of: asOf, code };
-      out(argv.includes("--engine") ? await assess(input, backend) : await assessRead(input, backend));
+      out(opt["--engine"] ? await assess(input, backend) : await assessRead(input, backend));
     } else if (cmd === "verify") {
-      const doc = receiverOf(fs.readFileSync(opt("--config"), "utf8"));
-      const pkg = loadsLenient(fs.readFileSync(argv[1], "utf8"));
+      const doc = receiverOf(fs.readFileSync(file("--config"), "utf8"));
+      const pkg = loadsLenient(fs.readFileSync(opt._[0], "utf8"));
       try { out(await inspectAlone(pkg, doc.trust, doc.profile, backend, code)); } catch (e) {
         if (e instanceof AgentError) { out({ error: e.code, message: e.message }); return 1; }
         throw e;
       }
     } else if (cmd === "batch") {
-      const text = fs.readFileSync(argv[1], "utf8");
+      const text = fs.readFileSync(opt._[0], "utf8");
       for (const line of text.split("\n")) {
         if (!line) continue;
         let res;

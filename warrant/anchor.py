@@ -35,12 +35,13 @@ from . import engine as E
 from . import graph as G
 from . import jcs as C
 from . import merkle as M
+from . import plain as PL
 from . import records as R
 from . import shapes as S
 from .pins import git
 from .repo import Failed, Repo, dump, env_root, load_key, main
 from .snapshot import at_commit
-from .store import Args
+from .store import Args, _line_id
 
 ANCHOR_BUNDLE = "anchor/1"
 
@@ -145,7 +146,7 @@ def witness(repo, of, actor, key, commit=None, read=read):
         raise Failed("ANCHOR_LINEAGES", f"{actor} keeps {len(mine)} anchor lineages of {store[:12]}")
     if mine:
         (L, lin), = mine.items()
-        have, why = held(repo.store.snapshot().blob, rep, lin)
+        have, why = held(repo.read().blob, rep, lin)
         if why:
             raise Failed("ANCHOR_BROKEN", why)
         prev = lin["leaf"]
@@ -166,7 +167,7 @@ def check(repo, of, commit=None, read=read):
     holds, anchors: [{lineage, actor, leaf, at, held, missing, problem}], one_account}. `holds`: at least one anchor and
     none whose ids are gone or whose blobs are broken."""
     commit, snap, store, _, theirs = read(of, commit)
-    out = against(repo.report(), repo.store.snapshot().blob, repo.config()[0], store, set(snap.lines), theirs)
+    out = against(repo.report(), repo.read().blob, repo.config()[0], store, set(snap.lines), theirs)
     return {"store": store, "commit": commit, **out}
 
 
@@ -248,7 +249,7 @@ def export_bundle(repo, of_identity=None):
     lines_out = [
         raw.decode("utf-8").rstrip("\n")
         for raw in snap.raw
-        if R.rid(C.parse(raw)["record"]) in wanted_ids
+        if _line_id(raw)[0] in wanted_ids             # "" for a line that is no record
     ]
     return {
         "warrant": ANCHOR_BUNDLE,
@@ -324,9 +325,9 @@ def show(out, of, as_json):
     word = "HELD" if out["holds"] else "NOT HELD" if out["anchors"] else "NOT ANCHORED here"
     print(f"store       {out['store'][:12]} at {out['commit'][:12] or of}: {word}")
     for r in out["anchors"]:
-        print(f"anchor      {r['actor']} {r['lineage'][:12]} (last at {(r['at'] or '?')[:12]}): {_state(r)}")
+        print(PL.line(f"anchor      {r['actor']} {r['lineage'][:12]} (last at {(r['at'] or '?')[:12]}): {_state(r)}"))
     if out["one_account"]:
-        print(f"one account {', '.join(out['one_account'])}: a key of the witnessed store's own trust; their anchor is its word")
+        print(f"one account {PL.line(', '.join(out['one_account']))}: a key of the witnessed store's own trust; their anchor is its word")
 
 
 if __name__ == "__main__":

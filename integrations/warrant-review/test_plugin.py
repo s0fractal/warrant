@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,35 @@ from world import ACTORS, KEYS, Repo, git as wgit                # noqa: E402
 from warrant import records as R                         # noqa: E402
 
 results = {}
+
+
+def own_sockets(waker):
+    """(whether, what, detail): antigravity's process reaches a Unix socket of its own and no other. The profile says so, and
+    where the sandbox is (macOS) a process under it is asked."""
+    ask = ("import socket, sys\nfor p in sys.argv[1:]:\n s = socket.socket(socket.AF_UNIX)\n try:\n  s.connect(p)\n  print('open')\n"
+           " except OSError:\n  print('shut')")
+    with tempfile.TemporaryDirectory(dir="/tmp") as d, socket.socket(socket.AF_UNIX) as own, socket.socket(socket.AF_UNIX) as other:
+        base = Path(d).resolve()
+        desk, tmp = base / "d", base / "t"
+        desk.mkdir()
+        tmp.mkdir()
+        for s, path in ((own, tmp / "s"), (other, base / "s")):
+            s.bind(str(path))
+            s.listen()
+        prof = waker.agy_profile(desk, tmp, base / "home")
+        lines = prof.splitlines()
+        shut = "(deny network-outbound (remote unix-socket))"
+        opened = [x for x in lines if x.startswith("(allow network-outbound")]
+        ok = (shut in lines and len(opened) == 1 and lines.index(shut) < lines.index(opened[0])
+              and re.findall('"([^"]*)"', opened[0]) == [str(desk), str(tmp), "/private/var/run/mDNSResponder"])
+        said = None
+        if ok and Path(waker.SANDBOX).exists():
+            r = subprocess.run([waker.SANDBOX, "-p", prof, sys.executable, "-c", ask, str(tmp / "s"), str(base / "s")],
+                               capture_output=True, text=True, check=False, cwd=str(desk), timeout=60)
+            said = r.stdout.split() or r.stderr[-300:]
+            ok = said == ["open", "shut"]
+    return ok, ("antigravity's process reaches no Unix socket of this machine but its own and the one that looks names up: an "
+                "ssh-agent would sign for it as the user"), (said, opened)
 
 
 def check(cid, ok, what, detail=""):
@@ -301,6 +331,16 @@ def wakes():
           "a wake that exited non-zero is retried after a doubling backoff, three attempts in all, then given up; the "
           "listing says so", states)
 
+    again, trees = Codex(code=1, dirty=True), []
+    for _ in range(2):
+        WAKER.Waker(entry(home, base / "trees"), replayers=base / "no-seeds", codex="/bin/codex", run=again, clock=lambda: now[0]).wake(
+            due_json(heads[1], pr=14))
+        trees.append(Path(again.calls[-1][again.calls[-1].index("-C") + 1]))
+        (trees[-1] / "left.txt").rename(trees[-1] / f"of-{len(trees)}.txt")
+        now[0] += 2 * WAKER.BACKOFF + 1
+    check("C22", len(set(trees)) == 2 and (trees[0] / "of-1.txt").is_file() and [x.name for x in trees[1].glob("of-*")] == ["of-2.txt"],
+          "a pull request's retried wake starts in a clean worktree: what the failed attempt left stays where it was", trees)
+
     at = "ERROR: You\u2019ve hit your usage limit. Upgrade to Pro, or try again at 4:00 AM.\n".encode()
     agent = Codex(code=1, says=b"hook: UserPromptSubmit Completed\n" + at * 2)
     r = WAKER.Waker(entry(home, base / "trees"), replayers=base / "no-seeds", codex="/bin/codex", run=agent, clock=lambda: now[0])
@@ -323,9 +363,9 @@ def wakes():
           and all(x.startswith("woken, codex exited 0") for x in lines[-2:]) and len(memo(c)["attempts"]) == 1,
           "a run that ended at the reviewer's usage limit is no attempt: it is never given up over, the reviewer is asked "
           "once an hour in the whole repository, not once per head, and the head is reviewed when the limit is over", lines)
-    # the line counts only as the last one of this run's own output, and only when the run failed and left no work
+    # the line counts only as the last one of this run's own output, and only when the run failed
     others = [Codex(code=1, says=at + b"ERROR: stream disconnected\n"), Codex(code=1, says=b"quoted: " + at),
-              Codex(code=0, says=at), Codex(code=1, says=at, dirty=True)]
+              Codex(code=0, says=at)]
     got = []
     for n, agent in enumerate(others, 12):
         x = due_json(heads[0], pr=n)
@@ -335,8 +375,27 @@ def wakes():
     (home / "logs" / f"12-{x['head']}.log").write_bytes(at)
     WAKER.Waker(entry(home, base / "trees"), replayers=base / "no-seeds", codex="/bin/codex", run=Codex(code=1), clock=lambda: now[0]).wake(x)
     got.append([t["exit"] for t in memo(x)["attempts"]])
-    check("C19", got == [[1], [1], [0], [1], [1]], "any other failure is an attempt still: another last line, the line quoted, a run "
-          "that exited 0, one that left work, and an earlier run's line in the same log", got)
+    check("C19", got == [[1], [1], [0], [1]], "any other failure is an attempt still: another last line, the line quoted, a run "
+          "that exited 0, and an earlier run's line in the same log", got)
+    now[0] += WAKER.LIMIT_WAIT + 1
+    x, seen = due_json(heads[1], pr=13), []
+
+    class Cut(Codex):
+        def __call__(self, cmd, **kw):
+            seen.append((Path(cmd[cmd.index("-C") + 1]) / "left.txt").exists())
+            return super().__call__(cmd, **kw)
+    lines = []
+    for _ in range(WAKER.MAX_TRIES + 1):
+        w = WAKER.Waker(entry(home, base / "trees"), replayers=base / "no-seeds", codex="/bin/codex", run=Cut(code=1, says=at, dirty=True),
+                        clock=lambda: now[0])
+        lines.append(w.wake(x)[1])
+        rested = w.resting("codex") > now[0]
+        now[0] += WAKER.LIMIT_WAIT + 1
+    kept = [Path(t["worktree"]) for t in memo(x).get("limited", [])]
+    check("C21", memo(x)["attempts"] == [] and rested and seen == [False] * len(lines) == [False] * 4 and len(set(kept)) == 4
+          and all((k / "left.txt").is_file() and str(k) in line for k, line in zip(kept, lines)),
+          "a run the usage limit cut short after it had left a file is no attempt either: the reviewer rests, each run's work is kept "
+          "in a worktree of its own, and the next one starts clean", (lines, memo(x), seen))
 
 
 def mcp_call():
@@ -1035,6 +1094,7 @@ def standing_in():
           and any(x.startswith("(deny file-write* (literal") and "settings.json" in x for x in prof),
           "antigravity's process reads of the user's home its desk, its temporary directory, its state and the Keychain alone, and "
           "cannot write its own settings", prof)
+    check("W48", *own_sockets(WAKER))
 
     def left(share, hours):
         at = datetime.datetime.fromtimestamp(now[0] + hours * 3600, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

@@ -133,6 +133,16 @@ def frontier(rep, profile, actor, recs=None):
             "schemas": schemas_waiting(rep, roles, nodes, acted, actor)}
 
 
+def stranger(rep, trust, profile, actor, recs=None):
+    """Why nothing can wait for `actor` here, or None: the receiver gives it no key and no role, no record is its own, and none asks it anything.
+    A mistyped name (`due --actor Claude`) reads as one with nothing to do."""
+    if actor in trust.get("keys", {}) or any(actor in who for who in profile["roles"].values()) or any(n["actor"] == actor for n in index(rep)[0].values()):
+        return None
+    if asked_of(rep, index(rep)[0], (), actor, recs):
+        return None
+    return f"{actor!r} has no key and no role here and filed no record, so nothing can wait for it (known: {', '.join(sorted(trust.get('keys', {}))) or 'nobody'})"
+
+
 def schemas_waiting(rep, roles, nodes, acted, actor):
     """The schema records short of their quorum (the report's `schemas_pending`) that `actor` may back: it holds
     schema/author, did not file the record and has neither attested nor challenged it. The rule of
@@ -196,6 +206,16 @@ def horizon(rep, a, recs=None):
         return None
     t = body.get("target")
     return {"root": seen["root"], "unseen": [c for c in counted_against(rep, t) if c not in listed]}
+
+
+def reported(view):
+    """The view's report beside what it was read from: `_recs`, `_basis` and `_blobs`, which the freshness gate
+    (warrant.drift) and every question here read; `bare` takes them out again for an answer that is served."""
+    return dict(view.report(), _recs=view.recs, _basis=view.basis, _blobs=view.snap.blobs)
+
+
+def bare(rep):
+    return {k: v for k, v in rep.items() if k not in ("_recs", "_basis", "_blobs")}
 
 
 def declined_by(rep, nodes, into, actor, recs=None):
@@ -597,6 +617,34 @@ def grounded(rep, i, recs=None):
     propagate (a lineage is ELIGIBLE on a ground that is not), which is what this answers. `recs` ({id: record}, as
     ledger and frontier take it; else the report's `_recs`) is where an obligation's `answers` is read: a caller
     whose report carries no records must pass them (Codex f9698537 on #426: the agent's graph op did not)."""
+    order, edges, failing, outside = _closure([i], rep, recs)
+    return {"from": i, "grounded": not failing, "closure": len(order), "failing": [[v, failing[v]] for v in order if v in failing], "outside": sorted(outside)}
+
+
+def ungrounded(rep, recs=None):
+    """[{lineage, version, schema, on, why}] of the ELIGIBLE lineages whose effective version `grounded` would not call grounded, in one pass
+    over the graph: `on`, the nearest version of its closure that fails (the least id of those as near), and why."""
+    tops = {lin["effective"]: root for root, lin in rep["lineages"].items() if lin["reliance"] == "ELIGIBLE" and lin["effective"]}
+    order, edges, failing, _ = _closure(sorted(tops), rep, recs)
+    above = {}
+    for v in order:
+        for g in edges[v]:
+            above.setdefault(g, []).append(v)
+    on, near = {v: v for v in failing}, sorted(failing)
+    while near:                                    # up from what fails, a step at a time
+        found = {}
+        for v in near:
+            for u in above.get(v, ()):
+                if u not in on:
+                    found[u] = min(found.get(u, on[v]), on[v])
+        on.update(found)
+        near = sorted(found)
+    return [{"lineage": tops[v], "version": v, "schema": rep["lineages"][tops[v]]["schema"], "on": on[v], "why": failing[on[v]]}
+            for v in sorted(tops) if v in on]
+
+
+def _closure(tops, rep, recs):
+    """(versions, {version: its grounds}, {version: why it fails}, what is cited and lies outside the report) of `tops` and all they rest on."""
     nodes, out, _ = index(rep)
     lineage = {v: root for root, lin in rep["lineages"].items() for v in lin["versions"]}
 
@@ -629,7 +677,7 @@ def grounded(rep, i, recs=None):
             return "NOT_EFFECTIVE"
         return None if lin["reliance"] == "ELIGIBLE" else f"RELIANCE {lin['reliance']}"
 
-    seen, order, outside, edges = {i}, [i], set(), {}
+    seen, order, outside, edges = set(tops), list(tops), set(), {}
     for cur in order:                              # the closure, breadth first
         gs, far = grounds(cur) if cur in nodes else ([], [])
         edges[cur] = gs
@@ -639,12 +687,8 @@ def grounded(rep, i, recs=None):
                 seen.add(g)
                 order.append(g)
     on_cycle = _cyclic_nodes(edges)
-    failing = []
-    for v in order:
-        why = local(v) or ("CYCLE" if v in on_cycle else None)
-        if why:
-            failing.append([v, why])
-    return {"from": i, "grounded": not failing, "closure": len(order), "failing": failing, "outside": sorted(outside)}
+    whys = {v: local(v) or ("CYCLE" if v in on_cycle else None) for v in order}
+    return order, edges, {v: why for v, why in whys.items() if why}, outside
 
 SAID = ("attest", "challenge")
 

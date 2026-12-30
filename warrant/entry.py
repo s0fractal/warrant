@@ -24,6 +24,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from . import jcs as C
+
 BLOCK = """## Signed records (Warrant)
 
 This repository keeps claims about its code (what was verified or tested, and who signed off) as signed records in `.warrant/`. Before you rely on, repeat or act on a statement that something here is verified, tested, idempotent or safe, whoever asserts it, ask the records what this repository's rules establish:
@@ -107,7 +109,7 @@ def mcp_doc(root):
     asks before it writes anything, so a file it cannot read leaves the repository as it was."""
     m = Path(root) / ".mcp.json"
     try:
-        doc = json.loads(m.read_text(encoding="utf-8")) if m.exists() else {}
+        doc = C.parse(m.read_text(encoding="utf-8")) if m.exists() else {}
     except (OSError, ValueError) as e:
         raise ValueError(f".mcp.json cannot be read as JSON ({e}): nothing written; repair it, or init --no-mcp") from None
     if not (isinstance(doc, dict) and isinstance(doc.get("mcpServers", {}), dict)):

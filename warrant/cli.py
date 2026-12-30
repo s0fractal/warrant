@@ -31,10 +31,11 @@ from . import sources as SRC
 from . import graph as G
 from . import home as H
 from . import jcs as C
+from . import plain as PL
 from . import records as R
 from . import rules as RU
 from . import tlog as T
-from .store import Args, Refused, Store, confined, read_inside, shelved
+from .store import Args, Refused, Store, confined, dot_of, read_inside, rules_file, shelved, views
 
 LOOP = ("review", "gate", "claims", "roadmap", "drift", "snapshot", "anchor", "unread")       # the review loop's commands, each its own module's parser
 RECEIVER = "v3.json"                                 # a repository's trust and profile, in its store directory
@@ -63,20 +64,22 @@ def store_dir(a):
     """--store inside the current directory; else WARRANT_REPO_ROOT's `.warrant`; else the nearest `.warrant`
     from the current directory upward; else (and for `init`) the current directory's. A store found by default is
     confined, by real path, to the directory it is found in, as --store is to the current one: a `.warrant` link
-    leading out of its repository is refused, never followed into another store (Codex finding 24b91d75f065)."""
+    is refused, never followed into another store (Codex finding 24b91d75f065)."""
     if a.store is not None:
-        return here(a.store)
+        store = here(a.store)
+        SRC.checkout_of(a.store)                     # a repository's own, reached through a link: refused by this name too
+        return store
     if getattr(a, "repo", None) is not None:
         return H.store_of(H.load(), a.repo)
     if os.environ.get("WARRANT_REPO_ROOT"):
         root = Path(os.environ["WARRANT_REPO_ROOT"])
-        return confined(root / ".warrant", root)
+        return str(dot_of(root))
     cwd = Path(os.getcwd())
     if a.cmd != "init":
         for d in (cwd, *cwd.parents):
             if (d / ".warrant").is_dir() or (d / ".warrant").is_symlink():     # a link is found, then refused
-                return confined(d / ".warrant", d)
-    return confined(cwd / ".warrant", cwd)
+                return str(dot_of(d))
+    return str(dot_of(cwd))
 
 
 def receiver(a, store):
@@ -88,11 +91,9 @@ def receiver(a, store):
         f = Path(store) / RECEIVER
         if not os.path.lexists(f):
             raise Refused(f"no --trust/--profile and no {RECEIVER} in the store {store}")
-        doc = json.loads(read_inside(f, store))
-        if not (isinstance(doc, dict) and isinstance(doc.get("trust"), dict) and isinstance(doc.get("profile"), dict)):
-            raise Refused(f"{f} is not a receiver configuration {{repository, trust, profile}}")
-    trust = json.loads(Path(here(a.trust)).read_text()) if getattr(a, "trust", None) is not None else doc["trust"]
-    profile = json.loads(Path(here(a.profile)).read_text()) if getattr(a, "profile", None) is not None else doc["profile"]
+        doc = rules_file(store)
+    trust = C.parse(Path(here(a.trust)).read_text()) if getattr(a, "trust", None) is not None else doc["trust"]
+    profile = C.parse(Path(here(a.profile)).read_text()) if getattr(a, "profile", None) is not None else doc["profile"]
     for why in (E.trust_problem(trust), E.profile_problem(profile)):
         if why:
             raise Refused(why)
@@ -104,7 +105,7 @@ def signer(a, kind=None):
     if not seed:
         raise Refused("a signing seed is needed: --key FILE or WARRANT_KEY")
     key = K.Key.from_seed_hex(seed)
-    trust = json.loads(Path(here(a.trust)).read_text()) if a.trust is not None else receiver(a, store_dir(a))[0]
+    trust = C.parse(Path(here(a.trust)).read_text()) if a.trust is not None else receiver(a, store_dir(a))[0]
     if not E.may_sign(trust, a.actor, key.public) and not (kind == "challenge" and a.actor == f"key:{key.public}"):
         raise Refused(f"the trust does not bind this key to {a.actor!r}")
     return key, trust
@@ -117,13 +118,15 @@ def join(a):
     key, trust = signer(a, "attest")
     s = Store(store)
     profile = receiver(a, store)[1]
-    view = E.View(s.snapshot(), trust, profile)
-    recs = CH.join_records(view, a.actor)
+    here = s.snapshot()
+    h = E.head(here, trust, a.actor)["id"]
+    recs = CH.join_records(E.View(_sourced(store, here, trust, profile)[0], trust, profile), a.actor, h)
     if not recs:
         return []
-    h = CH.tips(view, a.actor)[-1][1]
+    if a.at is not None and a.at < recs[0]["at"]:         # dated so, it would leave the branch the head, and be told as joined
+        raise Refused(f"--at {a.at} is not after the branch to be joined: {recs[0]['at']} at the least. Nothing was written")
     at = a.at if a.at is not None else max(int(time.time()), recs[0]["at"])
-    return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h, profile=profile,
+    return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h or "", profile=profile,
                     joined=lambda *terms: _sourced(store, *terms)[0])
 
 
@@ -138,7 +141,7 @@ def seen_body(a, body):
         trust, profile = receiver(a, store)[:2]
     except Refused:                  # no rules to read the store by (--trust alone): it names no horizon
         return body
-    return G.with_seen(E.View(Store(store).snapshot(), trust, profile).report(), body)
+    return G.with_seen(E.View(_sourced(store, Store(store).snapshot(), trust, profile)[0], trust, profile).report(), body)
 
 
 def schema_of(a, name):
@@ -148,11 +151,26 @@ def schema_of(a, name):
     snap = Store(store).snapshot()
     try:
         trust, profile = receiver(a, store)[:2]
-        return E.View(snap, trust, profile).schemas.get(name)
+        return E.View(_sourced(store, snap, trust, profile)[0], trust, profile).schemas.get(name)
     except Refused:
         rows = [e[0]["record"] for e in snap.lines.values()]
         named = sorted((r["at"], r["body"]) for r in rows if r.get("kind") == "schema" and (r.get("body") or {}).get("name") == name)
         return named[-1][1] if named else None
+
+
+def last_at(a, lineage):
+    """The date of the version `lineage`, which a next one is never dated before, though the clock that dated it ran ahead of this one; 0 where nothing
+    here holds it, and without rules a source is not read."""
+    if lineage is None:
+        return 0
+    store = store_dir(a)
+    snap = Store(store).snapshot()
+    if lineage not in snap.lines:
+        try:
+            snap = _sourced(store, snap, *receiver(a, store)[:2])[0]
+        except Refused:
+            return 0
+    return snap.lines[lineage][0]["record"]["at"] if lineage in snap.lines else 0
 
 
 def put(a, kind, body, schema=None, lineage=None, refs=(), guard=None):
@@ -167,14 +185,20 @@ def put(a, kind, body, schema=None, lineage=None, refs=(), guard=None):
                 guard = s["states"].get(body.get("state"))
             refs = sorted(set(refs) | R.body_refs(s.get("fields") or {}, body))
     key, trust = signer(a, kind)
-    at = a.at if a.at is not None else int(time.time())
+    at = a.at if a.at is not None else max(int(time.time()), last_at(a, lineage))
     r = R.record(kind, a.actor, at, body, schema=schema, lineage=lineage, refs=refs, guard=guard)
     try:
         profile = receiver(a, store_dir(a))[1]
     except Refused:                                  # --trust alone, and no rules beside the store
         profile = None
-    return Store(store_dir(a)).append(r, key, trust, expect_head=a.expect_head, profile=profile,
-                                      joined=lambda *terms: _sourced(store_dir(a), *terms)[0])
+    store = store_dir(a)
+
+    def admit(now, recs):          # under the writers' lock, on the store as those who read it do, by the terms given here and by its own
+        from .repo import begun
+        why = begun(recs, *views(store, now, trust, profile, lambda *terms: _sourced(store, *terms)[0]))
+        return [why] if why else []
+    return Store(store).append(r, key, trust, expect_head=a.expect_head, admit=admit, no_earlier=a.at is None, profile=profile,
+                               joined=lambda *terms: _sourced(store, *terms)[0])
 
 
 LOOP_HELP = {
@@ -210,9 +234,9 @@ def _sourced(store, snap, trust, profile):
     `store`: a repository's own store is read with the sources its v3.json and store@1 records name, in every command
     that says what a record's reliance is (a claim its checker accepted in a source read PENDING in `envelope` and
     `show` beside ELIGIBLE in `status`)."""
-    if Path(store).name != ".warrant":
+    root = SRC.checkout_of(store)
+    if root is None:
         return snap, [], None
-    root = Path(store).resolve().parent
     return (*SRC.with_sources(root, snap, SRC.config_doc(root), trust=trust, profile=profile), root)
 
 
@@ -230,12 +254,10 @@ def show(a):
     trust, profile = receiver(a, store)[:2]
     snap, read, root_dir = _sourced(store, Store(store).snapshot(), trust, profile)
     view = E.View(snap, trust, profile)
-    rep = view.report()
+    rep = G.reported(view)
     # reliance as `assess` and `status` read it (G14, docs/V3.md §10): a repository's store beside its checkout through
     # the freshness gate, a store alone with a pinned lineage PINS_NOT_CHECKED, never ELIGIBLE (Codex 3a57ee31)
     from . import drift as D
-    rep["_blobs"] = view.snap.blobs
-    rep["_recs"], rep["_basis"] = view.recs, view.basis
     D.reading(rep, root_dir)
     i = _named(snap, a.id)
     r = view.recs.get(i)
@@ -292,9 +314,8 @@ def envelope_cmd(a):
     trust, profile = receiver(a, store)[:2]
     snap, read, root_dir = _sourced(store, Store(store).snapshot(), trust, profile)
     view = E.View(snap, trust, profile)
-    rep = view.report()
+    rep = G.reported(view)
     from . import drift as D
-    rep["_recs"], rep["_basis"], rep["_blobs"] = view.recs, view.basis, view.snap.blobs
     D.reading(rep, root_dir)
     i = _named(snap, a.id)
     card = dict(EV.envelope_of(rep, i, view.recs, profile, root_dir, view.basis), sources_not_read=SRC.unread(read))
@@ -325,7 +346,7 @@ def show_text(x):
         rows.append(f"  grounded: {'yes' if x['grounded'] else 'no: it, or something it rests on, is not yet effective and ELIGIBLE'}")
     for c in x["challenges"]:
         rows.append(f"  challenged by {c['actor']} ({'counted' if c['counted'] else 'not counted here'}): {c['statement']}")
-    return "\n".join(rows) + "\n" + _unread_text(x["envelope"])
+    return PL.lines(rows) + "\n" + _unread_text(x["envelope"])
 
 
 def _unread_text(x):
@@ -467,9 +488,9 @@ def _trust(a):
 def _end(a):
     from . import ended
     store = store_dir(a)
-    if Path(store).name != ".warrant":
+    root = SRC.checkout_of(store)
+    if root is None:
         raise Refused("a key is ended in a repository's .warrant/v3.json")
-    root = Path(store).resolve().parent
     again = None if a.again is None else K.Key.from_seed_hex(Path(home(a.again)).read_text())
 
     def decide():
@@ -479,7 +500,7 @@ def _end(a):
         snap, rows = SRC.with_sources(root, own, named, trust=trust, profile=profile)
         away = ended.unread(root, own, named, trust, profile, a.key, rows)
         if away:
-            raise Refused(f"a source that may hold what the key signed is not read here: {'; '.join(away)}. What it holds would no longer count")
+            raise Refused(f"cannot read a source that may hold records of this key: {'; '.join(away)}. Those records would stop counting, so nothing was written")
         return ended.end(root, snap, json.loads(rules), a.key, a.but, again, SRC.places(own, named, rows, trust, profile))
     return ended.write(root, decide)
 
@@ -494,27 +515,20 @@ def _assess(a):
     store = store_dir(a)
     trust, profile, _ = receiver(a, store)
     own = Store(store).snapshot()
-    snap, srcs, _ = _sourced(store, own, trust, profile)
-    if a.as_of is None and Path(store).name == ".warrant":
-        from . import drift as D
-        view = E.View(snap, trust, profile, None)
-        rep = view.report()
-        rep["_blobs"] = view.snap.blobs
-        rep["_recs"], rep["_basis"] = view.recs, view.basis
-        D.reading(rep, Path(store).resolve().parent)   # the gate when that folder is a checkout's top, else not_checked
-        del rep["_recs"], rep["_basis"], rep["_blobs"]
+    snap, srcs, root_dir = _sourced(store, own, trust, profile)
+    from . import drift as D
+    rep = G.reported(E.View(snap, trust, profile, a.as_of))
+    if a.as_of is None and root_dir is not None:
+        D.reading(rep, root_dir)                       # the gate when that folder is a checkout's top, else not_checked
     else:                         # no checkout read beside it: a pinned lineage reads PINS_NOT_CHECKED (§10)
-        from . import drift as D
-        view = E.View(snap, trust, profile, a.as_of)
-        rep = view.report()
-        rep["_blobs"] = view.snap.blobs
-        rep["_recs"], rep["_basis"] = view.recs, view.basis
         D.not_checked(rep)
-        del rep["_recs"], rep["_basis"]
     if not a.lineage:
-        return {k: v for k, v in dict(rep, canonical=own.canonical, sources=srcs).items() if k != "_blobs"}
-    return {"lineage": rep["lineages"].get(a.lineage), "sources": srcs,
-            "versions": {v: rep["versions"][v] for v in rep["lineages"].get(a.lineage, {}).get("versions", [])}}
+        return dict(G.bare(rep), canonical=own.canonical, sources=srcs)
+    if a.lineage not in rep["lineages"]:           # null would read as a lineage nothing is known of
+        root = next((L for L, x in rep["lineages"].items() if a.lineage in x["versions"]), None)
+        raise Refused(f"--lineage: {a.lineage!r} is no lineage here" + (f"; it is a version of {root}" if root else ", by its root's full id"))
+    return {"lineage": rep["lineages"][a.lineage], "sources": srcs,
+            "versions": {v: rep["versions"][v] for v in rep["lineages"][a.lineage]["versions"]}}
 
 
 def status(a):
@@ -525,26 +539,22 @@ def status(a):
     store = store_dir(a)
     trust, profile, name = receiver(a, store)
     own = Store(store).snapshot()
-    snap, srcs, _ = _sourced(store, own, trust, profile)
-    root = Path(store).resolve().parent
+    snap, srcs, root = _sourced(store, own, trust, profile)
+    now = root is not None and a.as_of is None              # a repository's store, read as it is: its history and its checkout are read beside it
     from . import removed as RV
     beside = ThreadPoolExecutor(1)       # Git reads the history while the store is assessed
-    found = beside.submit(RV.losses, root) if a.as_of is None and Path(store).name == ".warrant" else None
+    found = beside.submit(RV.losses, root) if now else None
     beside.shutdown(wait=False)
     view = E.View(snap, trust, profile, a.as_of)
-    rep, forks = view.report(), CH.forks(view)
-    rep["_blobs"] = view.snap.blobs
-    if a.as_of is None and Path(store).name == ".warrant":
-        from . import drift as D
-        rep["_recs"], rep["_basis"] = view.recs, view.basis
+    rep, forks = G.reported(view), CH.forks(view)
+    from . import drift as D
+    if now:
         D.reading(rep, root)         # G14 (the gate when root is a checkout's top, else not_checked): a lineage whose acceptances name other bytes than HEAD's counts STALE here too
     else:                            # no checkout compared: a pinned lineage reads PINS_NOT_CHECKED, never ELIGIBLE (§10)
-        from . import drift as D
-        rep["_recs"], rep["_basis"] = view.recs, view.basis
         D.not_checked(rep)
-    brakes = open_brakes(root) if a.as_of is None and Path(store).name == ".warrant" else None
-    gone, at_home = None, Path(store).name == ".warrant"
-    kept = SRC.places(own, SRC.config_doc(root), srcs, trust, profile) if at_home else []
+    brakes = open_brakes(root) if now else None
+    gone = None
+    kept = SRC.places(own, SRC.config_doc(root), srcs, trust, profile) if root is not None else []
     if found:
         gone = RV.removed(root, found.result(), snap, own.raw, trust, kept)
     shown = None
@@ -553,7 +563,7 @@ def status(a):
             logs = T.logs_of(Path(here(a.logs)).read_bytes())
         except T.Bad as e:
             raise Refused(f"--logs {a.logs}: {e}") from None
-        shown = RV.lost(root if at_home else None, T.read(Path(here(a.shown)).read_bytes(), logs), snap, trust,
+        shown = RV.lost(root, T.read(Path(here(a.shown)).read_bytes(), logs), snap, trust,
                         kept, shelved(store))                     # with --as-of too: what is archived now is not lost
     lineages, reliance = {}, {}
     for lin in rep["lineages"].values():
@@ -568,8 +578,9 @@ def status(a):
             "chain_forks_open": sorted({f[0] for f in forks["open"]}), "schemas": sorted(rep["schemas"]),
             "schemas_pending": sorted(rep["schemas_pending"]), "problems": rep["problems"],
             "lineages": {k: dict(sorted(v.items())) for k, v in sorted(lineages.items())},
-            "reliance": dict(sorted(reliance.items())),
-            "frontier": G.frontier(rep, profile, a.actor, view.recs) if a.actor else None, "brakes": brakes, "removed": gone, "shown": shown,
+            "reliance": dict(sorted(reliance.items())), "ungrounded": G.ungrounded(rep, view.recs), "out_of_reach": out_of_reach(rep, trust, profile, view.recs),
+            "frontier": G.frontier(rep, profile, a.actor, view.recs) if a.actor else None,
+            "stranger": G.stranger(rep, trust, profile, a.actor, view.recs) if a.actor else None, "brakes": brakes, "removed": gone, "shown": shown,
             "sources": srcs}
 
 
@@ -594,6 +605,59 @@ def _counts(d):
     return " · ".join(f"{k} {n}" for k, n in d.items()) or "none"
 
 
+def out_of_reach(rep, trust, profile, recs):
+    """[{schema, state, why, begins, waiting, used}] of the states of the schemas in force into which no lineage can move under this trust and
+    profile (docs/V3.md §3, §4): the guard a state asks for counts nobody's acceptance of their own version, and a state its schema's `successors`
+    names is entered by a holder of those roles alone. `begins`: a new lineage may start there, since `successors` binds the later versions only.
+    `waiting`: the lineages whose last version is there and waits, whether or not an earlier one stands; `used`: the lineages of the schema. What a guard `requires` is not looked at."""
+    may = {a for a, keys in trust["keys"].items() if any(E.may_sign(trust, a, k) for k in keys)}
+
+    def held(roles):
+        return may & {a for r in roles for a in profile["roles"].get(r, [])}
+    out = []
+    for name, i in sorted(rep["schemas"].items()):
+        b = recs[i]["body"]
+        mine = [x for x in rep["lineages"].values() if x["schema"] == name]
+        for state, g in sorted((b["states"] or {}).items()):
+            named, need = b["successors"].get(state), g["quorum"] if g else 0
+            file, accept = may if named is None else held(named), held(g["roles"]) if g else set()
+            if any(len(accept - {a}) >= need for a in file):
+                continue
+            begins = any(len(accept - {a}) >= need for a in may)
+            if not file:
+                why = "nobody here may sign" if named is None else (f"nobody who may sign holds {' or '.join(named)}, who alone may file it" if named
+                                                                    else "its schema names no role that may file a next version there")
+            elif need and not g["roles"]:
+                why = f"it asks for {need} and names no role whose acceptance counts"
+            elif len(accept) < need:
+                why = f"it asks for {need} of {' or '.join(g['roles'])}, and " + (f"{len(accept)} may sign: {', '.join(sorted(accept))}" if accept
+                                                                                 else "nobody who may sign holds that")
+            else:
+                why = f"{', '.join(sorted(file))} alone may file it, no acceptance of one's own counts, and too few others hold {' or '.join(g['roles'])}"
+            waiting = sum(bool(x["leaf"]) and rep["versions"][x["leaf"]]["guard"] == "PENDING" and recs[x["leaf"]]["body"].get("state") == state for x in mine)
+            out.append({"schema": name, "state": state, "why": why, "begins": begins, "waiting": waiting, "used": len(mine)})
+    return out
+
+
+def _out_of_reach_rows(found):
+    """What `status` says of them: each in a schema this store uses, and how many others there are."""
+    used = [x for x in found if x["used"]]
+    rows = [f"{x['schema']} {x['state']}: {x['why']}" + ("; a new lineage may still begin there" if x["begins"] else "")
+            + (f"; {x['waiting']} wait(s) there" if x["waiting"] else "") for x in used]
+    rows += [f"{len(found) - len(used)} more in schemas no lineage here uses: --json lists them"] if len(found) > len(used) else []
+    return [("no way in" if i == 0 else "", r) for i, r in enumerate(rows)]
+
+
+def _ungrounded_rows(found, eligible):
+    """What `status` says of the ELIGIBLE that rest on what no reader may rely on: ELIGIBLE is said of a lineage alone (docs/V3.md §10)."""
+    if not found:
+        return [("grounded", "every ELIGIBLE one, with all it rests on")] if eligible else []
+    out = [("grounded", f"{eligible - len(found)} of {eligible} ELIGIBLE; the others rest on what is not in force or not ELIGIBLE (`warrant show ID`):")]
+    out += [("", f"{x['version'][:12]}  {x['schema']}  " + ("on itself, in a circle" if x["on"] == x["version"] else f"on {x['on'][:12]}: {x['why']}"))
+            for x in found[:5]]
+    return out + ([("", f"and {len(found) - 5} more: --json lists them")] if len(found) > 5 else [])
+
+
 def render(st):
     """`status` for a person: one line per fact, the same facts as its --json."""
     ident = st["identity"]
@@ -611,7 +675,8 @@ def render(st):
                         + (f" (pending: {', '.join(st['schemas_pending'])})" if st["schemas_pending"] else ""))]
     w = max([len(k) for k in st["lineages"]] or [0])
     rows += [("lineages" if i == 0 else "", f"{k.ljust(w)}  {_counts(v)}") for i, (k, v) in enumerate(st["lineages"].items())]
-    rows += [("reliance", _counts(st["reliance"])),
+    rows += [("reliance", _counts(st["reliance"])), *_ungrounded_rows(st["ungrounded"], st["reliance"].get("ELIGIBLE", 0)),
+             *_out_of_reach_rows(st["out_of_reach"]),
              ("chain forks", (", ".join(st["chain_forks"]) + f" · open: {', '.join(st['chain_forks_open']) or 'none'}")
                              if st["chain_forks"] else "none"),
              ("problems", f"{len(st['problems'])}" if st["problems"] else "none")]
@@ -634,11 +699,14 @@ def render(st):
         rows += [("", f"#{b['pr']} merged as {b['merge'][:12]}, until {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(b['until']))}"
                       f" · {'revertable' if b['revertable'] else 'no exact revert: ' + b['why']}") for b in st["brakes"]]
     f = st["frontier"]
-    if f:
-        rows.append((f["actor"], f"may attest {len(f['attest'])} · own pending {len(f['pending'])} · challenged {len(f['challenged'])}"
+    if st.get("stranger"):
+        rows.append(("nobody", st["stranger"]))
+    elif f:
+        rows.append((f["actor"], f"may attest {len(f['attest'])} · own pending {len(f['pending'])} · challenged {len(f['challenged'])} · asked {len(f['asked'])}"
                                  f" · roles {', '.join(f['roles']) or 'none'}"))
         rows += [("", f"{x['version'][:12]}  {x['schema']}  {'; '.join(x['waiting'])}") for x in f["attest"]]
-    return "".join(f"{k.ljust(12)}{v}\n" for k, v in rows)
+        rows += [("", f"{x['version'][:12]}  {x['schema']}  asked of {f['actor']}") for x in f["asked"]]
+    return PL.lines(f"{k.ljust(12)}{v}" for k, v in rows) + "\n"
 
 
 def home_cmd(a):
@@ -681,8 +749,9 @@ def render_home(out):
         ident = f"identity {r['identity'][:12]}" if r.get("identity") else "no identity"
         same = f" (same store as {', '.join(r['same'])})" if r.get("same") else ""
         rows.append(f"{r['name']:<12}{r.get('repository') or r.get('problem')} · {ident}{same} · {r.get('records', '?')} records"
-                    f" · {signer} · {r['path'] or 'at no location'}" + (f"\n{'':<12}{r['rules']}" if r.get("rules") else ""))
-    return "\n".join(rows) + "\n"
+                    f" · {signer} · {r['path'] or 'at no location'}")
+        rows += [f"{'':<12}{r['rules']}"] if r.get("rules") else []
+    return PL.lines(rows) + "\n"
 
 
 VOICE_NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}\Z")
@@ -713,7 +782,7 @@ def say(argv):
             CM.init(root, voices_name(root))
         filed = CM.say(root, a.target, a.statement, key)
     except CM.Refused as e:
-        print(f"REFUSED {e}", file=sys.stderr)
+        print(f"REFUSED {PL.line(e)}", file=sys.stderr)
         return 1
     print(json.dumps({"filed": filed, "actor": "key:" + key.public, "store": str(root / ".warrant")}, sort_keys=True))
     return 0
@@ -748,14 +817,14 @@ def main(argv=None):
         try:
             sys.stdout.write(json.dumps(across_cmd(a), sort_keys=True) + "\n")
         except (OSError, ValueError) as e:
-            print(f"REFUSED {e}", file=sys.stderr)
+            print(f"REFUSED {PL.line(e)}", file=sys.stderr)
             return 2
         return 0
     if a.cmd in ("status", "home"):
         try:
             st = status(a) if a.cmd == "status" else home_cmd(a)
         except (OSError, ValueError) as e:
-            print(f"REFUSED {e}", file=sys.stderr)
+            print(f"REFUSED {PL.line(e)}", file=sys.stderr)
             return 2
         human = render(st) if a.cmd == "status" else render_home(st)
         sys.stdout.write(json.dumps(st, indent=1, sort_keys=True) + "\n" if a.json else human)
@@ -820,7 +889,7 @@ def main(argv=None):
             out = _assess(a)
     except (OSError, ValueError) as e:      # a store's refusal and an invalid record are ValueErrors
 
-        print(f"REFUSED {e}", file=sys.stderr)
+        print(f"REFUSED {PL.line(e)}", file=sys.stderr)
         return 2
     if getattr(a, "id", False) is True and isinstance(out.get("record"), str):
         print(out["record"])                # --id: the new record's id alone, for a shell to keep

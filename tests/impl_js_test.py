@@ -35,6 +35,7 @@ import gzip
 import hashlib
 import http.server
 import io
+import itertools
 import json
 import os
 import random
@@ -47,7 +48,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from world import ROLES, ROOT, Repo, check, finish, run_sections
+from world import KEYS, ROLES, ROOT, Repo, check, finish, run_sections
 
 from warrant import bootstrap as B          # noqa: E402
 from warrant import differential as DF      # noqa: E402
@@ -1060,6 +1061,72 @@ def overlay_receiver_cases():
     js, py = json.loads(p.stdout or "[]"), [OV.receiver(*c)[0] for c in cases]
     check("J45 a reader's composed trust is the same in both languages, and each key it takes comes with its source's end",
           js == py and sum("ended" in t for t in py) > 20 and any(t.get("ended", {}).get(k["b"]) == ids[1:2] for t in py), [x for x in zip(js, py) if x[0] != x[1]][:2] or p.stderr[-300:])
+    # question 12 of experiments/strangers-read/ended, whole: every input it was asked on, against its reference
+    i, line = R.line(R.record("schema", "bob", 1, B.SCHEMAS[0]), KEYS["bob"])
+    key, right, grid, cases = KEYS["bob"].public, [], list(itertools.product((0, 1), repeat=5)), []
+    for own, *said in grid:
+        both = {n: trust({"bob": [key]}, {key: [i] if names else []} if ends else None) for n, ends, names in (("x", *said[:2]), ("y", *said[2:]))}
+        cases.append((trust({"bob" if own else "alice": [key if own else k["a"]]}), {"roles": {}}, both))
+        right.append(bool(own) or not any(ends and not names for ends, names in (said[:2], said[2:])))
+    p = subprocess.run([NODE, "--input-type=module", "-e", code], input=json.dumps(cases), capture_output=True, text=True)
+    told = [[i in E.View(ST.Snapshot([line], {}), t, {"warrant": "profile/3", "roles": {}}).recs for t in ts]
+            for ts in ([OV.receiver(*c)[0] for c in cases], json.loads(p.stdout or "[]"))]
+    check("J48 what a source's end of a key does to a record is what §10 says on every input the readers were asked: a source that names the record takes nothing from it",
+          told == [right, right], [[g for g, a, b in zip(grid, x, right) if a != b] for x in told])
+
+
+def command_line_cases():
+    """What was typed wrong is refused by both JavaScript commands, never read as "nothing asked" (2026-12-26: an empty
+    --as-of was the year 1970, a store that was not there an empty one, a mistyped option none at all)."""
+    dot, cfg = str(ROOT / ".warrant"), str(ROOT / ".warrant" / "v3.json")
+    whole = ["assess", "--store", dot, "--config", cfg]
+
+    def said(program, *args):
+        p = subprocess.run([NODE, str(program), *args], capture_output=True, check=False, timeout=600)
+        try:
+            return p.returncode, json.loads(p.stdout).get("refused")
+        except ValueError:
+            return p.returncode, "crash: " + p.stderr.decode(errors="replace")[-200:]
+    wrong = {
+        "an empty --as-of": (JS, *whole, "--as-of", ""), "an --as-of with no value": (JS, *whole, "--as-of"),
+        "an --as-of that is no integer": (JS, *whole, "--as-of", "1e3"), "an --as-of that swallows the next option": (JS, *whole, "--as-of", "--engine"),
+        "a mistyped option": (JS, *whole, "--as-off", "5"), "an option twice": (JS, *whole, "--store", dot),
+        "a word that is no option": (JS, *whole, "5"), "no --config": (JS, "assess", "--store", dot),
+        "a store that is not there": (JS, "assess", "--store", dot + "-none", "--config", cfg),
+        "a configuration that is not there": (JS, "assess", "--store", dot, "--config", cfg + "-none"),
+        "verify with no package": (JS, "verify", "--config", cfg), "read.mjs: an empty --base": (READ, "--base", ""),
+        "read.mjs: a mistyped --summary": (READ, "--base", "http://127.0.0.1:9/", "--sumary"), "read.mjs: no --base": (READ, "--summary"),
+        "reader.mjs: an empty --config": (READER, "--base", "http://127.0.0.1:9/", "--config", ""),
+        "reader.mjs: a --config with no value": (READER, "--base", "http://127.0.0.1:9/", "--config"),
+        "reader.mjs: a mistyped --config": (READER, "--base", "http://127.0.0.1:9/", "--confg", cfg), "reader.mjs: no --base": (READER, "--full"),
+    }
+    words = {"an empty --as-of": "empty string", "a mistyped option": "no option", "an option twice": "twice", "an --as-of with no value": "no value",
+             "an --as-of that swallows the next option": "no value", "a store that is not there": "not there", "read.mjs: a mistyped --summary": "no option",
+             "reader.mjs: an empty --config": "empty string", "reader.mjs: a --config with no value": "no value", "reader.mjs: a mistyped --config": "no option"}
+    bad = {n: got for n, a in wrong.items() if not ((got := said(*a))[0] == 2 and got[1] and not got[1].startswith("crash") and words.get(n, "") in got[1])}
+    check("J46 the JavaScript commands refuse, in words and with exit 2, an option that is empty, unknown, given twice, without its value or "
+          "naming what is not there", not bad, bad)
+    code, why = said(JS, "assess", "--as-of", "-5", "--store", dot, "--config", cfg)
+    from world import linked_stores
+    r, got = Repo(git_init=True), {}
+    away = r.home / "way"                              # a path that leads to the store by a link of another name: nothing is wrong with that
+
+    def both(store, cwd=r.root):
+        py = subprocess.run([sys.executable, "-m", "warrant", "assess", "--store", str(store)], cwd=cwd, env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, check=False)
+        config = r.home / "v3-kept.json"
+        js = subprocess.run([NODE, str(JS), "assess", "--store", str(store), "--config", str(config)], cwd=cwd, capture_output=True, check=False)
+        return py.returncode, js.returncode
+    (r.home / "v3-kept.json").write_bytes((r.dot / "v3.json").read_bytes())
+    away.symlink_to("repo/.warrant")
+    (r.root / "x").mkdir()
+    for where in linked_stores(r):
+        got[where] = {both(".warrant"), both("way", r.home), both(r.root / "." / "x" / ".." / ".warrant", r.home)}
+        if where == (".warrant", True):
+            got["its real place"] = {both("kept-elsewhere")}
+    plain = both(".warrant"), both("way", r.home)
+    check("J49 a store with a link in it, or a repository's own reached through one, by whatever path, is refused by the JavaScript command as by Python's",
+          len(got) == 17 and all(x == {(2, 2)} for x in got.values()) and plain == ((0, 0), (0, 0)), (got, plain))
+    check("J46 ... and an --as-of before the epoch is an integer, read as Python reads it", (code, why) == (0, None), (code, why))
 
 
 def frame_parity_cases():
@@ -1099,7 +1166,7 @@ def main():
         print("SKIP impl_js_test: no `node` on PATH; the JavaScript implementation is not checked")
         return 0
     if os.environ.get("WARRANT_LIST_SECTIONS") or os.environ.get("WARRANT_SECTION"):
-        return run_sections([overlay_receiver_cases, vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, readers_agree_cases, cards_agree_cases])
+        return run_sections([command_line_cases, overlay_receiver_cases, vectors_check_cases, misreading_cases, second_client_cases, browser_pins_vector_cases, js_pins_vector_cases, browser_identity_cases, browser_rules_file_cases, browser_signed_sources_cases, browser_envelope_cases, browser_pins_cases, browser_sources_cases, browser_admitted_marks_cases, readers_agree_cases, cards_agree_cases])
     rng = random.Random(a.seed)
     tally = Tally()
     repo = repo_cases(tally, a)
@@ -1112,6 +1179,7 @@ def main():
     browser_files_blob_cases()
     browser_others_cases()
     browser_changes_cases()
+    browser_admitted_marks_cases()
     browser_desk_cases()
     browser_frontier_cases()
     browser_envelope_cases()
@@ -1128,6 +1196,7 @@ def main():
     browser_signed_sources_cases()
     frame_parity_cases()
     overlay_receiver_cases()
+    command_line_cases()
     if a.limits:
         limit_cases(tally)
     worlds = capture_core_worlds()
@@ -1335,6 +1404,17 @@ def browser_sources_cases():
         gone = js("null")
         (r.dot / "sources.json").write_text(json.dumps(dict(decl, sources=[dict(decl["sources"][0], ref="HEAD")])))
         bad = js(json.dumps(base2))
+        # bob's acceptance is the store's own; his source serves the same line spoiled, by bytes a decoder drops or replaces
+        whole, theirs = (r.dot / "records.jsonl").read_bytes(), (side.dot / "records.jsonl").read_bytes()
+        (r.dot / "sources.json").write_text(json.dumps(decl))
+        own_line = next(ln for ln in theirs.splitlines(keepends=True) if json.loads(ln)["record"]["actor"] == "bob")
+        (r.dot / "records.jsonl").write_bytes(b"".join(sorted([*mine, own_line], key=_line_id)))
+        (side.dot / "records.jsonl").write_bytes(b"\xef\xbb\xbf" + own_line)
+        spoiled = js(json.dumps(base2))
+        (r.dot / "records.jsonl").write_bytes((r.dot / "records.jsonl").read_bytes() + b"\xef\xbb\xbf" + own_line)
+        twin = js(json.dumps(base2))
+        (r.dot / "records.jsonl").write_bytes(whole)
+        (side.dot / "records.jsonl").write_bytes(theirs)
     finally:
         srv.shutdown()
         srv2.shutdown()
@@ -1357,6 +1437,11 @@ def browser_sources_cases():
           "no commit id resolves nothing, and a store served elsewhere resolves no commit",
           a.get("commit") == sha and a.get("records") == 1 and at.get("resolved") == sha and at.get("bad") is None
           and at.get("elsewhere") is None and src.get("commit") is None, (at, src))
+    sp = spoiled.get("summary") or {}
+    check("JR8 a line that differs from the store's own by bytes a text decoder drops is another line, and nobody's: it takes the "
+          "place of none, in a source or in the store's own file, and the source it came from added no record",
+          (twin.get("states") or {}).get(o) == "done" and (spoiled.get("states") or {}).get(o) == "done" and sp.get("sources", [{}])[0].get("records") == 0
+          and sp["sources"][0]["left_out"] == 1 and sp.get("records") == len(mine) + 1, (spoiled, twin.get("states")))
     check("JR3 a malformed declaration (a ref outside refs/heads and refs/warrant) is refused, as SRC.declared refuses it",
           "refused" in bad and "source" in bad["refused"], bad)
 
@@ -1608,7 +1693,8 @@ def random_acceptances(seed, n):
     # first the cases chance seldom makes: what one acceptance names, under each closure, alone and beside one that names
     # nothing; then an actor who speaks twice where the guard counts one of the two
     old, same, ok = {names[0]: oid[names[0]]}, {names[3]: oid[names[3]]}, {"ok": True}
-    kinds = [old, same, {names[1]: oid[names[1]]}, 7, [], "nope", r.store.put_blob(b"null"), r.store.put_blob(C.canon(old))]
+    kinds = [old, same, {names[1]: oid[names[1]]}, 7, [], "nope", r.store.put_blob(b"null"), r.store.put_blob(C.canon(old)),
+             r.store.put_blob(b"\xef\xbb\xbf" + C.canon(same))]     # a map no strict reader reads, of a file that stays
     said = [({}, q, [("bob", {"files": f, "commit": x, "closure": c}), *([("carol", {})] if q == 2 else [])])
             for f in kinds for c in (CL.CLOSURE, CL.ALONE, "old") for q in (1, 2)]
     said += [({}, 1, [("bob", {}), (CL.CHECKER, {"files": f, "commit": x, "closure": c})]) for f in kinds for c in (CL.CLOSURE, CL.ALONE, "old")]
@@ -2382,6 +2468,13 @@ def browser_signed_sources_cases():
     try:
         got = _js_eval(base, read % (json.dumps(base), "at.endsWith('stores/side/') || at === 'refs/heads/stores/side' ? " + json.dumps(base2) + " : null",
                                      json.dumps(o), json.dumps(ch)))
+        # the source's genesis once more, in the store's own file and spoiled: the engine rejects that line, so it is not the store's
+        genesis = next(x for x in (side.dot / "records.jsonl").read_bytes().splitlines(keepends=True) if json.loads(x)["record"].get("schema") == "rules@1")
+        whole = (r.dot / "records.jsonl").read_bytes()
+        (r.dot / "records.jsonl").write_bytes(whole + b"\xef\xbb\xbf" + genesis)
+        twin = _js_eval(base, read % (json.dumps(base), "at.endsWith('stores/side/') || at === 'refs/heads/stores/side' ? " + json.dumps(base2) + " : null",
+                                      json.dumps(o), json.dumps(ch)))
+        (r.dot / "records.jsonl").write_bytes(whole)
         gone = _js_eval(base, read % (json.dumps(base), "null", json.dumps(o), json.dumps(ch)))
     finally:
         srv.shutdown()
@@ -2396,8 +2489,8 @@ def browser_signed_sources_cases():
           and [x["base"] for x in gone.get("sources") or [0]] == [None] * 4 and gone.get("reliance") == "ELIGIBLE", (got, gone, py))
     check("JR6 one that names an identity is read only from that store, and another one says why",
           got.get("seen") == ["carol"] and sorted("abababababab is named" in (x.get("why") or "") for x in src) == [False, False, False, True], (got,))
-    check("JR7 a rules@1 genesis a source holds does not name the store the browser reads", got.get("held") == 1 and "named" in got
-          and got["named"] is None, (got.get("held"), got.get("named")))
+    check("JR7 a rules@1 genesis a source holds does not name the store the browser reads, also when the store's own file holds that line spoiled",
+          all(x.get("held") == 1 and "named" in x and x["named"] is None for x in (got, twin)), [(x.get("held"), x.get("named")) for x in (got, twin)])
 
 
 PAGE_DOM = """
@@ -2735,6 +2828,42 @@ def _floor_py(rep):
     return {L: (x["state"], x["reliance"], sorted(c for c, y in rep["challenges"].items()
                                                   if y["target"] in x["versions"] and y.get("counted") and y.get("stands")))
             for L, x in rep["lineages"].items()}
+
+
+def browser_admitted_marks_cases():
+    """What a reader marked as seen is what counted then: a line whose signature did not hold was not seen as the record it says it is."""
+    r = Repo()
+    a1 = r.entity("alice", "obligation@1", {"state": "open", "statement": "s", "serves": []})
+    a2 = r.entity("alice", "obligation@1", {"state": "done", "statement": "s", "serves": []}, lineage=a1)
+    r.attest("bob", a2)
+    path = r.dot / "records.jsonl"
+    whole = path.read_bytes()
+    lines = whole.splitlines(keepends=True)
+    at = next(k for k, x in enumerate(lines) if json.loads(x)["record"]["kind"] == "attest" and json.loads(x)["record"]["actor"] == "bob")
+    env = json.loads(lines[at])
+    env["sig"] = {k: v if k == "key" else ("1" if v[0] == "0" else "0") + v[1:] for k, v in env["sig"].items()}
+    broken = b"".join([*lines[:at], C.canon(env) + b"\n", *lines[at + 1:]])
+    srv, base = _serve(r.root)
+    got = {}
+    try:
+        for name, then, now in (("came to hold", broken, whole), ("holds no more", whole, broken), ("never held", broken, broken)):
+            path.write_bytes(then)
+            mark = r.home / "admitted.json"
+            _reader(base, "--write-mark", str(mark))
+            path.write_bytes(now)
+            _, out = _reader(base, "--mark", str(mark), "--watch", a1)
+            c = out.get("changes") or {}
+            if name == "never held":
+                drawn = [x["actor"] for v in _reader(base, "--lineage", a1)[1]["lineage"]["versions"] for x in v["said"]]
+            got[name] = ([x["lineage"] for x in c.get("listed", [])], c.get("new"), [x["gone"] for x in (c.get("mark") or {}).get("stores", [])],
+                         (out.get("watch") or {}).get("outcome"))
+    finally:
+        srv.shutdown()
+    check("J47 a record is marked as seen, and looked for later, only while its signature holds: an acceptance served spoiled and then whole changed "
+          "its lineage, one served whole and then spoiled is gone (the rest of its group of 16 counts as new) and no silence is said, and one never whole changed nothing",
+          got == {"came to hold": ([a1], 1, [0], "touched"), "holds no more": ([a1], len(whole.splitlines()) - 1, [1], "not established"),
+                  "never held": ([], 0, [0], "silent")}, got)
+    check("J47 ... and a lineage opened draws no word of a line whose signature does not hold", drawn == [], drawn)
 
 
 def browser_changes_cases():

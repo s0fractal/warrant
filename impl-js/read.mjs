@@ -13,7 +13,7 @@
 // the same bytes, the report equals `node impl-js/warrant.mjs assess --store DIR --config V3JSON`: the engine's, but a
 // lineage the freshness gate covers reads PINS_NOT_CHECKED, since no checkout is compared here (docs/V3.md §10). `--summary` prints
 // {root, lineages: {id: [state, reliance]}, rejected, unresolved}: what a reader needs to compare two clients.
-import { assessRead, canonStr, codeIdentity, hex64, loadsLenient, nodeBackend, Refused, utf16 } from "./warrant.mjs";
+import { assessRead, canonStr, codeIdentity, hex64, loadsLenient, nodeBackend, options, Refused, utf16 } from "./warrant.mjs";
 
 const SPLIT = (raw) => {
   const lines = [];
@@ -81,15 +81,15 @@ export async function read(base, backend) {
 async function main(argv) {
   const fs = await import("node:fs");
   const backend = await nodeBackend();
-  const opt = (name) => { const k = argv.indexOf(name); return k >= 0 ? argv[k + 1] : undefined; };
-  const base = opt("--base");
-  if (!base) { process.stderr.write("usage: read.mjs --base URL [--summary]\n"); return 2; }
+  if (!argv.length) { process.stderr.write("usage: read.mjs --base URL [--summary]\n"); return 2; }
   const code = await codeIdentity(new Uint8Array(fs.readFileSync(new URL("./warrant.mjs", import.meta.url))), backend);
   try {
-    const { lines, blobs, doc, missing } = await read(base, backend);
+    const opt = options(argv, ["--base"], ["--summary"]);
+    if (opt["--base"] === undefined) throw new Refused("--base is required");
+    const { lines, blobs, doc, missing } = await read(opt["--base"], backend);
     // a reader with no checkout beside the records: a pinned lineage reads PINS_NOT_CHECKED, never ELIGIBLE (§10)
     const rep = await assessRead({ lines, blobs, trust: doc.trust, profile: doc.profile, as_of: null, code }, backend);
-    if (argv.includes("--summary")) {
+    if (opt["--summary"]) {
       const lineages = {};
       for (const [L, lin] of Object.entries(rep.lineages)) lineages[L] = [lin.state, lin.reliance];
       process.stdout.write(canonStr({ root: rep.snapshot, lineages, rejected: Object.keys(rep.rejected).length, unresolved: missing.length }) + "\n");

@@ -35,7 +35,6 @@ seed is read only by commit. A record the engine would reject or list as a probl
 refuse the store, is refused at prepare and at commit, never filed: both assess the store with it (_refusals)."""
 import base64
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -53,7 +52,8 @@ from warrant import rules as RU
 from warrant import shapes as S
 from warrant import sources as SRC
 from warrant import verify as V
-from warrant.store import Inadmissible, Refused, Snapshot
+from warrant.repo import begun, begun_twice
+from warrant.store import Inadmissible, Refused, Snapshot, _once, takes, views, weigh
 
 from . import AGENT_API, adapter_id
 from . import gate as GT
@@ -134,17 +134,14 @@ def _report(ws, view):
     its address and the files were fetched from there (Remote.fetch_files): then those are compared."""
     if isinstance(ws, _PinnedWorkspace) and view is ws._pinned[1]:
         return ws._rep
-    rep = view.report()
-    rep["_blobs"] = {**view.snap.blobs, **getattr(ws, "pin_maps", {})}
-    rep["_recs"], rep["_basis"] = view.recs, view.basis
+    rep = G.reported(view)
+    rep["_blobs"] = {**rep["_blobs"], **getattr(ws, "pin_maps", {})}
     if getattr(ws, "tree", None) is not None:
         rep["checkout"] = None
         ws.compared = D.served(rep, ws.tree)
     else:
         D.reading(rep, ws.repo)
-    del rep["_recs"]
-    del rep["_basis"], rep["_blobs"]
-    return rep
+    return G.bare(rep)
 
 
 def _resolve(snap, target):
@@ -340,10 +337,7 @@ def _graph_range(ws, op, rng):
         raise AgentError("BAD_REQUEST", str(e)) from None
     reps = []
     for s, at in ((s0, base), (s1, head)):
-        v = E.View(s, trust, profile)
-        rep = v.report()
-        rep["_blobs"] = v.snap.blobs
-        rep["_recs"], rep["_basis"] = v.recs, v.basis
+        rep = G.reported(E.View(s, trust, profile))
         D.reading(rep, ws.repo, at)   # each end against its own commit's tree, as tools/graph.py reads it (Codex c1a49bde)
         reps.append(rep)
     data = G.impact(*reps) if op == "impact" else G.delta(*reps)
@@ -470,10 +464,18 @@ def handoff(cfg, req):
         raise _refusal(e) from None
     if op == "import":
         st = ws.open()
-        for data in blobs.values():
-            st.put_blob(data)
-        before = set(st.lines())
-        st.add_lines(lines)
+        trust, profile = ws.receiver()
+        joined = _beside(ws)
+        try:                                    # before a blob is put: a package that would stop every reader of the store leaves it as it was
+            with st.locked():
+                ws.holds(st, lines, blobs)
+                weigh(st.root, st.snapshot(), lines, trust, profile, joined, pkg_snap)
+                for data in blobs.values():
+                    st.put_blob(data)
+                before = set(st.lines())
+                st.add_held(lines, readable=(trust, profile, joined))
+        except Refused as e:
+            raise AgentError("RESOURCE_LIMIT", str(e)) from None
         return {"added": len(set(lines) - before), "blobs": len(blobs), "digest": pkg_snap.digest}
     if req.get("alone", False):
         snap = pkg_snap
@@ -481,11 +483,8 @@ def handoff(cfg, req):
         own = ws.open().snapshot()
         snap = Snapshot(own_lines(own) + lines, {**own.blobs, **blobs})
     _, view, _, _ = _assess(ws, snap)
-    rep = view.report()
-    rep["_blobs"] = view.snap.blobs
-    rep["_recs"], rep["_basis"] = view.recs, view.basis
+    rep = G.reported(view)
     D.not_checked(rep)               # a package is read with no tree beside it: never ELIGIBLE on pins nobody compared
-    del rep["_recs"], rep["_basis"], rep["_blobs"]
     return _budget({**_header(rep), "package": pkg_snap.digest, "roots": V.describe(rep, req["package"]["roots"]),
                     "rejected": {i: w for i, w in rep["rejected"].items() if i in pkg_snap.lines}},
                    ws.limits["context_bytes"])
@@ -501,17 +500,14 @@ def _refusals(snap, view, trust, profile, r):
     """Why this receiver's engine would not take `r` as its actor's next record: the store with it is assessed once
     more, `r` signed by a key made for this call and bound to its actor in a copy of the trust (nothing is written,
     the key is never kept), over every raw line of the store, rejected ones included. Refused: a store the engine
-    would refuse, a line it would reject, a problem it did not
-    have (a record it drops as INVALID is listed as one). Then the schema rules a pending proposal does not show yet (_schema_problems)."""
-    key = K.Key.from_seed_hex(os.urandom(32).hex())
-    _, line = R.line(r, key)
-    keys = dict(trust["keys"], **{r["actor"]: sorted(set(trust["keys"].get(r["actor"], [])) | {key.public})})
+    would refuse, a problem it did not have (a record it drops as INVALID is listed as one); a line it would reject
+    is the write's to refuse (store.takes). Then the schema rules a pending proposal does not show yet (_schema_problems)."""
+    trust, lines = W.as_signed(trust, [r])
     try:
-        after = E.View(Snapshot(snap.raw + [line], snap.blobs, known=snap), dict(trust, keys=keys), profile)       # every raw line, as the limits count
+        after = E.View(Snapshot(snap.raw + lines, snap.blobs, known=snap), trust, profile)       # every raw line, as the limits count
     except (Refused, R.Invalid) as e:
         return [f"the store with it would be refused: {e}"]
-    out = [f"{w}" for h, w in sorted(after.snap.rejected.items()) if h not in snap.rejected]
-    out += [f"{c}: {d}" for c, x, d in after.problems if [c, x, d] not in view.problems]     # an INVALID record is one too
+    out = [f"{c}: {d}" for c, x, d in after.problems if [c, x, d] not in view.problems]     # an INVALID record is one too
     return out + (_schema_problems(view, r) if r["kind"] == "schema" else [])
 
 
@@ -559,7 +555,8 @@ def prepare(cfg, req):
     ws = cfg.workspace(req["workspace"])
     ws.permit("prepare")
     actor = _signer(ws)
-    snap, view, trust, profile = _assess(ws)
+    own = ws.open().snapshot()                      # the signer's chain is this store's, as commit holds it: a source may hold a branch of it
+    snap, view, trust, profile = _assess(ws, known=own)
     kind, body = req["kind"], req["body"]
     need(kind in R.KINDS and isinstance(body, dict), "BAD_REQUEST", f"kind is one of {list(R.KINDS)}; body an object")
     body, refs = _aimed(snap, view, req, body, list(req.get("refs") or []))
@@ -572,24 +569,50 @@ def prepare(cfg, req):
     lineage = req.get("lineage")
     if lineage is not None:
         lineage = _resolve(snap, lineage)
-    h = E.head(snap, trust, actor)
+    h = E.head(own, trust, actor)
     at = max(int(time.time()), h["at"] or 0, (view.recs.get(lineage) or {}).get("at", 0))     # never backdated
     try:
         r = R.record(kind, actor, at, body, schema=schema, lineage=lineage, refs=refs, guard=guard, prev=h["id"])
-    except (R.Invalid, TypeError) as e:
+        held = {i: x for v in views(ws.open().root, own, trust, profile, _beside(ws)) for i, x in v.recs.items()}
+        seen = [i for i, x in held.items() if begun_twice(r, x)]          # it begins beside them knowingly: commit holds it to that (repo.begun)
+        if seen:
+            r = R.record(kind, actor, at, body, schema=schema, lineage=lineage, refs=[*refs, *seen], guard=guard, prev=h["id"])
+    except (R.Invalid, Refused, TypeError) as e:
         raise AgentError("INVALID_RECORD", str(e)) from None
     why = _refusals(snap, view, trust, profile, r)
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
+    _taken(ws, own, view, trust, profile, [r])
     out = {"record": r, "id": R.rid(r), "bytes": len(R.line(r)[1]), "next": "commit with this record, unchanged"}
     if preview:       # as if committed: a key of this call alone signs it, trusted for the signer in this reading only
-        key = K.Key.from_seed_hex(os.urandom(32).hex())
-        _, line = R.line(r, key)
-        cand_trust = dict(trust, keys=dict(trust["keys"], **{actor: sorted(set(trust["keys"].get(actor, [])) | {key.public})}))
-        cand_snap = Snapshot(sorted(set(snap.raw) | {line}, key=snap.reading.key), snap.blobs, known=snap)
+        cand_trust, lines = W.as_signed(trust, [r])
+        cand_snap = Snapshot(sorted(set(snap.raw) | set(lines), key=snap.reading.key), snap.blobs, known=snap)
         before = WI._report(_this, ws, snap, trust, profile)
         after = WI._report(_this, ws, cand_snap, cand_trust, profile)
         out["preview"] = {"root": snap.digest, "changed": WI._rows(before, after), "ledger_mutated": False}
     return out
+
+
+def _beside(ws):
+    """What reads the sources of the workspace's repository beside a store's snapshot, whichever way the configuration names it: a write to a
+    checkout's `.warrant` is held to what its sources hold too (Codex on #906). None for a store alone."""
+    root = ws.repo if ws.repo is not None else SRC.checkout_of(ws.store)
+    return SRC.joined(root) if root is not None else None
+
+
+def _taken(ws, own, view, trust, profile, records):
+    """Refused where the write would refuse `records`, one chain of the signer's, on the store `own` as it is, which with its sources reads as `view`: what is
+    offered to be filed unchanged (prepare, act) can be: what it begins beside, it names (prepare). The write asks the same under the lock, on the store as it is then."""
+    bound, actor = trust, records[0]["actor"]
+    trust, lines = W.as_signed(bound, records)
+    real = {k for k in bound["keys"].get(actor, []) if E.may_sign(bound, actor, k)}
+    need(real, "SIGNER_NOT_TRUSTED", f"this workspace's trust binds to {actor!r} no key that may sign: no commit would take what it files")
+    stand_in = actor, next(k for k in trust["keys"][actor] if k not in bound["keys"].get(actor, [])), real
+    st = ws.open()
+    ws.holds(st, lines)
+    try:
+        takes(st.root, own, records, lines, trust, profile, _beside(ws), stand_in=stand_in)
+    except Refused as e:
+        raise AgentError("INVALID_RECORD", str(e), problems=[str(e)]) from None
 
 
 def _chain_since(snap, new, prev):
@@ -628,6 +651,51 @@ def _not_rechained(r, since):
     return None
 
 
+def _sign(ws, snap, trust, profile, actor, records, rechain, refusals, moved):
+    """(ids, records as signed) of `records`, one chain assessed at `snap`, signed by the workspace's signer and written
+    at once; under the writers' lock they are assessed again when the store or a record is no longer what was assessed.
+    `refusals(snap, view, trust, profile, records)` says what the rules hold against them, `moved(now, new)` why they may
+    not be filed on a head that moved."""
+    try:
+        key = K.Key.from_seed_hex(ws.signer[1].read_text())
+    except (OSError, ValueError) as e:
+        raise AgentError("NO_SIGNER", f"the signer's seed cannot be read: {type(e).__name__}") from None
+    need(E.may_sign(trust, actor, key.public), "SIGNER_NOT_TRUSTED",
+         f"the signer's key {key.id[:12]} is not one this workspace's trust binds to {actor!r}")
+    st = ws.open()
+    signed, joined = records, _beside(ws)
+
+    def admit(now, recs):        # under the writers' lock: no other writer moves the store between this and the write
+        nonlocal signed
+        signed = recs
+        ws.holds(st, [R.line(r, key)[1] for r in recs])
+        if recs[0]["prev"] != records[0]["prev"]:      # only when asked to: without `rechain` extend has refused it by now
+            why = moved(now, recs)
+            if why:
+                raise Refused(f"CHAIN_MOVED: the head of {actor} is {recs[0]['prev']}, and what was prepared is not chained on it: {why}")
+        try:
+            read = _once(joined) if joined else None
+            twice = begun(records, *views(st.root, now, trust, profile, read))
+            if twice:
+                return [twice]
+            if read is not None:                # a version may go on from one that only a source holds
+                now = read(now, trust, profile)
+            view = now.reading.view(now, trust, profile)
+            if now.digest == snap.digest and signed == records:      # the very bytes assessed before, sources and all: the same answer
+                return []
+            return refusals(now, view, trust, profile, recs)
+        except (Refused, R.Invalid) as e:
+            return [f"the store cannot be assessed: {e}"]
+    try:
+        ids = st.extend(records, key, trust, expect_head=None if rechain else records[0]["prev"] or "", admit=admit, known=snap,
+                               no_earlier=rechain, profile=profile, joined=joined)
+    except Inadmissible as e:
+        raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
+    except Refused as e:
+        raise AgentError("CHAIN_MOVED" if "CHAIN_MOVED" in str(e) else "REFUSED", str(e)) from None
+    return ids, signed
+
+
 def commit(cfg, req):
     _closed(req, ("workspace", "record"), ("rechain",))
     rechain = req.get("rechain", False)
@@ -644,34 +712,8 @@ def commit(cfg, req):
     snap, view, trust, profile = _assess(ws)
     why = _refusals(snap, view, trust, profile, r)
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
-    try:
-        key = K.Key.from_seed_hex(ws.signer[1].read_text())
-    except (OSError, ValueError) as e:
-        raise AgentError("NO_SIGNER", f"the signer's seed cannot be read: {type(e).__name__}") from None
-    need(E.may_sign(trust, actor, key.public), "SIGNER_NOT_TRUSTED",
-         f"the signer's key {key.id[:12]} is not one this workspace's trust binds to {actor!r}")
-    signed = r
-
-    def admit(now, recs):        # under the writers' lock: no other writer moves the store between this and the write
-        nonlocal signed
-        signed = recs[0]
-        if signed["prev"] != r["prev"]:      # only when asked to: without `rechain` append has refused it by now
-            moved = _not_rechained(r, _chain_since(now, signed, r["prev"]))
-            if moved:
-                raise Refused(f"CHAIN_MOVED: the head of {actor} is {signed['prev']}, and the record is not chained on it: {moved}")
-        if now.digest == snap.digest and signed == r:      # the very bytes assessed above, sources and all: the same operands, the same answer
-            return []
-        try:
-            return _refusals(now, now.reading.view(now, trust, profile), trust, profile, recs[0])
-        except (Refused, R.Invalid) as e:
-            return [f"the store cannot be assessed: {e}"]
-    try:
-        i = ws.open().append(r, key, trust, expect_head=None if rechain else r["prev"] or "", admit=admit, known=snap,
-                             no_earlier=rechain, profile=profile, joined=SRC.joined(ws.repo) if ws.repo is not None else None)
-    except Inadmissible as e:
-        raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
-    except Refused as e:
-        raise AgentError("CHAIN_MOVED" if "CHAIN_MOVED" in str(e) else "REFUSED", str(e)) from None
+    (i,), (signed,) = _sign(ws, snap, trust, profile, actor, [r], rechain, lambda *x: _refusals(*x[:4], x[4][0]),
+                            lambda now, new: _not_rechained(r, _chain_since(now, new[0], r["prev"])))
     snap, view, _, _ = _assess(ws, known=snap)
     rep = _report(ws, view)          # the filed record's lineage reliance as context reads it (gate / PINS_NOT_CHECKED)
     nodes, _, _ = G.index(rep)
@@ -715,14 +757,18 @@ def batch(cfg, req):
     validated = []
     for idx, item in enumerate(calls):
         need(isinstance(item, dict), "BAD_REQUEST", f"call[{idx}] must be an object")
+        need(not (more := sorted(set(item) - {"id", "op", "args"})), "BAD_REQUEST", f"call[{idx}] has unknown members {more}")
         op = item.get("op")
         need(isinstance(op, str) and op in BATCH_OPS, "BAD_REQUEST",
              f"batch op is read-only, one of {list(BATCH_OPS)}")
-        args = item.get("args") or {}
+        args = item.get("args", {})
         need(isinstance(args, dict), "BAD_REQUEST", f"call[{idx}].args must be an object")
         need("workspace" not in args or args["workspace"] == ws.name, "BAD_REQUEST",
              "batch calls stay within the batch workspace")
-        validated.append((item.get("id", str(idx)), op, dict(args, workspace=ws.name)))
+        cid = item.get("id", str(idx))
+        need(isinstance(cid, str) and cid not in {x[0] for x in validated}, "BAD_REQUEST",
+             f"call[{idx}].id is a string no other call has: an answer is found by it")
+        validated.append((cid, op, dict(args, workspace=ws.name)))
 
     snap, view, trust, profile = _assess(ws)
     rep = _report(ws, view)

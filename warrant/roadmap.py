@@ -26,10 +26,12 @@ from . import bootstrap as B
 from . import drift as D
 from . import graph as G
 from . import jcs as C
+from . import plain as PL
 from . import records as R
 from . import rules as RU
 from .gate import ACTOR_FAMILIES, Refused, actor_families_problem, due_for, first_parent, git, reverted_rules, schemas_due
-from .repo import Failed, Repo, dump, emit, env_root, load_key, main
+from .pins import linked
+from .repo import Failed, Repo, dump, emit, enters, env_root, least_guard, load_key, main
 from .sources import RECORDS
 from .store import Args
 
@@ -183,14 +185,16 @@ def filed_in(root, rep, merges):
 
     def lines(commit):
         try:
-            return set(git(root, "cat-file", "blob", f"{commit}:{RECORDS}").splitlines())
+            return None if linked(root, commit) else set(git(root, "cat-file", "blob", f"{commit}:{RECORDS}").splitlines())
         except subprocess.CalledProcessError:       # no store there, or no first parent
             return set()
     out, memo = {}, {}
     for L, (_, commit) in merges.items():
         if asked.intersection(rep["_recs"][L]["body"].get("serves") or []):
             if commit not in memo:
-                memo[commit] = {R.rid(C.parse(x)["record"]) for x in lines(commit) - lines(commit + "^1") if x.strip()}
+                after, before = lines(commit), lines(commit + "^1")
+                refused = after is None or before is None              # a link in a store: what the merge brought is not known
+                memo[commit] = set() if refused else {R.rid(C.parse(x)["record"]) for x in after - before if x.strip()}
             out[L] = memo[commit]
     return out
 
@@ -201,10 +205,10 @@ def unreachable(rep, profile, now, days=UNREACHABLE_DAYS):
     the days then count from the version that waits).
     The debt is shown, never dropped or moved: another takes it up by an act of its own (a98d5c702389).
 
-        answer   the last version is challenged and not stood by: its author stands, or the root's actor files a version;
+        answer   the last version is challenged and not stood by: its author stands, or one who may file the next version does (followers: the root's actor, unless the schema names roles);
         accept   it waits only for attests, and one actor may still give one: it holds the role, is not the author, and its
                  acceptance is not counted yet. Who noted it, declined it or challenged it may still accept (Codex 13dde9470438);
-        close    it is open: the root's actor closes or revises it.
+        close    it is open: one who may file the next version closes or revises it; `revise` where the schema lets nobody close it.
 
     Not listed: what waits for another obligation (that one is), and what nobody may accept (`check` and the frontier)."""
     recs, last = rep["_recs"], {}
@@ -216,14 +220,15 @@ def unreachable(rep, profile, now, days=UNREACHABLE_DAYS):
         if lin["schema"] not in OBLIGATIONS or not v:
             continue
         row, stands = rep["versions"][v], G.stood(rep, v, recs)
-        author, opener = recs[v]["actor"], recs[L]["actor"]
+        author, closes = recs[v]["actor"], followers(rep, profile, L, "done")[0]
+        next_ = closes | followers(rep, profile, L, "open")[0]
         if any(c not in stands for c in row["challenged_by"]):
-            act, may = "answer", {author, opener}
+            act, may = "answer", {author} | next_
         elif row["guard"] == "PENDING":
             act, may = "accept", {a for role in row["roles"] for a in profile["roles"].get(role, [])} - {author, *row["accepted_by"]}
             may = set() if row["open"] else may
         else:
-            act, may = "close", {opener} if recs[v]["body"].get("state") == "open" else set()
+            act, may = "close" if closes else "revise", next_ if recs[v]["body"].get("state") == "open" else set()
         if len(may) == 1:
             who = may.pop()
             if last.get(who, recs[v]["at"]) <= now - days * DAY:
@@ -339,7 +344,8 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None, away=N
             stands = G.stood(rep, lin["leaf"], recs)
             held = [c for c in held if c not in stands]
         if held:                                            # whatever its state: an accepted end is challenged too
-            item("ANSWER", L, goal, text, at, challenges=held, **waits)
+            why = {"reason": _residual(b)} if b.get("state") == "released" else {}     # what stands says why, whatever waits after it
+            item("ANSWER", L, goal, text, at, challenges=held, **waits, **why)
         if lin["forks"] and L not in left:
             item("FORK", L, goal, text, at, versions=sorted(v for _, vs in lin["forks"] for v in vs))
         if held or not lin["leaf"]:
@@ -358,7 +364,7 @@ def reconcile(rep, now, days=RECONCILE_DAYS, git_merged=None, filed=None, away=N
             elif max([at, *(recs[rep["lineages"][p]["leaf"] or p]["at"] for p in prs)]) < horizon:
                 item("IDLE", L, goal, text, at, **waits)
         elif b.get("state") == "released":
-            item("DEFERRED", L, goal, text, recs[lin["effective"]]["at"], reason=(b.get("residual") or [None])[-1])
+            item("DEFERRED", L, goal, text, recs[lin["effective"]]["at"], reason=_residual(b))
     for L, at in merged.items():
         refs = recs[L]["body"].get("serves") or []
         known = [r for r in refs if r in keys or (version_of.get(r) and rep["lineages"][version_of[r]]["schema"] in OBLIGATIONS)]
@@ -393,7 +399,8 @@ def view(rep, away=None):
     for L, lin in rep["lineages"].items():
         if lin["schema"] in OBLIGATIONS:
             leaf = recs[lin["leaf"]]["body"] if lin["leaf"] else recs[L]["body"]
-            by_goal.setdefault(goal_of.get(leaf.get("answers")), []).append((L, lin, leaf))
+            stands = recs[lin["effective"] or L]["body"]        # an unaccepted version moves it under no other goal
+            by_goal.setdefault(goal_of.get(stands.get("answers")), []).append((L, lin, leaf))
     for L, lin in sorted(((L, lin) for L, lin in rep["lineages"].items() if lin["schema"] == GOAL),
                          key=lambda x: _goal_order(recs[x[0]]["body"].get("key"))):
         g = recs[lin["effective"] or L]["body"]
@@ -406,7 +413,12 @@ def view(rep, away=None):
         lines += ["## Obligations that answer no goal", ""]
         lines += [_obligation_view(rep, O, olin, b, away)
                   for O, olin, b in sorted(loose, key=lambda x: (x[1]["state"] or "", recs[x[0]]["at"]))]
-    return "\n".join(lines) + "\n"
+    return PL.lines(lines) + "\n"
+
+
+def _residual(b):
+    """All that a version says is left, or why it was put off and until when: `residual` is a list."""
+    return "; ".join(r for r in (b.get("residual") or []) if isinstance(r, str) and r)
 
 
 def _obligation_view(rep, o, olin, b, away=None):
@@ -414,10 +426,10 @@ def _obligation_view(rep, o, olin, b, away=None):
     v = rep["versions"][olin["leaf"]] if olin["leaf"] else {"guard": "FORK", "waiting": []}
     leaf_state = b.get("state")
     kind = f" {leaf_state}" if leaf_state and leaf_state != olin["state"] else ""
-    p_res = "; ".join(r for r in (b.get("residual") or []) if isinstance(r, str) and r)
+    p_res = _residual(b)
     p_note = f" [{p_res}]" if leaf_state == "released" and p_res else ""
     wait = f"; leaf{kind} {v['guard']}: {'; '.join(v['waiting'])}{p_note}" if v["guard"] == "PENDING" else ""
-    eff_res = "; ".join(r for r in (eff.get("residual") or []) if isinstance(r, str) and r)
+    eff_res = _residual(eff)
     tail = f" — {eff_res}" if olin["state"] in ("released", "done") and eff_res else ""
     against = v.get("challenged_by") or []
     stands = G.stood(rep, olin["leaf"]) if against else {}
@@ -462,15 +474,17 @@ def run(argv=None):
     repo = Repo(root)
     rep = repo.report()
     D.reading(rep, repo.root)        # reliance as status reads it: the gate beside a checkout, else PINS_NOT_CHECKED (Codex 2e8f6421)
-    _, profile, _ = repo.config()
+    trust, profile, _ = repo.config()
     if a.cmd == "due":
         own_rules(repo)
+        if why := G.stranger(rep, trust, profile, a.actor):      # beside the answer: a waker asks many stores, some of which do not know its reviewer
+            print(f"NOTE {PL.line(why)}", file=sys.stderr)
         _print_due(due(rep, profile, a.actor), a.json)
         return 0
     if a.cmd == "check":
         bad = check(rep, families(repo.root))
         for x in bad:
-            print(f"PROBLEM {x}")
+            print(f"PROBLEM {PL.line(x)}")
         print(f"roadmap: {sum(1 for x in rep['lineages'].values() if x['schema'] in SCHEMAS)} lineages, {len(bad)} problem(s)")
         return 1 if bad else 0
     if a.cmd == "reconcile":
@@ -492,7 +506,7 @@ def run(argv=None):
                        ["waits for an acceptance"] if x.get("pending") else []),
                      *(["two versions: " + ", ".join(v[:12] for v in x["versions"])] if x.get("versions") else []),
                      *([_away(x["unreachable"])] if x.get("unreachable") else [])]
-            print(f"{x['kind']} {x['id'][:12]} {x['goal'] or '-'}: {x['text'][:100]}{reason}{' [' + ' '.join(waits) + ']' if waits else ''}")
+            print(PL.line(f"{x['kind']} {x['id'][:12]} {x['goal'] or '-'}: {x['text'][:100]}{reason}{' [' + ' '.join(waits) + ']' if waits else ''}"))
         if not a.json:
             seen = f"newest {time.strftime('%Y-%m-%d', time.gmtime(last))}" if merges else "none: only filed observations count"
             print(f"reconcile: {len(got)} item(s) to decide; {len(merges)} merge(s) read from Git, {seen}")
@@ -505,7 +519,7 @@ def run(argv=None):
         emit(VW.bound(rep, repo.root, {"ROADMAP.md": view(rep, away)})["ROADMAP.md"], a.out, root)
         return 0
     key = load_key(a.key, root)
-    rec = _release(rep, a, profile) if a.cmd == "release" else {"oblige": _obligation, "close": _closure, "revise": _revision}[a.cmd](rep, a)
+    rec = _obligation(rep, a) if a.cmd == "oblige" else {"close": _closure, "revise": _revision, "release": _release}[a.cmd](rep, a, profile)
     dump({"filed": repo.file(a.actor, key, [rec])})
     return 0
 
@@ -514,7 +528,7 @@ def _print_due(got, as_json):
     if as_json:
         dump({"due": got})
     for x in [] if as_json else got:
-        print(f"DUE {x['closure'][:12]} {x['schema']} {x['goal']}: {x['statement'][:100]}")
+        print(PL.line(f"DUE {x['closure'][:12]} {x['schema']} {x['goal']}: {x['statement'][:100]}"))
 
 
 def _obligation(rep, a):
@@ -528,7 +542,7 @@ def _obligation(rep, a):
         raise Failed("GOAL", f"{a.goal} is forked: no version of it is the last" if named else f"no goal {a.goal}")
     schema = OBLIGATION2 if OBLIGATION2 in rep["schemas"] else OBLIGATION
     return R.record("entity", a.actor, 0, {"state": "open", "statement": a.statement, "answers": g, "serves": sorted(a.serves)},
-                    schema, refs=[g, *a.serves])
+                    schema, refs=[g, *a.serves], guard=least_guard(rep, schema, "open"))
 
 
 def _lineage(rep, a):
@@ -539,47 +553,61 @@ def _lineage(rep, a):
     return L, rep["_recs"][rep["lineages"][L]["leaf"]]["body"]
 
 
+def followers(rep, profile, L, state):
+    """(who may file the next version of L in `state`, how to say it): the holders of the roles its schema's `successors` names for the state, and where it
+    names none the root's actor alone (docs/V3.md §3). Anyone else's the assessment excludes (LINEAGE_NOT_AUTHOR), so a tool refuses it before it is signed."""
+    schema, opener = rep["lineages"][L]["schema"], rep["_recs"][L]["actor"]
+    b = rep["_recs"][rep["schemas"][schema]]["body"] if schema in rep["schemas"] else {"states": None, "successors": {}}
+    may, roles = enters(b, opener, profile, state)
+    if b["states"] is not None and state not in b["states"]:
+        return may, f"{L[:12]}: {schema} has no state {state!r}, so nobody"
+    if roles is None:
+        return may, f"{L[:12]} was opened by {opener}: only that actor"
+    return may, f"{L[:12]}: only a holder of {' or '.join(roles) or 'no role at all'}"
+
+
 def _successor(rep, a, L, prev, state, **notes):
     """A successor of L's leaf in `state`, carrying the leaf's statement, answers and serves (docs/V3.md §3), on the
     lineage's own schema, with that schema's guard for the state when it has one (obligation@2's `released`)."""
     body = {"state": state, "statement": prev["statement"], "answers": prev.get("answers"), "serves": prev.get("serves", []),
             **notes}
     schema = rep["lineages"][L]["schema"]
-    g = rep["_recs"][rep["schemas"][schema]]["body"]["states"].get(state) if schema in rep["schemas"] else None
     return R.record("entity", a.actor, 0, {k: v for k, v in body.items() if v is not None}, schema, lineage=rep["lineages"][L]["leaf"],
-                    refs=([body["answers"]] if body["answers"] else []) + body["serves"], guard=g)
+                    refs=([body["answers"]] if body["answers"] else []) + body["serves"], guard=least_guard(rep, schema, state))
 
 
-def _revision(rep, a):
-    """The `open` version `revise` files: a new statement, by the lineage's root actor (the only one who may file a
-    successor in a state no role is named for, docs/V3.md §3); refused for anyone else before it is signed."""
+def _revision(rep, a, profile):
+    """The `open` version `revise` files: a new statement, by who may file one there (followers)."""
     L, prev = _lineage(rep, a)
-    if rep["_recs"][L]["actor"] != a.actor:
-        raise Failed("AUTHOR", f"{L[:12]} was opened by {rep['_recs'][L]['actor']}: only that actor revises it")
+    may, only = followers(rep, profile, L, "open")
+    if a.actor not in may:
+        raise Failed("AUTHOR", f"{only} revises it")
     return _successor(rep, a, L, dict(prev, statement=a.statement), "open")
 
 
 def _release(rep, a, profile):
-    """The `released` version `release` files: the obligation forgiven, its reason as the residual, by a roadmap/owner
-    (the schema's successors); refused for an actor without that role before it is signed. On obligation@2 it waits
+    """The `released` version `release` files: the obligation forgiven, its reason as the residual, by who may file one there (followers; a
+    roadmap/owner, in the schemas `warrant init` files). On obligation@2 it waits
     for a roadmap/acceptor other than the releasing actor."""
     L, prev = _lineage(rep, a)
-    if a.actor not in profile["roles"].get("roadmap/owner", []):
-        raise Failed("ROLE", f"{a.actor} is no roadmap/owner: only the owner releases an obligation")
+    may, only = followers(rep, profile, L, "released")
+    if a.actor not in may:
+        raise Failed("ROLE", f"{only} releases it, and {a.actor} is none")
     return _successor(rep, a, L, prev, "released", residual=[a.reason])
 
 
-def _closure(rep, a):
-    """The `done` version `close` files on an obligation's leaf, with the schema's guard and what it requires, by the
-    lineage's root actor; anyone else's the assessment excludes (LINEAGE_NOT_AUTHOR), so it is refused before it is signed."""
+def _closure(rep, a, profile):
+    """The `done` version `close` files on an obligation's leaf, with the schema's guard and what it requires, by who may file one there (followers)."""
     L, prev = _lineage(rep, a)
-    opener = rep["_recs"][L]["actor"]
-    if a.actor != opener:
-        raise Failed("AUTHOR", f"{L[:12]} was opened by {opener}: only that actor closes it. Say what is done in a pull request that serves it")
+    may, only = followers(rep, profile, L, "done")
+    if a.actor not in may:
+        raise Failed("AUTHOR", f"{only} closes it. Say what is done in a pull request that serves it")
     body = {"state": "done", "statement": prev["statement"], "answers": prev.get("answers"), "serves": prev.get("serves", []),
             "evidence": sorted(a.evidence), "refs": a.ref, "established": a.established, "residual": a.residual}
     schema = rep["lineages"][L]["schema"]
-    g = dict(rep["_recs"][rep["schemas"][schema]]["body"]["states"]["done"], requires=sorted(a.requires))
+    g = least_guard(rep, schema, "done")
+    if a.requires:
+        g = dict(g or R.guard(), requires=sorted({*(g["requires"] if g else ()), *a.requires}))
     return R.record("entity", a.actor, 0, {k: v for k, v in body.items() if v is not None}, schema,
                     lineage=rep["lineages"][L]["leaf"], refs=[*a.evidence, *a.requires] + ([body["answers"]] if body["answers"] else [])
                     + body["serves"], guard=g)

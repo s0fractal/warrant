@@ -10,6 +10,7 @@ import contextlib
 import hashlib
 import http.server
 import io
+import itertools
 import json
 import os
 import random
@@ -23,7 +24,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from world import KEYS, LOG, LOG_KEY, ROLES, ROOT, Repo, check, entry_of, git, logged, run_sections
+from world import KEYS, LOG, LOG_KEY, ROLES, ROOT, Repo, check, entry_of, git, logged, moved_to_source, run_sections
 
 from warrant import across as A
 from warrant import chains as CH
@@ -42,7 +43,7 @@ from warrant import repo as RP
 from warrant import review as RV
 from warrant import roadmap as RM
 from warrant import tlog as TL
-from warrant.store import Args, Snapshot, Store
+from warrant.store import Args, Refused, Snapshot, Store
 
 SPEC = "## 3. Lineage\n\nA record whose `lineage` is L **succeeds** L.\n\nFORK is a core verdict.\n"
 TEST = '''def check(name, ok):
@@ -142,6 +143,45 @@ def claims_cases():
     check("C05 a live Warrant 2 claim is refused until retired; retired, it stays in the store as history",
           before == ["V2_CLAIM_LIVE"] and codes(r) == [] and rep["lineages"][v2]["state"] == "retired"
           and len(rep["lineages"][v2]["versions"]) == 2, (before, codes(r)))
+    r = claims_repo()                                                    # and with the guard the schema asks of a retired one
+    kept = next(x["body"] for x in RP.Repo(r.root).report()["_recs"].values() if x["kind"] == "schema" and x["body"]["name"] == "claim@1")
+    r.put("alice", "schema", dict(kept, states=dict(kept["states"], retired=R.guard())), lineage=r.schemas["claim@1"])
+    v2 = claim(r, source=RETIRED, id="SPEC-1-1")
+    try:
+        CL.retire_v2(RP.Repo(r.root), "alice", RP.load_key(str(r.seed("alice")), r.root))
+    except (RP.Failed, Refused) as e:
+        before = str(e)
+    check("C05b its retirement files the guard the schema asks of that state", RP.Repo(r.root).report()["lineages"][v2]["state"] == "retired", before)
+    r = claims_repo()                                                    # and by whom the schema names for that state, whoever opened it
+    r.put("alice", "schema", dict(kept, successors={"retired": ["roadmap/owner"]}), lineage=r.schemas["claim@1"])
+    r.profile["roles"]["roadmap/owner"] = ["bob"]
+    r.write_config()
+    v2 = claim(r, source=RETIRED, id="SPEC-1-1")
+    filed = []
+    for who in ("alice", "bob"):
+        try:
+            filed.append(len(CL.retire_v2(RP.Repo(r.root), who, RP.load_key(str(r.seed(who)), r.root))))
+        except (RP.Failed, Refused) as e:
+            filed.append(str(e))
+    check("C05c where the schema names a role for `retired`, its holder retires another's claim and the opener without it files nothing",
+          filed == [0, 1] and RP.Repo(r.root).report()["lineages"][v2]["state"] == "retired", filed)
+    observed = []
+    for accepted in (True, False):
+        r = claims_repo()
+        repo = RP.Repo(r.root)
+        r.put("alice", "schema", dict(kept, states=dict(kept["states"], retired=kept["states"]["backed"])), lineage=r.schemas["claim@1"])
+        v2 = claim(r, source=RETIRED, id="SPEC-1-1")
+        if accepted:
+            r.attest("carol", v2)
+        before = codes(r)
+        [pending] = CL.retire_v2(repo, "alice", KEYS["alice"])
+        rep = repo.report()
+        during = codes(r)
+        again = CL.retire_v2(repo, "alice", KEYS["alice"])
+        r.attest("carol", pending)
+        observed.append((before, during, again, codes(r), CL.live(rep).get(v2) == rep["_recs"][v2]["body"]))
+    check("C05d a pending retirement keeps the prior claim under check, with no second retirement (#906)",
+          observed == [(["V2_CLAIM_LIVE"], ["V2_CLAIM_LIVE"], [], [], True)] * 2, observed)
     r = claims_repo()
     claim(r, mutants=["Z2"])
     check("C06 a mutant whose cases are not among the claim's witnesses is refused", codes(r) == ["MUTANT_OFF_CLAIM"], codes(r))
@@ -342,6 +382,30 @@ def checker_cases():
           len(first) == 1 and rep["versions"][L]["guard"] == "MET" and a["commit"] == base
           and a["tree"] == git(r.root, "rev-parse", f"{base}^{{tree}}") and a.get("code") == RP.checker_code(base, r.root)
           and set(a.get("env", {})) == {"python", "cryptography"} and again == [], (first, a, again))
+    q = checker_repo()
+    kept = next(x["body"] for x in RP.Repo(q.root).report()["_recs"].values() if x["kind"] == "schema" and x["body"]["name"] == "claim@1")
+    q.put("alice", "schema", dict(kept, states=dict(kept["states"], retired=kept["states"]["backed"])), lineage=q.schemas["claim@1"])
+    stands = claim(q)
+    rq = RP.Repo(q.root)
+    body = rq.report()["_recs"][stands]["body"]
+    q.commit("a backed leaf")
+    CL.replay(rq, CHECKER_KEY)
+    q.commit("accepted while it was a leaf")
+    retirement = q.put("alice", "entity", dict(body, state="retired", reason="x"), CL.CLAIM, lineage=stands, guard=kept["states"]["backed"])
+    with (q.root / "tests" / "q_test.py").open("a") as f:
+        f.write("\n# the old evidence is stale\n")
+    top = q.commit("pending retirement and a changed witness")
+    seen = rq.report()
+    more = CL.replay(rq, CHECKER_KEY)
+    check("C11b pending retirement keeps the previous acceptance visible but the checker cannot refresh a non-leaf (V3 §14)",
+          seen["versions"][retirement]["guard"] == "PENDING" and seen["lineages"][stands]["effective"] == stands
+          and more == [] and "backed, leaf retired PENDING, checked at" in CL.view(seen, q.root), more)
+    put_as(q, CL.CHECKER, {"target": stands, "verdict": "accept", "commit": top, "tree": git(q.root, "rev-parse", f"{top}^{{tree}}"),
+                           **RP.identity(q.root), "witnesses": body["witnesses"], "mutants": body["mutants"]}, [stands])
+    q.commit("an acceptance naming the effective predecessor at a commit where it was no longer the leaf")
+    why = refused_code(CL.verify, rq, top)
+    check("C11c CI refuses a new checker acceptance of the effective predecessor during pending retirement (V3-14-25)",
+          why and "CLAIM_PREFLIGHT" in why, why)
     ok = CL.verify(rp, base)
     held = []
     once = CL.verify(rp, base, frozenset(), held)
@@ -568,6 +632,114 @@ def drift_repo():
     return r, L
 
 
+def ungrounded_cases():
+    """WAR-20: ELIGIBLE is said of a lineage alone, and `warrant status` says which of them rest on what is not (the owner's brief of 2026-12-27)."""
+    from warrant import graph as G
+    r = Repo(git_init=True)
+    (r.root / "code.py").write_text("X = 1\n")
+
+    def stated(text, refs=()):
+        return r.put("alice", "entity", {"state": "backed", "id": f"X-{len(text)}-{sum(map(ord, text))}", "source": SOURCE, "section": "3", "text": text, "witnesses": ["q_test:Q1"],
+                                         "mutants": ["Z1"]}, "claim@1", refs=list(refs), guard=R.guard(1, ["claim/verifier"], {"verdict": "accept"}))
+    lower = stated("the code does X")
+    x = r.commit("a claim")
+    r.attest("carol", lower, commit=x, files={"code.py": git(r.root, "rev-parse", f"{x}:code.py")})
+    middle = stated("so Y holds", refs=[lower])
+    r.attest("carol", middle)
+    upper = stated("so Z holds", refs=[middle])
+    r.attest("carol", upper)
+    apart = stated("W holds")
+    r.attest("carol", apart)
+    r.commit("three on one ground, one apart")
+
+    def said():
+        st = json.loads(cli(r.root, "status", "--json")[1])
+        text = cli(r.root, "status")[1]
+        rep = RP.Repo(r.root).report()
+        D.reading(rep, r.root)
+        alone = {v for v in (lower, middle, upper, apart) if rep["lineages"][v]["reliance"] == "ELIGIBLE" and not G.grounded(rep, v)["grounded"]}
+        return st["reliance"], [(u["version"], u["on"], u["why"]) for u in st["ungrounded"]], alone, text
+    fresh = said()
+    (r.root / "code.py").write_text("X = 2\n")
+    r.commit("the code changed")
+    stale = said()
+    check("UG1 what is ELIGIBLE and rests, at any remove, on a claim whose file changed is named by status with that claim, as `grounded` reads each alone; "
+          "its reliance stays ELIGIBLE, and what rests on nothing is not named",
+          fresh[:3] == ({"ELIGIBLE": 4}, [], set()) and "every ELIGIBLE one" in fresh[3]
+          and stale[0] == {"ELIGIBLE": 3, "STALE": 1} and sorted(stale[1]) == sorted((v, lower, "RELIANCE STALE") for v in (middle, upper)) and stale[2] == {middle, upper}
+          and "1 of 3 ELIGIBLE" in stale[3] and all(f"{v[:12]}  claim@1  on {lower[:12]}: RELIANCE STALE" in stale[3] for v in (middle, upper)), (fresh, stale))
+    for n in range(4):
+        r.attest("carol", stated(f"and {n}", refs=[lower]))
+    r.commit("four more on it")
+    many = said()
+    check("UG2 the text names the first five and says how many are left; the JSON names all", "and 1 more" in many[3] and len(many[1]) == 6 == len(many[2]) + 4, many[1:])
+
+
+def out_of_reach_cases():
+    """WAR-23: `status` names the states no lineage can move into under the rules the store is read by (manifesto, FLOW.md §5)."""
+    from warrant import cli as CLI
+    r = Repo(git_init=True)
+    accept, acts = {"verdict": "accept"}, ("alice", "bob", "carol")
+    states = {"plain": None, "one": R.guard(1, ["x"], accept), "two": R.guard(2, ["x", "y"], accept), "held": None, "both": R.guard(1, ["x"], accept)}
+    r.put("alice", "schema", {"name": "way@1", "fields": {"state": "str"}, "states": states, "closed": [], "successors": {"held": ["y"], "both": ["y"]}})
+    r.put("alice", "schema", {"name": "spare@1", "fields": {"state": "str"}, "states": {"never": states["one"]}, "closed": [], "successors": {}})
+    filed = []
+    for state, g in states.items():
+        for a in acts:
+            filed.append((state, "first", r.put(a, "entity", {"state": state}, "way@1", guard=g)))
+            for b in acts:
+                filed.append((state, "later", r.put(a, "entity", {"state": state}, "way@1", r.put(b, "entity", {"state": "plain"}, "way@1"), guard=g)))
+    r.commit("each state, by each actor")
+    waits = (lambda st: next((x for x in st["out_of_reach"] if (x["schema"], x["state"]) == ("way@1", "one")), {}))(json.loads(cli(r.root, "status", "--json")[1]))
+    text = cli(r.root, "status")[1]
+    check("NW1 a state whose acceptors nobody is, is named with why and with how many lineages wait there; one of a schema no lineage uses is counted, not listed",
+          waits.get("waiting") == 6 and "way@1 one: it asks for 1 of x, and nobody who may sign holds that; 6 wait(s) there" in text
+          and "way@1 plain" not in text and "1 more in schemas no lineage here uses" in text and "spare@1" not in text.split("no way in")[1], (waits, text))
+    for _, _, v in filed:
+        for a in acts:
+            r.attest(a, v)
+    snap, recs, wrong, seen = r.store.snapshot(), RP.Repo(r.root).report()["_recs"], [], set()
+    for bits in itertools.product((0, 1), repeat=6):
+        x, y = ([a for a, on in zip(acts, part) if on] for part in (bits[:3], bits[3:]))
+        profile = {"warrant": "profile/3", "roles": {"schema/author": ["alice"], "x": x, "y": y}}
+        rep = E.assess(snap, r.trust, profile)
+        stand = {lin["effective"] for lin in rep["lineages"].values()}
+        entered = {how: {s for s, h, v in filed if h == how and v in stand} for how in ("first", "later")}
+        got = {o["state"]: o["begins"] for o in CLI.out_of_reach(rep, r.trust, profile, recs) if o["schema"] == "way@1"}
+        want = {s: s in entered["first"] for s in states if s not in entered["later"]}
+        seen |= set(want.items())
+        wrong += [] if got == want else [(x, y, got, want)]
+    check("NW2 over every way to give two roles to three actors, it names exactly the states no version of theirs enters though all the others accept it, "
+          "and says where a new lineage may still begin: what the engine itself says of each",
+          not wrong and {("one", False), ("two", False), ("held", True), ("both", True), ("both", False)} <= seen, (wrong[:3], seen))
+    r.profile["roles"].update({"x": ["alice"], "y": ["alice"]})
+    r.write_config()
+    one = cli(r.root, "status")[1]
+    r.trust["ended"] = {r.trust["keys"]["alice"][0]: sorted(recs)}
+    r.write_config()
+    ended = cli(r.root, "status")[1]
+    check("NW3 who alone may file it cannot accept it, and that is said by name; whoever's every key has ended holds a role to no use",
+          "way@1 both: alice alone may file it, no acceptance of one's own counts, and too few others hold x; a new lineage may still begin there; 4 wait(s) there" in one
+          and "way@1 held" not in one and "way@1 held: nobody who may sign holds y, who alone may file it" in ended
+          and "way@1 one: it asks for 1 of x, and nobody who may sign holds that" in ended, (one, ended))
+    bare = Repo(git_init=True)
+    bare.profile["roles"] = {}
+    bare.write_config()
+    odd = Repo(git_init=True)                             # Codex e8dea90a on #906: a list that names nobody is a rule of the schema, not a store with no signers
+    odd.put("alice", "schema", {"name": "way@1", "fields": {"state": "str"}, "states": {"new": None, "told": R.guard(1, [], accept), "ready": None}, "closed": [], "successors": {"new": []}})
+    odd.put("bob", "entity", {"state": "new"}, "way@1")
+    odd.commit("begun")
+    said = cli(odd.root, "status")[1]
+    odd.trust["ended"] = {k: sorted(RP.Repo(odd.root).report()["_recs"]) for keys in odd.trust["keys"].values() for k in keys}
+    odd.write_config()
+    silent = cli(odd.root, "status")[1]
+    check("NW5 a state its schema lets no role enter, or whose guard names no role, is told as that; that nobody may sign is said where nobody may",
+          "way@1 new: its schema names no role that may file a next version there; a new lineage may still begin there" in said
+          and "way@1 told: it asks for 1 and names no role whose acceptance counts" in said and "way@1 ready" not in said and "nobody here may sign" not in said
+          and "way@1 ready: nobody here may sign" in silent and "way@1 new: its schema names no role" in silent, (said, silent))
+    check("NW4 a store that gives nobody a role says that alone, not every state of every schema", "no way in" not in cli(bare.root, "status")[1])
+
+
 def outside_checker_repo():
     """drift_repo's claim, its guard held by carol, who accepts it naming no files; the claims checker accepts beside it."""
     r = checker_repo()
@@ -649,6 +821,169 @@ def pinned_cases():
           "STALE needed claims.json and the claims checker's name, and `assess` printed ELIGIBLE where status said STALE)",
           not (r.dot / "claims.json").exists() and before[:2] == ("UNCHANGED", "ELIGIBLE") and before[3] == "ELIGIBLE"
           and after[:2] == ("CHANGED", D.STALE) and after[2].get(D.STALE) == 1 and after[3] == D.STALE, (before, after))
+    rules = (r.dot / "v3.json").read_bytes()
+    (r.root / "state").mkdir()
+    r.dot.rename(r.root / "state" / ".warrant")
+    r.dot.symlink_to("state/.warrant", target_is_directory=True)
+    r.commit("the store lies elsewhere")
+    said = [cli(r.root, *x)[0] for x in (("status",), ("status", "--store", ".warrant"), ("assess",), ("show", L), ("fmt", "--store", ".warrant"), ("end", KEYS["bob"].public))]
+    r.dot.unlink()
+    r.dot.symlink_to("../kept", target_is_directory=True)
+    (r.root / "state" / ".warrant").rename(r.home / "kept")
+    said += [cli(r.home, "fmt", "--store", str(r.dot.relative_to(r.home)))[0]]
+    try:                                             # whoever opens the store by its name, not through `dot_of`: ownstore, commons, the waker
+        said += [len(Store(r.dot).lines())]
+    except Refused:
+        said += [2]
+    alone = r.home / "kept" / "blobs" / ("0" * 64)
+    alone.symlink_to(r.root / "lib")
+    said += [cli(r.home, "status", "--store", "kept")[0]]
+    from world import linked_stores
+    from warrant import gate as GT
+    from warrant import snapshot as SN
+    from warrant.repo import Failed
+    from warrant import sources as SRC
+    lr, seen = Repo(git_init=True), {}
+    doc = {"warrant": "sources/1", "sources": [{"name": "far", "actors": ["alice"], "ref": "refs/heads/stores/far"}]}
+
+    def readers(commit):
+        """What each reader of a commit answers: (the gate names a problem, a source gives records, the snapshot of a witness is made)."""
+        git(lr.root, "update-ref", "refs/heads/stores/far", commit)
+        snap, rows = SRC.with_sources(lr.root, Snapshot([], {}), doc)
+        try:
+            SN.at_commit(lr.root, commit)
+            made = True
+        except Failed:
+            made = False
+        try:
+            flagged = bool(GT.store_at(lr.root, commit)[1])
+        except GT.Refused:
+            flagged = True
+        return flagged, len(snap.lines) > 0 or not SRC.unread(rows), made
+    for where in linked_stores(lr):
+        try:
+            Store(lr.dot)
+            opened = True
+        except Refused:
+            opened = False
+        seen[where] = (opened, *readers(lr.commit(str(where))))
+    whole = (Store(lr.dot).lines() != [], *readers(lr.commit("no link")))
+    check("LNK2 a store with a link in it, wherever, is refused in a commit as it is in the folder: by the gate, by who joins a source and by a "
+          "witness's snapshot (Codex on #906)", len(seen) == 16 and set(seen.values()) == {(False, True, False, False)} and whole == (True, False, True, True), (seen, whole))
+    from warrant import claims as CL
+    from warrant import differential as DF
+    from warrant import public_anchor as PA
+    from warrant import review as RV
+    from warrant import roadmap as RM
+    from unittest import mock
+    from warrant import merkle as MK
+    from warrant.repo import Repo as Reader
+    br = Repo(git_init=True)
+    r_ids = {}
+
+    def grow(word, link=False):
+        """The next commit: one record more, with a link beside the shelves of the store or with none."""
+        r_ids[word] = br.entity("alice", "obligation@1", {"state": "open", "statement": word, "serves": []})
+        (br.dot / "archive").mkdir(exist_ok=True)
+        if link:
+            (br.dot / "archive" / "current").symlink_to("../records.jsonl")
+        root, commit = MK.roots(Snapshot((br.dot / "records.jsonl").read_bytes().splitlines(True), {}))["records"], br.commit(word)
+        (br.dot / "archive" / "current").unlink(missing_ok=True)
+        return root, commit
+
+    def answer(fn):
+        try:
+            return fn()
+        except (Failed, DF.Unmade, Refused, GT.Refused) as e:
+            return "a link; " in str(e) or " is a link" in str(e) or repr(e)
+    (r0, c0), (r1, c1), (r2, c2) = grow("whole"), grow("linked", link=True), grow("whole again")
+    fake = {"lineages": {"o": {"schema": "obligation@1", "leaf": "o", "versions": ["o"]}},
+            "_recs": {"o": {"body": {"state": "open"}}, "h": {"body": {"serves": ["o"]}}}}
+    reader, asked = Reader(br.root), {}
+    for name, c in (("whole", c0), ("linked", c1)):
+        asked[name] = [answer(fn) for fn in (lambda: CL.verify(reader, c), lambda: RV.verify(reader, c), lambda: len(RV.range_snapshots(br.root, f"{c}..{c2}")),
+                                           lambda: len(DF.rewritten(br.root, c)["records"]))]
+    brought = [RM.filed_in(br.root, fake, {"h": (1, c)})["h"] for c in (c0, c1, c2)]
+    check("LNK5 a commit whose store has a link in it is no baseline: claims verify, review verify, a range and the differential refuse it by name, "
+          "and what a merge brought is not counted from it or against it (Codex 90ed3ad6 on #906)",
+          asked == {"whole": [0, 0, 4, 0], "linked": [True] * 4} and brought == [{r_ids["whole"]}, set(), set()], (asked, brought))
+    (br.dot / "blobs").mkdir(exist_ok=True)
+    (br.dot / "blobs" / ("0" * 64)).write_bytes(b"other bytes")
+    spoiled = br.commit("a blob under another's name")
+    (br.dot / "blobs" / ("0" * 64)).unlink()
+    try:
+        baseline = RV.verify(reader, spoiled)
+    except Failed as e:
+        baseline = e.code
+    check("LNK11 nor is one whose store has a problem of another kind, for review verify", baseline == "STORE", baseline)
+    found = PA.stamped(br.root, {r0: None, r1: None, r2: None})
+    link = br.dot / "archive" / "current"
+    br.entity("alice", "obligation@1", {"state": "open", "statement": "first beside a link", "serves": []})
+    link.symlink_to("../records.jsonl")
+    br.commit("the records come beside a link")
+    link.unlink()
+    clean = br.commit("the link alone goes")
+    root = MK.roots(SN.at_commit(br.root, clean))["records"]
+    grow("and the store grows")
+    mended = {k: v[0] for k, v in PA.stamped(br.root, {root: None}).items()}
+    check("LNK12 the commit that takes the link out, and changes no record, holds the root of what can be read from then on (Codex e0a7a8e0 on #906)",
+          mended == {root: clean}, (mended, clean))
+    # what was opened before the link came: each reading and each write asks again
+    kept, line = br.store, br.store.lines()[0]
+    before = {p: p.read_bytes() for p in sorted(br.dot.rglob("*")) if p.is_file()}
+
+    def under_lock():
+        with kept.locked():
+            return "locked"
+    calls = {"lines": kept.lines, "snapshot": kept.snapshot, "put_blob": lambda: kept.put_blob(b"after the link"), "locked": under_lock,
+             "add_lines": lambda: kept.add_lines([line]), "write_lines": lambda: kept.write_lines([line]), "init": kept.init, "config": reader.config, "sources.json": lambda: SRC.config_doc(br.root),
+             "read": reader.read}
+    link.symlink_to("../records.jsonl")
+    shut = {name: answer(fn) for name, fn in calls.items()}
+    link.unlink()
+    after = {p: p.read_bytes() for p in sorted(br.dot.rglob("*")) if p.is_file()}
+    check("LNK14 a store opened before a link came into it is refused at its next reading or write, and is read again once the link is out (Codex 61d20cbc on #906)",
+          set(map(str, shut.values())) == {"True"} and after == before and all(answer(calls[n]) not in (True,) for n in ("lines", "snapshot", "locked", "config")), shut)
+    # the stores of one writer, made where they are not: refused before a byte of theirs is written, the second time as the first
+    from warrant import bridge as BRG
+    from warrant import receipt as RCT
+    from warrant_agent import commons as ACM
+    given = br.home / "given"
+    given.mkdir()
+    for name, doc in (("event", {"action": "opened"}), ("merge", {}), ("pull", {}), ("commit", {})):
+        (given / name).write_text(json.dumps(doc))
+    makers = {"commons": lambda at: ACM.main(["--store", str(at), "init"]),
+              "bridge": lambda at: BRG.main(["file", "--event", str(given / "event"), "--store", str(at)]),
+              "receipt": lambda at: RCT.main(["file", *(x for n in ("merge", "pull", "commit") for x in ("--" + n, str(given / n))), "--repository", "a/b", "--store", str(at)])}
+    made = {}
+    with mock.patch.dict(os.environ, {BRG.SEED_ENV: "0b" * 32, RCT.SEED_ENV: "0b" * 32}), mock.patch.object(BRG, "voice", lambda e: ("challenge", {"github": {"repository": "a/b", "issue": 1}, "target": "ab" * 32, "stance": "x"})), \
+            mock.patch.object(RCT, "body_of", lambda *a: {"target": "ab" * 32, "merge": "1" * 40, "how": "solo"}), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        def code(make, at):
+            try:
+                return make(at)
+            except (Refused, GT.Refused) as e:                 # a command answers in words, never with its store's own exception
+                return repr(e)[:40]
+        for name, make in makers.items():
+            at = br.home / name
+            shelf = at / ".warrant" / "archive"
+            shelf.mkdir(parents=True)
+            (shelf / "current").symlink_to("first")
+            codes = [code(make, at), code(make, at)]
+            wrote = sorted(p.name for p in (at / ".warrant").iterdir())
+            (shelf / "current").unlink()
+            made[name] = codes, wrote, code(make, at), (at / ".warrant" / "records.jsonl").is_file()
+    check("LNK15 who keeps a store of its own makes none where a link is: refused each time, nothing written, and made once the link is out (Codex 7cff5c73 on #906)",
+          made == {n: ([c, c], ["archive"], 0, True) for n, c in (("commons", 1), ("bridge", 2), ("receipt", 2))}, made)
+    check("LNK6 nor does a stamped root found in such a commit alone stand for a store (Codex dce0247c on #906)",
+          {k: v[0] for k, v in found.items()} == {r0: c0, r2: c2}, (found.keys(), c0, c1, c2))
+    fetched = {}
+    for name, c in (("whole", c0), ("linked", c1)):
+        with mock.patch.object(SN, "git", wraps=SN.git) as shows, mock.patch.object(GT, "objects", wraps=GT.objects) as loads:
+            answer(lambda: SN.at_commit(br.root, c)), answer(lambda: GT.store_at(br.root, c))
+        fetched[name] = shows.called, loads.called
+    check("LNK7 and nothing of its files is fetched before the refusal (Codex 41a9b22f on #906)", fetched == {"whole": (True, True), "linked": (False, False)}, fetched)
+    check("LNK1 a checkout whose `.warrant` is a link, and a store alone with a link in it, is refused by every command that reads or writes its store: what "
+          "HEAD holds of it could not be compared (Codex on #906)", said == [2] * 9 and (r.dot / "v3.json").read_bytes() == rules, said)
     r2 = Repo(roles=dict(ROLES, migrator=["carol"]), git_init=True)
     (r2.root / "lib").mkdir()
     (r2.root / "lib" / "a.py").write_text("A = 1\n")
@@ -1847,7 +2182,7 @@ def carried_head_case():
     def head(who):
         try:
             RV.run(["--root", str(r.root), "head", "--pr", "3", "--actor", who, "--key", str(r.seed(who))])
-        except RP.Failed as e:
+        except (RP.Failed, ValueError) as e:
             return str(e)
         rep = rp.report()
         leaf = rep["_recs"][rep["lineages"][top]["leaf"]]
@@ -1858,9 +2193,28 @@ def carried_head_case():
     rep = rp.report()
     shown = RV.view(rep)
     bad = {c for c, _, _ in rep["problems"]} - {"LINEAGE_BACKDATED"}      # the fixture's clock is ahead of this one
+    try:
+        barred = RV._head_state(rp, "alice", argparse.Namespace(actor="bob", pr=3), {"states": None, "successors": {"carried": []}})       # a state it names no role for
+    except RP.Failed as e:
+        barred = str(e)
+    s = Repo(git_init=True)                    # and by a rule of the schema's own on who files a head: `open` and `head` go by it, whoever opened the pull request
+    s.profile["roles"]["roadmap/owner"] = ["carol"]
+    s.write_config()
+    asks = R.guard()
+    s.put("alice", "schema", dict(RV.PR_HEAD_SCHEMA, states=dict(RV.PR_HEAD_SCHEMA["states"], open=asks), successors={"head": ["roadmap/owner"], "carried": []}),
+          lineage=s.schemas["pr-head@1"])
+    s.commit("a rule")
+    ruled = []
+    for who, *argv in (("alice", "open", "--pr", "9", "--title", "t"), ("alice", "head", "--pr", "9"), ("carol", "head", "--pr", "9")):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+            ruled.append((RP.main(RV.run, ["--root", str(s.root), *argv, "--actor", who, "--key", str(s.seed(who))]), said.getvalue()))
+    own = RP.Repo(s.root).report()
+    lin = next((x for x in own["lineages"].values() if x["schema"] == "pr-head@1"), {"versions": []})
+    check("R01f where the schema names who files a head, its holder does and who opened the pull request is refused and told who may; `open` waits for what the schema asks of it",
+          [c for c, _ in ruled] == [0, 2, 0] and "lets only carol file #9" in ruled[1][1] and [(own["_recs"][v]["actor"], own["_recs"][v]["body"]["state"]) for v in lin["versions"]] == [("alice", "open"), ("carol", "head")], (ruled, lin))
     check("R01d `head` by another actor than the one who opened the pull request files `carried` when the store's schema has it and the "
           "actor holds its role, else it is refused unsigned; who opened it goes on with `head`, and no earlier head is lost",
-          first == ("alice", "head") and "lets no other actor" in before and after[0] == ("bob", "carried") and "only a holder of pr/acceptor" in after[1]
+          first == ("alice", "head") and "lets no other actor" in before and "lets no other actor" in barred and after[0] == ("bob", "carried") and "only a holder of pr/acceptor" in after[1]
           and after[2] == ("alice", "head") and len(rep["lineages"][top]["path"]) == 4 and "carried by bob" in shown and not bad,
           (first, before, after, rep["problems"], shown))
     here = RP.Repo(ROOT).report()
@@ -1907,6 +2261,11 @@ def review_cases():
     check("R04 a finding's test may add one new file under tests/, nothing else",
           RV.finding_test({"test": test}) and RV.finding_test({"test": dict(test, patch=wide)}) is None
           and RV.finding_test({"test": dict(test, patch=PATCH + PATCH.replace("bug_test", "two_test"))}) is None)
+    printed = "\n".join(("+import sys", "+print('FAIL F1: it is there')", "+print('ok F3:')", "+print('FAIL F33: another')", "+print('FAILF5: no')")) + "\n"
+    colon = "--- /dev/null\n+++ b/tests/bug_test.py\n@@ -0,0 +1,5 @@\n" + printed
+    said = [RV.run_test(r.root, "bug_test", c, colon) for c in ("F1", "F3", "F33", "F5", "F")]
+    check("R03c a colon after the case is no part of its name: `FAIL F1: ...` reproduces, `ok F3:` does not; another case's name is still another's",
+          said == ["reproduces", "does_not_reproduce", "reproduces", "no_result", "no_result"], said)
     base = r.commit("before the replays")
     ran = {"commit": x2, "tree": git(r.root, "rev-parse", f"{x2}^{{tree}}"), "code": RP.checker_code(x2, r.root),
            "env": {"python": "3.11.9", "cryptography": "46.0.0"}, "test": "bug_test:F1", "window": [1, 2]}
@@ -2072,26 +2431,69 @@ def roadmap_cases():
     g = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "goal"})
     o = r.entity("alice", "obligation@1", {"state": "open", "statement": "old words", "answers": g, "serves": []})
     tool = lambda *argv: RP.main(RM.run, ["--root", str(r.root), *argv])           # noqa: E731
-    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
         by_other = tool("revise", "--obligation", o, "--statement", "x", "--actor", "bob", "--key", str(r.seed("bob")))
         by_root = tool("revise", "--obligation", o, "--statement", "new words", "--actor", "alice", "--key", str(r.seed("alice")))
     rep = rp.report()
     lin = rep["lineages"][o]
     check("P03 `revise` files an open version with the new statement by the lineage's root actor, and refuses anyone else",
-          by_other == 2 and by_root == 0 and lin["state"] == "open" and len(lin["versions"]) == 2
+          by_other == 2 and "only that actor revises it" in said.getvalue() and by_root == 0 and lin["state"] == "open" and len(lin["versions"]) == 2
           and rep["_recs"][lin["effective"]]["body"]["statement"] == "new words", (by_other, by_root, lin))
+    s = Repo()                                          # Codex ba70e43b on #906: who files the next version is the schema's to say
+    was = next(x["body"] for x in RP.Repo(s.root).report()["_recs"].values() if x["kind"] == "schema" and x["body"]["name"] == "obligation@1")
+    s.put("alice", "schema", dict(was, successors=dict(was["successors"], open=["roadmap/acceptor"], done=["roadmap/acceptor"])), lineage=s.schemas["obligation@1"])
+    s.profile["roles"]["roadmap/acceptor"] = ["bob"]
+    s.write_config()
+    duty = s.entity("alice", "obligation@1", {"state": "open", "statement": "old words", "serves": []})
+    does = lambda who, *argv: RP.main(RM.run, ["--root", str(s.root), *argv, "--obligation", duty, "--actor", who, "--key", str(s.seed(who))])           # noqa: E731
+    waits = RM.unreachable(RP.Repo(s.root).report(), s.profile, s.t + 40 * 86400).get(duty, {})
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+        got = [does(who, *argv) for who in ("alice", "bob") for argv in (("revise", "--statement", "new words"), ("close", "--established", "x"))]
+    check("P03c where the schema names roles for the next version, a holder of them files it whoever began the duty, and its root's actor is told so and refused; the view waits for the holder",
+          got == [2, 2, 0, 0] and all(f"only a holder of roadmap/acceptor {x} it" in said.getvalue() for x in ("revises", "closes")) and (waits.get("actor"), waits.get("act")) == ("bob", "close"),
+          (got, said.getvalue(), waits))
+    got = {}                                            # Codex d597a0b1, fd7a5e25 on #906: a schema that asks no guard of `done`, and one that lets nobody enter it
+    for name, states, done in (("bare", {"done": None}, ["roadmap/acceptor"]), ("shut", {}, []), ("less", None, None)):      # and one with no such state (185144be)
+        s = Repo()
+        s.put("alice", "schema", dict(was, states=dict(was["states"], **states), successors=dict(was["successors"], open=["roadmap/acceptor"], done=done)) if states is not None else
+              dict(was, states={k: g for k, g in was["states"].items() if k != "done"}, closed=[], successors=dict(was["successors"], open=["roadmap/acceptor"])),
+              lineage=s.schemas["obligation@1"])
+        s.profile["roles"]["roadmap/acceptor"] = ["bob"]
+        s.write_config()
+        one, two = (s.entity("alice", "obligation@1", {"state": "open", "statement": x, "serves": []}) for x in ("one", "two"))
+        away = {x["act"] for x in RM.unreachable(RP.Repo(s.root).report(), s.profile, s.t + 40 * 86400).values()}
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            codes = [RP.main(RM.run, ["--root", str(s.root), "close", "--obligation", x, "--established", "x", *more, "--actor", "bob", "--key", str(s.seed("bob"))])
+                     for x, more in ((two, ("--requires", one)), (one, ()))]
+        rep = RP.Repo(s.root).report()
+        leaves = [rep["_recs"][rep["lineages"][x]["leaf"]]["guard"] for x in (one, two)]
+        got[name] = away, codes, [rep["lineages"][x]["state"] for x in (one, two)], [g and (g["quorum"], g["requires"]) for g in leaves], one
+    s = Repo()
+    s.put("alice", "schema", dict(was, states=dict(was["states"], open=R.guard())), lineage=s.schemas["obligation@1"])
+    s.entity("alice", "goal@1", {"state": "open", "key": "G", "text": "x"})
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+        begun = RP.main(RM.run, ["--root", str(s.root), "oblige", "--goal", "G", "--statement", "x", "--actor", "alice", "--key", str(s.seed("alice"))])
+    check("P03f `oblige` files the guard the schema asks of an open obligation", begun == 0, said.getvalue())
+    check("P03d `close` files a version with no guard where the schema asks none of `done`, and with what it is to wait for where that is named; where nobody may enter `done`, or there is no such state, "
+          "the one who may go on is told to revise, not to close",
+          got["bare"][:3] == ({"close"}, [0, 0], ["done", "done"]) and got["bare"][3] == [None, (0, [got["bare"][4]])]
+          and got["shut"][:3] == got["less"][:3] == ({"revise"}, [2, 2], ["open", "open"]), got)
+    bare = {"schemas": {"x@1": "i"}, "_recs": {"i": {"body": {"states": None}}}}
+    check("P03e the least guard of a state is none where the schema names no states, or not this one, or is not counted",
+          [RP.least_guard(bare, n, "done") for n in ("x@1", "y@1")] == [None, None]
+          and RP.least_guard({"schemas": {"x@1": "i"}, "_recs": {"i": {"body": {"states": {"open": {}}}}}}, "x@1", "done") is None)
     lines = (r.dot / "records.jsonl").read_bytes()
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
         closed = tool("close", "--obligation", o, "--established", "x", "--actor", "bob", "--key", str(r.seed("bob")))
     check("P03b `close` by anyone but the lineage's root actor is refused before it is signed: the assessment would exclude it",
           closed == 2 and "only that actor closes it" in said.getvalue() and (r.dot / "records.jsonl").read_bytes() == lines, (closed, said.getvalue()))
-    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
         by_holder = tool("release", "--obligation", o, "--reason", "r", "--actor", "alice", "--key", str(r.seed("alice")))
         by_owner = tool("release", "--obligation", o, "--reason", "no longer wanted", "--actor", "dave", "--key", str(r.seed("dave")))
     rep = rp.report()
     lin = rep["lineages"][o]
     check("P04 `release` files the released version by a roadmap/owner, its reason as the residual, and refuses the holder",
-          by_holder == 2 and by_owner == 0 and lin["state"] == "released"
+          by_holder == 2 and "only a holder of roadmap/owner releases it, and alice is none" in said.getvalue() and by_owner == 0 and lin["state"] == "released"
           and rep["_recs"][lin["effective"]]["body"].get("residual") == ["no longer wanted"], (by_holder, by_owner, lin))
 
     r = Repo()
@@ -2394,6 +2796,31 @@ def reconcile_cases():
     check("P06c a done obligation whose acceptance went stale is listed STALE; a wider window takes in the older merge and "
           "lets the older obligation count as recent", stale == [done] and wide == [old, unplanned], (stale, wide))
     from warrant import bootstrap as BOOT
+    # P06z (Codex 6ab735b8, 2026-12-26): of two entries only the last was told, and of a release under a challenged proposal neither
+    z = Repo()
+    z.put("alice", "schema", RM.OBLIGATION2_SCHEMA)
+    apart = {}
+    for name, said in (("two notes", ["no sponsor", "again when one signs"]), ("challenged after", ["no sponsor; again when one signs"])):
+        first = z.put("alice", "entity", dict(state="open", statement=name, serves=[]), schema="obligation@2")
+        apart[name] = dict(statement=name, serves=[], state="released", residual=said), first
+        accepted = z.put("dave", "entity", apart[name][0], schema="obligation@2", lineage=first, guard=RM.OBLIGATION2_SCHEMA["states"]["released"])
+        z.attest("bob", accepted)
+    body, first = apart["challenged after"]
+    later = z.put("dave", "entity", dict(body, residual=["a proposal"]), schema="obligation@2", lineage=accepted, guard=RM.OBLIGATION2_SCHEMA["states"]["released"])
+    z.put("bob", "challenge", dict(target=later, statement="keep the first"), refs=[later])
+    told = {x["id"]: (x["kind"], x.get("reason")) for x in json.loads(cli(z.root, "roadmap", "--root", str(z.root), "reconcile", "--json")[1])["reconcile"]}
+    check("P06z a release says all of its reason and when to take it up again, also where a later proposal is challenged",
+          told == {apart["two notes"][1]: ("DEFERRED", "no sponsor; again when one signs"), first: ("ANSWER", "no sponsor; again when one signs")}, told)
+    # P07c (a reader of ACC-3): the goal an unaccepted version names is not the goal the obligation answers
+    m = Repo()
+    m.put("alice", "schema", RM.OBLIGATION2_SCHEMA)
+    ones = [m.entity("alice", "goal@1", dict(state="open", key=k, text=k)) for k in ("G1", "G2")]
+    owed = m.put("alice", "entity", dict(state="open", statement="mesh sync", serves=[], answers=ones[0]), schema="obligation@2", refs=ones[:1])
+    m.put("alice", "entity", dict(state="done", statement="mesh sync", serves=[], answers=ones[1], evidence=[]), schema="obligation@2", lineage=owed,
+          refs=ones[1:], guard=RM.OBLIGATION2_SCHEMA["states"]["done"])
+    drawn = cli(m.root, "roadmap", "--root", str(m.root), "view")[1]
+    check("P07c the view keeps an obligation under the goal its version in force answers, whatever goal a waiting one names",
+          drawn.index("## G1") < drawn.index("mesh sync") < drawn.index("## G2"), drawn)
     # P06m (Codex 53abccf2, 2026-12-17): a met goal accepted at bytes since changed was not listed, the done obligation beside it was
     q = Repo(git_init=True)
     (q.root / "kept.txt").write_text("one\n")
@@ -2594,11 +3021,11 @@ def reconcile_cases():
 
 
 def cli(cwd, *argv):
-    """`warrant ARGV` in process from the directory `cwd`, WARRANT_REPO_ROOT unset: (exit code, standard output)."""
-    out, old, env = io.StringIO(), os.getcwd(), os.environ.pop("WARRANT_REPO_ROOT", None)
+    """`warrant ARGV` in process from the directory `cwd`, WARRANT_REPO_ROOT unset: (exit code, standard output); what it said on standard error is `cli.err`."""
+    out, err, old, env = io.StringIO(), io.StringIO(), os.getcwd(), os.environ.pop("WARRANT_REPO_ROOT", None)
     try:
         os.chdir(cwd)
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
                 code = CLI.main(list(argv))
             except SystemExit as e:          # argparse refusing the arguments
@@ -2607,6 +3034,7 @@ def cli(cwd, *argv):
         os.chdir(old)
         if env is not None:
             os.environ["WARRANT_REPO_ROOT"] = env
+    cli.err = err.getvalue()
     return code, out.getvalue()
 
 
@@ -2706,7 +3134,8 @@ def chain_join_cases():
 
     def by_agent(x):
         repo = RP.Repo(x.root)
-        new = WK._chained(x.store.snapshot(), x.trust, "alice", CH.join_records(repo.view(), "alice"))
+        new = CH.join_records(repo.view(), "alice", repo.head("alice"))
+        new = WK._chained(x.store.snapshot(), x.trust, "alice", new, repo.view().recs) if new else []
         x.store.add_lines([R.line(y, KEYS["alice"])[1] for y in new])
         return len(new)
 
@@ -2725,6 +3154,49 @@ def chain_join_cases():
     check("CJ5 one join takes in every branch when the branches and the clock share one second, and the next files "
           "nothing: `warrant join`, `warrant review join` and an agent's act",
           got == {w: [4, 0, 0] for w in ways}, got)
+    # CJ6 (Codex 9512115f6cc9): one branch is in the store of a source, and a join is chained on the head of this store
+    # alone. Whichever of the two is the head of both read together, the one to name is the one not under it.
+    got = {}
+    for way, go in ways.items():
+        for here in (0, 1, None):                             # the lower id here, the higher, and no fork: the source is ahead
+            x = Repo(git_init=True)
+            x.commit("a store")
+            at, base, prev = x.t + 10, x.store.lines(), E.head(x.store.snapshot(), x.trust, "alice")["id"]
+            two = sorted(R.line(R.record("entity", "alice", at, {"state": "open", "statement": f"branch {k}", "serves": []},
+                                         "obligation@1", prev=prev), KEYS["alice"]) for k in range(2))
+            x.store.add_lines([two[1 - (here or 0)][1]])
+            git(x.root, "branch", "stores/reviews", x.commit("the source's branch"))
+            (x.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
+                {"name": "reviews", "ref": "refs/heads/stores/reviews", "actors": ["alice"]}]}))
+            x.store.write_lines(base + ([] if here is None else [two[here][1]]))
+            had = x.store.lines()
+            forks = lambda: len(CH.forks(RP.Repo(x.root).view())["open"])                              # noqa: B023, E731
+            with mock.patch("time.time", return_value=at), mock.patch.dict(os.environ, WARRANT_KEY=KEYS["alice"].seed_hex()):
+                got[f"{way} {here}"] = [forks(), go(x), forks(), go(x), set(had) <= set(x.store.lines())]
+    whole = {}
+    for op, own in ((("join",), False), (("review", "join"), True)):           # and where the store holds nothing of the actor's, a source holding all of it (Codex on #906)
+        x = Repo(git_init=True)
+        base, prev = x.store.lines(), x.entity("bob", "obligation@1", {"state": "open", "statement": "common", "serves": []})
+        x.store.add_lines([R.line(R.record("entity", "bob", x.t + 1, {"state": "open", "statement": f"branch {k}", "serves": []}, "obligation@1", prev=prev), KEYS["bob"])[1] for k in range(2)])
+        moved_to_source(x, base, "bob")
+        whole[op] = []
+        for _ in range(2):
+            with mock.patch.dict(os.environ, WARRANT_KEY=KEYS["bob"].seed_hex()):
+                code = cli(x.root, *op, "--actor", "bob", *(("--key", str(x.seed("bob"))) if own else ()))[0]
+            whole[op].append((code, len(CH.forks(RP.Repo(x.root).view())["open"]), len(x.store.lines()) - len(base)))
+    check("CJ7 where a source holds the whole chain of an actor, branches and all, the first join takes every branch in, and the second files nothing",
+          whole == {op: [(0, 0, 2), (0, 0, 2)] for op in whole}, whole)
+    x = Repo(git_init=True)                                # one tip, held by a source alone, is loose from the moment the chain here goes on beside it (Codex on #906)
+    base = x.store.lines()
+    x.entity("carol", "obligation@1", {"state": "open", "statement": "ahead", "serves": []})
+    moved_to_source(x, base, "carol")
+    code = cli(x.root, "review", "--root", str(x.root), "open", "--pr", "7", "--title", "t", "--actor", "carol", "--key", str(x.seed("carol")))[0]
+    seen = RP.Repo(x.root).view()
+    check("CJ8 `review open` takes in the one tip of its signer's chain that a source holds ahead of this store, before it goes on beside it",
+          (code, len(x.store.lines()) - len(base), CH.forks(seen)["open"], CH.loose(seen, "carol")) == (0, 2, [], []), (code, cli.err, CH.forks(seen)))
+    check("CJ6 a branch of the chain that only a source holds is taken in by the first join, whichever branch is the "
+          "head of both; the next files nothing, and a source that is only ahead is no fork",
+          got == {f"{w} {h}": [0, 0, 0, 0, True] if h is None else [1, 1, 0, 0, True] for w in ways for h in (0, 1, None)}, got)
 
 
 def empty_option_cases():
@@ -2806,6 +3278,7 @@ def empty_option_cases():
 
 def whole_line_cases():
     """What a store writes: whole lines, and the ones it weighed (Codex's findings on #898)."""
+    from warrant import ended as ENDED
     w = Repo()
     target = w.entity("alice", "goal@1", {"state": "open", "key": "G", "text": "t"})
     first = R.record("attest", "bob", w.t + 1, {"target": target, "verdict": "accept"}, refs=[target])
@@ -2821,6 +3294,15 @@ def whole_line_cases():
     check("LW1 lines that are not one whole line each are refused by every writer, and the store stays as it was", said == [True] * 10, said)
     w.store.add_lines(iter(two), readable=read)
     now = w.store.snapshot()
+    other, path, said = "ab" * 32, w.dot / "v3.json", []
+    for but in ([other], iter([other])):
+        try:
+            ENDED.end(w.root, w.store.snapshot(), json.loads(path.read_bytes()), KEYS["bob"].public, but)
+            said.append("ended")
+        except CLI.Refused as e:
+            said.append(str(e)[:27])
+    two_more = RP.Repo(w.root).file("bob", KEYS["bob"], (r for r in [R.record("attest", "bob", 0, {"target": target, "verdict": "accept"}, refs=[target])]))
+    check("LW3 a list of exceptions and the records to file are read once: an iterator is answered as a list is", said == ["--except " + "ab" * 9] * 2 and len(two_more) == 1, (said, two_more))
     check("LW2 the lines weighed are the lines written, of an iterator too", now.canonical and {R.rid(first), R.rid(dict(first, at=first["at"] + 1, prev=R.rid(first)))} <= set(now.lines),
           len(now.lines))
 
@@ -2858,6 +3340,22 @@ def cli_cases():
     code, out = cli(sub, "status")
     check("K04 `warrant status` without --json says the same facts in lines",
           code == 0 and "obligation@1  open 1" in out and "reliance    ELIGIBLE 1" in out, out)
+    root = next(iter(r.report()["lineages"]))
+    said = {who: (cli(sub, "status", "--actor", who)[1], json.loads(cli(sub, "status", "--json", "--actor", who)[1])["stranger"]) for who in ("bob", "Bob")}
+    err = {}
+    for who in ("bob", "Bob"):
+        with contextlib.redirect_stderr(io.StringIO()) as e, contextlib.redirect_stdout(io.StringIO()):
+            err[who] = (RM.run(["--root", str(r.root), "due", "--actor", who]), e.getvalue())
+    check("K04b an actor nobody here knows is told so, not that nothing waits for it: `status --actor` in its line and in JSON, `roadmap due` beside its answer",
+          "may attest 1" in said["bob"][0] and said["bob"][1] is None and "'Bob' has no key and no role" in said["Bob"][0] and "may attest" not in said["Bob"][0]
+          and said["Bob"][1] and err["bob"] == (0, "") and err["Bob"][0] == 0 and err["Bob"][1].startswith("NOTE 'Bob' has no key"), (said, err))
+    one = {"trust": {"keys": {"dana": ["ab" * 32]}}, "profile": {"roles": {"pr/acceptor": ["erin"]}}}
+    got = [CLI.G.stranger(r.report(), one["trust"], one["profile"], who) is None for who in ("dana", "erin", "alice", "frank")]
+    check("K04d a key, a role or a record of its own makes an actor known, each alone", got == [True, True, True, False], got)
+    known = [cli(sub, "assess", "--lineage", x) for x in (root, "ab" * 32)]
+    known.append(cli(sub, "assess", "--lineage", d))
+    check("K04c `assess --lineage` of what is no lineage is refused (it answered null), and a later version's id is told its root",
+          known[0][0] == 0 and json.loads(known[0][1])["lineage"]["state"] and known[1][0] == known[2][0] == 2 and f"it is a version of {root}" in cli.err, (known[1:], cli.err))
     code, out = cli(r.root, "roadmap", "--root", str(r.root), "check")
     check("K05 `warrant roadmap ARGS` is `python -m warrant.roadmap ARGS`", code == 0 and out.startswith("roadmap: 1 lineages"),
           (code, out[-200:]))
@@ -2889,6 +3387,12 @@ def cli_cases():
     bad, _ = cli(r.home, *at, json.dumps(dict(body, closed=["b", "a"])))
     kept = r.store.lines() == before
     good, _ = cli(r.home, *at, json.dumps(dict(body, closed=["a", "b"])))
+    bare = r.home / "bare"
+    Store(bare / ".warrant").init()
+    (r.home / "trust.json").write_text(json.dumps(r.trust))
+    lone = [cli(r.home, "put", "--store", "bare/.warrant", "--trust", "trust.json", *at[3:], json.dumps(dict(body, closed=x)))[0] for x in (["b", "a"], ["a", "b"])]
+    held = Store(bare / ".warrant").lines()
+    check("K09b so it does in a store with no rules beside it, where no reader's terms are known to ask by", (lone, len(held)) == ([2, 0], 1), (lone, held, cli.err))
     check("K09 `warrant put --kind schema` refuses a body the engine would never count (here an unsorted `closed`) and "
           "writes nothing, as the agent's prepare does; a schema body is filed", bad == 2 and kept and good == 0
           and len(r.store.lines()) == len(before) + 1, (bad, kept, good))
@@ -2905,7 +3409,7 @@ def cli_cases():
           filed == 0 and got in rep["challenges"] and not rep["challenges"][got]["counted"], (filed, out[-200:]))
     before = r.store.lines()
     other, _ = file("entity", {"state": "open", "statement": "s", "serves": []}, "--schema", "obligation@1")
-    check("K11 ... and refuses any other kind under such a name, writing nothing", other != 0 and r.store.lines() == before, other)
+    check("K11 ... and refuses any other kind under such a name, writing nothing", other != 0 and "does not bind this key" in cli.err and r.store.lines() == before, (other, cli.err))
 
 
 def home_cases():
@@ -2958,15 +3462,15 @@ def home_cases():
         third.mkdir()
         (third / ".warrant").symlink_to(other.dot, target_is_directory=True)
         H.save(dict(doc, repositories=dict(doc["repositories"], three={"path": str(third)})))
-        code3, _ = cli(r.home, "status", "--repo", "three")
-        check("H07 a registered repository's store is confined to it: a `.warrant` link out of it is refused", code3 == 2, code3)
+        code3 = {cli(r.home, x, "--repo", "three")[0] for x in ("status", "fmt")}
+        check("H07 a registered repository's store is confined to it: a `.warrant` link out of it is refused, by a command that writes too", code3 == {2}, code3)
         H.save(doc)
         (other.dot / "v3.json").rename(other.home / "foreign-receiver.json")
         (other.dot / "v3.json").symlink_to(other.home / "foreign-receiver.json")
         rows = {x["name"]: x for x in H.listing(doc)}
         added = refused_home(H.add_repository, H.empty(), str(other.root), "again")
         check("H08 Home reads a repository's v3.json from its store only: a link out of it is refused, when it is listed "
-              "and when it is registered", "outside" in rows["two"].get("problem", "") and "outside" in added, (rows["two"], added))
+              "and when it is registered", "a link" in rows["two"].get("problem", "") and "a link" in added, (rows["two"], added))
         (other.dot / "v3.json").unlink()
         (other.home / "foreign-receiver.json").rename(other.dot / "v3.json")
         escaping = r.home / "escaping"
@@ -3263,6 +3767,9 @@ def differential_cases():
     stages["not a version"] = release("0.2^{}", [closed])         # git would read v0.2^{} as v0.2's commit
     git(r.root, "branch", "v0.4")                                   # a branch, not a tag (Codex finding 9b3268821dd4)
     stages["a branch"] = release("0.4", [closed])
+    empty = subprocess.run(["git", "-C", str(r.root), "mktree"], input=b"", capture_output=True, check=True).stdout.decode().strip()
+    git(r.root, "tag", "v0.5", git(r.root, "commit-tree", empty, "-m", "no store").strip())
+    stages["a tag with no store"] = release("0.5", [closed])
     got = {k: (c, v["verdict"], (v.get("release") or {}).get("history")) for k, (c, v) in stages.items()}
     check("D09 --release refuses a release whose store lost a record line or a blob of the store at n's tag (v + n's "
           "version): n's history is challenged, never rewritten; without that tag (a branch of its name is no tag), or when n names no public version (the tag's only "
@@ -3271,7 +3778,7 @@ def differential_cases():
                   "line": (1, "REFUSED", {"of": "refs/tags/v0.2", "records": 1, "blobs": 0}),
                   "blob": (1, "REFUSED", {"of": "refs/tags/v0.2", "records": 0, "blobs": 1}),
                   "no tag": (2, "UNMADE", None), "not a version": (2, "UNMADE", None),
-                  "a branch": (2, "UNMADE", None)}, got)
+                  "a branch": (2, "UNMADE", None), "a tag with no store": (2, "UNMADE", None)}, got)
 
     def admitted(doc):
         f = r.home / "decl.json"
@@ -3357,6 +3864,20 @@ def silence_cases(here):
     r.attest("bob", closure)
     got["accepted"] = ask(at=200)
     records.write_bytes(kept)
+    (r.dot / "archive").mkdir()
+    (r.dot / "archive" / "current").symlink_to("../records.jsonl")
+    git(r.root, "update-ref", base, commit("a link in the store", 61))
+    (r.dot / "archive" / "current").unlink()
+    try:
+        refused = ask(at=200)
+    except DF.Unmade as e:
+        refused = "is a link" in str(e)
+    check("LNK10 nor is a closure read as unanswered on a branch whose store has a link in it", refused is True, refused)
+    git(r.root, "update-ref", base, commit("the link is out", 90))
+    mended = ask(at=100), ask(at=115)
+    check("LNK13 and its day begins when the link is out: nobody could answer what nobody could read",
+          mended[0] == "less than" and isinstance(mended[1], dict) and mended[1]["since"] == t0 + 90 * hour, mended)
+    git(r.root, "update-ref", base, merge)
     check("D10 a pre-release whose duty is closed goes on without its acceptance once the closure has stood a day on the "
           "base branch with no challenge: counted from the merge that brought it, not from the author's commit or record; "
           "never a stable release, another version, a closure only on a branch, one challenged by anybody (after the "
@@ -3518,11 +4039,11 @@ def foreign_json_cases():
             return type(e).__name__
     got = {"parse": said(lambda: C.parse(deep)), "an acceptance's files": said(lambda: P.resolve_files(h, {h: deep})),
            "a served store's lines": said(lambda: RMT._maps([deep])), "their actor": said(lambda: RMT._actor(deep)),
-           "a source's line": said(lambda: SR.actor_of(deep)), "a changed line": said(lambda: CH._rid(deep))}
+           "a source's line": said(lambda: SR.actor_of(deep)), "a changed line": said(lambda: len(CH.subset(Snapshot([deep], {}), set()).raw))}
     check("FJ1 JSON nested past any limit in what another wrote (an acceptance's files, a store's lines served over HTTPS, "
           "a source's) is read as what cannot be read, as malformed JSON is, and stops no reader",
           got == {"parse": "ValueError", "an acceptance's files": h, "a served store's lines": [], "their actor": None,
-                  "a source's line": None, "a changed line": None}, got)
+                  "a source's line": None, "a changed line": 0}, got)
     mods = [P, RS, SR, CH, RMT] + [__import__(f"warrant.{n}", fromlist=[n]) for n in ("anchor", "gate", "graph", "roadmap")]
     raw = [m.__name__ for m in mods if "json.loads(" in Path(m.__file__).read_text()]
     check("FJ2 the modules that read others' JSON read it through jcs.parse or jcs.loads alone: no json.loads in them", raw == [], raw)
@@ -4203,6 +4724,26 @@ def bridge_cases():
           "key, a store of its shape that gives github-bridge a role and one that trusts a second name are each the "
           "bridge's failure (Broken, never an answer on the issue) and no line is appended to any of them",
           broke == ["BROKEN"] * 5 and before == after, (broke, before == after))
+    forged_ev = _issue(_form(target, "objection", "the voice of issue 41"), number=41)
+    body = BR.voice(forged_ev)[1]
+    told = {}
+    for name, signer, actor in (("unsigned", None, "github-bridge"), ("another's key", other_key, "github-bridge"),
+                                ("under its own name", other_key, "key:" + other_key.public), ("the bridge's", key, "github-bridge")):
+        x = r.home / f"forged-{name.replace(' ', '-')}"
+        BR.init(x, key)
+        line_id, held = R.line(R.record("challenge", actor, 1_900_000_000, body, refs=[target]), signer)
+        (x / ".warrant" / "records.jsonl").write_bytes(held)
+        try:
+            out = BR.file(x, forged_ev, key, at=1_900_000_030)
+            told[name] = ("already" if out["already"] and out["filed"] == line_id else "FILED")
+        except BR.Broken as e:
+            told[name] = "BROKEN" if "not signed under github-bridge's key" in str(e) else str(e)
+        if (x / ".warrant" / "records.jsonl").read_bytes() != held:
+            told[name] += ", appended"
+    check("BR8 a voice is already filed when the bridge signed it: a line for the issue that is unsigned, signed with another's "
+          "key, or another actor's own is the bridge's own failure (Broken), never an answer on the issue that names that "
+          "line, and nothing is appended; the bridge's own voice is answered as already filed",
+          told == {"unsigned": "BROKEN", "another's key": "BROKEN", "under its own name": "BROKEN", "the bridge's": "already"}, told)
     ev_file, out = r.home / "event.json", io.StringIO()
     ev_file.write_text(json.dumps(ok_ev))
     keep = os.environ.pop(BR.SEED_ENV, None)
@@ -4543,6 +5084,8 @@ def unread_cases():
     code, text = cli(r.root, "unread", "--root", str(r.root), "--limit", "1")
     _, sweep = cli(r.root, "roadmap", "--root", str(r.root), "reconcile", "--now", str(r.t))
     want = {"nobody": 3, "own family": 2, "no known family": 1, "rewritten": 0, "rewrites": 1}
+    check("UR0 `warrant unread --path` of what HEAD does not hold is refused, not answered with nothing unread", told("--path", "nosuch")[0] == 2 and told("--path", "f3", "--path", "nosuch")[0] == 2,
+          told("--path", "nosuch"))
     check("UR1 `warrant unread`: a merge the gate made on one family's word stays unread until an actor of another declared family "
           "accepts the version merged, then or later; its own family's word, or one of no declared family, does not read it",
           before[0] == dict(want, **{"another family": 1}) and after[0] == want, (before, after))
@@ -5551,7 +6094,7 @@ def writer_reads_back_cases():
             try:
                 here("elsewhere", req, into=str(away))
                 both.append("filed")
-            except S.Refused as e:
+            except (S.Refused, R.Invalid) as e:
                 both.append(str(e) if len(Store(away).lines()) == 1 else "refused, and written")
         (r.dot / "sources.json").write_text("[1]")
         both.append(tried(r, lambda: r.store.append(make("alice", "beside sources nobody can read"), KEYS["alice"], r.trust, profile=r.profile,
@@ -5691,7 +6234,7 @@ def end_key_cases():
     many = Snapshot([R.line(R.record("attest", "bob", n, {"target": goal, "verdict": "accept"}, refs=[goal]), KEYS["bob"])[1] for n in range(1000)], {})
     plain = dict(first, trust=dict(first["trust"]))
     with_rules = Snapshot(many.raw + [R.line(R.record("entity", "alice", 1, {"state": "in force"}, "rules@1"), KEYS["alice"])[1]], {})
-    unseen = lambda: mock.patch.object(ENDED.RV, "own_lines", lambda root: set())        # noqa: E731 : a store made up here is not the one HEAD holds
+    unseen = lambda: mock.patch.object(ENDED.RV, "own_lines", return_value=set())        # noqa: E731 : a store made up here is not the one HEAD holds
     def size(snap):
         try:
             with unseen():
@@ -5953,8 +6496,91 @@ def ended_source_shelf_cases():
         ENDED.end(r.root, lost, json.loads((r.dot / "v3.json").read_text()), KEYS["bob"].public, (), None, [(tip, {"bob"}), ("0" * 40, {"bob"})])
         why = "ended"
     except Exception as e:                               # NOSONAR S112: a crash is what the case is about
-        why = str(e)[:33] if isinstance(e, CLI.Refused) else type(e).__name__
-    check("EN23 a source whose archive cannot be read stops the end", why == "a source's archive cannot be read", why)
+        why = str(e)[:30] if isinstance(e, CLI.Refused) else type(e).__name__
+    check("EN23 a source whose archive cannot be read stops the end", why == "cannot read a source's archive", why)
+
+
+def ended_worlds_cases():
+    """`warrant end` over stores made at random, held against who knows where each record was put: in the store, in a source, in the archive of either,
+    or nowhere. A chain may fork and go on, by the ended key or by the actor's other one."""
+    old, new, off, told = KEYS["bob"], K.Key.from_seed_hex("0d" * 32), [], set()
+    for world in range(24):
+        rng, r = random.Random(world), Repo(git_init=True)
+        r.trust["keys"]["bob"] = sorted([old.public, new.public])
+        r.write_config()
+        goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+        base, made, lies = r.store.lines(), [], {}
+        for n in range(rng.randint(4, 9)):
+            prev = made and rng.choice([made[-1][0]] * 3 + [rng.choice([*(m[0] for m in made), None])]) or None
+            key = rng.choice([old, old, new])
+            i, line = R.line(dict(R.record("attest", "bob", r.t + n, {"target": goal, "verdict": "accept", "n": n}, refs=[goal]), prev=prev), key)
+            made.append((i, prev, key is old, line))
+            lies[i] = rng.choice(["store", "store", "source", "source", "shelf", "source's shelf", "nowhere"])
+        put = lambda where, made=made, lies=lies: [m[3] for m in made if lies[m[0]] == where]              # noqa: E731
+        shelf = r.dot / "archive" / "a"
+        shelf.mkdir(parents=True)
+        for own, records, archive in ((False, "source", "source's shelf"), (True, "store", "shelf")):
+            (shelf / "records.jsonl").write_bytes(b"".join(put(archive)))
+            r.store.write_lines(base + put(records))
+            tip = r.commit("this store" if own else "the source")
+            if not own:
+                git(r.root, "update-ref", "refs/heads/stores/bob", tip)
+        (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "bob", "actors": ["bob"], "ref": "refs/heads/stores/bob"}]}))
+        held = [m for m in made if lies[m[0]] != "nowhere"]
+        signed = [m[0] for m in held if m[2]]
+        but = rng.sample(signed, min(len(signed), rng.choice([0, 1, 1, 2])))
+        out, ids = set(but), {m[0] for m in held}
+        for i, prev, _, _ in held:                              # as they were made: a link stands before what names it
+            out |= {i} if prev in out else set()
+        want = sorted(set(signed) - out)
+        after = {None: False}                                    # whether the way back meets a record that is nowhere before one that counts
+        for i, prev, _, _ in held:
+            after[i] = prev is not None and (prev not in ids or prev not in want and after[prev])
+        gap = sorted(i for i in want if after[i])
+        code, said = cli(r.root, "end", old.public, *(x for i in but for x in ("--except", i)))
+        got = json.loads((r.dot / "v3.json").read_text())["trust"].get("ended", {}).get(old.public)
+        told |= {"excepted" if out else "whole", "followed" if len(out) > len(but) else "alone", "gap" if gap else "no gap"}
+        if (code, got, json.loads(said or "{}").get("after_a_gap")) != (0, want, gap):
+            off.append((world, code, got, want, gap))
+    check("EN28 over stores made at random, the list `warrant end` writes is what the key signed and did not follow what --except names, wherever each record lies",
+          not off and len(told) == 6, (off[:2], told))
+
+
+def damaged_files_cases():
+    """A file of the store's own that holds something else than it should (cut, nested too deep, a part gone, a value of another kind) is
+    refused by name in every command that reads it: never a trace of the accident it causes inside."""
+    r = Repo(git_init=True)
+    r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    whole = json.loads((r.dot / "v3.json").read_text())
+    less = lambda k: {x: v for x, v in whole.items() if x != k}
+    nameless = json.dumps(less("repository")).encode()
+    rules = [nameless, b"", b"{", b"\xff", b"[" * 200_000, b"[]", b"null", *(json.dumps(x).encode() for x in (
+        less("trust"), less("profile"), dict(whole, trust=[]), dict(whole, profile="x"), dict(whole, trust={"keys": None}),
+        dict(whole, profile=dict(whole["profile"], roles={"\ud800": ["alice"]})), dict(whole, extra=1.5)))]
+    sources = [b"{", b"[" * 200_000, b'{"warrant": "sources/1", "sources": 1}', b'{"warrant": "sources/1", "sources": [{}]}', b"[1]"]
+    off = []
+    for name, damaged in (("v3.json", rules), ("sources.json", sources)):
+        for raw in damaged:
+            (r.dot / name).write_bytes(raw)
+            for command in (("status",), ("roadmap", "view"), ("roadmap", "check"), ("unread",), ("review", "view")):
+                if command == ("status",) and raw == nameless:
+                    continue                    # the core reads a store under its rules whatever the repository is called
+                try:
+                    code, _ = cli(r.root, *command)
+                except Exception as e:          # noqa: BLE001  (any: what must not leave a command)
+                    code = type(e).__name__
+                if code != 2 or not cli.err.startswith("REFUSED "):
+                    off.append((name, raw[:60], command, code))
+        (r.dot / "v3.json").write_text(json.dumps(whole))
+    (r.dot / "sources.json").unlink()
+    (r.root / "claims.json").write_bytes(b"{")
+    try:
+        code, _ = cli(r.root, "claims", "file", "--from", "claims.json", "--actor", "alice", "--key", str(r.seed("alice")))
+    except ValueError as e:
+        code = type(e).__name__
+    if code != 2 or "INPUT" not in cli.err:
+        off.append(("claims.json", code, cli.err))
+    check("DF1 a damaged v3.json or sources.json is refused by name, status 2, in each command that reads it", off == [], off[:4])
 
 
 def ended_meanwhile_cases():
@@ -6072,6 +6698,563 @@ def ended_meanwhile_cases():
           and all(got[k][0] == 2 for k in (("names", "early"), ("branch", "late"), ("archive", "late"))), got)
 
 
+def no_fork_cases():
+    """Two sessions of one actor change one thing at once: the second to write is refused, for a lineage has no way back from a fork."""
+    from warrant import bootstrap as B
+    from warrant.store import Refused
+    r = Repo(git_init=True)
+    r.attest("bob", r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"}))
+    r.commit("a goal")
+    as_alice = ("--actor", "alice", "--key", str(r.seed("alice")))
+    [ob] = json.loads(cli(r.root, "roadmap", "oblige", "--goal", "G1", "--statement", "one", *as_alice)[1])["filed"]
+    real, inner = RP.Repo.file, []
+
+    def slow(self, *a, **k):
+        if not inner:
+            inner.append(None)
+            inner[0] = cli(r.root, "roadmap", "revise", "--obligation", ob, "--statement", "two", *as_alice)[0]
+        return real(self, *a, **k)
+    with mock.patch.object(RP.Repo, "file", slow):
+        code, _ = cli(r.root, "roadmap", "revise", "--obligation", ob, "--statement", "three", *as_alice)
+    said = cli.err
+    lin = r.report()["lineages"][ob]
+    after = cli(r.root, "roadmap", "revise", "--obligation", ob, "--statement", "three", *as_alice)[0]
+    check("NF1 of two versions written after one, by two commands at once, the second is refused, and run again it follows the first",
+          (inner, code, "LINEAGE_FORK" in said, lin["verdict"], len(lin["versions"]), after, r.report()["lineages"][ob]["verdict"])
+          == ([0], 2, True, "OK", 2, 0, "OK"), (inner, code, said, lin, after))
+    r.trust = json.loads((r.dot / "v3.json").read_text())["trust"]
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G2", "text": "g"})
+    r.store.add_lines([R.line(R.record("entity", "bob", r.t, {"state": "open", "key": "G2", "text": "not bob's"}, "goal@1", goal), KEYS["bob"])[1]])
+    r.known = None
+    try:
+        got = r.store.append(R.record("entity", "alice", r.t + 1, {"state": "open", "key": "G2", "text": "better"}, "goal@1", goal), KEYS["alice"], r.trust, profile=r.profile)
+    except Refused as e:
+        got = str(e)
+    check("NF2 a successor that does not count, a stranger's, keeps nobody from the next version", r.report()["lineages"][goal]["leaf"] == got, got)
+    schema = r.put("alice", "schema", dict(B.SCHEMAS[0], name="one@1"))
+    r.put("alice", "schema", dict(B.SCHEMAS[1], name="one@1"), lineage=schema)
+    try:
+        got = r.store.append(R.record("schema", "alice", r.t + 1, dict(B.SCHEMAS[2], name="one@1"), lineage=schema), KEYS["alice"], r.trust, profile=r.profile)
+    except Refused as e:
+        got = str(e)
+    check("NF3 nor does a schema fork so", got.startswith("SCHEMA_CONFLICT") and "forks" in got, (got, r.report()["problems"]))
+    fresh = r.entity("alice", "goal@1", {"state": "open", "key": "G3", "text": "g"})      # no version after it yet
+    was = r.store.lines()
+    try:
+        got = r.store.extend([R.record("entity", "alice", r.t + 1, {"state": "open", "key": "G3", "text": t}, "goal@1", fresh) for t in ("one", "two")], KEYS["alice"], r.trust)
+    except Refused as e:
+        got = str(e)
+    check("NF4 nor by two versions written at one time after one", str(got).startswith("LINEAGE_FORK") and r.store.lines() == was, got)
+
+
+def schema_fork_cases():
+    """No write of one actor takes a schema out of force: neither the word that lets a second next version of it count, nor a second schema of its name (Codex on #906)."""
+    from warrant import bootstrap as B
+    from warrant.store import Refused
+    r = Repo(roles=dict(ROLES, **{"schema/author": ["alice", "bob"]}))
+    r.profile["quorum"] = {"schema/author": 2}
+    r.write_config()
+    for i in r.schemas.values():
+        r.attest("bob", i)
+    [body] = [s for s in B.SCHEMAS if s["name"] == "goal@1"]
+    root = r.schemas["goal@1"]
+
+    def wrote(actor, kind, says, **kw):
+        r.t += 1
+        try:
+            return r.store.append(R.record(kind, actor, r.t, says, **kw), KEYS[actor], r.trust, profile=r.profile)
+        except Refused as e:
+            return str(e)
+
+    def back(i, verdict="accept"):
+        return wrote("bob", "attest", {"target": i, "verdict": verdict}, refs=[i])
+    one, two = (wrote("alice", "schema", dict(body, fields=dict(body["fields"], **{f: "str?"})), lineage=root) for f in ("label", "note"))
+    other = wrote("alice", "schema", dict(body, closed=[]))
+    waited = [i in r.report()["schemas_pending"] for i in (one, two, other)]
+    first, seen, was = back(one), back(two, "seen"), r.store.lines()
+    second, third = back(two), back(other)
+    unmoved = r.store.lines() == was
+    onward = wrote("alice", "schema", dict(body, fields=dict(body["fields"], label="str?", more="str?")), lineage=one)
+    went = back(onward)
+    check("NF6 two next versions of a schema may wait side by side; once one is in force the word that would let the other count is refused, and so is one for a second "
+          "schema of the name, and the one in force goes on", waited == [True] * 3 and len(first) == len(seen) == len(went) == 64 and second.startswith("SCHEMA_CONFLICT")
+          and third.startswith("SCHEMA_CONFLICT") and unmoved and r.report()["schemas"]["goal@1"] == onward, (waited, first, seen, second, third, unmoved, went))
+    r.t += 1
+    aim = wrote("alice", "schema", dict(body, name="aim@1"))
+    was, text = r.store.lines(), {"state": "open", "key": "K", "text": "a"}
+    early = [wrote("alice", "entity", text, schema="aim@1"), wrote("alice", "entity", text, schema="none@1"), wrote("alice", "entity", dict(text, more=1), schema="goal@1")]
+    unmoved = r.store.lines() == was
+    known, thing = back(aim), wrote("alice", "entity", text, schema="aim@1")
+    check("NF8 nothing is filed under a schema that waits for its second author, under one nobody knows, or with a body its schema does not take: no reader would count it, and the "
+          "writer is told so; once the schema counts, it is filed", all(x.startswith("INVALID") for x in early) and unmoved and len(known) == len(thing) == 64
+          and r.report()["lineages"][thing]["leaf"] == thing, (early, unmoved, known, thing))
+    r.t += 1
+    merged = [R.line(R.record("schema", "alice", r.t, dict(body, fields=dict(body["fields"], **{f: "str?"})), lineage=onward), KEYS["alice"]) for f in ("x", "y")]
+    r.store.add_lines([x for _, x in merged] + [R.line(R.record("attest", "bob", r.t, {"target": i, "verdict": "accept"}, refs=[i]), KEYS["bob"])[1] for i, _ in merged])      # as a merge of two branches brings them
+    r.known = None
+    torn = [p for p in r.report()["problems"] if p[0] == "SCHEMA_CONFLICT"]
+    mine = wrote("alice", "schema", dict(body, name="mine@1"))
+    check("NF7 where a merge has forked one schema, another is filed all the same", len(torn) == 1 and len(mine) == 64, (torn, mine))
+    third = back(wrote("alice", "schema", dict(body, fields=dict(body["fields"], z="str?")), lineage=onward))
+    check("NF26 but no third next version of the one it forked is put in force", third.startswith("SCHEMA_CONFLICT") and "3 next versions" in third, third)
+
+
+def schema_role_cases():
+    """Who may write the next version of a thing is the schema's to say, also of one that waits for its second author or stands in a source (Codex on #906)."""
+    from warrant import bootstrap as B
+    from warrant.store import Refused
+
+    def world(**kw):
+        r = Repo(roles=dict(ROLES, **{"schema/author": ["alice", "bob"]}), **kw)
+        r.profile["quorum"] = {"schema/author": 2}
+        r.write_config()
+        for i in r.schemas.values():
+            r.attest("bob", i)
+        return r
+
+    def wrote(r, actor, kind, says, **kw):
+        r.t += 1
+        try:
+            return RP.Repo(r.root).file(actor, KEYS[actor], [R.record(kind, actor, r.t, says, **kw)])[0]
+        except (Refused, RP.Failed) as e:
+            return str(e)
+
+    def back(r, i):
+        return wrote(r, "bob", "attest", {"target": i, "verdict": "accept"}, refs=[i])
+    r = world()
+    [body] = [s for s in B.SCHEMAS if s["name"] == "obligation@1"]
+    duty = {"state": "open", "statement": "one", "serves": []}
+    waiting = wrote(r, "alice", "schema", dict(body, name="duty@1"))
+    known, seen = back(r, waiting), []
+    for first, then in (("alice", "dave"), ("dave", "alice")):             # dave is the roadmap's owner: he alone may release another's duty
+        root = wrote(r, "alice", "entity", dict(duty, statement=first), schema="duty@1")
+        seen.append((root, [wrote(r, a, "entity", dict(duty, statement=first, state="open" if a == "alice" else "released"), schema="duty@1", lineage=root) for a in (first, then)]))
+    odd = wrote(r, "alice", "entity", dict(duty, statement="odd"), schema="duty@1")
+    stranger = wrote(r, "carol", "entity", dict(duty, statement="carol's"), schema="duty@1", lineage=odd)
+    hers = R.record("entity", "carol", r.t, dict(duty, statement="carol's"), schema="duty@1", lineage=odd)
+    r.store.add_lines([R.line(hers, KEYS["carol"])[1]])                      # a merge brings it all the same
+    own = wrote(r, "alice", "entity", dict(duty, statement="her own"), schema="duty@1", lineage=odd)
+    lins = RP.Repo(r.root).report()["lineages"]
+    check("NF10 of the author's next version of a duty and its owner's release the second is refused, whichever it is; what no role lets count is not filed, and brought by a merge keeps nobody from his own",
+          len(known) == 64 and all(len(a) == 64 and b.startswith("LINEAGE_FORK") and lins[root]["leaf"] == a for root, (a, b) in seen)
+          and stranger.startswith("LINEAGE_NOT_AUTHOR") and lins[odd]["leaf"] == own, (seen, stranger, own, known))
+    wider = wrote(r, "alice", "schema", dict(body, name="duty@1", successors=dict(body["successors"], open=["schema/author", "witness"])), lineage=waiting)
+    r.trust, r.profile = (json.loads((r.dot / "v3.json").read_text())[k] for k in ("trust", "profile"))
+    r.profile["roles"]["witness"] = ["carol"]
+    r.write_config()
+    was = r.store.lines()
+    got = back(r, wider)
+    check("NF11 nor is a schema put in force under which a version nobody counted would fork what stands", got.startswith("LINEAGE_FORK") and odd[:12] in got and r.store.lines() == was
+          and RP.Repo(r.root).report()["lineages"][odd]["leaf"] == own, got)
+    r = world(git_init=True)
+    review = B.SCHEMAS[[s["name"] for s in B.SCHEMAS].index("pr-head@1")]
+    new = wrote(r, "alice", "schema", dict(review, fields=dict(review["fields"], more="str?")))        # a second schema of the name, put in force by a merge: neither counts
+    r.t += 1
+    r.store.add_lines([R.line(R.record("attest", "bob", r.t, {"target": new, "verdict": "accept"}, refs=[new]), KEYS["bob"])[1]])
+    who = ("--actor", "alice", "--key", str(r.seed("alice")))
+    was = r.store.lines()
+    opened = [cli(r.root, "review", "open", "--pr", "7", "--title", "t", *who)[0] for _ in range(2)]
+    check("NF14 no review is opened while the schema of reviews counts for nobody: two of them would both stand the day it does", opened == [2, 2] and r.store.lines() == was, (opened, cli.err))
+    r = world(git_init=True)
+    [goal] = [s for s in B.SCHEMAS if s["name"] == "goal@1"]
+    base = r.store.lines()
+    two = [wrote(r, "alice", "schema", dict(goal, fields=dict(goal["fields"], **{f: "str?"})), lineage=r.schemas["goal@1"]) for f in ("label", "note")]
+    moved_to_source(r, base, "alice")
+    first, was = back(r, two[0]), r.store.lines()
+    second = back(r, two[1])
+    check("NF12 two next versions of a schema that a source holds: the word for the second is refused as for one of the store's own", len(first) == 64 and second.startswith("SCHEMA_CONFLICT")
+          and r.store.lines() == was and RP.Repo(r.root).report()["schemas"]["goal@1"] == two[0], (first, second))
+    r, project = Repo(roles=dict(ROLES, migrator=["carol"])), dict(goal, name="project@1")                         # a schema that counts by a migration: the map that vouches for it is a blob
+    moved, line = R.line(R.record("schema", "alice", r.t, project), None)
+    r.store.add_lines([line])
+    h = r.blob(JCS.canon({"map": [[moved, ["11" * 32], []]]}))
+    r.put("carol", "attest", {"target": h, "verdict": "migrated"}, R.MIGRATION, refs=[h])
+    under = r.put("bob", "entity", {"key": "one", "text": "go", "state": "open"}, "project@1")
+    was = r.store.lines()
+    got = wrote(r, "alice", "schema", dict(project, fields=dict(project["fields"], more="str?")))
+    check("NF15 a schema that counts by a migration keeps its name as a signed one does", got.startswith("SCHEMA_CONFLICT") and r.store.lines() == was
+          and under in RP.Repo(r.root).report()["lineages"], got)
+    r = Repo()
+    was = r.store.lines()
+    got = [wrote(r, "alice", "schema", goal, lineage=x) for x in ("1" * 64, r.schemas["goal@1"])]
+    w = world()                                                                 # where it takes two authors, the word that would put it in force is the one refused
+    got += [back(w, wrote(w, "alice", "schema", dict(goal, name="project@1"), lineage="1" * 64)), w.report()["problems"]]
+    check("NF16 a next version of a schema nobody holds is not filed, nor put in force by a second author's word; of one in force it is", got[0].startswith("LINEAGE_BROKEN")
+          and len(got[1]) == 64 and len(r.store.lines()) == len(was) + 1 and got[2].startswith("LINEAGE_BROKEN") and got[3] == [], got)
+
+    def first_word(both):
+        r = Repo(roles=dict(ROLES, **{"schema/author": ["alice", "bob"]}))
+        r.profile["quorum"] = {"schema/author": 2}
+        r.write_config()
+        ob = {"state": "open", "statement": "carry", "serves": []}
+        root = R.record("entity", "eve", r.t, ob, "obligation@1")
+        i, line = R.line(root, KEYS["eve"])
+        lines = [line, R.line(R.record("entity", "eve", r.t + 1, dict(ob, statement="again"), "obligation@1", lineage=i, prev=i), KEYS["eve"])[1],
+                 R.line(R.record("entity", "dave", r.t + 2, dict(ob, state="released"), "obligation@1", lineage=i), KEYS["dave"])[1]]
+        r.store.add_lines(lines if both else lines[:2])
+        r.t += 3
+        was, got = r.store.lines(), back(r, r.schemas["obligation@1"])
+        return got[:12] if got.startswith("LINEAGE_FORK") else len(got), r.store.lines() == was, (r.report()["lineages"].get(i) or {}).get("verdict")
+    got = first_word(False), first_word(True)
+    check("NF17 nor does the first word that puts a schema in force bring a thing in with two next versions; with one it does", got == ((64, False, "OK"), ("LINEAGE_FORK", True, None)), got)
+
+    def opened(*prs):
+        r = Repo(roles=dict(ROLES, **{"schema/author": ["alice", "bob"]}))
+        r.profile["quorum"] = {"schema/author": 2}
+        r.write_config()
+        r.store.add_lines([R.line(R.record("entity", who, r.t, {"state": "open", "repository": "s0fractal/warrant", "pr": n, "title": "t", "serves": []}, "pr-head@1"), KEYS[who])[1]
+                           for who, n in zip(("carol", "dave", "eve"), prs)])
+        return r
+    def subscribed(n):
+        """What accepting a record that has another store read beside this one says, where a review of #n is opened there and one of #7 here."""
+        from warrant import subscriptions as SUB
+        r = Repo(git_init=True)
+        r.put("alice", "schema", SUB.STORE_SCHEMA)
+        pr = {"state": "open", "repository": "s0fractal/warrant", "title": "t", "serves": []}
+        base = r.store.lines()
+        r.entity("carol", "pr-head@1", dict(pr, pr=n))
+        git(r.root, "update-ref", "refs/heads/stores/carol", r.commit("a review there"))
+        r.store.write_lines(base)
+        r.entity("alice", "pr-head@1", dict(pr, pr=7))
+        sub = r.put("alice", "entity", {"state": "read", "where": ["refs/heads/stores/carol"], "name": "reviews", "actors": ["carol"]}, schema=SUB.SCHEMA, guard=R.guard(1, ["pr/acceptor"], {"verdict": "accept"}))
+        got = back(r, sub)
+        return len(got) if len(got) == 64 else got[:11], sum(x["schema"] == "pr-head@1" for x in RP.Repo(r.root).report()["lineages"].values())
+    got = subscribed(8), subscribed(7)
+    check("NF19 nor is a store read beside this one from the word on that opens a review anew that is open here; one that holds another review is", got == ((64, 2), ("BEGUN_TWICE", 1)), got)
+
+    def mapped(sibling):
+        """The same of a store that holds no record more, only the map by which a record carried over from an older store follows a version of here."""
+        from warrant import subscriptions as SUB
+        r = Repo(roles=dict(ROLES, migrator=["carol"]), git_init=True)
+        r.put("alice", "schema", SUB.STORE_SCHEMA)
+        ob = {"state": "open", "statement": "one", "serves": []}
+        root = r.entity("alice", "obligation@1", ob)
+        second = r.entity("alice", "obligation@1", dict(ob, statement="two"), lineage=root)
+        i, line = R.line(R.record("entity", "alice", r.t + 1, dict(ob, statement="three"), "obligation@1", lineage=root if sibling else second), None)
+        h = r.blob(JCS.canon({"map": [[i, ["1" * 64], []]]}))
+        git(r.root, "update-ref", "refs/heads/stores/maps", r.commit("the map"))
+        (r.dot / "blobs" / h).unlink()
+        r.store.add_lines([line, R.line(R.record("attest", "carol", r.t, {"target": h, "verdict": "migrated"}, R.MIGRATION, refs=[h]), KEYS["carol"])[1]])
+        sub = r.put("alice", "entity", {"state": "read", "where": ["refs/heads/stores/maps"], "name": "maps", "actors": ["carol"]}, schema=SUB.SCHEMA, guard=R.guard(1, ["pr/acceptor"], {"verdict": "accept"}))
+        was, got, lin = r.store.lines(), back(r, sub), RP.Repo(r.root).report()["lineages"][root]
+        return got[:12], r.store.lines() == was, lin["leaf"] == (i if len(got) == 64 else second)
+    got = mapped(False), mapped(True)
+    check("NF23 nor one that holds no record more but the map that puts two versions after one; a map that carries the lineage on is read",
+          len(got[0][0]) == 12 and got[0][1:] == (False, True) and got[1] == ("LINEAGE_FORK", True, True), got)
+
+    def dropped(name):
+        """The same of a word that has a store read no more, which held the version that took a schema's old name off it, where `name` is a schema of here."""
+        from warrant import subscriptions as SUB
+        r = Repo(roles=dict(ROLES, **{"schema/author": ["alice", "carol"]}), git_init=True)
+        r.put("alice", "schema", SUB.STORE_SCHEMA)
+        study = {"name": "study@1", "fields": {"state": "str"}, "states": {"open": None}, "closed": [], "successors": {}}
+        first = r.put("alice", "schema", study)
+        base = r.store.lines()
+        r.put("alice", "schema", dict(study, name="retired@1"), lineage=first)
+        git(r.root, "update-ref", "refs/heads/stores/names", r.commit("the old name given up"))
+        r.store.write_lines(base)
+        read = {"state": "read", "where": ["refs/heads/stores/names"], "name": "names", "actors": ["alice"]}
+        sub = r.put("alice", "entity", read, schema=SUB.SCHEMA)
+        for kind, body, schema in (("schema", dict(study, name=name), None), ("entity", {"state": "open"}, name)):       # written with the other store read beside
+            r.t += 1
+            work = RP.Repo(r.root).file("carol", KEYS["carol"], [R.record(kind, "carol", r.t, body, schema)])[0]
+        gone = r.put("alice", "entity", dict(read, state="dropped"), schema=SUB.SCHEMA, lineage=sub, guard=R.guard(1, ["pr/acceptor"], {"verdict": "accept"}))
+        was, got, rep = r.store.lines(), back(r, gone), RP.Repo(r.root).report()
+        return got[:15], r.store.lines() == was, work in rep["lineages"], rep["problems"]
+    got = dropped("other@1"), dropped("study@1")
+    check("NF24 nor is a store read no more from the word on that gives a schema back a name another of here has by now; where the name is free it is",
+          len(got[0][0]) == 15 and got[0][1:] == (False, True, []) and got[1] == ("SCHEMA_CONFLICT", True, True, []), got)
+
+    def mended(kind, swap):
+        """Three stand against each other over one thing, two of them in stores read beside this one: how many are left as each is read no more, or, with `swap`,
+        what is said where one of the two is read in place of the other."""
+        from warrant import subscriptions as SUB
+        r = Repo(roles=dict(ROLES, **{"schema/author": ["alice", "carol", "dave"]}), git_init=True)
+        r.put("alice", "schema", SUB.STORE_SCHEMA)
+        study = {"name": "study@1", "fields": {"state": "str"}, "states": {"open": None}, "closed": [], "successors": {"open": ["schema/author"]}}
+        root = r.put("alice", "entity", {"state": "open"}, r.put("alice", "schema", study) and "study@1") if kind == "fork" else None
+        pr = {"state": "open", "repository": "s0fractal/warrant", "pr": 7, "title": "t", "serves": []}
+        def one(who):
+            return r.put(who, "schema", study) if kind == "schema" else r.entity(who, "pr-head@1", pr) if kind == "review" else r.put(who, "entity", {"state": "open"}, "study@1", lineage=root)
+        base, tips, words = r.store.lines(), {}, []
+        for who in ("carol", "dave"):
+            one(who)
+            tips[who] = r.commit(who)
+            r.store.write_lines(base)
+        one("alice")
+        for who in ("carol",) if swap else tips:
+            read = {"state": "read", "where": [f"refs/heads/stores/{who}"], "name": who, "actors": ["carol", "dave"]}
+            sub = r.put("alice", "entity", read, schema=SUB.SCHEMA)
+            then = dict(read, where=["refs/heads/stores/dave"]) if swap else dict(read, state="dropped")
+            words.append(r.put("alice", "entity", then, schema=SUB.SCHEMA, lineage=sub, guard=R.guard(1, ["pr/acceptor"], {"verdict": "accept"})))
+        for who, tip in tips.items():                                            # what they hold comes after the words were asked for
+            git(r.root, "update-ref", f"refs/heads/stores/{who}", tip)
+        return [x if x.isupper() else "filed" for x in (back(r, w).split(":")[0] for w in words)]
+    got = [mended(k, swap) for swap in (False, True) for k in ("schema", "review", "fork")]
+    check("NF25 where three stand against each other, one may leave and then another; none may come in the place of one that leaves",
+          got == [["filed", "filed"]] * 3 + [["SCHEMA_CONFLICT"], ["BEGUN_TWICE"], ["LINEAGE_FORK"]], got)
+    two, one = opened(7, 8), opened(7, 7)
+    got = [back(r, r.schemas["pr-head@1"])[:11] for r in (two, one)]
+    r = Repo()                                                                   # both counted already, by a merge: other work goes on
+    r.store.add_lines([x for x in one.store.lines() if b'"pr":7' in x])
+    late = [wrote(r, "carol", "entity", {"state": "open", "repository": "s0fractal/warrant", "pr": n, "title": "t", "serves": []}, schema="pr-head@1") for n in (9, 7)]
+    check("NF18 nor does it open one review twice; two reviews it does, and where a merge opened one twice another is opened all the same, a third of that one not",
+          (len(got[0]), got[1], len(late[0]), late[1][:11]) == (11, "BEGUN_TWICE", 64, "BEGUN_TWICE") and not got[0].startswith("BEGUN"), (got, late))
+
+
+def source_fork_cases():
+    """A version that only a source holds has one next version too (Codex on #906): without the source, its first next version counts for nothing."""
+    r = Repo(git_init=True)
+    base = r.store.lines()
+    ob = r.entity("alice", "obligation@1", {"state": "open", "statement": "one", "serves": []})
+    moved_to_source(r, base, "alice")
+    real, inner = RP.Repo.file, []
+
+    def revise(s):
+        return cli(r.root, "roadmap", "revise", "--obligation", ob, "--statement", s, "--actor", "alice", "--key", str(r.seed("alice")))[0]
+
+    def slow(self, *a, **k):
+        if not inner:
+            inner.append(None)
+            inner[0] = revise("two")
+        return real(self, *a, **k)
+    with mock.patch.object(RP.Repo, "file", slow):
+        code = revise("three")
+    said, lin = cli.err, RP.Repo(r.root).report()["lineages"][ob]
+    after = revise("three"), RP.Repo(r.root).report()["lineages"][ob]
+    check("NF5 of two versions written after one that a source holds, the second is refused, and run again it follows the first",
+          (inner, code, "LINEAGE_FORK" in said, lin["verdict"], len(lin["versions"]), after[0], after[1]["verdict"], len(after[1]["versions"]))
+          == ([0], 2, True, "OK", 2, 0, "OK", 3), (inner, code, said, lin, after))
+
+
+def begun_twice_cases():
+    """What two sessions begin at once has one beginning: the second reads the first, or files nothing."""
+    from warrant.store import Refused
+    r = claims_repo()
+    git(r.root, "init", "-q", "-b", "master")
+    r.commit("a store")
+    as_alice = ("--actor", "alice", "--key", str(r.seed("alice")))
+    first = cli(r.root, "review", "open", "--pr", "9", "--title", "t", *as_alice)[0]
+    second = cli(r.root, "review", "open", "--pr", "9", "--title", "t", *as_alice)[0], "open already" in cli.err
+    head = cli(r.root, "review", "head", "--pr", "9", *as_alice)[0]
+    check("BT1 a pull request opened once is not opened again, and its head is filed", (first, second, head) == (0, (2, True), 0), (first, second, head, cli.err))
+
+    def at_once(schema, one, two, actor="alice"):
+        """`two` filed by a session that had read the store before another filed `one`; then a third session files `two`, having read both."""
+        late, said, refs = RP.Repo(r.root), [], [one["answers"]] if "answers" in one else []
+        least = late.view().schemas[schema]["states"].get(one["state"])
+        RP.Repo(r.root).file("alice", KEYS["alice"], [R.record("entity", "alice", 0, one, schema, refs=refs, guard=least)])
+        for repo in (late, late, RP.Repo(r.root)):
+            was = r.store.lines()
+            repo.read()
+            try:
+                repo.file(actor, KEYS[actor], [R.record("entity", actor, 0, dict(two, state=two["state"]), schema, refs=refs, guard=least)])
+                said.append("filed")
+            except Refused as e:
+                said.append(str(e).split(":")[0] + ("" if r.store.lines() == was else ", and wrote"))
+        return said
+    for name, state, field in (("snapshot@1", "witnessed", "commit"), ("question@1", "open", "text")):
+        r.put("alice", "schema", {"name": name, "fields": {"state": "str", field: "str"}, "states": {state: None}, "closed": [], "successors": {}})
+    pr = {"state": "open", "repository": "s0fractal/warrant", "pr": 10, "title": "t", "serves": []}
+    owed = {"state": "open", "answers": "0" * 64, "statement": "one", "serves": []}
+    got = [at_once("pr-head@1", pr, pr, "bob"), at_once("pr-head@1", dict(pr, pr=11), dict(pr, pr=12)),
+           at_once("obligation@1", owed, owed), at_once("obligation@1", dict(owed, statement="two"), dict(owed, statement="three"))]
+    twice, apart = ["BEGUN_TWICE", "BEGUN_TWICE", "filed"], ["filed"] * 3
+    once = [["BEGUN_TWICE"] * 3, ["filed", "BEGUN_TWICE", "BEGUN_TWICE"]]                               # a review has one opening, whoever had read what
+    check("BT2 a session that read the store before another began the same thing files nothing, by whomever and whatever the schema, and two that differ are both filed",
+          got == [*once, twice, apart], got)
+    one, two = {"state": "witnessed", "commit": "a"}, {"state": "witnessed", "commit": "b"}
+    got = [at_once("snapshot@1", one, two), at_once("snapshot@1", one, two, "bob")]
+    for name in ("anchor@1", "public-anchor@1"):
+        r.put("alice", "schema", {"name": name, "fields": {"state": "str", "store": "str", "records": "str", "log": "str?", "proof": "str?"}, "states": {"witnessed": None}, "closed": [], "successors": {}})
+    kept = {"state": "witnessed", "store": "a", "records": "1", "log": "l", "proof": "p"}
+    accounts = {n: [at_once(n, dict(kept, proof=n + k), dict(kept, proof=n + k + "2", **{k: "other"})) for k in ks]
+                for n, ks in (("anchor@1", ("store", "records")), ("public-anchor@1", ("store", "records", "log", "state")[:3]))}
+    check("BT81 an actor's account of another store is one of each store, and of what a public log was shown one of each state of the store",
+          accounts == {"anchor@1": [apart, twice], "public-anchor@1": [apart, apart, apart]}, accounts)
+    check("BT3 of a schema whose lineage is its actor's account of a store, an actor begins one at a time", got == [twice, apart], got)
+    ask = {"state": "open", "text": "one?"}
+    got = [at_once("question@1", ask, dict(ask, text="two?")), at_once("question@1", dict(ask, text="three?"), dict(ask, text="three?"))]
+    check("BT4 of any other, two that differ are both filed, and one asked twice is not", got == [apart, twice], got)
+    r.put("alice", "schema", {"name": "reading@1", "fields": {"state": "str", "sample": "obj"}, "states": {"open": None}, "closed": [], "successors": {}})
+    of = lambda v: {"state": "open", "sample": {"value": v}}                                         # noqa: E731
+    got = [at_once("reading@1", of(True), of(1)), at_once("reading@1", of(False), of(False))]
+    check("BT5 two that Python calls equal and that are written otherwise, true and 1, are two", got == [apart, twice], got)
+    got = []
+    for number, late in ((7, False), (8, True), (7, True)):         # it stood in the source at the first reading; another did not, and came; it did not, and came
+        r = Repo(git_init=True)
+        base, before = r.store.lines(), git(r.root, "rev-parse", "HEAD").strip()
+        r.entity("bob", "obligation@1", {"state": "open", "statement": "7", "serves": []})
+        moved_to_source(r, base, "bob")
+        ref = "refs/heads/stores/bob"
+        tip = git(r.root, "rev-parse", ref).strip()
+        if late:
+            git(r.root, "update-ref", ref, before)
+        repo = RP.Repo(r.root)
+        known = [x for x in repo.report()["_recs"].values() if x["schema"] == "obligation@1"]
+        git(r.root, "update-ref", ref, tip)
+        try:
+            repo.file("carol", KEYS["carol"], [R.record("entity", "carol", 0, {"state": "open", "statement": str(number), "serves": []}, "obligation@1")])
+            got.append((len(known), "filed"))
+        except Refused as e:
+            got.append((len(known), str(e).split(":")[0] + ("" if r.store.lines() == base else ", and wrote")))
+    check("BT6 what came into a source between a tool's reading and its write is another's beginning too; what stood there at the reading is for the tool to judge",
+          got == [(1, "filed"), (0, "filed"), (0, "BEGUN_TWICE")], got)
+
+    both = RP.Repo(r.root)
+    least = both.view().schemas["claim@1"]["states"]["backed"]
+    claim = {"state": "backed", "source": "a.md", "section": "1", "text": "t", "witnesses": ["w:1"], "mutants": ["m"]}
+    got, was = [], r.store.lines()
+    for ids in (("C1", "C1"), ("C1", "C2")):
+        try:
+            got.append(len(both.file("carol", KEYS["carol"], [R.record("entity", "carol", 0, dict(claim, id=i), "claim@1", guard=least) for i in ids])))
+        except Refused as e:
+            got.append((str(e).split(":")[0], r.store.lines() == was))
+    check("BT8 nor do two records of one write begin one thing; two that differ are both filed", got == [("BEGUN_TWICE", True), 2], got)
+    got = [at_once("claim@1", dict(claim, id="C3"), dict(claim, id=i, source="b.md")) for i in ("C3", "C4")]
+    check("BT9 a claim is known by its id, whichever of a repository's specifications it is of", got == [twice, ["filed"] * 3], got)
+    from warrant.store import _once
+    a, b = r.store.snapshot(), RP.Repo(r.root).read()
+    trust, asks = r.trust, []
+    once = _once(lambda *terms: (asks.append(1), terms)[1])
+    got = [once(*t) == t for t in ((a, trust, None), (a, trust, None), (b, trust, None), (a, dict(trust, keys={}), None), (a, trust, r.profile))]
+    check("BT7 a write asks the sources once of the same bytes under the same rules, and again of others", (got, len(asks)) == ([True] * 5, 4), (got, len(asks)))
+
+
+def put_cases():
+    """`warrant put` and `warrant attest` file what a reader of the store, its sources beside it, would (Codex on #906)."""
+    r = Repo(git_init=True)
+    who = lambda a: ("--actor", a, "--key", str(r.seed(a)))                                          # noqa: E731
+
+    def by(a, op, *argv):
+        with mock.patch.dict(os.environ, WARRANT_KEY=KEYS[a].seed_hex()):
+            return cli(r.root, op, "--actor", a, "--id", *argv)
+    put = lambda a, schema, body, *more: by(a, "put", "--kind", "entity", "--schema", schema, *more, json.dumps(body))   # noqa: E731
+    opened = cli(r.root, "review", "open", "--pr", "7", "--title", "one", *who("bob"))[0]
+    was, pr = r.store.lines(), {"state": "open", "repository": "s0fractal/warrant", "title": "two", "serves": []}
+    first = next(i for i, x in RP.Repo(r.root).report()["_recs"].items() if x["schema"] == "pr-head@1")
+    second = [(put("carol", "pr-head@1", dict(pr, pr=7), *more)[0], "BEGUN_TWICE" in cli.err) for more in ((), ("--ref", first))]
+    kept = r.store.lines() == was
+    head = cli(r.root, "review", "head", "--pr", "7", *who("bob"))[0]
+    check("PT1 `put` opens no review a second time, whoever asks and whatever it names; of another pull request it does, and the head of the first is filed",
+          (opened, second, kept, head, put("carol", "pr-head@1", dict(pr, pr=8))[0]) == (0, [(2, True)] * 2, True, 0, 0), (opened, second, kept, head, cli.err))
+    goal = {"state": "open", "key": "G1", "text": "one"}
+    one = put("carol", "goal@1", goal)[1].strip()
+    blind = put("bob", "goal@1", dict(goal, text="two"))[0], "--ref" in cli.err
+    knowing = put("bob", "goal@1", dict(goal, text="two"), "--ref", one)[0]
+    check("PT2 nor does it begin another thing twice unless the record names the first, and it says so", (blind, knowing) == ((2, True), 0), (blind, knowing, cli.err))
+    other = put("bob", "goal@1", dict(goal, key="G2"))[1].strip()
+    (r.root / "reader.json").write_text(json.dumps(dict(r.trust, keys={a: r.trust["keys"][a] for a in ("alice", "carol")})))
+    mine = lambda key, *more: (put("carol", "goal@1", dict(goal, key=key, text="three"), "--trust", "reader.json", *more)[0], "BEGUN_TWICE" in cli.err)   # noqa: E731
+    got = [mine("G2"), mine("G2", "--ref", other), mine("G3")]
+    rules = (r.dot / "v3.json").read_text()
+    doc = json.loads(rules)
+    (r.dot / "v3.json").write_text(json.dumps(dict(doc, trust=dict(doc["trust"], keys={a: k for a, k in doc["trust"]["keys"].items() if a != "carol"}))))
+    got.append(mine("G3"))                                    # the store's own readers know nothing of the first now
+    (r.dot / "v3.json").write_text(rules)
+    check("PT9 what another began is begun also for a writer whose own trust does not know them: the store's readers would find two; and what only the writer's trust shows is begun too",
+          got == [(2, True), (0, False), (0, False), (2, True)], (got, cli.err))
+    got = []
+    for sourced in (False, True):
+        r = Repo(git_init=True)
+        o = r.entity("alice", "obligation@1", {"state": "open", "statement": "s", "serves": []})
+        d = r.entity("alice", "obligation@1", {"state": "done", "statement": "s", "serves": []}, lineage=o)
+        ch = r.put("alice", "challenge", {"target": d, "statement": "counterexample"}, refs=[d])
+        if sourced:
+            moved_to_source(r, [], "alice")
+        code, i = put("bob", "goal@1", {"state": "met", "key": "G", "text": "one"})
+        said = by("bob", "attest", d)
+        rep = RP.Repo(r.root).report()
+        got.append((code, rep["versions"].get(i.strip(), {}).get("guard"), said[0], ch in rep["_recs"].get(said[1].strip(), {"body": {}})["body"].get("seen", {}).get("challenges", [])))
+    check("PT3 a schema that only a source holds gives `put` its guard, and an acceptance of what a source holds says what was seen of it, as where the store holds them",
+          got == [(0, "PENDING", 0, True)] * 2, (got, cli.err))
+
+
+def listed_cases():
+    """What a reader would list as a problem is not filed, and what a command says of an actor or a branch is so (Codex on #906)."""
+    from warrant.store import Refused
+    r = Repo(git_init=True)
+    duty = {"state": "open", "statement": "one", "serves": []}
+
+    def put(actor, *argv):
+        with mock.patch.dict(os.environ, WARRANT_KEY=KEYS[actor].seed_hex()):
+            was = r.store.lines()
+            code, out = cli(r.root, *argv, "--actor", actor)
+            return code, cli.err.split(":")[0].removeprefix("REFUSED ").strip(), r.store.lines() == was
+    at = max(e[0]["record"]["at"] for e in r.store.snapshot().lines.values()) + 5
+    root = R.record("entity", "bob", at, duty, "obligation@1")
+    i = R.rid(root)
+    entity = ("put", "--kind", "entity", "--schema", "obligation@1")
+    later = [json.dumps(dict(duty, state="released", residual=[n])) for n in "ab"]
+    got = [put("dave", *entity, "--lineage", i, "--at", str(at + 1), x) for x in later]
+    check("LP1 the next version of what nobody holds is not filed: it would count the moment that one comes", got == [(2, "LINEAGE_BROKEN", True)] * 2, got)
+    waiting = [R.record("entity", "dave", at + n, json.loads(x), "obligation@1", lineage=i) for n, x in enumerate(later, 1)]
+    r.store.add_lines([R.line(x, KEYS["dave"])[1] for x in waiting])          # a merge brings both all the same
+    was = r.store.lines()
+    try:
+        said = RP.Repo(r.root).file("bob", KEYS["bob"], [root])
+    except Refused as e:
+        said = str(e).split(":")[0], r.store.lines() == was
+    other = RP.Repo(r.root).file("bob", KEYS["bob"], [dict(root, body=dict(duty, statement="another"))])
+    check("LP2 nor is that one filed where two next versions of it wait: it would have no state for good; another is", said == ("LINEAGE_FORK", True) and len(other) == 1, (said, other))
+    ahead = int(time.time()) + 10**8                                         # a clock that ran ahead dated the last version
+    got = {}
+    for sourced in (False, True):
+        for way in ("early", "put", "tool"):                                 # a store for each: once dave has filed, his own chain dates his next
+            r = Repo(git_init=True)
+            base = r.store.lines()
+            late = r.put("bob", "entity", duty, "obligation@1", at=ahead)
+            if sourced:
+                moved_to_source(r, base, "bob")
+            if way == "tool":
+                with contextlib.suppress(Refused):                           # then the state below is not "released"
+                    RP.Repo(r.root).file("dave", KEYS["dave"], [R.record("entity", "dave", 0, json.loads(later[0]), "obligation@1", lineage=late)])
+            else:
+                said = put("dave", *entity, "--lineage", late, *(("--at", str(ahead - 1)) if way == "early" else ()), later[0])
+            rep = RP.Repo(r.root).report()
+            got[way, sourced] = said if way == "early" else (rep["lineages"][late]["state"], [p for p in rep["problems"] if p[0].startswith("LINEAGE")])
+    for name, sourced, where in (("LP3", False, "it follows"), ("LP7", True, "it follows, where only a source holds that one")):
+        check(f"{name} a next version is dated no earlier than the one {where}, by `put` and by the tools, whatever this machine's clock says; asked to, `put` refuses",
+              [got[way, sourced] for way in ("early", "put", "tool")] == [(2, "LINEAGE_BACKDATED", True), ("released", []), ("released", [])], got)
+    r = Repo(git_init=True)
+    one = r.entity("bob", "obligation@1", duty)
+    [r.entity("bob", "obligation@1", dict(duty, statement=x), lineage=one) for x in "xy"]                  # forked by a merge
+    split = [root for root, lin in RP.Repo(r.root).report()["lineages"].items() if lin["verdict"] == "FORK"]
+    filed = put("carol", *entity, json.dumps(dict(duty, statement="hers")))
+    third = put("dave", *entity, "--lineage", one, later[0])
+    check("LP8 nor does one forked already take a third next version", third == (2, "LINEAGE_FORK", True), third)
+    check("LP6 a lineage a merge forked keeps nobody from filing something else", split == [one] and filed[0] == 0, (split, filed))
+    opened = {"by": "alice", "for": "guest", "answers": [{"answer": "yes", "act": "run"}, {"answer": "no", "act": "skip"}],
+              "silence": {"from": "2099-02-01T00:00:00Z", "act": "wait", "undo": "ask again"}}
+    q = r.entity("alice", "obligation@1", dict(duty, opened=opened))
+    guest, typo = (cli(r.root, "status", "--actor", who)[1] for who in ("guest", "guset"))
+    check("LP4 one of whom something is asked is not told that nothing can wait for him, and is shown it; a mistyped name is told so",
+          "nothing can wait" not in guest and "asked 1" in guest and f"{q[:12]}  obligation@1  asked of guest" in guest and "nothing can wait" in typo, (guest, typo))
+    r = Repo(git_init=True)
+    base, t = r.store.lines(), r.t + 10
+    r.put("alice", "entity", {"state": "open", "key": "G", "text": "there"}, "goal@1", at=t + 60)
+    moved_to_source(r, base, "alice")
+    r.put("alice", "entity", {"state": "open", "key": "G2", "text": "here"}, "goal@1", at=t)
+    got = [put("alice", "join", "--at", str(t + n)) for n in (1, 61)]
+    check("LP5 `join --at` before the branch it is to take in is refused, not told as joined; after it, it joins",
+          [x[0] for x in got] == [2, 0] and got[0][2] and not CH.forks(RP.Repo(r.root).view())["open"], got)
+    from warrant import commons as CM
+    r = Repo(git_init=True)                                                  # Codex 0d35dc8e on #906: his own last record is dated ahead, by his clock then or by a version he followed
+    base = r.store.lines()
+    r.put("dave", "entity", duty, "obligation@1", at=r.t + 10)
+    moved_to_source(r, base, "dave")
+    mine = r.put("dave", "entity", dict(duty, statement="mine"), "obligation@1", at=ahead)
+    other = [*entity, json.dumps(dict(duty, statement="another"))]
+    got = [put("dave", *other, "--at", str(ahead - 1)), put("dave", *other), put("dave", "join")]
+    dates = [e[0]["record"]["at"] for e in r.store.snapshot().lines.values() if e[0]["record"]["actor"] == "dave"]
+    voice = r.home / "voice"
+    CM.say(voice, mine, "one", KEYS["dave"], at=ahead)
+    with contextlib.suppress(Refused):
+        CM.say(voice, mine, "two", KEYS["dave"])
+    check("LP9 a writer whose own last record is dated ahead of this clock files the next one no earlier, by `put`, `join` and in the commons; `put` asked for an earlier date refuses",
+          [x[0] for x in got] == [2, 0, 0] and got[0][2] and sorted(dates) == [ahead, ahead, ahead + 1] and len(CM.voices(voice)) == 2, (got, dates, CM.voices(voice)))
+
+
 def odd_name_cases():
     """A directory's name is handed to Git whole and as a name (Codex on #898)."""
     from warrant import removed as RMV
@@ -6134,7 +7317,8 @@ def ended_own_shelf_cases():
         r.commit("the third is shelved")
         if sparse:
             git(r.root, "sparse-checkout", "set", "--no-cone", "/*", "!archive/")
-            assert not shelf.exists() and not git(r.root, "status", "--porcelain")
+            assert not shelf.exists()
+            assert not git(r.root, "status", "--porcelain")
         if late:
             shelf.parent.mkdir(parents=True)
             shelf.write_bytes(b"".join(line[ids[n]] for n in late))
@@ -6399,23 +7583,63 @@ def ended_own_shelf_cases():
 
 def writers_terms_cases():
     """Codex on #898: a writer goes by a trust of its own, and the store is read by its own v3.json."""
-    from warrant.store import LIMITS
+    from warrant.store import LIMITS, Refused, Store
     r, last = Repo(), []
     for n in range(LIMITS["requires"]):
         last.append(r.entity("bob", "goal@1", {"state": "open", "key": "G", "text": str(n)}, guard=R.guard(requires=last[-1:])))
     (r.root / "alice.json").write_text(json.dumps({"warrant": "trust/3", "keys": {"alice": r.trust["keys"]["alice"]}}))
     (r.root / "key").write_text(r.seed("alice").read_text())
     profile = json.loads((r.dot / "v3.json").read_text())["profile"]
-    (r.root / "profile.json").write_text(json.dumps(profile))
 
     def put(dep, *more):                                  # to the store `r` is by then
         before = r.store.file.read_bytes()
         code, _ = cli(r.root, "put", "--actor", "alice", "--key", "key", "--at", str(r.t + 1), "--trust", "alice.json", "--kind", "entity", "--schema", "goal@1",
                       "--guard", json.dumps(R.guard(requires=[dep])), *more, json.dumps({"state": "open", "key": "G2", "text": "last"}))
         return code, r.store.file.read_bytes() == before, cli(r.root, "status", "--json")[0]
-    got = [put(last[-1]), put(last[-1], "--profile", "profile.json"), put(last[-2])]
+
+    def brought(dep):                                     # the same record as a line another store held
+        from warrant import sources as SRC
+        rec = R.record("entity", "alice", r.t + 1, {"state": "open", "key": "G2", "text": "brought"}, "goal@1", guard=R.guard(requires=[dep]))
+        line, trust, held = R.line(rec, KEYS["alice"])[1], json.loads((r.root / "alice.json").read_text()), r.store.lines()
+        try:
+            r.store.add_lines([line], readable=(trust, None, SRC.joined(r.root)))
+        except Refused:
+            return "refused"
+        r.store.write_lines(held)
+        return "taken"
+    got = [brought(last[-1]), brought(last[-2]), put(last[-1]), put(last[-2])]
     check("WB16 a record is weighed by the store's own rules too, whatever trust its writer goes by: one its reader would refuse the store for is not written",
-          got == [(2, True, 0), (2, True, 0), (0, False, 0)], got)
+          got == ["refused", "taken", (2, True, 0), (0, False, 0)], got)
+    r = Repo()
+    pr = {"state": "open", "repository": "s0fractal/warrant", "pr": 9, "title": "t", "serves": []}
+    r.entity("bob", "pr-head@1", pr)
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G", "text": "one"})
+    base = r.store.lines()
+    r.entity("alice", "goal@1", {"state": "open", "key": "G", "text": "two"}, lineage=goal)
+    alone, least = {"warrant": "trust/3", "keys": {"alice": r.trust["keys"]["alice"]}}, {"warrant": "profile/3", "roles": {}}
+    schemas = [x for x in base if json.loads(x)["record"]["kind"] == "schema"]
+    away = Path(tempfile.mkdtemp(dir=r.home)) / ".warrant"
+    there = Store(away).init()
+    there.write_lines(schemas)
+    (away / "v3.json").write_text(json.dumps(dict(json.loads((r.dot / "v3.json").read_text()), profile=least)))
+    said = []
+    for what, body, lineage in (("a second opening", pr, None), ("a second next version", {"state": "open", "key": "G", "text": "three"}, goal), ("a third goal", {"state": "open", "key": "G3", "text": "n"}, None)):
+        rec = R.record("entity", "alice", r.t + 1, body, "pr-head@1" if body is pr else "goal@1", lineage=lineage)
+        for terms in (None, least):                         # no profile of the writer's, and one under which nobody's schema counts
+            held = r.store.lines()
+            try:
+                r.store.append(rec, KEYS["alice"], alone, profile=terms)
+                said.append("filed")
+            except Refused as e:
+                said.append(str(e).split(":")[0])
+            r.store.write_lines(held)
+    try:
+        there.extend([R.record("entity", "alice", r.t + 1, {"state": "open", "key": "G3", "text": "n"}, "goal@1")], KEYS["alice"], r.trust, beside=r.store.snapshot())
+        said.append("filed")
+    except Refused as e:
+        said.append(str(e).split(":")[0])
+    check("WB81 nor is one that its reader would find to open a review twice or to fork a lineage; the store of a source is read by the rules of the one it stands beside, not by its own",
+          said == ["BEGUN_TWICE", "INVALID", "LINEAGE_FORK", "INVALID", "filed", "INVALID", "filed"], said)
     said = {}
     for n, text in enumerate(("[" * 200000, "{", "[]", "{}", '{"trust": {}, "profile": {}}')):
         (r.dot / "v3.json").write_text(text)
@@ -6436,8 +7660,8 @@ def writers_terms_cases():
     (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "bob", "actors": ["bob"], "ref": "refs/heads/stores/bob"}]}))
     (r.root / "alice.json").write_text(json.dumps({"warrant": "trust/3", "keys": {"alice": r.trust["keys"]["alice"]}}))
     (r.root / "key").write_text(r.seed("alice").read_text())
-    got = [put(chain[-1]), put(chain[-2])]
-    check("WB18 and with the sources the store's own readers read beside it", got == [(2, True, 0), (0, False, 0)], got)
+    got = [brought(chain[-1]), brought(chain[-2]), put(chain[-1]), put(chain[-2])]
+    check("WB18 and with the sources the store's own readers read beside it", got == ["refused", "taken", (2, True, 0), (0, False, 0)], got)
 
 
 def _refusal(f, *a):
@@ -6824,10 +8048,11 @@ def removed_records_review_cases():
     out.write_bytes(lines(r)[acc])
     without(r, acc)
     (r.dot / "archive" / "x").mkdir(parents=True)
-    os.symlink(out, r.dot / "archive" / "x" / "records.jsonl")
     (r.dot / "archive" / "y" / "records.jsonl").mkdir(parents=True)
     loose = named(r)
+    os.symlink(out, r.dot / "archive" / "x" / "records.jsonl")
     last = r.commit("a link in the archive")
+    (r.dot / "archive" / "x" / "records.jsonl").unlink()              # a checkout with it is refused whole (LNK1); HEAD still holds it
     git(r.root, "update-index", "--add", "--cacheinfo", f"160000,{last},.warrant/archive/z/records.jsonl")
     git(r.root, "commit", "-q", "-m", "a submodule in the archive")
     check("RM11 an archive is what HEAD's tree holds as a regular file: a link out of the repository hides nothing, and a directory or a "
@@ -7633,6 +8858,11 @@ def intoto_cases():
     (r.root / "env.jsonl").write_text(out)
     code2, out2 = cli(r.root, "intoto", "verify", "env.jsonl", "--receiver", ".warrant/v3.json", "--json")
     rep = [json.loads(x) for x in out2.splitlines() if x.strip()]
+    said = cli(r.root, "intoto", "verify", "env.jsonl", "--receiver", ".warrant/v3.json")[1].splitlines()
+    check("IT29 `warrant intoto verify` says once, under its lines, what a verified envelope does not establish, and with --json in each answer; the four things only the store tells are named",
+          sum(x.startswith("NOT ESTABLISHED ") for x in said) == 1 and said[-1] == f"NOT ESTABLISHED {I.NOT_ESTABLISHED}" and len(said) == len(out2.splitlines()) + 1
+          and all(json.loads(x)["not_established"] == I.NOT_ESTABLISHED for x in out2.splitlines())
+          and all(w in I.NOT_ESTABLISHED for w in ("a role", "enough others", "an objection stands", "a later version")), (said, out2[:300]))
     check("IT4 `warrant intoto export --all` writes one DSSE envelope per signed acceptance (a decline is none), and "
           "`warrant intoto verify --receiver` verifies it under the store's own trust, first person, actor key bound",
           code == 0 and len(envs) == 1 and envs[0]["payloadType"] == I.PAYLOAD_TYPE and code2 == 0
@@ -7808,8 +9038,13 @@ def intoto_cases():
     code_b, _ = cli(r.root, "intoto", "blob", t, "--store", ".warrant")
     (r.dot / "v3.json").unlink()
     r.write_config()
-    check("IT11 export and blob refuse a store whose v3.json is a link out of it, never reading its trust there",
-          code_l == 2 and code_b == 2, (code_l, code_b))
+    r.dot.rename(r.root / "real")
+    r.dot.symlink_to("real", target_is_directory=True)
+    code_d, _ = cli(r.root, "intoto", "blob", t, "--store", ".warrant")
+    r.dot.unlink()
+    (r.root / "real").rename(r.dot)
+    check("IT11 export and blob refuse a store whose v3.json is a link out of it, never reading its trust there, and a repository's own that is a link",
+          code_l == 2 and code_b == 2 and code_d == 2, (code_l, code_b, code_d))
     env0 = json.loads(out.splitlines()[0]) if out.strip() else {}
     twice = '{"payload":"AAAA",' + json.dumps(env0, sort_keys=True)[1:]
     files = {"twice.json": twice, "nan.json": '{"a":NaN,' + json.dumps(env0, sort_keys=True)[1:], "scalar.json": "123", "deep.json": "[" * 100000 + "]" * 100000}
@@ -7980,7 +9215,9 @@ if __name__ == "__main__":
         random_history_cases,
         roadmap_clause_cases,
         writer_reads_back_cases,
-        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, odd_name_cases, ended_meanwhile_cases, writers_terms_cases,
+        ended_mid_chain_cases, ended_source_shelf_cases, ended_own_shelf_cases, ended_worlds_cases, odd_name_cases, no_fork_cases, schema_fork_cases, schema_role_cases, source_fork_cases, begun_twice_cases, put_cases, listed_cases, ended_meanwhile_cases, damaged_files_cases, writers_terms_cases,
+
+
         roadmap_view_cases,
         sources_cases,
         source_blobs_cases,
@@ -7997,7 +9234,7 @@ if __name__ == "__main__":
         ledger_cases,
         canary_cases,
         foreign_json_cases,
-        grounded_cases,
+        grounded_cases, ungrounded_cases, out_of_reach_cases,
         identity_cases,
         own_rules_cases,
         observer_cases,

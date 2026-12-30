@@ -155,7 +155,7 @@ in-toto has no guard, role, lineage, quorum or challenge, and an envelope carrie
 store. So an envelope says **that** an actor accepted a version, never **that the acceptance counts**: whether the actor
 holds a role the receiver's guard names, whether a counted challenge stands, whether the version is the effective one,
 is an assessment of the whole store under a receiver (`warrant status`, docs/V3.md). `verify` names this in its output
-(`not_established`).
+(`NOT ESTABLISHED`, once under its lines; `not_established` of each answer with `--json`).
 
 Not done here, each a decision of its own:
 

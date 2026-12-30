@@ -19,7 +19,7 @@ from warrant import jcs as C                # noqa: E402
 from warrant import keys as K               # noqa: E402
 from warrant import merkle as M             # noqa: E402
 from warrant import records as R            # noqa: E402
-from warrant.store import Store             # noqa: E402
+from warrant.store import Refused, Store    # noqa: E402
 
 FAILS = []
 ACTORS = ("alice", "bob", "carol", "eve", "dave")
@@ -126,7 +126,15 @@ class Repo:
     def append(self, r, key):
         """One Reading for the world: a store of hundreds of records is not parsed whole again for each."""
         self.known = getattr(self, "known", None) or self.store.snapshot()
-        return self.store.append(r, key, self.trust, known=self.known, profile=self.profile)
+        try:
+            return self.store.append(r, key, self.trust, known=self.known, profile=self.profile)
+        except Refused as e:
+            if not str(e).startswith(("LINEAGE_", "INVALID")) and "A reader would list the record as a problem" not in str(e):
+                raise
+        # no writer forks a lineage or files what no reader counts: a store holds either when branches are united, line by line
+        i, line = R.line(dict(r, prev=E.head(self.store.snapshot(), self.trust, r["actor"])["id"]), key)
+        self.store.add_lines([line])
+        return i
 
     def attest(self, actor, target, **body):
         return self.put(actor, "attest", dict({"verdict": "accept"}, **body, target=target), refs=[target])
@@ -149,6 +157,19 @@ class Repo:
         git(self.root, "add", "-A")
         git(self.root, "commit", "-q", "--allow-empty", "-m", msg)
         return git(self.root, "rev-parse", "HEAD")
+
+
+def moved_to_source(r, base, actor):
+    """What `r` (a Git repository) holds beyond the lines `base` moves to a source of `actor`, with the blobs only it needs; `base` stays its own."""
+    held = {p.name for p in (r.dot / "blobs").iterdir()}
+    git(r.root, "update-ref", f"refs/heads/stores/{actor}", r.commit(f"what the source of {actor} holds"))
+    r.store.write_lines(base)
+    needed = {b for b in held if any(b.encode() in ln for ln in base)}
+    for b in held - needed:
+        (r.dot / "blobs" / b).unlink()
+    (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": actor, "actors": [actor], "ref": f"refs/heads/stores/{actor}"}]}))
+    r.known = None
+    r.commit("the source is named")
 
 
 def signed_sources_store():
@@ -202,3 +223,20 @@ def logged(bodies, i, name=LOG, key=LOG_KEY, more=""):
     text = f"{name}\n{len(bodies)}\n{b64(bytes.fromhex(M.root(bodies)))}\n{more}"
     return {"logIndex": str(i), "canonicalizedBody": b64(bodies[i]), "inclusionProof": {
         "hashes": [b64(bytes.fromhex(h)) for h in M.path(bodies, i)], "checkpoint": {"envelope": note(text, key, name)}}}
+
+
+def linked_stores(r):
+    """For each place in the store of `r` (made with git_init) that a link can take, inside the repository or out of it: put it there, yield the place's
+    name, and take it back."""
+    from pathlib import Path
+    (r.dot / "archive" / "2026-12").mkdir(parents=True, exist_ok=True)
+    (r.dot / "archive" / "2026-12" / "records.jsonl").touch()
+    blob = r.store.put_blob(b"a blob of the linked stores")
+    for part in ("", "records.jsonl", "blobs", f"blobs/{blob}", "v3.json", "archive", "archive/2026-12", "archive/2026-12/records.jsonl"):
+        for base in (Path(r.root), Path(r.home)):
+            there, here = base / "kept-elsewhere", r.dot / part if part else r.dot
+            here.rename(there)
+            here.symlink_to(os.path.relpath(there, here.parent), target_is_directory=there.is_dir())
+            yield (part.split("/")[0] + "/…" * part.count("/") or ".warrant", base == Path(r.root))
+            here.unlink()
+            there.rename(here)

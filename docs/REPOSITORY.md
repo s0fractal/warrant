@@ -393,6 +393,8 @@ block and the server are what the adoption experiment measured, together (experi
 used the records without them, 18 of 18 with them), and the block changes only with a new measurement. Not measured:
 the block without the server, the comment marks around it, and agents that read no `.mcp.json` (they have the block's
 CLI commands only). `warrant status` on such a store says that no actor holds a role, so no acceptance counts yet.
+Where roles are given, its `no way in` names each state of a schema in use that no lineage can move into under them, and why: its acceptors are nobody,
+or are the one who alone may file it (an actor's acceptance of their own version does not count).
 
 - `.warrant/v3.json`: `{"warrant": "repository/3", "repository": "owner/name", "trust", "profile"}`;
   the profile names its `pr/acceptor`, `replayer` and, for claims, `claim/verifier`. Its store holds

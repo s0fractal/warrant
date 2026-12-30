@@ -131,6 +131,7 @@ REPOSITORY_DOC = "repository/3"
 RECORDS, BLOBS = ".warrant/records.jsonl", ".warrant/blobs/"
 RULES_FILE = ".warrant/v3.json"             # the publisher's rules, the projection of its rules@1 lineage
 REGULAR = "100644"
+LINK = "120000"
 FILE_MODES = (REGULAR, "100755", "000000")      # a regular file, an executable one, none (deleted): never a link or a submodule
 # Every ending a module's file can have: this interpreter's own list (FileFinder tries extension modules first, then
 # source, then bytecode), with the endings other builds use, so that the answer does not move with the runner.
@@ -164,13 +165,13 @@ GIT_OPTIONS = {"-r", "-z", "-l", "-q", "-C", "-n", "--quiet", "--verify", "--end
                "--parents", "--write-tree", "--stdin", "--no-messages", "--first-parent", "--all", "-", "--"}
 
 
-def git(root, *args, stdin=None):
+def git(root, *args, stdin=None, attributes=None):
     """Git at `root`, refused when an argument that is no known option starts with "-" (a ref, a path or a remote
-    named by a caller must never be read as an option)."""
+    named by a caller must never be read as an option). `attributes`: the commit whose .gitattributes hold."""
     bad = [a for a in args if str(a).startswith("-") and a not in GIT_OPTIONS]
     if bad:
         raise Refused(f"git arguments that look like options: {bad[:3]}", "GATE_INPUT")
-    r = subprocess.run(["git", "--no-replace-objects", *map(str, args)], cwd=os.path.realpath(root), input=stdin, capture_output=True, check=False)
+    r = subprocess.run(["git", "--no-replace-objects", *([f"--attr-source={attributes}"] if attributes else []), *map(str, args)], cwd=os.path.realpath(root), input=stdin, capture_output=True, check=False)
     if r.returncode:
         raise subprocess.CalledProcessError(r.returncode, args, r.stdout, r.stderr)
     return r.stdout
@@ -233,11 +234,20 @@ def lines_of(data):
     return [x + b"\n" for x in data.split(b"\n") if x]
 
 
+def store_entries(root, commit):
+    """entries() of the store in the tree of `commit`; refused, before a byte of it is read, where one is a link (V3 §8)."""
+    rows = entries(root, commit, ".warrant")
+    link = next((p for mode, _, _, p in rows if mode == LINK), None)
+    if link is not None:
+        raise Refused(f"{link} at {commit[:12]} is a link; a store holds its files themselves", "STORE_ENTRY")
+    return rows
+
+
 def store_at(root, commit):
     """(Snapshot, problems) of .warrant/records.jsonl and .warrant/blobs/ in the tree of `commit`, from Git objects
     only. An entry that is not a regular file, or a blob not named by its hash, is a problem and left out."""
     problems, want = [], []
-    for mode, typ, oid, p in entries(root, commit, ".warrant"):
+    for mode, typ, oid, p in store_entries(root, commit):
         if p == RECORDS or (p.startswith(BLOBS) and S.hex64(p[len(BLOBS):])):
             if (mode, typ) != (REGULAR, "blob"):
                 problems.append(("STORE_ENTRY", f"{p} is mode {mode} {typ}, not a regular file"))
@@ -284,12 +294,13 @@ def tail(root, x, head):
 
 def caught_up(root, x, head, base):
     """What the head is held to after the reviewed commit `x`: the tree of x's clean three-way merge with B, the
-    newest commit of `base` that `head` holds (git merge-tree, with the repository's merge attributes, as a local
-    `git merge` of the base applies them): x's own tree when the head merged no base commit after x (B is then an
+    newest commit of `base` that `head` holds (git merge-tree, with the merge attributes B holds, as a local `git merge`
+    of the base applies them; never those of the checkout asked, since a mirror has none and read every such merge as a
+    conflict: myc#69 was called for no review): x's own tree when the head merged no base commit after x (B is then an
     ancestor of x); `x` when that merge conflicts (a resolution is new content: a review must see it)."""
     try:
         b = git(root, "merge-base", head, base).decode().split()[0]
-        return git(root, "merge-tree", "--write-tree", "--no-messages", x, b).decode().split()[0]
+        return git(root, "merge-tree", "--write-tree", "--no-messages", x, b, attributes=b).decode().split()[0]
     except (subprocess.CalledProcessError, IndexError):
         return x
 
@@ -558,6 +569,7 @@ class Base:
     def __init__(self, root, commit):
         self.root, self.commit = root, commit
         try:
+            store_entries(root, commit)
             files = files_at(root, commit, self.FILES)
         except UnicodeDecodeError:          # Git holds paths as bytes: a base tree with one that is no UTF-8 is refused, not a crash
             raise Refused(f"a path of the base {commit[:12]}'s tree is not UTF-8", "BASE_CONFIG") from None
@@ -650,16 +662,21 @@ def assess_snapshot(base, snap):
 
 # ---------------------------------------------------------------- checks
 
+def runs_of(c, checks, head):
+    """(the check runs of required check `c`'s name at `head`, those of them from its own workflow)."""
+    suites = {w.get("check_suite_id"): w.get("path") for w in checks.get("workflow_runs", [])
+              if isinstance(w, dict) and w.get("head_sha") == head}
+    runs = [r for r in checks.get("check_runs", []) if isinstance(r, dict) and r.get("name") == c["check"]
+            and r.get("head_sha") == head and (r.get("app") or {}).get("slug") == ACTIONS_APP]
+    return runs, [r for r in runs if suites.get((r.get("check_suite") or {}).get("id")) == c["workflow"]]
+
+
 def check_reasons(required, checks, head):
     """[(code, detail)] for each required check that is not green at `head`. `checks` is {"check_runs": [...],
     "workflow_runs": [...]} as the GitHub API returns them for that commit."""
-    suites = {w.get("check_suite_id"): w.get("path") for w in checks.get("workflow_runs", [])
-              if isinstance(w, dict) and w.get("head_sha") == head}
     out = []
     for c in required:
-        runs = [r for r in checks.get("check_runs", []) if isinstance(r, dict) and r.get("name") == c["check"]
-                and r.get("head_sha") == head and (r.get("app") or {}).get("slug") == ACTIONS_APP]
-        ours = [r for r in runs if suites.get((r.get("check_suite") or {}).get("id")) == c["workflow"]]
+        runs, ours = runs_of(c, checks, head)
         if len(ours) != len(runs):
             out.append(("CHECK_AMBIGUOUS", f"{c['check']}: {len(runs) - len(ours)} check run(s) of that name at {head[:12]} "
                         f"come from a workflow other than {c['workflow']}"))
@@ -682,11 +699,7 @@ def red_line(check, conclusion, head):
 def latest_check(c, checks, head):
     """Required check `c`'s latest check run at `head` from its own workflow (the highest check run id: each attempt,
     a re-run's included, is a check run of its own), or None: the run check_reasons and checks_completed read."""
-    suites = {w.get("check_suite_id"): w.get("path") for w in checks.get("workflow_runs", [])
-              if isinstance(w, dict) and w.get("head_sha") == head}
-    ours = [r for r in checks.get("check_runs", []) if isinstance(r, dict) and r.get("name") == c["check"]
-            and r.get("head_sha") == head and (r.get("app") or {}).get("slug") == ACTIONS_APP
-            and suites.get((r.get("check_suite") or {}).get("id")) == c["workflow"]]
+    ours = runs_of(c, checks, head)[1]
     return max(ours, key=lambda r: r.get("id", 0)) if ours else None
 
 
@@ -798,7 +811,11 @@ def _shared(a, root, b, pr, checks, now=None):
         sh.append(("HEAD_UNREADABLE", f"#{pr['number']}: {e}"))
         return
     sh += check_reasons(b.gate["required"], checks, head)
-    snap, problems = store_at(root, head)
+    try:
+        snap, problems = store_at(root, head)
+    except Refused as e:
+        sh.append((e.code, str(e)))
+        return
     sh += problems
     try:
         rep = assess_snapshot(b, snap)
@@ -865,12 +882,12 @@ def reverted_rules(root, commit, also=()):
     for m in sorted(merges):
         try:
             parents = _commit(root, m)[0]
-        except (Refused, subprocess.CalledProcessError, IndexError, ValueError):
+            if not parents:
+                continue
+            before = set(store_at(root, parents[0])[0].lines)
+            after = store_at(root, m)[0]
+        except (Refused, subprocess.CalledProcessError, IndexError, ValueError):       # a store refused there makes no version void
             continue
-        if not parents:
-            continue
-        before = set(store_at(root, parents[0])[0].lines)
-        after = store_at(root, m)[0]
         out |= {i for i, envs in after.lines.items() if i not in before
                 and envs[0]["record"].get("kind") == "entity" and envs[0]["record"].get("schema") == RULES}
     return frozenset(out)
@@ -1558,11 +1575,13 @@ def timely_veto(root, b, k):
     first-parent commit made before the brake ended (its committer time, which the forge sets for the gate's merges,
     not a record's own `at`, which its signer chooses). The label's time is not read: an ended brake's veto is a
     challenge (Codex af30dd9b: a timely veto whose revert failed was dropped once the brake had ended)."""
-    at = next((x for x, _, t, _ in first_parent(root, b.commit) if t <= k["until"]), None)
-    if at is None:
-        return None
-    snap, _ = store_at(root, at)
-    return veto_challenge(b, assess_snapshot(b, snap), k, now=k["until"], root=root)
+    for at in (x for x, _, t, _ in first_parent(root, b.commit) if t <= k["until"]):
+        try:
+            snap, _ = store_at(root, at)
+        except Refused:                              # a link in the store there: the commit before it says what was filed in time
+            continue
+        return veto_challenge(b, assess_snapshot(b, snap), k, now=k["until"], root=root)
+    return None
 
 
 LABEL_RETRY = 7 * 86400   # how long after its end a brake's hold label is still read: a failed revert retried
@@ -1890,14 +1909,16 @@ def _held(b, gh, k, now, held):
 
 
 def _ended_veto_seen(b, gh, rep, k, now, held, root=None):
-    """Whether an ended brake has a veto standing now: a veto challenge, or (recently ended) the hold label."""
-    return bool(veto_challenge(b, rep, k, now=now, root=root)) or _held(b, gh, k, now, held)
+    """Whether an ended brake has a veto standing: a veto challenge no answer took away, its fuse read at the brake's end
+    (a revert that failed is retried however late: the fuse is for a veto nobody confirms while the brake is open), or
+    (recently ended) the hold label."""
+    return bool(veto_challenge(b, rep, k, now=k["until"], root=root)) or _held(b, gh, k, now, held)
 
 
 def _timely(root, b, gh, rep, k, now, held):
     """Why an ended brake's veto stood before its end and stands now (a challenge in the base by then, or the label put
     on by then), so a failed revert is retried; None otherwise."""
-    return ((veto_challenge(b, rep, k, now=now, root=root) and timely_veto(root, b, k))
+    return ((veto_challenge(b, rep, k, now=k["until"], root=root) and timely_veto(root, b, k))
             or (_held(b, gh, k, now, held) and timely_label(b, gh, k)) or None)
 
 

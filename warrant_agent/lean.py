@@ -38,6 +38,7 @@ import time
 from warrant import across as A
 from warrant import engine as E
 from warrant import graph as G
+from warrant import plain as PL
 from warrant import records as R
 from warrant import roadmap as RM
 from warrant import shapes as S
@@ -48,7 +49,8 @@ from .questions import _full, _space, _text, instant
 
 LEAN = "lean"
 GIVEN_UP = ("released", "withdrawn", "retired")
-OPEN = ("open", None)
+OPEN = ("open", "unbacked", None)                         # nothing is settled in these, though no guard asks for more
+CLOSED = ("done", "met", "reformulated", *GIVEN_UP)          # a work in these is over; any other state is work under way
 NOW = ("fell", "late", "waits", "unseen", "stands")          # what `leans` shows, in this order; the rest with --all
 WORDS = {"fell": "впало", "late": "термін минув", "waits": "чекає", "unseen": "не видно звідси", "stands": "тримається",
          "answered": "впало, автор уже відповів", "let go": "автор більше не спирається", "over": "роботу закрито"}
@@ -114,7 +116,7 @@ def _row(reports, name, i, r, now):
     if state == "fell" and any(rep["_recs"][v]["actor"] == r["actor"] and rep["_recs"][v]["at"] > out["now"]["since"] for v in work["versions"]):
         state = "answered"
     leaf = work["leaf"] and rep["_recs"][work["leaf"]]["body"].get("state")
-    out["state"] = "let go" if b.get("let_go") else "over" if leaf not in (*OPEN, "head") or _merged(rep, W) else state
+    out["state"] = "let go" if b.get("let_go") else "over" if leaf in CLOSED or _merged(rep, W) else state
     return out
 
 
@@ -226,14 +228,14 @@ def _line(reports, x):
     out = [f"### {WORDS[x['state']]}: {on}",
            f"{x['by']} · {x['store']} · робота {x['work'][:12]}: {title(reports[x['store']], x['work'], 80)}"]
     if x["let_go"]:
-        return "\n".join([*out, f"- чому: {x['let_go']}"])
+        return PL.lines([*out, f"- чому: {x['let_go']}"])
     out += [f"- спирається на {x['target'][:12]}" + (f" ({x['in']})" if x["in"] and x["in"] != x["store"] else "")
             + (f": {x['now']['why']}" if x["now"] else ""),
             f"- робить: {x['do']}", f"- якщо впаде: {x['if_it_falls']}"]
     out += ["- слова опори відтоді змінилися: перечитай її"] if x["reworded"] else []
     out += [f"- до {x['until']}"] if x["until"] else []
     out += [f"- заперечень відтоді: {len(x['falls'])}"] if x["falls"] else []
-    return "\n".join(out)
+    return PL.lines(out)
 
 
 def text(reports, got):

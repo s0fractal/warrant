@@ -38,7 +38,8 @@ from . import jcs as C
 from . import records as R
 from . import sources
 from .gate import PRERELEASE
-from .store import Args, Refused, Store, dot_of, read_inside
+from .pins import linked, mended
+from .store import Args, Refused, Store, dot_of, read_inside, rules_file
 
 FORMAT = "differential/1"
 IDENTITY = ("assessment", "code")            # what names the engine, not what it found
@@ -111,7 +112,7 @@ class Unmade(Exception):
 
 def receiver(root):
     dot = dot_of(root)
-    return dot, json.loads(read_inside(dot / "v3.json", dot))
+    return dot, rules_file(dot)
 
 
 def head_report(root):
@@ -167,6 +168,7 @@ def silent(python, root, version, now=None, run=subprocess.run):
     dot = dot_of(root)
     base = "refs/remotes/origin/" + json.loads(read_inside(dot / "merge.json", dot))["base"]
     here = {x for x in (dot / "records.jsonl").read_bytes().split(b"\n") if x.strip()}
+    whole(root, base)
     there = [x for x in git_bytes(root, "show", f"{base}:.warrant/records.jsonl").split(b"\n") if x.strip()]
     if any(closure.encode() in x and x not in here for x in there):
         return f"{base} holds a record about its closure {closure[:12]} that this checkout does not"
@@ -177,7 +179,7 @@ def silent(python, root, version, now=None, run=subprocess.run):
                      options=("-m", "--first-parent", "--max-count=1", "--format=%ct", "-S" + line[0].decode())).split()
     if not when:
         raise Unmade(f"no commit of {base} brings the closure {closure[:12]}")
-    since = int(when[0])
+    since = max([int(when[0]), *mended(root, base, "--first-parent").values()])      # nobody answers in a store nobody can read
     left = SILENCE_HOURS * 3600 - ((time.time() if now is None else now) - since)
     if left > 0:
         return f"its closure {closure[:12]} has stood unanswered on {base} for less than {SILENCE_HOURS} h ({left / 3600:.1f} h left)"
@@ -198,6 +200,16 @@ def git_bytes(root, cmd, *args, options=()):
     if r.returncode:
         raise Unmade(f"git {cmd} {' '.join(args)}: {r.stderr.decode(errors='replace').strip()[-300:]}")
     return r.stdout
+
+
+def whole(root, ref):
+    """Refuse the store at `ref` where a link is in it, as every reader of a store does (V3 §8)."""
+    try:
+        link = linked(root, ref)
+    except subprocess.CalledProcessError as e:
+        raise Unmade(f"git ls-tree {ref}: {e.stderr.decode(errors='replace').strip()[-300:]}") from None
+    if link is not None:
+        raise Unmade(f"{link} at {ref} is a link; a store holds its files themselves")
 
 
 def tag_blobs(root, ref):
@@ -223,6 +235,7 @@ def rewritten(root, ref):
     is kept only by a copy, here or in a source, whose bytes are the tag's: a file of its name with other bytes is lost
     history too (Codex a38145f2 on the 3.0.0a9 closure)."""
     dot = dot_of(root)
+    whole(root, ref)
     then = {x for x in git_bytes(root, "show", f"{ref}:.warrant/records.jsonl").split(b"\n") if x.strip()}
     now = {x for x in (dot / "records.jsonl").read_bytes().split(b"\n") if x.strip()}
     blobs = tag_blobs(root, ref)

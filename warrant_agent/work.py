@@ -36,9 +36,8 @@ from warrant import records as R
 from warrant import review as RV
 from warrant import roadmap as RM
 from warrant import shapes as S
-from warrant import sources as SRC
 from warrant.repo import Failed, Repo
-from warrant.store import Inadmissible, Refused, Snapshot
+from warrant.store import Refused, Snapshot
 
 from .errors import AgentError, need
 
@@ -123,10 +122,11 @@ def _waiting_items(rep, recs, f, actor, lin_of):
     items += [{"do": "answer", **show(x["version"])} for x in f["asked"]]
     items += [{"do": "back schema", "id": x["version"], "schema": "schema", "title": x["name"]} for x in f["schemas"]]
     mine = {i for i, r in recs.items() if r["actor"] == actor}
-    answered = _answered(recs)
+    answered = _answered(rep, recs)
     replaced = 0
     for c, x in sorted(rep["challenges"].items()):
-        if x["target"] not in mine or not x["counted"] or not x.get("stands", True) or c in answered:
+        if x["target"] not in mine or not x["counted"] or not x.get("stands", True) or c in answered \
+                or c in G.stood(rep, x["target"], recs):
             continue
         root = lin_of.get(x["target"])
         if root is not None and rep["lineages"][root]["leaf"] != x["target"]:
@@ -142,13 +142,16 @@ def _waiting_items(rep, recs, f, actor, lin_of):
     return items, replaced
 
 
-def _answered(recs):
-    """The ids some record says it answers: a body's `answers`, one id or a list (a pull request head's --answers, an
-    obligation answering a goal's question)."""
+def _answered(rep, recs):
+    """The challenges some version says it answers: a body's `answers`, one id or a list (a pull request head's --answers).
+    Another actor's version counts, for work is taken over: the fix of one's change may land in another's. The challenger's
+    own does not, and an attest answers only as graph.stood reads it."""
     out = set()
     for r in recs.values():
-        a = (r.get("body") or {}).get("answers")
-        out.update([a] if isinstance(a, str) else [x for x in a if isinstance(x, str)] if isinstance(a, list) else [])
+        a = r["body"].get("answers") if r["kind"] == "entity" else None
+        for c in [a] if isinstance(a, str) else a if isinstance(a, list) else []:
+            if isinstance(c, str) and c in rep["challenges"] and recs[c]["actor"] != r["actor"]:
+                out.add(c)
     return out
 
 
@@ -232,7 +235,7 @@ def _built(api, ws, repo, rep, view, snap, actor, req):
             a = SimpleNamespace(actor=actor, obligation=ob, evidence=sorted(set(evidence)), ref=req.get("refs") or [],
                                 established=est, residual=req.get("residual"),
                                 requires=[api._resolve(snap, x) for x in req.get("requires") or []])
-            return [RM._closure(rep, a)]
+            return [RM._closure(rep, a, repo.config()[1])]
         t = api._resolve(snap, req.get("target") or "")
         return [R.record("attest", actor, 0, G.with_seen(view.report(), {"target": t, "verdict": "accept"}), refs=[t])]
     except Failed as e:
@@ -241,11 +244,11 @@ def _built(api, ws, repo, rep, view, snap, actor, req):
         raise AgentError("NOT_FOUND", f"not in this store: {e}") from None
 
 
-def _chained(snap, trust, actor, records):
-    """The records dated now (never before the actor's head or a date they bring) and chained on its head, as
-    Repo.file files them."""
+def _chained(snap, trust, actor, records, dated):
+    """The records dated now (never before the actor's head, a date they bring or the version one of them succeeds: `dated`, the records a
+    reader of the repository reads, its sources' too) and chained on its head, as Repo.file files them."""
     h = E.head(snap, trust, actor)
-    at, prev, out = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records)), h["id"], []
+    at, prev, out = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records), *(dated[r["lineage"]]["at"] for r in records if r["lineage"] in dated)), h["id"], []
     for r in records:
         r = dict(r, actor=actor, at=at, prev=prev)
         R.check(r)
@@ -254,15 +257,19 @@ def _chained(snap, trust, actor, records):
     return out
 
 
+def as_signed(trust, records):
+    """(a copy of `trust` that binds a key of this call alone to the actor of `records`, their lines signed by it): nothing is written, the key is never kept."""
+    key, actor = K.Key.from_seed_hex(os.urandom(32).hex()), records[0]["actor"]
+    keys = dict(trust["keys"], **{actor: sorted(set(trust["keys"].get(actor, [])) | {key.public})})
+    return dict(trust, keys=keys), [R.line(r, key)[1] for r in records]
+
+
 def _refusals_all(snap, view, trust, profile, records):
     """Why the engine would not take `records` as the actor's next records, all of them read together (api._refusals
     for one record, over a key made for this call and never kept)."""
-    key = K.Key.from_seed_hex(os.urandom(32).hex())
-    actor = records[0]["actor"]
-    keys = dict(trust["keys"], **{actor: sorted(set(trust["keys"].get(actor, [])) | {key.public})})
-    lines = [R.line(r, key)[1] for r in records]
+    trust, lines = as_signed(trust, records)
     try:
-        after = E.View(Snapshot(snap.raw + lines, snap.blobs, known=snap), dict(trust, keys=keys), profile)
+        after = E.View(Snapshot(snap.raw + lines, snap.blobs, known=snap), trust, profile)
     except (Refused, R.Invalid) as e:
         return [f"the store with them would be refused: {e}"]
     out = [f"{w}" for h, w in sorted(after.snap.rejected.items()) if h not in snap.rejected]
@@ -287,12 +294,13 @@ def act(api, cfg, req):
     if req.get("records") is not None:
         return _file(api, ws, own, snap, view, trust, profile, actor, req["records"], rechain)
     rep = repo.report(snap)
-    loose, built = CH.join_records(view, actor), _built(api, ws, repo, rep, view, snap, actor, req)
+    loose, built = CH.join_records(view, actor, E.head(own, trust, actor)["id"], adds=True), _built(api, ws, repo, rep, view, snap, actor, req)
     # as the CLI does (warrant.review run): none with a head; of many, the oldest that one act can file with the rest
     joins = [] if req["act"] == "review-head" else loose[:MAX_ACT - len(built)]
-    records = _chained(own, trust, actor, [*joins, *built])
+    records = _chained(own, trust, actor, [*joins, *built], view.recs)
     why = _refusals_all(snap, view, trust, profile, records)
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
+    api._taken(ws, own, view, trust, profile, records)
     return {"act": req["act"], "records": records, "ids": [R.rid(r) for r in records], "joined": len(joins),
             "loose": len(loose) - len(joins),             # branches of the signer's chain this act does not take in
             "next": "act again with these records, unchanged, to sign and file them all at once"}
@@ -300,16 +308,13 @@ def act(api, cfg, req):
 
 def _not_moved(api, now, records, new):
     """Why the records of a preview, whose signer's head moved since, may not be filed as `new` on the head as it is, or None: each may
-    be alone (api._not_rechained), none opens what the signer opened since, and none names another by the id it would lose."""
+    be alone (api._not_rechained), and none names another by the id it would lose."""
     since = api._chain_since(now, new[0], records[0]["prev"])
     lost = [R.rid(r) for r in records]
     for k, r in enumerate(records):
         why = api._not_rechained(r, since)
         if why:
             return why
-        for i, x in since:
-            if r["lineage"] is None and x["lineage"] is None and x["schema"] == r["schema"] == RV.PR_HEAD and [x["body"].get(m) for m in ("repository", "pr")] == [r["body"].get(m) for m in ("repository", "pr")]:
-                return f"{i} opened the review of #{r['body'].get('pr')} already"
         said = C.canon(dict(r, prev=None)).decode()
         if any(i in said for i in lost[:k]):
             return "it names a record filed with it, whose id would change"
@@ -329,35 +334,8 @@ def _file(api, ws, own, snap, view, trust, profile, actor, records, rechain=Fals
         need(b["prev"] == R.rid(a), "INVALID_RECORD", "the records are one chain, in order, as the preview returned them")
     why = _refusals_all(snap, view, trust, profile, records)
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
-    try:
-        key = K.Key.from_seed_hex(ws.signer[1].read_text())
-    except (OSError, ValueError) as e:
-        raise AgentError("NO_SIGNER", f"the signer's seed cannot be read: {type(e).__name__}") from None
-    need(E.may_sign(trust, actor, key.public), "SIGNER_NOT_TRUSTED",
-         f"the signer's key {key.id[:12]} is not one this workspace's trust binds to {actor!r}")
-
-    signed = records
-
-    def admit(now, recs):         # under the writers' lock, as commit does
-        nonlocal signed
-        signed = recs
-        if recs[0]["prev"] != records[0]["prev"]:         # only when asked to: without `rechain` extend has refused it by now
-            moved = _not_moved(api, now, records, recs)
-            if moved:
-                raise Refused(f"CHAIN_MOVED: the head of {actor} is {recs[0]['prev']}, and the records are not chained on it: {moved}")
-        if now.digest == snap.digest and signed == records:      # the very bytes assessed above: the same answer
-            return []
-        try:
-            return _refusals_all(now, now.reading.view(now, trust, profile), trust, profile, recs)
-        except (Refused, R.Invalid) as e:
-            return [f"the store cannot be assessed: {e}"]
-    try:
-        ids = ws.open().extend(records, key, trust, expect_head=None if rechain else records[0]["prev"] or "", admit=admit, known=snap,
-                               no_earlier=rechain, profile=profile, joined=SRC.joined(ws.repo) if ws.repo is not None else None)
-    except Inadmissible as e:
-        raise AgentError("INVALID_RECORD", str(e), problems=e.why) from None
-    except Refused as e:
-        raise AgentError("CHAIN_MOVED" if "CHAIN_MOVED" in str(e) else "REFUSED", str(e)) from None
+    ids, signed = api._sign(ws, snap, trust, profile, actor, records, rechain, _refusals_all,
+                            lambda now, new: _not_moved(api, now, records, new))
     _, view2, _, _ = api._assess(ws, known=snap)
     rep = api._report(ws, view2)      # the filed records' lineages as context reads them (Codex 9b2f3e1f)
     nodes, _, _ = G.index(rep)

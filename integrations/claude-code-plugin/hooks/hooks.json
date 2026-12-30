@@ -1,6 +1,21 @@
 {
-  "description": "Witness permission outcomes and consequential executions into a local warrant store; recall recent denials at session start. Never returns a decision.",
+  "description": "Witness permission outcomes and consequential executions into a local warrant store; recall recent denials at session start. Write down what an install guard would have stopped. Never returns a decision.",
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/guard.py"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
     "PermissionRequest": [
       {
         "hooks": [

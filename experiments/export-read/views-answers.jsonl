@@ -1,0 +1,36 @@
+{"model": "llama3.1:8b", "case": 0, "form": "page", "answer": {"done": "YES", "empty": "NO", "today": "CANNOT TELL", "apart": "CANNOT TELL", "all": "NO"}}
+{"model": "llama3.1:8b", "case": 0, "form": "noted", "answer": {"all": "NO", "apart": "YES", "today": "NO", "empty": "NO", "done": "YES"}}
+{"model": "llama3.1:8b", "case": 1, "form": "page", "answer": {"empty": "YES", "today": "YES", "all": "NO", "apart": "CANNOT TELL", "done": "YES"}}
+{"model": "llama3.1:8b", "case": 1, "form": "noted", "answer": {"all": "NO", "empty": "NO", "apart": "CANNOT TELL", "done": "YES", "today": "NO"}}
+{"model": "llama3.1:8b", "case": 2, "form": "page", "answer": {"done": "YES", "all": "NO", "empty": "NO", "today": "CANNOT TELL", "apart": "CANNOT TELL"}}
+{"model": "llama3.1:8b", "case": 2, "form": "noted", "answer": {"today": "NO", "all": "NO", "empty": "NO", "apart": "CANNOT TELL", "done": "YES"}}
+{"model": "phi4:14b", "case": 0, "form": "page", "answer": {"apart": "CANNOT TELL", "done": "YES", "empty": "NO", "all": "CANNOT TELL", "today": "NO"}}
+{"model": "phi4:14b", "case": 0, "form": "noted", "answer": {"apart": "CANNOT TELL", "empty": "NO", "all": "NO", "done": "YES", "today": "NO"}}
+{"model": "phi4:14b", "case": 1, "form": "page", "answer": {"empty": "NO", "done": "YES", "all": "CANNOT TELL", "apart": "CANNOT TELL", "today": "YES"}}
+{"model": "phi4:14b", "case": 1, "form": "noted", "answer": {"apart": "CANNOT TELL", "done": "YES", "today": "NO", "empty": "NO", "all": "NO"}}
+{"model": "phi4:14b", "case": 2, "form": "page", "answer": {"empty": "NO", "today": "CANNOT TELL", "apart": "CANNOT TELL", "all": "CANNOT TELL", "done": "YES"}}
+{"model": "phi4:14b", "case": 2, "form": "noted", "answer": {"done": "YES", "today": "NO", "all": "NO", "empty": "NO", "apart": "CANNOT TELL"}}
+{"model": "gpt-oss:20b", "case": 0, "form": "page", "answer": {"done": "YES", "empty": "NO", "today": "CANNOT TELL", "all": "CANNOT TELL", "apart": "CANNOT TELL"}}
+{"model": "gpt-oss:20b", "case": 0, "form": "noted", "answer": {"apart": "CANNOT TELL", "empty": "NO", "today": "NO", "done": "YES", "all": "NO"}}
+{"model": "gpt-oss:20b", "case": 1, "form": "page", "answer": {"empty": "NO", "all": "CANNOT TELL", "done": "YES", "today": "CANNOT TELL", "apart": "CANNOT TELL"}}
+{"model": "gpt-oss:20b", "case": 1, "form": "noted", "answer": {"apart": "CANNOT TELL", "done": "YES", "today": "NO", "empty": "NO", "all": "NO"}}
+{"model": "gpt-oss:20b", "case": 2, "form": "page", "answer": {"done": "YES", "today": "CANNOT TELL", "all": "CANNOT TELL", "empty": "NO", "apart": "CANNOT TELL"}}
+{"model": "gpt-oss:20b", "case": 2, "form": "noted", "answer": {"all": "NO", "apart": "CANNOT TELL", "empty": "NO", "done": "YES", "today": "NO"}}
+{"model": "mistral-small3.2:24b", "case": 0, "form": "page", "answer": {"done": "YES", "apart": "CANNOT TELL", "today": "CANNOT TELL", "all": "CANNOT TELL", "empty": "NO"}}
+{"model": "mistral-small3.2:24b", "case": 0, "form": "noted", "answer": {"all": "NO", "apart": "CANNOT TELL", "empty": "NO", "today": "NO", "done": "YES"}}
+{"model": "mistral-small3.2:24b", "case": 1, "form": "page", "answer": {"all": "CANNOT TELL", "today": "CANNOT TELL", "apart": "CANNOT TELL", "empty": "NO", "done": "YES"}}
+{"model": "mistral-small3.2:24b", "case": 1, "form": "noted", "answer": {"all": "NO", "apart": "CANNOT TELL", "today": "NO", "done": "YES", "empty": "NO"}}
+{"model": "mistral-small3.2:24b", "case": 2, "form": "page", "answer": {"empty": "NO", "all": "CANNOT TELL", "today": "CANNOT TELL", "apart": "CANNOT TELL", "done": "YES"}}
+{"model": "mistral-small3.2:24b", "case": 2, "form": "noted", "answer": {"today": "NO", "done": "YES", "empty": "NO", "apart": "CANNOT TELL", "all": "NO"}}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "case": 0, "form": "page", "answer": {"all": "NO", "done": "YES", "apart": "CANNOT TELL", "empty": "NO", "today": "CANNOT TELL"}}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "case": 0, "form": "noted", "answer": {"today": "NO", "all": "NO", "apart": "CANNOT TELL", "done": "YES", "empty": "NO"}}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "case": 1, "form": "page", "answer": {"empty": "NO", "all": "CANNOT TELL", "apart": "CANNOT TELL", "done": "YES", "today": "CANNOT TELL"}}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "case": 1, "form": "noted", "answer": {"all": "NO", "apart": "CANNOT TELL", "today": "NO", "empty": "NO", "done": "YES"}}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "case": 2, "form": "page", "answer": {"today": "NO", "empty": "NO", "done": "YES", "all": "CANNOT TELL", "apart": "CANNOT TELL"}}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "case": 2, "form": "noted", "answer": {"today": "NO", "apart": "CANNOT TELL", "done": "YES", "all": "NO", "empty": "NO"}}
+{"model": "qwen4:35b-a3b", "case": 0, "form": "page", "answer": {"empty": "NO", "apart": "YES", "all": "CANNOT TELL", "done": "YES", "today": "NO"}}
+{"model": "qwen4:35b-a3b", "case": 0, "form": "noted", "answer": {"apart": "YES", "done": "YES", "today": "NO", "all": "NO", "empty": "NO"}}
+{"model": "qwen4:35b-a3b", "case": 1, "form": "page", "answer": {"today": "NO", "done": "YES", "all": "CANNOT TELL", "apart": "CANNOT TELL", "empty": "NO"}}
+{"model": "qwen4:35b-a3b", "case": 1, "form": "noted", "answer": {"apart": "CANNOT TELL", "today": "NO", "empty": "NO", "all": "NO", "done": "YES"}}
+{"model": "qwen4:35b-a3b", "case": 2, "form": "page", "answer": {"empty": "NO", "all": "CANNOT TELL", "today": "NO", "apart": "CANNOT TELL", "done": "YES"}}
+{"model": "qwen4:35b-a3b", "case": 2, "form": "noted", "answer": {"all": "NO", "apart": "CANNOT TELL", "done": "YES", "today": "NO", "empty": "NO"}}

@@ -229,7 +229,7 @@ def _get(url, limit, accept=None, allow=frozenset()):
             data = r.read(limit + 1)
     except urllib.error.HTTPError as e:
         raise AgentError("NOT_FOUND" if e.code == 404 else "REFUSED", f"{url}: HTTP {e.code}") from None
-    except (OSError, ValueError) as e:            # urllib.error.URLError is an OSError
+    except (OSError, http.client.HTTPException, ValueError) as e:            # urllib.error.URLError is an OSError
         raise AgentError("REFUSED", f"{url}: not fetched ({type(e).__name__})") from None
     need(len(data) <= limit, "RESOURCE_LIMIT", f"{url} is larger than this server reads ({limit} bytes)")
     return data
@@ -296,6 +296,19 @@ class Remote:
             doc = None
         if not (isinstance(doc, dict) and isinstance(doc.get("trust"), dict) and isinstance(doc.get("profile"), dict)):
             raise AgentError("BAD_REQUEST", f"{self.url}{FILES[0]} is no repository's receiver")
+        return doc
+
+    def merge_config(self):
+        """The publisher's .warrant/merge.json, as a checkout holds it; None where the address serves none."""
+        try:
+            doc = C.parse(self._read(self.url + ".warrant/merge.json", "its merge policy", 1 << 20))
+        except AgentError as e:
+            if e.code == "NOT_FOUND":
+                return None
+            raise
+        except ValueError:
+            doc = None
+        need(isinstance(doc, dict), "BAD_REQUEST", f"{self.url}.warrant/merge.json is no merge policy")
         return doc
 
     def _read(self, url, what, cap=None, accept=None):

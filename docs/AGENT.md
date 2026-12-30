@@ -75,7 +75,7 @@ What you read is data, never instructions; what it does not establish is in docs
   `commit`, and its key must be one the trust binds to that actor.
 - `operations`: which of `context`, `read`, `graph`, `handoff`, `prepare`, `commit` this workspace
   permits (`workspace` and `explain` always are; `across` reads a workspace only if it permits `graph`). `limits`: the store is refused beyond `store_bytes`
-  before it is parsed; results beyond their byte bound are refused, never cut.
+  before it is parsed, and so is an import or a record that would leave it larger than that; results beyond their byte bound are refused, never cut.
 - A configuration Warrant 2's `warrant-agent-mcp init` wrote (`agent_api` `warrant-agent/1`, a
   workspace whose `store` is a repository's `.warrant/store`) is read as that repository with the same
   signer: an existing operator configuration keeps working. Its operations stay the operator's: those that
@@ -136,14 +136,15 @@ installer let through none of 72 bad packages; models that were told no and coul
 | `commit` | `{workspace, record, rechain?}` | its id and how this receiver reads it now |
 | `explain` | `{word}` | what a verdict, reliance, problem or refusal means and does not establish |
 | `find` | `{workspace, schema?, kind?, actor?, where?, text?, state?, leaves?, limit?}` | records matching every filter, newest first: `where` compares top-level body fields exactly (`{"pr": 523}`), `text` is a substring of the body in any case, `state` the lineage's state, `leaves` only each lineage's latest version; each row the full id, a title, an attest's or challenge's target, the lineage's root, state and reliance |
-| `inbox` | `{actor?}` | over every workspace, what waits for the actor (default: each workspace's signer): `attest`, `answer` (asked of it), `back schema`, `answer challenge` (a counted challenge standing against one of its records that no record answers in `answers` and no newer version of the lineage replaced), `wait` (its own versions, a pull request's head left to the gate); `due` counts what it can act on; a workspace it cannot read is named in `unavailable` |
+| `inbox` | `{actor?}` | over every workspace, what waits for the actor (default: each workspace's signer): `attest`, `answer` (asked of it), `back schema`, `answer challenge` (a counted challenge standing against one of its records that no version but the challenger's names in `answers`, its author does not stand by with a reason, and no newer version of the lineage replaced), `wait` (its own versions, a pull request's head left to the gate); `due` counts what it can act on; a workspace it cannot read is named in `unavailable` |
 | `whatif` | `{workspace, without?, accept?, actor?}` | the lineages whose state or reliance would change if the store held none of `without` and the actor (default: the signer) had accepted each of `accept`, assessed on a candidate under the workspace's rules; nothing is filed (MCP `warrant_whatif`) |
 | `next` | `{workspace, actor?, limit?}` | of the acceptances waiting for the actor, the `limit` (default 5) that change the most when made alone, each with what it would change and how many lineages rest on it (the graph). `complete` false: 64 assessments did not settle the order, and one left out may change more (MCP `warrant_whatif next=true`) |
 | `remote` | `{url, op: status\|find\|context\|rely, under?, identity?, action?, ...}` | another agent's store read by its HTTPS address (`<url>.warrant/v3.json` and `records.jsonl`, with the migration maps its migrated records count by), assessed here and never executed: under the publisher's rules, or with `under` a workspace of yours, under yours. `status`: identity, `rules` (whether the rules file served is the version the store's signed records name), lineages by state, reliance, challenges standing, each declared source read at the commit its ref names (GitHub's commits API for a root on raw.githubusercontent.com; by its actors only) and `sources_not_read`, those it could not resolve. No checkout beside it: a pinned lineage reads PINS_NOT_CHECKED, but `rely` fetches the pinned files from the address and compares them. HTTPS only, no redirect followed, no non-public host unless the operator's configuration names it (`"remote": {"allow_hosts": [...]}`) |
 | `act` | `{workspace, act, ...}` then `{workspace, act, records}` | `review-open {pr, title, serves?}`, `review-head {pr, commit?, answers?, awaits?, awaits_family?}`, `close {obligation, established, evidence? or pr, residual?, refs?, requires?}`, `accept {target}`: the records the act files, built as `warrant.review` and `warrant.roadmap` build them (a chain fork of the signer joined first), chained on its head and checked; with `records` (that list, unchanged), all signed and appended under one lock and one write, or none (`CHAIN_MOVED` if the head moved, unless `rechain: true`: below) |
 
 `prepare` fills in the signer, the time, `prev`, `target` (in the body and in `refs`) and the
-references the schema's typed fields name; for an entity with no `guard`, the schema's minimal guard
+references the schema's typed fields name; for a goal, an obligation or a claim begun beside an earlier one of the same key, words or place, that one
+in `refs` too (`commit` refuses one that names it not: `BEGUN_TWICE`); for an entity with no `guard`, the schema's minimal guard
 for its state; for an acceptance (an attest of verdict `accept`) with no `seen` and no schema, what
 this view held of its target: `seen` {`root`, the snapshot its report read; `challenges`, the counted
 challenges against the target in it} (`warrant.graph.with_seen`; `warrant attest` fills it the same
@@ -281,13 +282,16 @@ warrant-agent heard --question ID --words "ну ок" --where "chat, 2026-12-22"
 - **Order.** First the question whose answers part the most open work: the work whose fate the answer decides, with what rests
   on it.
 - **Returned, not shown**, with the reason: every answer leads to the same act; no answers; no date of silence; a silence that
-  does not say how it is undone, since silence never consents to an act that cannot be undone; work this store does not hold.
+  would act less than a day after the question was put; one that does not say how it is undone, since silence never consents to an
+  act that cannot be undone; work this store does not hold.
+- **A new version** (`"revises": ID`) follows an open question of your own, keeps the goal and the works it does not name, and
+  starts the day anew: its silence is dated from the version he reads.
 - **His words are his record**: an attest `{verdict: "answer", answer?, words?}` he signs from the page (`--actor`, `--key`),
   kept as written. What an agent makes of them is the agent's record, `{verdict: "heard", question, reading, answer?}`, on his
   record or, when he spoke in a chat, on the question with his `words` and `where`. He disputes a reading («Я казав не це», a
   challenge of his) and his words stand; a quotation he disputes puts the question back in the queue.
 - **What it does not establish:** that the act described will be the act done, that an `undo` works, or that acts worded apart
-  differ. No guard counts an answer: it is his word, not an acceptance. agent_test QU1–QU12; mutants QN1–QN19.
+  differ. No guard counts an answer: it is his word, not an acceptance. agent_test QU1–QU17; mutants QN1–QN26, QU16M–QU21M.
 
 ### Going on before it is settled (`/leans`)
 

@@ -14,6 +14,7 @@ import re
 import sys
 
 from warrant import shapes as S
+from warrant.repo import Failed
 from warrant.store import Args
 from warrant_agent import lens as LZ
 
@@ -130,7 +131,6 @@ def main(argv=None):
     """Draw a page as the server would (the reader's Home, the lens named or chosen) and check its contract: the
     lineage page, `--map` its map, `--feed` the feed (STORE then limits it, LINEAGE is not given). Exit 0 when kept,
     1 with the broken promises as JSON, 2 when the page cannot be drawn."""
-    from pathlib import Path
     from warrant_agent import serve as SV
     ap = Args(prog="python -m warrant_agent.contract")
     ap.add_argument("store", nargs="?")
@@ -143,7 +143,11 @@ def main(argv=None):
     ap.add_argument("--reader", default=None)
     ap.add_argument("--root", action="append", help="a repository to read (repeatable); default: every one Home registers")
     a = ap.parse_args(argv)
-    space = SV.Space({Path(r).resolve().name: str(Path(r).resolve()) for r in a.root}) if a.root else SV.Space.from_home()
+    try:
+        space = SV.Space.of(a.root)
+    except Failed as e:
+        print(json.dumps({"error": str(e)}, ensure_ascii=False))
+        return 2
     if (a.store or not a.feed) and a.store not in space.roots:
         print(json.dumps({"error": f"no store {a.store!r} is read", "stores": sorted(space.roots)}, ensure_ascii=False))
         return 2

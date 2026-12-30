@@ -227,9 +227,12 @@ def waiting(rep, actor):
             "challenged": [{"lineage": L, "title": title(rep, L), "label": label(rep, L)} for L in f["challenged"]]}
 
 
-def reaction_body(target, form):
-    """The body of a reaction from a submitted form, or a reason it is none (observe.py's `react`)."""
-    return OB.body("react", None, target, form)
+def with_elsewhere(reports, store, d):
+    """`d` with, among each version's activity, the reactions on it filed in other stores."""
+    elsewhere = reactions_elsewhere(reports, store, d)
+    for v in d["versions"]:
+        v["on"] = sorted(v["on"] + elsewhere.get(v["id"], []), key=lambda x: (x["at"], x["id"]))
+    return d
 
 
 def lens(rep, query):
@@ -250,6 +253,19 @@ class Space:
     def from_home(cls):
         doc = H.load()
         return cls({n: os.path.expanduser(r["path"]) for n, r in sorted(doc["repositories"].items())})
+
+    @classmethod
+    def of(cls, roots):
+        """The repositories `roots` names, each called by its directory; every one Home registers when none is named. Two
+        of one name are refused: one would stand for both, and nothing would say the other was not read."""
+        if not roots:
+            return cls.from_home()
+        named = {}
+        for p in dict.fromkeys(Path(r).resolve() for r in roots):
+            if p.name in named:
+                raise Failed("ROOT", f"{named[p.name]} and {p} are both called {p.name}: read them one at a time")
+            named[p.name] = str(p)
+        return cls(named)
 
     def _stamp(self, root):
         """What the report depends on: the store's files, its blobs among them (an acceptance may pin its files by one,
@@ -749,7 +765,7 @@ class App:
             rep1 = self.space.report(n)
             if "_error" not in rep1:
                 now[n] = rep1
-                past[n], marked = self.past_report(n, Repo(root).store.snapshot())
+                past[n], marked = self.past_report(n, Repo(root).read())
         new = {n: set(now[n]["_recs"]) - set(past[n]["_recs"]) for n in now}
         results, accounted = {}, set()
         for n in now:
@@ -787,7 +803,9 @@ class App:
         ok = secrets.compare_digest(form.get("token", ""), self.token)
         if not ok:
             return 403, "the token of this run is missing or wrong"
-        self.marks.set(self.reader, {n: set(Repo(r).store.snapshot().lines) for n, r in self.space.roots.items()})
+        reports = self.reports()             # of a store the site cannot read now the reader was shown nothing: its earlier mark stands
+        marks = {n: self.marks.get(self.reader, n) if "_error" in reports[n] else {x[0] for x in reports[n]["graph"]["nodes"]} for n in self.space.roots}      # what counted: a line whose signature did not hold was not seen
+        self.marks.set(self.reader, {n: ids for n, ids in marks.items() if ids is not None})
         return 303, "/changes"
 
     def reports(self):
@@ -863,7 +881,7 @@ class App:
         r = next((x["_recs"][seen_id] for x in self.reports().values() if "_error" not in x and seen_id in x["_recs"]), None)
         if r is None or r["body"].get("verdict") != "seen":
             return None
-        snap = Repo(self.space.roots[store]).store.snapshot()
+        snap = Repo(self.space.roots[store]).read()
         past = CH.report_of(self.space.roots[store], CH.subset(snap, CH.before(snap, r["at"] + 1)))
         same = past["snapshot"] == r["body"].get("root")
         note = (f' · як ти бачив {when(r["at"])}: '
@@ -886,7 +904,7 @@ class App:
         lens_id, body, note, lens_store = self.pick(d["schema"], q.get("lens"))
         if then is not None:
             note += then[2]
-        self.with_elsewhere(store, d)
+        with_elsewhere(self.reports(), store, d)
         full = VW.observe(sys.modules[__name__], rep, d, dict(LZ.card_of(LZ.BUILTIN), activity="shown"))
         hidden = len(VW.difference(VW.observe(sys.modules[__name__], rep, d, LZ.card_of(body)), full)["appeared"])
         h = (floor_html(rep, store, d, (lens_id, body["name"]), note, lens_objections(self.reports(), lens_store, lens_id),
@@ -915,13 +933,6 @@ class App:
         query = {"op": "lineage", "target": d["lineage"], "lens": lens_id, "with": self.other_roots(store)}
         return 200, page(d["label"], h, foot(store, rep, query))
 
-    def with_elsewhere(self, store, d):
-        """`d` with, among each version's activity, the reactions on it filed in other stores."""
-        elsewhere = reactions_elsewhere(self.reports(), store, d)
-        for v in d["versions"]:
-            v["on"] = sorted(v["on"] + elsewhere.get(v["id"], []), key=lambda x: (x["at"], x["id"]))
-        return d
-
     def unavailable(self):
         """[(store, why)] of every store this server was asked to read and could not."""
         return [(n, r["_error"]) for n, r in sorted(self.reports().items()) if "_error" in r]
@@ -941,7 +952,7 @@ class App:
             return 404, page(MISSING, f"<p>Немає лінії з записом <code>{E(i)}</code> у {E(store)}.</p>")
         q = q or {}
         lens_id, body, note, lens_store = self.pick(d["schema"], q.get("lens"))
-        self.with_elsewhere(store, d)
+        with_elsewhere(self.reports(), store, d)
         describe = lambda x: " ".join(str(t) for t in (sentence(rep, x) if x in rep["_recs"] else (x[:12],)) if t)
         h = (floor_html(rep, store, d, (lens_id, body["name"]), note, lens_objections(self.reports(), lens_store, lens_id),
                         unavailable=self.unavailable()) + CONTRACT)
@@ -1043,7 +1054,7 @@ class App:
         if drop is None:
             return None
         card = lambda schema: LZ.card_of(self.pick(schema, None)[1])
-        return VW.what_if(sys.modules[__name__], self.space.roots[store], Repo(self.space.roots[store]).store.snapshot(),
+        return VW.what_if(sys.modules[__name__], self.space.roots[store], Repo(self.space.roots[store]).read(),
                           drop, card, now=rep)
 
     def page_whatif(self, q):
@@ -1082,7 +1093,7 @@ class App:
             return 404, page("Для мене", h + f"<p>Немає такого сховища: {E(str(store))}.</p>")
         chosen = [n for n in (q.get("with").split(",") if q.get("with") else readable) if n in readable and n != store]
         names = [store] + chosen
-        snaps = {n: Repo(self.space.roots[n]).store.snapshot() for n in names}
+        snaps = {n: Repo(self.space.roots[n]).read() for n in names}
         trust, profile, _ = Repo(self.space.roots[self.mine]).config()
         t, p, conflicts = OVL.receiver(trust, profile, {n: Repo(self.space.roots[n]).config()[0] for n in names})
         over = OVL.assess(snaps, t, p)   # the engine's union, as site/reader.mjs compares it; shown here with no pins
@@ -1316,7 +1327,7 @@ def main(argv=None):
     p.add_argument("--mine", help="the store a reaction is filed in, whatever store its record is in "
                                    "(default: the one registered as `space`, if any; else the record's own store)")
     a = p.parse_args(argv)
-    space = Space({Path(r).resolve().name: str(Path(r).resolve()) for r in a.root}) if a.root else Space.from_home()
+    space = Space.of(a.root)
     if not space.roots:
         space = Space({Path.cwd().name: str(Path.cwd())})
     key = None

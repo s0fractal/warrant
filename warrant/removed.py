@@ -204,10 +204,14 @@ def removed(root, found, snap, lines, trust, sources=()):
                 archived.add(i)
                 continue
             r = env["record"]
-            out[i] = {"id": i, "kind": r["kind"], "actor": r["actor"], "at": r["at"], "commit": commit,
-                      **({"schema": r["schema"]} if r["schema"] else {}),
-                      **{k: r["body"][k] for k in ("verdict", "target") if isinstance(r["body"].get(k), str)}}
+            out[i] = _brief(i, r, commit=commit)
     return {"records": sorted(out.values(), key=lambda x: (x["at"], x["id"])), "archived": len(archived - set(out)), "shallow": found["shallow"]}
+
+
+def _brief(i, r, **where):
+    """What a list of lost records says of one, and `where` it was seen."""
+    return {"id": i, "kind": r["kind"], "actor": r["actor"], "at": r["at"], **where, **({"schema": r["schema"]} if r["schema"] else {}),
+            **{k: r["body"][k] for k in ("verdict", "target") if isinstance(r["body"].get(k), str)}}
 
 
 def lost(root, rows, snap, trust, sources=(), shelf=()):
@@ -235,9 +239,7 @@ def lost(root, rows, snap, trust, sources=(), shelf=()):
             return {"unread": why(e)}
     for i in sorted(away):
         r = away[i]["env"]["record"]
-        out["lost"].append({"id": i, "kind": r["kind"], "actor": r["actor"], "at": r["at"], "log": away[i]["log"], "index": away[i]["index"],
-                            **({"schema": r["schema"]} if r["schema"] else {}),
-                            **{k: r["body"][k] for k in ("verdict", "target") if isinstance(r["body"].get(k), str)}})
+        out["lost"].append(_brief(i, r, log=away[i]["log"], index=away[i]["index"]))
     return out
 
 

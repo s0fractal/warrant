@@ -61,9 +61,7 @@ def rows(serve, reports):
             d = serve.lineage(rep, L)
             if d is None:
                 continue
-            elsewhere = serve.reactions_elsewhere(reports, name, d)      # observations and voices from other stores
-            for v in d["versions"]:
-                v["on"] = sorted(v["on"] + elsewhere.get(v["id"], []), key=lambda x: (x["at"], x["id"]))
+            serve.with_elsewhere(reports, name, d)
             if not any(x["challenge"] is not None for v in d["versions"] for x in v["on"]):
                 continue
             out.append({"store": name, "lineage": L, "label": d["label"], "title": d["title"],

@@ -16,13 +16,14 @@ To pay it, read the lines as they stand (`git blame`, or the merge) and accept t
 file a finding on it. Either counts after the merge as before it, and the next run leaves it out.
 
 Not seen: what a person merged by hand, a squash or a rebase, and the merges of a store with no pull request records."""
-import json
 import subprocess
 import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
+from . import jcs as C
 from . import gate as GT
+from . import plain as PL
 from . import roadmap as RM
 from . import review as RV
 from .repo import Failed, Repo, dump, env_root, main
@@ -34,7 +35,7 @@ RECORDS = ".warrant/"
 def families(root):
     """The gate's policy at HEAD, for its `actor_families`; {} where the repository has none."""
     try:
-        doc = json.loads(GT.git(root, "show", "HEAD:.warrant/merge.json"))
+        doc = C.parse(GT.git(root, "show", "HEAD:.warrant/merge.json"))
     except (subprocess.CalledProcessError, ValueError):
         return {}
     return doc if isinstance(doc, dict) and GT.actor_families_problem(doc.get(GT.ACTOR_FAMILIES) or {}) is None else {}
@@ -68,6 +69,9 @@ def held(root, paths=()):
     at = RV.git(root, "rev-parse", "HEAD")
     names = [n for n in GT.git(root, "ls-tree", "-r", "-z", "--name-only", at).decode("utf-8", "surrogateescape").split("\0")
              if n and not n.startswith(RECORDS) and (not paths or n.startswith(tuple(paths)))]
+    for p in paths:
+        if not any(n.startswith(p) for n in names):
+            raise Failed("PATH", f"--path {p!r}: HEAD has no file whose path starts so, outside the records")
 
     def blame(name):
         try:
@@ -112,7 +116,7 @@ def run(argv=None):
     live = [x for x in rows if x["lines"]]
     for x in live[:a.limit]:
         top = ", ".join(f"{p} {k}" for p, k in list(x["files"].items())[:3])
-        print(f"{x['lines']:>6} lines  #{x['pr']} {x['version'][:12]} by {x['actor']}: {x['title'][:90]}\n              {top}")
+        print(PL.lines([f"{x['lines']:>6} lines  #{x['pr']} {x['version'][:12]} by {x['actor']}: {x['title'][:90]}", f"{'':<14}{top}"]))
     print(f"unread: {len(rows)} merge(s) nobody of another family read; HEAD holds lines of {len(live)}, {owed} of the {total} lines "
           f"{'under ' + ', '.join(sorted(a.path)) if a.path else 'outside the records'}")
     return 0

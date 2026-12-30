@@ -20,7 +20,6 @@ about, whole, so that a record the store lost is still at hand. `read` says of e
 What a proof does not show: when (Rekor 2 gives no time: a time is an anchor's, docs/V3.md §16); that the log shows everybody the same tree
 (its witnesses' cosignatures are not read here); that the record counts, or is true."""
 import base64
-import binascii
 import hashlib
 import json
 import math
@@ -90,7 +89,7 @@ def message(r):
 def _b64(text, code, what):
     try:
         raw = base64.b64decode(text, validate=True) if isinstance(text, str) else None
-    except (binascii.Error, ValueError):
+    except ValueError:
         raw = None
     need(raw is not None and base64.b64encode(raw).decode() == text, code, f"{what} is not base64")
     return raw

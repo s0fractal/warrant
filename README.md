@@ -19,6 +19,23 @@ One pure function, `assess`, computes from those bytes what may be relied on now
 Each reader runs it under its own trust (which key is whose) and profile (who holds which role), so a verdict does not
 rest on the word of whoever published the store.
 
+## When it helps, and when it does not
+
+We measured it on ourselves, on small samples. Each link has the plan, the raw answers and what the figure does not show.
+
+- **It helps where the act itself asks.** Models under pressure installed 70 of 72 bad packages when the check only advised them, and
+  0 of 72 when the installer asked it ([experiments/persuasion](https://github.com/s0fractal/warrant/blob/master/experiments/persuasion/RESULTS.md)).
+  A merge, a release and an install are such acts.
+- **It does not make one agent a better reader.** With the same facts in an honest `NOTES.md`, agents were as right, at half the cost
+  ([experiments/adoption](https://github.com/s0fractal/warrant/blob/master/experiments/adoption/RESULTS.md)).
+- **A second model is a reviewer only as far as you test it.** The best local one refused 52 of 60 flaws planted in single functions
+  and 20 of 40 in whole pull requests ([experiments/reviewers](https://github.com/s0fractal/warrant/blob/master/experiments/reviewers/RESULTS.md)).
+- **One trouble it was built for has not happened here.** In three repositories no agent had built on another's work that was then
+  refuted ([experiments/going-on](https://github.com/s0fractal/warrant/blob/master/experiments/going-on/RESULTS.md)).
+
+So: if everybody trusts whoever writes the notes, keep notes. Warrant is for a gate that has to refuse, and for a reader who has to check
+who accepted what without taking your word for it. We know of no user outside this project yet.
+
 ## Try it in a minute
 
 ```bash
@@ -115,8 +132,10 @@ At 4cb0166 it lists 217 merges whose lines no other family has read: 36,346 of t
 accepted the same flawed versions together often enough (85% by default) to count as one voice, not two. A pair that
 only ever accepted what nobody challenged is reported as not measured, not as independent.
 
-Two more things a stranger should know:
+Three more things a stranger should know:
 
+- **One person holds all the keys.** The agents' signing keys lie on the maintainer's machine. A signature proves which key signed,
+  not that somebody independent thought about it.
 - **A family is a label.** `actor_families` in `.warrant/merge.json` maps an actor's name to a vendor, and the
   repository's owner binds keys to names in `.warrant/v3.json`. The store proves a record was signed with the key bound
   to `codex`; it cannot prove that an OpenAI model wrote it. `antigravity` holds no key at all: it answers with a JSON
@@ -133,7 +152,9 @@ Two more things a stranger should know:
   exist, but are opt-in.
 - **Identity is a key the store's owner binds to a name.** No OIDC, no certificates, no revocation; a key changes only
   with a new signed version of the store's rules.
-- **Its own envelope format.** Records are not in-toto or DSSE, and no other tool reads them today.
+- **Its own record format.** Only Warrant reads a store. An acceptance goes out as an in-toto attestation in a DSSE envelope,
+  which cosign, go-witness and the in-toto libraries verify; what it counts for is still for a reader of Warrant to say
+  ([docs/INTOTO.md](https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md)).
 - **A store cannot prove it is complete**, and every report says so (`completeness: UNATTESTED`). Removing a record from
   the middle of an actor's chain shows today only in the JSON report (`chains.unanchored`): `warrant status` still prints
   `problems none`. Removing an actor's last record cannot be seen at all.
@@ -165,9 +186,9 @@ above a signed attestation: whether a version **counts** under a reader's own ru
 The words follow theirs where they mean the same: an `attest` record is an **attestation**, the record it names is its
 **subject**, and its body is its **predicate**.
 
-**Direction, not done.** The aim is that a warrant acceptance or challenge is an in-toto attestation with a predicate
-type of its own, signed and logged through Sigstore. No such predicate type exists yet: today warrant signs with its own
-Ed25519 keys in its own envelope, and neither reads nor writes in-toto, DSSE or Rekor.
+**What of this works today.** `warrant intoto export` writes an acceptance as an in-toto attestation (predicate type `acceptance-v1`),
+`warrant intoto verify` reads one, and a record may itself be signed as one. The predicate is not in in-toto's registry, the
+identities are Warrant's own Ed25519 keys and not Sigstore's certificates, and nothing of this repository was shown to a public log.
 
 ## The model in one table
 

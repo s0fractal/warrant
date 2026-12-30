@@ -14,6 +14,7 @@ from . import engine as E
 from . import records as R
 
 JOINED = "joined"
+VIEWS = object()            # the head of the view, where no record is given for it: None says that there is none
 
 
 def _mine(view, actor):
@@ -25,17 +26,17 @@ def _mine(view, actor):
 
 def tips(view, actor, mine=None):
     """[(at, id)] of the actor's chained records no other of its records names, oldest first; the last is its head."""
-    mine = _mine(view, actor) if mine is None else mine
-    named = {r["prev"] for r in mine.values()}
-    chained = {i for i, r in mine.items() if r["prev"] is None or (r["prev"] in mine and mine[r["prev"]]["at"] <= r["at"])}
-    return sorted((mine[i]["at"], i) for i in chained if i not in named)
+    return E.tips_of(_mine(view, actor) if mine is None else mine)
 
 
-def taken_in(view, actor):
-    """The ids the actor's head reaches, through `prev` and through the targets of its own `joined` attests."""
+def taken_in(view, actor, head=VIEWS):
+    """The ids the actor's head, or the record given for it, reaches: through `prev` and through the targets of its own
+    `joined` attests. A head that is none reaches nothing."""
     mine = _mine(view, actor)
     ts = tips(view, actor, mine)
-    seen, todo = set(), [ts[-1][1]] if ts else []
+    if head is VIEWS:
+        head = ts[-1][1] if ts else None
+    seen, todo = set(), [head] if ts and head else []
     while todo:
         i = todo.pop()
         while i in mine and i not in seen:
@@ -59,16 +60,21 @@ def forks(view):
     return out
 
 
-def loose(view, actor):
-    """The actor's tips its head does not take in: what `join` names, oldest first."""
-    t = taken_in(view, actor)
+def loose(view, actor, head=VIEWS):
+    """The actor's tips its head, or the record given for it, does not take in, oldest first."""
+    t = taken_in(view, actor, head)
     return [i for _, i in tips(view, actor) if i not in t]
 
 
-def join_records(view, actor):
-    """One `joined` attest per loose tip of the actor (records.record dicts, chained by the filer), dated a second
-    after its latest tip at least. The filer may date them later, never earlier: of tips of one second the head is
+def join_records(view, actor, head, adds=False):
+    """One `joined` attest per loose tip of the actor (records.record dicts, chained by the filer), when it has any.
+    `adds`: whether other records are filed after these. One tip that a source alone holds is no loose one until then, and is one the moment
+    the actor's chain here goes on beside it (Codex on #906).
+    `head`: the id the filer chains them on, the actor's head in the store it files in, or None where that store holds nothing of the actor's
+    and a source holds all of it: every tip is then to be named (Codex on #906). Where a source holds a branch
+    this store does not, that is not the head of the view, and the tips to name are those `head` does not reach: a join
+    that named its own `prev` left the source's branch out (Codex 9512115f6cc9). Dated a second after its latest tip at least. The filer may date them later, never earlier: of tips of one second the head is
     the one with the greatest id, so a join of that second could leave a branch as head, and be filed for ever again."""
-    names = loose(view, actor)
+    names = loose(view, actor, head) if adds or loose(view, actor) else []
     after = tips(view, actor)[-1][0] + 1 if names else 0
     return [R.record("attest", actor, after, {"verdict": JOINED, "target": i}, refs=[i]) for i in names]

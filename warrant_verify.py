@@ -34,14 +34,14 @@ DIGESTS = {
     "warrant/shapes.py": "290685204b8457314661d2055ab973115a4c1356f6e03ed8b5cae2ad6f0a4761",
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "c8ebbcb9cacacf4a4b7d712e17daaacac469d8fe161db76ad158c5d4415e8130",
-    "warrant/ots.py": "1fd0d694b24bf27740961336d0c611fb99a01acd47cba877dab77ba4a27a04b5",
-    "warrant/pins.py": "e3147ae757f19140f1c0eee9d2e532ec8022711efdc3558f210d23f642c55572",
+    "warrant/ots.py": "29632b5a395621128305aeea09a2a4d94e8ab44cf071a9c8c25c828a37b17f67",
+    "warrant/pins.py": "f99b4b0e036dbe20842baf88be962fa96f0d9d48cdae4844986359fb3ebc57ab",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
-    "warrant/graph.py": "fd59514a8ad50a126008af0fb890d13e9ad993102caa95b38b7b47f7625afd9c",
-    "warrant/store.py": "24f626a20dccefb9ac17245eb93c47a8b657ff32d6f6559a2fc04bf97b8fa672",
-    "warrant/engine.py": "72adbb582ecf421866d386e30fb72fdd32e8d4e881d14d8db8da854a01ab405f",
-    "warrant/tlog.py": "6757f68f11db187f7b963dc921149b27784b9d05df1a898d19165eee3bf48d8e",
-    "warrant/verify.py": "6c0b304e3d31d9576a6d7e8be8a1b1a9f0e2086a5952ca1710d07ed131b32d84",
+    "warrant/graph.py": "b36bb4c8d9dda4ad26f28317db217aabdcc3839abd255561eba5c3cd92973aab",
+    "warrant/store.py": "a94528e27f2bc0a4905f5d01920fef199033f887a5d2246a636ce63f0b28b1be",
+    "warrant/engine.py": "2bdddb2add34c27916b8144cae07339cd4d1e7e8a3df8a90db5da54427ed2841",
+    "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
+    "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'tlog', 'verify')
 SOURCES = {}
@@ -946,6 +946,14 @@ def build_ots_file(digest_hex: str, calendar_response: bytes) -> bytes:
     ots = OTS_MAGIC + encode_varint(OTS_VERSION) + bytes([OP_SHA256]) + bytes.fromhex(digest_hex) + bytes(calendar_response)
     verify_ots_proof(digest_hex, ots)
     return ots
+
+
+def beyond(body, verified):
+    """What the record says of its proof and the proof does not, or None: its signer's word on a block is no block."""
+    for field, held in (("calendar", {p["calendar"] for p in verified["pending"]}), ("bitcoin_height", {b["height"] for b in verified["bitcoin"]})) if verified else ():
+        if body.get(field) is not None and body[field] not in held:
+            return f"the record names a {field} its proof does not hold"
+    return None
 '''
 
 SOURCES["pins"] = r'''"""Pins: the bytes an acceptance names, compared with a Git tree of the receiver's (G14).
@@ -1006,6 +1014,25 @@ def blobs(root, commit):
     same id as a regular file holding that name would read other bytes (Codex finding ea6300ecf5d5)."""
     rows = git(root, "ls-tree", "-r", "-z", "--full-tree", commit, raw=True).decode().split("\0")
     return {r.split("\t", 1)[1]: ("link:" if r.startswith("120000 ") else "") + r.split()[2] for r in rows if r}
+
+
+def linked(root, commit):
+    """The first path of the store `.warrant` in the tree of `commit` that is a link, `.warrant` itself among them, or None: such a store is refused
+    there as `store.unlinked` refuses the folder a checkout makes of it (V3 §8)."""
+    rows = git(root, "ls-tree", "-r", "-z", "--full-tree", commit, "--", ".warrant", raw=True).split(b"\0")
+    return next((os.fsdecode(row.partition(b"\t")[2]) for row in rows if row.startswith(b"120000 ")), None)
+
+
+def mended(root, rev, *how):
+    """{commit: its committer's time} of the commits in the history of `rev` that take a link out of the store, `how` that history is walked:
+    the first such commit after which the store is read again may change nothing else in it (Codex e0a7a8e0 on #906)."""
+    out, at = {}, None
+    for row in git(root, "log", "-m", *how, "--raw", "--no-renames", "--format=%H %ct", rev, "--", ".warrant", raw=True).split(b"\n"):
+        if row.startswith(b":120000 "):
+            out[at[0].decode()] = int(at[1])
+        elif row and not row.startswith(b":"):
+            at = row.split()
+    return out
 
 
 def paths_of(head):
@@ -1422,6 +1449,16 @@ def frontier(rep, profile, actor, recs=None):
             "schemas": schemas_waiting(rep, roles, nodes, acted, actor)}
 
 
+def stranger(rep, trust, profile, actor, recs=None):
+    """Why nothing can wait for `actor` here, or None: the receiver gives it no key and no role, no record is its own, and none asks it anything.
+    A mistyped name (`due --actor Claude`) reads as one with nothing to do."""
+    if actor in trust.get("keys", {}) or any(actor in who for who in profile["roles"].values()) or any(n["actor"] == actor for n in index(rep)[0].values()):
+        return None
+    if asked_of(rep, index(rep)[0], (), actor, recs):
+        return None
+    return f"{actor!r} has no key and no role here and filed no record, so nothing can wait for it (known: {', '.join(sorted(trust.get('keys', {}))) or 'nobody'})"
+
+
 def schemas_waiting(rep, roles, nodes, acted, actor):
     """The schema records short of their quorum (the report's `schemas_pending`) that `actor` may back: it holds
     schema/author, did not file the record and has neither attested nor challenged it. The rule of
@@ -1485,6 +1522,16 @@ def horizon(rep, a, recs=None):
         return None
     t = body.get("target")
     return {"root": seen["root"], "unseen": [c for c in counted_against(rep, t) if c not in listed]}
+
+
+def reported(view):
+    """The view's report beside what it was read from: `_recs`, `_basis` and `_blobs`, which the freshness gate
+    (warrant.drift) and every question here read; `bare` takes them out again for an answer that is served."""
+    return dict(view.report(), _recs=view.recs, _basis=view.basis, _blobs=view.snap.blobs)
+
+
+def bare(rep):
+    return {k: v for k, v in rep.items() if k not in ("_recs", "_basis", "_blobs")}
 
 
 def declined_by(rep, nodes, into, actor, recs=None):
@@ -1886,6 +1933,34 @@ def grounded(rep, i, recs=None):
     propagate (a lineage is ELIGIBLE on a ground that is not), which is what this answers. `recs` ({id: record}, as
     ledger and frontier take it; else the report's `_recs`) is where an obligation's `answers` is read: a caller
     whose report carries no records must pass them (Codex f9698537 on #426: the agent's graph op did not)."""
+    order, edges, failing, outside = _closure([i], rep, recs)
+    return {"from": i, "grounded": not failing, "closure": len(order), "failing": [[v, failing[v]] for v in order if v in failing], "outside": sorted(outside)}
+
+
+def ungrounded(rep, recs=None):
+    """[{lineage, version, schema, on, why}] of the ELIGIBLE lineages whose effective version `grounded` would not call grounded, in one pass
+    over the graph: `on`, the nearest version of its closure that fails (the least id of those as near), and why."""
+    tops = {lin["effective"]: root for root, lin in rep["lineages"].items() if lin["reliance"] == "ELIGIBLE" and lin["effective"]}
+    order, edges, failing, _ = _closure(sorted(tops), rep, recs)
+    above = {}
+    for v in order:
+        for g in edges[v]:
+            above.setdefault(g, []).append(v)
+    on, near = {v: v for v in failing}, sorted(failing)
+    while near:                                    # up from what fails, a step at a time
+        found = {}
+        for v in near:
+            for u in above.get(v, ()):
+                if u not in on:
+                    found[u] = min(found.get(u, on[v]), on[v])
+        on.update(found)
+        near = sorted(found)
+    return [{"lineage": tops[v], "version": v, "schema": rep["lineages"][tops[v]]["schema"], "on": on[v], "why": failing[on[v]]}
+            for v in sorted(tops) if v in on]
+
+
+def _closure(tops, rep, recs):
+    """(versions, {version: its grounds}, {version: why it fails}, what is cited and lies outside the report) of `tops` and all they rest on."""
     nodes, out, _ = index(rep)
     lineage = {v: root for root, lin in rep["lineages"].items() for v in lin["versions"]}
 
@@ -1918,7 +1993,7 @@ def grounded(rep, i, recs=None):
             return "NOT_EFFECTIVE"
         return None if lin["reliance"] == "ELIGIBLE" else f"RELIANCE {lin['reliance']}"
 
-    seen, order, outside, edges = {i}, [i], set(), {}
+    seen, order, outside, edges = set(tops), list(tops), set(), {}
     for cur in order:                              # the closure, breadth first
         gs, far = grounds(cur) if cur in nodes else ([], [])
         edges[cur] = gs
@@ -1928,12 +2003,8 @@ def grounded(rep, i, recs=None):
                 seen.add(g)
                 order.append(g)
     on_cycle = _cyclic_nodes(edges)
-    failing = []
-    for v in order:
-        why = local(v) or ("CYCLE" if v in on_cycle else None)
-        if why:
-            failing.append([v, why])
-    return {"from": i, "grounded": not failing, "closure": len(order), "failing": failing, "outside": sorted(outside)}
+    whys = {v: local(v) or ("CYCLE" if v in on_cycle else None) for v in order}
+    return order, edges, {v: why for v, why in whys.items() if why}, outside
 
 SAID = ("attest", "challenge")
 
@@ -2110,8 +2181,38 @@ class Args(argparse.ArgumentParser):
 def dot_of(root):
     """A repository's store directory, `<root>/.warrant`, refused unless its real path lies in `root`: a `.warrant`
     link out of the repository never leads a reader or a writer into another store (Codex findings 24b91d75f065,
-    1c3f12bcf1a9)."""
-    return Path(confined(Path(root) / ".warrant", root))
+    1c3f12bcf1a9). Nor is it a link to a place inside, for what `unlinked` says of a link in it (Codex on #906)."""
+    here = Path(root) / ".warrant"
+    dot = Path(confined(here, root))
+    unlinked(here)
+    return dot
+
+
+def unlinked(dot):
+    """The store directory `dot`, refused where it is a `.warrant` that is a link, or anything in it, at any depth, is one. Git keeps a link's name and not what lies behind it, so
+    whoever reads the store in a commit would find other records, blobs or rules there than a reader of the folder (antigravity on #906)."""
+    if os.path.basename(dot) == ".warrant" and os.path.islink(dot):
+        raise Refused(f"{dot}: a link; a repository's store is the folder .warrant itself")
+    for at, dirs, files in os.walk(dot):
+        for name in (*dirs, *files):
+            if os.path.islink(os.path.join(at, name)):
+                raise Refused(f"{os.path.join(at, name)}: a link; a store holds its files themselves")
+    return dot
+
+
+def links_on(path):
+    """Each link that `path` leads through, its last name included, by the name it is reached by: `realpath` says only where they end."""
+    todo, at, met = [p for p in os.path.join(os.getcwd(), path).split(os.sep) if p][::-1], os.sep, 0
+    while todo:
+        name = todo.pop()
+        at = os.path.dirname(at) if name == ".." else at if name == "." else os.path.join(at, name)
+        if name not in (".", "..") and os.path.islink(at):
+            yield at
+            met, to = met + 1, os.readlink(at)
+            if met > 40:
+                raise Refused(f"{path}: links without an end")
+            at = os.sep if os.path.isabs(to) else os.path.dirname(at)
+            todo += [p for p in to.split(os.sep) if p][::-1]
 
 
 def read_inside(path, base):
@@ -2119,6 +2220,22 @@ def read_inside(path, base):
     `.warrant/v3.json`) is read from that repository only, never through a link to a file outside it (Codex finding
     d6127c0fd71d)."""
     return Path(confined(path, base)).read_bytes()
+
+
+def rules_file(dot):
+    """The v3.json of the store in `dot`: a document that holds a trust and a profile. Whatever else is there is refused, never raised as the
+    accident it happens to cause in the reader; whether the two are well formed is the engine's to say (trust_problem, profile_problem)."""
+    unlinked(dot)
+    try:
+        doc = C.parse((Path(dot) / "v3.json").read_bytes())
+        C.canon(doc)                                 # else no record could hold these rules, and no digest name them
+    except Refused:
+        raise
+    except ValueError as e:
+        raise Refused(f"{dot}/v3.json is no JSON a record could hold: {e}") from None
+    if not (isinstance(doc, dict) and isinstance(doc.get("trust"), dict) and isinstance(doc.get("profile"), dict)):
+        raise Refused(f"{dot}/v3.json is not a receiver configuration: it holds no trust and profile")
+    return doc
 
 
 class Reading:
@@ -2287,27 +2404,136 @@ def _own_terms(dot):
     if not os.path.lexists(dot / "v3.json"):
         return None
     try:
-        doc = json.loads(read_inside(dot / "v3.json", dot))
-        trust, profile = doc["trust"], doc["profile"]
-        return None if trust_problem(trust) or profile_problem(profile) else (trust, profile)
-    except (ValueError, KeyError, TypeError, RecursionError):
+        doc = rules_file(dot)
+    except Refused:
         return None
+    trust, profile = doc["trust"], doc["profile"]
+    return None if trust_problem(trust) or profile_problem(profile) else (trust, profile)
 
 
-def _weigh(dot, snap, data, trust, profile, joined=None, beside=None):
+ENDED = "KEY_ENDED: the trust has ended this key, and nothing it signs now counts"
+
+
+def _terms(dot, trust, profile, stand_in=None):
+    """[(trust, profile)] of those who read the store at `dot`: the writer's and, where they are others, the store's own. `stand_in` (actor, key, the keys it stands for):
+    a key that signs only to try what a write would say counts in the store's own rules where one it stands for does (Codex on #906)."""
+    from .engine import may_sign
+    own = None if dot is None else _own_terms(dot)
+    if own is not None and stand_in is not None:
+        (actor, key, real), t = stand_in, own[0]
+        if real and all(k in t.get("ended", {}) for k in real):
+            raise Refused(ENDED)
+        if any(may_sign(t, actor, k) for k in real):
+            own = dict(t, keys=dict(t["keys"], **{actor: sorted({key, *t["keys"][actor]})})), own[1]
+    return [(trust, profile), *([own] if own not in (None, (trust, profile)) else [])]
+
+
+def views(dot, snap, trust, profile, joined=None):
+    """What each of those who read the store at `dot` (_terms) sees in `snap`, its sources beside it: what another began may count for one of them alone."""
+    out = []
+    for terms in _terms(Path(dot), trust, profile):
+        if terms[1] is not None:
+            read = joined(snap, *terms) if joined else snap
+            out.append(read.reading.view(read, *terms))
+    return out
+
+
+def weigh(dot, snap, data, trust, profile, joined=None, beside=None, stand_in=None):
     """_read_back under the terms the writer goes by and, where they are not the store's own (`--trust FILE`), under the store's own too: whoever
     opens the store reads it by those, and a chain too short to count under the writer's may stand at its limit there (Codex on #898).
-    Not for the store of a source (`beside`): it is read by the terms of the repository it stands beside."""
-    _read_back(snap, data, trust, profile, joined, beside)
-    own = _own_terms(dot) if beside is None else None
-    if own not in (None, (trust, profile)):
-        _read_back(snap, data, *own, joined)
+    `dot` None: the store of a source, which is read by the terms of the repository it stands beside."""
+    for terms in _terms(dot, trust, profile, stand_in):
+        _read_back(snap, data, *terms, joined, beside)
+
+
+def _after(snap, beside, data):
+    """The store `snap`, with what is read beside it, as the lines `data` would leave it."""
+    return Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
+
+
+ONE_OPENING = "pr-head@1"          # a review has one history: no second opening of it counts for anything, whoever knew of the first
+OPENS = ("repository", "pr")       # what an opening of a review is of
+
+
+def _openings(view):
+    """{what a review is of: the roots that open it}, of the reviews with more than one: the tools and the gate go on from neither."""
+    of = {}
+    for root in view.lineages:
+        r = view.recs[root]
+        if r["schema"] == ONE_OPENING and all(r["body"].get(k) is not None for k in OPENS):       # one that names no review opens none
+            of.setdefault(C.canon([r["body"][k] for k in OPENS]), []).append(root)
+    return {k: sorted(roots) for k, roots in of.items() if len(roots) > 1}
+
+
+def _forks(view):
+    """{a version: those that succeed it}, of the versions with more than one."""
+    return {p: nexts for lin in view.lineages.values() for p, nexts in lin["forks"]}
+
+
+def _joins(now, was):
+    """Whether one stands in a conflict `now` who did not before: where one only leaves it is mended in part, and that is no new one (Codex on #906)."""
+    return bool(set(now) - set(was))
+
+
+def _schemas_said(snap, beside, records, trust, profile, joined):
+    """The schemas a word among `records` is of, which it may put in force; a source may hold the schema."""
+    said = {r["body"]["target"] for r in records if r["kind"] == "attest" and r["schema"] is None}
+    at = [x.lines for x in (snap, beside) if x]
+    if joined and any(not any(i in x for x in at) for i in said):
+        at.append(joined(_after(snap, beside, []), trust, profile).lines)
+    return {i for i in said if any(i in x and x[i][0]["record"]["kind"] == "schema" for x in at)}
+
+
+def _brings(snap, beside, data, trust, profile, joined):
+    """Whether the lines `data` bring in others, or blobs, or take some out: a word that puts a store@1 record in force has the store it names read beside this
+    one, or read no more."""
+    if not joined:
+        return False
+    before, after = (joined(_after(snap, beside, x), trust, profile) for x in ([], data))
+    return set(after.raw) != set(before.raw) | set(data) or set(after.blobs) != set(before.blobs)          # a map of a migration is a blob (§9)
+
+
+def _all_counted(snap, beside, records, data, trust, profile, joined=None):
+    """Refused where a reader would list one of `records` as a problem, or read a schema as having no version in force, or a thing as having two next
+    versions, or a review two openings, that has one now or is not there yet. The first was told to its writer as filed and counted for nobody, or for all the day its schema or its
+    predecessor came: two openings of one review, two next versions of one duty. The others have no state from then on, for good (docs/V3.md §3): another writer
+    filed the other after this one read the store, a merge left two that waited for what is written here, or it is the word given to a second schema that forks
+    them, or to a record that has another store read beside this one, or no more. One reading before and one after, each with the sources and the blobs beside the store, as a reader reads it (Codex on #906)."""
+    if profile is None:
+        return
+    ids = _schemas_said(snap, beside, records, trust, profile, joined)
+    if not ids and all(r["kind"] in ("attest", "challenge") and r["schema"] is None for r in records) and not _brings(snap, beside, data, trust, profile, joined):
+        return                                               # a word on a version, or against one, forks nothing where it is of no schema and brings no other store in, nor takes one out
+
+    def read(lines):
+        s = _after(snap, beside, lines)
+        s = joined(s, trust, profile) if joined else s
+        return s.reading.view(s, trust, profile)
+
+    view, ids = read(data), ids | {R.rid(r) for r in records}
+    asks = lambda v: v.schema_clashes, _forks, _openings
+    after = [f(view) for f in asks]
+    was = read([]) if any(after) else None                       # what stood against each other before keeps nobody from filing something else
+    against, forked, twice = ({k: x for k, x in now.items() if _joins(x, f(was).get(k, ()))} for f, now in zip(asks, after))
+    if against:
+        raise Refused(f"SCHEMA_CONFLICT: with this {', '.join(f'{len(x)} schema lineages name {k}' if '@' in k else f'{k[:12]}: its lineage forks, {len(x)} next versions' for k, x in sorted(against.items()))}"
+                      ", and the schema would count for nothing from then on. Nothing was written: another version of it is in force")
+    for code, i, why in view.problems:
+        if i in ids:
+            raise Refused(f"{code}: {why}. A reader would list the record as a problem, so nothing was written")
+    for p, nexts in sorted(forked.items()):
+        root = next(L for L, lin in view.lineages.items() if p in dict(lin["forks"]))
+        raise Refused(f"LINEAGE_FORK: {p[:12]} would have {'two' if len(nexts) == 2 else len(nexts)} next versions, {' and '.join(x[:12] for x in nexts[:2])}, and its lineage {root[:12]} no state for good. "
+                      "Nothing was written: run this again, on what the store holds now")
+    for k, roots in sorted(twice.items()):
+        raise Refused(f"BEGUN_TWICE: {' and '.join(x[:12] for x in roots[:2])} would open one review, {'#'.join(str(x) for x in C.parse(k))}, and no tool nor the gate "
+                      "would go on from either. Nothing was written")
 
 
 def _read_back(snap, data, trust, profile, joined=None, beside=None):
     """Refused where a reader would not read the store `snap` with the lines `data` in it: a line it rejects, or a limit that refuses the whole."""
     from .engine import readable
-    after = Snapshot([*snap.raw, *(beside.raw if beside else ()), *data], {**(beside.blobs if beside else {}), **snap.blobs}, sort=True, known=snap)
+    after = _after(snap, beside, data)
     refused = [after.rejected[h] for h in (hashlib.sha256(x).hexdigest() for x in data) if h in after.rejected]
     if refused:
         raise Refused(f"no reader would read the record back: {refused[0]}")
@@ -2317,17 +2543,47 @@ def _read_back(snap, data, trust, profile, joined=None, beside=None):
         raise Refused(f"no reader would read the store with this record in it: {e}") from None
 
 
+def _once(joined):
+    """`joined`, asked once of the same bytes under the same rules: each asking reads every source through Git."""
+    had = {}
+
+    def ask(snap, trust, profile):
+        k = C.canon([snap.digest, snap.canonical, trust, profile])
+        if k not in had:
+            had[k] = joined(snap, trust, profile)
+        return had[k]
+    return ask
+
+
+def takes(dot, snap, records, data, trust, profile, joined=None, beside=None, stand_in=None):
+    """Refused where the store `snap` at `dot` is not to take `records`, whose lines are `data`: what every write is held to, and what a tool that only
+    prepares a record asks, so that it offers none the write would refuse (Codex on #906)."""
+    dot = None if beside else dot
+    joined = _once(joined) if joined else None
+    weigh(dot, snap, data, trust, profile, joined, beside, stand_in)
+    for terms in _terms(dot, trust, profile, stand_in):                    # the store's own readers too, as `weigh` (antigravity on #906)
+        _all_counted(snap, beside, records, data, *terms, joined)
+
+
 class Store:
     def __init__(self, root):
-        self.root = Path(root)
+        self.root = unlinked(Path(root))
         self.file, self.blobs = self.root / "records.jsonl", self.root / "blobs"
 
+    def whole(self):
+        """This store, refused where a link has come into its folder since it was opened: each reading and each write asks again, as if it
+        were opened then (Codex 61d20cbc on #906). One that comes while a call runs is not seen."""
+        unlinked(self.root)
+        return self
+
     def init(self):
+        self.whole()
         self.blobs.mkdir(parents=True, exist_ok=True)
         self.file.touch()
         return self
 
     def put_blob(self, data):
+        self.whole()
         h = hashlib.sha256(data).hexdigest()
         self.blobs.mkdir(parents=True, exist_ok=True)
         p = confined(self.blobs / h, self.blobs)
@@ -2350,11 +2606,13 @@ class Store:
         fd = os.open(self.root, os.O_RDONLY)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
+            self.whole()
             yield
         finally:
             os.close(fd)
 
     def lines(self):
+        self.whole()
         raw = self.file.read_bytes() if self.file.exists() else b""
         return [x + b"\n" for x in raw.split(b"\n") if x]
 
@@ -2381,7 +2639,7 @@ class Store:
         with self.locked():
             own = _own_terms(self.root)                         # as they are now: the key may have ended since the caller read them
             if any(key.public in t.get("ended", {}) for t in (trust, own[0] if own else {})):
-                raise Refused("KEY_ENDED: the trust has ended this key, and nothing it signs now counts")
+                raise Refused(ENDED)
             snap = self.snapshot(known)
             actor = records[0]["actor"]
             h = head(Snapshot(sorted(set(snap.raw) | set(beside.raw), key=_line_id), {}, known=snap) if beside else snap, trust, actor)
@@ -2405,7 +2663,7 @@ class Store:
             why = admit(snap, chained) if admit else []
             if why:
                 raise Inadmissible(why)
-            _weigh(self.root, snap, data, trust, profile, joined, beside)
+            takes(self.root, snap, chained, data, trust, profile, joined, beside)
             self.write_lines(snap.raw + data, snap.reading.key)       # every distinct line just read, the lock still held
         return out
 
@@ -2419,12 +2677,13 @@ class Store:
         """add_lines for a caller that holds the lock."""
         lines = list(lines)                                     # once: what was weighed is what is written, of an iterator too
         if readable is not None:
-            _weigh(self.root, self.snapshot(), lines, *readable)
+            weigh(self.root, self.snapshot(), lines, *readable)
         self.write_lines(self.lines() + lines)
 
     def write_lines(self, lines, key=_line_id):
         """Replace the file with `lines` in canonical order (fmt, append, add_lines), durably. Refused, and nothing written, where one is
         not one whole line: without its end it would run into the next, and a reader would find neither."""
+        self.whole()
         lines = set(lines)
         if any(not x[:-1] or b"\n" in x[:-1] or x[-1:] != b"\n" for x in lines):
             raise Refused("a line to be written is not one line with its end")
@@ -2537,14 +2796,19 @@ def _authentic(snap, trust, as_of, only=None):
     return recs, basis, bad, later
 
 
+def tips_of(mine):
+    """[(at, id)] of the chained records of one writer (`mine`: its signed records) no other of them names, oldest first.
+    Chained as §7 says, by the links themselves: records of one second follow their chain, never their time."""
+    named = {r["prev"] for r in mine.values()}
+    return sorted((r["at"], i) for i, r in mine.items() if i not in named
+                  and (r["prev"] is None or (r["prev"] in mine and mine[r["prev"]]["at"] <= r["at"])))
+
+
 def head(snap, trust, actor):
     """The writer's head (§7): the latest of the actor's chained signed records no other names."""
     recs, basis, _, _ = _authentic(snap, trust, None, only=actor)
     mine = {i: r for i, r in recs.items() if basis[i] == "SIGNED"}
-    named = {r["prev"] for r in mine.values()}
-    # Chained as §7 says, by the links themselves: records of one second follow their chain, never their time.
-    chained = {i for i, r in mine.items() if r["prev"] is None or (r["prev"] in mine and mine[r["prev"]]["at"] <= r["at"])}
-    tips = sorted((mine[i]["at"], i) for i in chained if i not in named)
+    tips = tips_of(mine)
     return {"id": tips[-1][1], "at": tips[-1][0]} if tips else {"id": None, "at": None}
 
 
@@ -2678,6 +2942,7 @@ class View:
 
     def _schemas(self):
         self.schemas, self.pending, cand = {}, [], {}
+        self.schema_clashes = {}                  # {a name: the lineages that name it; a version: those that succeed it}, where there is more than one
         for i, r in sorted(self.recs.items()):
             if r["kind"] == "schema":
                 why = _schema_problem(r["body"])
@@ -2692,13 +2957,15 @@ class View:
         for root, lin in lins.items():
             if lin["leaf"] is None:
                 self.problem("SCHEMA_CONFLICT", root, "its lineage forks")
+                self.schema_clashes.update(lin["forks"])
                 continue
-            by_name.setdefault(self.recs[lin["leaf"]]["body"]["name"], []).append(lin["leaf"])
+            by_name.setdefault(self.recs[lin["leaf"]]["body"]["name"], []).append((root, lin["leaf"]))
         for name, leaves in sorted(by_name.items()):
             if len(leaves) > 1:
                 self.problem("SCHEMA_CONFLICT", name, f"{len(leaves)} schema lineages name it")
+                self.schema_clashes[name] = [root for root, _ in leaves]
             else:
-                self.schemas[name] = {"id": leaves[0], **self.recs[leaves[0]]["body"]}
+                self.schemas[name] = {"id": leaves[0][1], **self.recs[leaves[0][1]]["body"]}
 
     def quorum(self, role):
         return self.profile.get("quorum", {}).get(role, 1)
@@ -3077,7 +3344,6 @@ about, whole, so that a record the store lost is still at hand. `read` says of e
 What a proof does not show: when (Rekor 2 gives no time: a time is an anchor's, docs/V3.md §16); that the log shows everybody the same tree
 (its witnesses' cosignatures are not read here); that the record counts, or is true."""
 import base64
-import binascii
 import hashlib
 import json
 import math
@@ -3147,7 +3413,7 @@ def message(r):
 def _b64(text, code, what):
     try:
         raw = base64.b64decode(text, validate=True) if isinstance(text, str) else None
-    except (binascii.Error, ValueError):
+    except ValueError:
         raw = None
     need(raw is not None and base64.b64encode(raw).decode() == text, code, f"{what} is not base64")
     return raw
@@ -3575,6 +3841,7 @@ def _verify_one_public_anchor(lineage_id, lin, snap, view, ident, pkg_root, wit_
     else:
         try:
             verified = O.verify_ots_proof(rec_root, blob)
+            problem = O.beyond(body, verified)
         except O.ProofError as e:
             problem = str(e)
     return {

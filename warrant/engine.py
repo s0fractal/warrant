@@ -103,14 +103,19 @@ def _authentic(snap, trust, as_of, only=None):
     return recs, basis, bad, later
 
 
+def tips_of(mine):
+    """[(at, id)] of the chained records of one writer (`mine`: its signed records) no other of them names, oldest first.
+    Chained as §7 says, by the links themselves: records of one second follow their chain, never their time."""
+    named = {r["prev"] for r in mine.values()}
+    return sorted((r["at"], i) for i, r in mine.items() if i not in named
+                  and (r["prev"] is None or (r["prev"] in mine and mine[r["prev"]]["at"] <= r["at"])))
+
+
 def head(snap, trust, actor):
     """The writer's head (§7): the latest of the actor's chained signed records no other names."""
     recs, basis, _, _ = _authentic(snap, trust, None, only=actor)
     mine = {i: r for i, r in recs.items() if basis[i] == "SIGNED"}
-    named = {r["prev"] for r in mine.values()}
-    # Chained as §7 says, by the links themselves: records of one second follow their chain, never their time.
-    chained = {i for i, r in mine.items() if r["prev"] is None or (r["prev"] in mine and mine[r["prev"]]["at"] <= r["at"])}
-    tips = sorted((mine[i]["at"], i) for i in chained if i not in named)
+    tips = tips_of(mine)
     return {"id": tips[-1][1], "at": tips[-1][0]} if tips else {"id": None, "at": None}
 
 
@@ -244,6 +249,7 @@ class View:
 
     def _schemas(self):
         self.schemas, self.pending, cand = {}, [], {}
+        self.schema_clashes = {}                  # {a name: the lineages that name it; a version: those that succeed it}, where there is more than one
         for i, r in sorted(self.recs.items()):
             if r["kind"] == "schema":
                 why = _schema_problem(r["body"])
@@ -258,13 +264,15 @@ class View:
         for root, lin in lins.items():
             if lin["leaf"] is None:
                 self.problem("SCHEMA_CONFLICT", root, "its lineage forks")
+                self.schema_clashes.update(lin["forks"])
                 continue
-            by_name.setdefault(self.recs[lin["leaf"]]["body"]["name"], []).append(lin["leaf"])
+            by_name.setdefault(self.recs[lin["leaf"]]["body"]["name"], []).append((root, lin["leaf"]))
         for name, leaves in sorted(by_name.items()):
             if len(leaves) > 1:
                 self.problem("SCHEMA_CONFLICT", name, f"{len(leaves)} schema lineages name it")
+                self.schema_clashes[name] = [root for root, _ in leaves]
             else:
-                self.schemas[name] = {"id": leaves[0], **self.recs[leaves[0]]["body"]}
+                self.schemas[name] = {"id": leaves[0][1], **self.recs[leaves[0][1]]["body"]}
 
     def quorum(self, role):
         return self.profile.get("quorum", {}).get(role, 1)

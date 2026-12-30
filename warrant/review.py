@@ -38,9 +38,10 @@ from . import bootstrap as B
 from . import chains as CH
 from . import engine as E
 from . import gate as GT
+from . import plain as PL
 from . import records as R
 from . import shapes as S
-from .repo import Failed, Repo, checker_problem, code_tree, dump, emit, env_root, identity, load_key, main
+from .repo import Failed, Repo, checker_problem, code_tree, dump, emit, enters, env_root, identity, least_guard, load_key, main
 from .store import Args
 
 REPLAYER = "review-replayer"          # the replay checker's actor: one key, bound once; its code is in each attest
@@ -102,10 +103,10 @@ def run_test(root, file, case, patch):
         out = ""
     finally:
         (Path(root) / "tests" / f"{file}.py").unlink(missing_ok=True)
-    lines = [x.split() for x in out.splitlines()]
-    if any(x[:2] == ["FAIL", case] for x in lines):
+    lines, named = [x.split() for x in out.splitlines()], ([case], [case + ":"])
+    if any(x[:1] == ["FAIL"] and x[1:2] in named for x in lines):
         return "reproduces"
-    if any(x[:2] == ["ok", case] for x in lines):
+    if any(x[:1] == ["ok"] and x[1:2] in named for x in lines):
         return "does_not_reproduce"
     return DENIED if JAIL_DENIED.search(out) else "no_result"
 
@@ -171,6 +172,18 @@ def replay(repo, key):
     return filed
 
 
+def _whole_store(root, commit):
+    """The store at `commit` as the gate reads it; refused where it is refused or has a problem there: a baseline with less in it than
+    was filed would call old records new."""
+    try:
+        snap, problems = GT.store_at(root, commit)
+    except GT.Refused as e:
+        raise Failed("STORE", str(e)) from None
+    if problems:
+        raise Failed("STORE", f"{commit[:12]}: {problems[:2]}")
+    return snap
+
+
 def verify(repo, base):
     """Re-execute every signed replay attest that is new since commit `base`, at the commit it names, in a temporary
     worktree; refused (REPLAY_DIFFERS) when a result differs or its `code` is not the checker's code at that commit
@@ -179,7 +192,7 @@ def verify(repo, base):
     migration and its replay (docs/V3.md §9), not on a re-execution here."""
     _, profile, _ = repo.config()
     replayers = set(profile["roles"].get("replayer", []))
-    old, _ = GT.store_at(repo.root, base)
+    old = _whole_store(repo.root, base)
     rep = repo.report()
     recs, bad, n = rep["_recs"], [], 0
     due = {(c, h) for c, h, _ in replayable(rep)}
@@ -234,7 +247,7 @@ def view(rep):
         for v in lin["versions"]:
             out += _head_view(rep, v)
         out.append("")
-    return "\n".join(out) + "\n"
+    return PL.lines(out) + "\n"
 
 
 def _head_view(rep, v):
@@ -338,7 +351,7 @@ def run(argv=None):
         return 0
     key = load_key(a.key, root)
     if a.cmd == "join":
-        fork_joins = CH.join_records(repo.view(), a.actor)
+        fork_joins = CH.join_records(repo.view(), a.actor, repo.head(a.actor))
         dump({"filed": repo.file(a.actor, key, fork_joins) if fork_joins else [], "joined": len(fork_joins)})
         return 0
     _, _, name = repo.config()
@@ -346,7 +359,7 @@ def run(argv=None):
     # the loose tips in first, nothing re-signed, so the record lands on one chain (antigravity's ISM-W6, the form
     # that keeps every record as it was signed). Not with a head: what is filed after the commit it names is its tail,
     # where the gate admits no record of another lineage (TAIL_RECORD_UNREVIEWED), a `joined` attest no more than any
-    joins = CH.join_records(repo.view(), a.actor)
+    joins = CH.join_records(repo.view(), a.actor, repo.head(a.actor), adds=True)
     left = len(joins) if a.cmd == "head" else 0
     if left:
         joins = []
@@ -368,31 +381,36 @@ def range_snapshots(root, rng):
         raise Failed("RANGE", f"{rng[:80]!r} is not BASE..HEAD of two commits of this repository") from None
     snaps = []
     for c in (base, head):
-        snap, problems = GT.store_at(root, c)
-        if problems:
-            raise Failed("STORE", f"{c[:12]}: {problems[:2]}")
-        snaps.append(snap)
+        snaps.append(_whole_store(root, c))
     return base, head, snaps[0], snaps[1]
 
 
 def _head_state(repo, opener, a, schema):
-    """The state a head by `a.actor` is filed in: `head` by who opened the pull request's lineage, else `carried`, when
-    this store's schema has it and the actor holds its role. Another's head would be excluded, so it is refused unsigned."""
-    if a.actor == opener:
-        return "head"
-    roles, held = schema["successors"].get("carried"), repo.config()[1]["roles"]
-    if roles is None:
+    """The state a head by `a.actor` is filed in: `head` by who may enter it (enters: who opened the pull request's lineage, unless the schema
+    names roles), else `carried`, where this store's schema has it and lets the actor. Another's head would be excluded, so it is refused unsigned."""
+    profile = repo.config()[1]
+    may, roles = {s: enters(schema, opener, profile, s) for s in ("head", "carried")}, {}
+    for state in may:
+        if a.actor in may[state][0]:
+            return state
+        roles[state] = may[state][1]
+    if roles["head"] is not None:                    # a rule of the schema's own on who files a head at all
+        who = sorted(may["head"][0] | may["carried"][0])
+        raise Failed("REVIEW", f"the {PR_HEAD} this store counts lets {f'only {chr(44).join(who)}' if who else 'nobody'} file #{a.pr}'s head")
+    if not roles["carried"]:                         # not named, or named with no role that may enter it
         raise Failed("REVIEW", f"#{a.pr} is {opener}'s, and the {PR_HEAD} this store counts lets no other actor file its head")
-    if not any(a.actor in held.get(r, []) for r in roles):
-        raise Failed("REVIEW", f"#{a.pr} is {opener}'s: only a holder of {', '.join(roles)} may carry it")
-    return "carried"
+    raise Failed("REVIEW", f"#{a.pr} is {opener}'s: only a holder of {', '.join(roles['carried'])} may carry it")
 
 
 def _pr_record(repo, rep, a, name):
     """The record `open`, `head` or `merged` files."""
     if a.cmd == "open":
+        was = [L for L, lin in rep["lineages"].items() if lin["schema"] == PR_HEAD
+               and all(rep["_recs"][L]["body"].get(k) == v for k, v in (("repository", name), ("pr", a.pr)))]
+        if was:
+            raise Failed("REVIEW", f"#{a.pr} is open already, as {was[0][:12]}: a second opening would leave it with two histories and no head. File its head")
         return R.record("entity", a.actor, 0, {"state": "open", "repository": name, "pr": a.pr, "title": a.title,
-                                               "serves": sorted(a.serves)}, PR_HEAD, refs=a.serves)
+                                               "serves": sorted(a.serves)}, PR_HEAD, refs=a.serves, guard=least_guard(rep, PR_HEAD, "open"))
     L = lineage_of(rep, name, a.pr)
     leaf = rep["lineages"][L]["leaf"]
     if leaf is None:
@@ -405,7 +423,7 @@ def _pr_record(repo, rep, a, name):
         waits = [GT.AWAITS + c for c in sorted(set(a.awaits))] + [GT.AWAITS_FAMILY] * a.awaits_family
         if waits:
             body["residual"] = waits
-        return R.record("entity", a.actor, 0, body, PR_HEAD, lineage=leaf, refs=a.answers, guard=schema["states"][state])
+        return R.record("entity", a.actor, 0, body, PR_HEAD, lineage=leaf, refs=a.answers, guard=least_guard(rep, PR_HEAD, state))
     merge = git(repo.root, "rev-parse", "--verify", f"{a.merge}^{{commit}}")
     tip = git(repo.root, "rev-parse", f"{merge}^2")
     return R.record("attest", a.actor, 0, {"target": leaf, "verdict": "merged", "merge": merge, "tip": tip,

@@ -71,7 +71,7 @@ __all__ = [
     "check",
     "run",
 ]
-from .pins import git
+from .pins import git, linked, mended
 from .repo import Failed, Repo, dump, env_root, load_key, main
 from .snapshot import RECORDS, at_commit
 from .store import Args, Snapshot, read_inside
@@ -140,9 +140,13 @@ def _id_of(line):
 
 
 def _states(root):
-    """(commit, {record id}) of every commit of HEAD's history that changed the records, newest first; read by one
-    `git cat-file --batch`, each distinct line's id computed once."""
+    """(commit, {record id}) of every commit of HEAD's history that changed the records, or took a link out of the
+    store and so made them readable, newest first; read by one `git cat-file --batch`, each distinct line's id computed once."""
     commits = git(root, "rev-list", "--full-history", "HEAD", "--", RECORDS).split()
+    readable = mended(root, "HEAD", "--full-history")
+    if readable:
+        which = readable.keys() | commits
+        commits = [c for c in git(root, "rev-list", "--full-history", "HEAD", "--", ".warrant").split() if c in which]
     ids = {}
     cat = subprocess.Popen(["git", "--no-replace-objects", "-C", str(root), "cat-file", "--batch"],
                            stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -166,14 +170,15 @@ def _states(root):
 
 def stamped(root, wanted):
     """{records root: (commit, {record id})} of each root in `wanted` ({root: size, or None when it is not known}) that
-    some commit of HEAD's history held: the newest such commit. A root in no commit is left out."""
+    some commit of HEAD's history held: the newest such commit. A root in no commit is left out, and a commit whose store
+    is refused (a link in it, V3 §8) holds none."""
     out, left = {}, dict(wanted)
     for commit, ids in _states(root):
         if not left:
             break
         if any(size in (None, len(ids)) for size in left.values()):
             got = M.root([bytes.fromhex(i) for i in sorted(ids)])
-            if got in left:
+            if got in left and linked(root, commit) is None:
                 out[got] = (commit, ids)
                 del left[got]
     return out
@@ -189,7 +194,7 @@ def in_sources(repo, ids):
     root, out, left = repo.root, {}, set(ids)
     for s in SRC.of(repo):
         commit = SRC._commit(root, s["ref"]) if left else None
-        if commit is None or SRC._other(root, s, commit):
+        if commit is None or linked(root, commit) or SRC._other(root, s, commit):
             continue
         for path in git(root, "ls-tree", "-r", "--name-only", "--full-tree", commit, "--", ".warrant/").splitlines():
             if path == RECORDS or (path.startswith(".warrant/archive/") and path.endswith("/records.jsonl")):
@@ -322,7 +327,7 @@ def check(repo, headers=()):
     """Verify every `public-anchor@1` lineage's leaf in `repo` offline: its proof blob against the root it names, and that
     root against the history (`against_history`): the stamped records are some commit's, and the store holds them all."""
     snap = repo.store.snapshot()
-    rep = repo.report()
+    rep, blobs = repo.report(), repo.read()                      # a stamp of a source has its proof there
     current = M.roots(snap)["records"]
     rows, lins = [], _lineages(rep)
     leaves = [rep["_recs"][lin["leaf"]]["body"] for lin in lins.values() if lin["leaf"]]
@@ -334,7 +339,7 @@ def check(repo, headers=()):
             continue
         rec = rep["_recs"][leaf]
         body = rec["body"]
-        blob = snap.blob(body["proof"]) if S.hex64(body.get("proof")) else None
+        blob = blobs.blob(body["proof"]) if S.hex64(body.get("proof")) else None
         problem = None
         verified = None
         if blob is None:
@@ -346,7 +351,7 @@ def check(repo, headers=()):
                 problem = str(e)
         history = told[body["records"]]
         block, why = in_block(verified, headers)
-        problem = problem or why
+        problem = problem or why or _ots.beyond(body, verified)
         problem = problem or history["problem"]
         rows.append({
             "lineage": L,

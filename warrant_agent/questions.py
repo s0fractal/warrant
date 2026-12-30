@@ -27,22 +27,26 @@ What this does not establish: that an act described will be the act done, that a
 apart differ. `moves` is the asker's word; only that the ids exist here is checked."""
 import argparse
 import calendar
-import json
 import re
 import sys
 import time
 from pathlib import Path
 
+from warrant import jcs as C
+from warrant import engine as E
 from warrant import graph as G
+from warrant import plain as PL
 from warrant import records as R
 from warrant import roadmap as RM
-from warrant.repo import Failed, Repo, dump, load_key, main as run_main
-from warrant.store import Args
+from warrant import sources as SRC
+from warrant.repo import Failed, Repo, dump, least_guard, load_key, main as run_main
+from warrant.store import Args, takes
 
 from . import voices as VC
 from . import whatif as WI
 
 ANSWER, HEARD = "answer", "heard"
+A_DAY = 86400                # the least time silence is given: he sleeps, and reads his questions once a day
 INSTANT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z", re.ASCII)
 WORK = (RM.GOAL, *RM.OBLIGATIONS)
 UTC = "%Y-%m-%dT%H:%M:%SZ"
@@ -50,6 +54,7 @@ WHY = {"NO_ANSWERS": "it offers fewer than two answers, each with the act that w
        "TWICE": "it offers one answer twice",
        "SAME_ACT": "every answer leads to the same act: there is nothing to decide",
        "NO_SILENCE": "it does not say what happens if he says nothing, and from when (a UTC time, 2026-12-29T00:00:00Z)",
+       "SILENCE_TOO_SOON": "silence would act less than a day after the question was put, before he could have read it",
        "SILENCE_FOR_GOOD": "the act of silence does not say how it is undone: silence never consents to an act that cannot be undone",
        "UNKNOWN_MOVES": "it moves records this store does not hold"}
 
@@ -80,8 +85,8 @@ def _answers(o):
     return a if good else None
 
 
-def problem(rep, o):
-    """Why the question whose `opened` is `o` is not put to a person (a key of WHY), or None."""
+def problem(rep, o, at):
+    """Why the question whose `opened` is `o`, put at the Unix time `at`, is not put to a person (a key of WHY), or None."""
     answers = _answers(o)
     if answers is None:
         return "NO_ANSWERS"
@@ -95,6 +100,8 @@ def problem(rep, o):
     s = o.get("silence")
     if not (isinstance(s, dict) and _text(s.get("act")) and instant(s.get("from")) is not None):
         return "NO_SILENCE"
+    if instant(s["from"]) < at + A_DAY:
+        return "SILENCE_TOO_SOON"
     return None if _text(s.get("undo")) else "SILENCE_FOR_GOOD"
 
 
@@ -172,10 +179,15 @@ def _asked(rep):
     return out
 
 
+def _asks(body):
+    """The member that holds what a question asks: the one the queue shows, and so the one a new version changes. None: neither does."""
+    return next((k for k in ("statement", "text") if _text(body.get(k))), None)
+
+
 def _row(reports, name, L, v, r, at, now):
     rep, o, person = reports[name], r["body"]["opened"], G.opened_for(r["body"])
     row = {"store": name, "lineage": L, "version": v, "by": r["actor"], "for": person, "at": r["at"],
-           "question": r["body"].get("statement") or r["body"].get("text") or "", "why": problem(rep, o)}
+           "question": r["body"][_asks(r["body"])] if _asks(r["body"]) else "", "why": problem(rep, o, r["at"])}
     if row["why"] is None:
         moves = [moved(rep, x, L) for x in o["answers"]]
         row |= {"answers": [{"answer": x["answer"], "act": x["act"], "undo": x.get("undo") if _text(x.get("undo")) else None,
@@ -220,7 +232,7 @@ def _line(x):
     s = x["silence"]
     out.append(f"- *промовчати* → {'уже ' if x['silent'] else ''}з {s['from']}: {s['act']} (відкликати: {s['undo']})")
     out += [f"- {h['actor']} раніше передав твої слова, і це заперечено: «{h['words']}»" for h in x["heard"]]
-    return "\n".join(out)
+    return PL.lines(out)
 
 
 def _answered(x):
@@ -229,13 +241,13 @@ def _answered(x):
     for h in x["heard"]:
         quote = f"«{h['words']}» ({h['where']}) — " if h["words"] else ""
         out.append(f"- {h['actor']} зрозумів ({h['id'][:12]}): {quote}{h['reading']}" + (" **заперечено**" if h["disputed"] else ""))
-    return "\n".join(out)
+    return PL.lines(out)
 
 
 def text(q):
     parts = ["\n\n".join(_line(x) for x in q["waiting"]) or "Нових питань немає."]
     if q["returned"]:
-        parts.append("## Повернуто авторам\n" + "\n".join(
+        parts.append("## Повернуто авторам\n" + PL.lines(
             f"- {x['by']} · {x['store']} · {x['version'][:12]}: {x['why']}, {WHY[x['why']]}" for x in q["returned"]))
     if q["answered"]:
         parts.append("## Відповіли, ще не зроблено\n" + "\n\n".join(_answered(x) for x in q["answered"]))
@@ -245,34 +257,87 @@ def text(q):
 
 def _full(rep, prefix):
     """The one record of the store an id or a prefix of 8 or more digits names."""
+    if not isinstance(prefix, str):
+        raise Failed("RECORD", f"{repr(prefix)[:40]} is no id of a record")
     hit = [i for i in rep["_recs"] if i == prefix or len(prefix) >= 8 and i.startswith(prefix)]
     if len(hit) != 1:
         raise Failed("RECORD", f"{prefix} names {len(hit)} records of this store")
     return hit[0]
 
 
+def _revised(rep, actor, prefix):
+    """The leaf a new version of a question follows: of an open question `actor` put, as the queue names who asks: who signed the leaf, whoever began
+    the thing it is put in (Codex ba70e43b on #906). Whether the schema lets him file the next one the write asks (store.takes)."""
+    L = G.lineage_of(rep, _full(rep, prefix))
+    leaf = rep["lineages"][L]["leaf"] if L else None
+    r = rep["_recs"][leaf] if leaf else None
+    if r is None or G.opened_for(r["body"]) is None or r["body"].get("state", "open") != "open" or r["actor"] != actor:
+        raise Failed("REVISES", f"{prefix} is no open question that {actor} put")
+    return leaf
+
+
 def asking(rep, actor, doc):
-    """The record `ask` files for `doc` {question, for, answers, silence, goal?, serves?, revises?}, refused (its reason
-    a key of WHY) when it could not be put to a person."""
+    """The record `ask` files for `doc` {question, for, answers, silence, goal?, serves?, revises?}, refused where it is none.
+    Whether it can be put to a person hangs on the date it is signed with (unfit). A new version keeps the goal and the works it does not name."""
+    if not isinstance(doc, dict):
+        raise Failed("QUESTION", "a question is an object")
     extra = set(doc) - {"question", "for", "answers", "silence", "goal", "serves", "revises"}
     if extra or not _text(doc.get("question")) or not _text(doc.get("for")) or doc["for"] == actor:
         raise Failed("QUESTION", f"a question names `question` and `for`, someone else; unknown members: {sorted(extra)}")
+    if not isinstance(doc.get("serves", []), list):
+        raise Failed("QUESTION", "`serves` is a list of ids")
     answers = _answers(doc)
     if answers is None:
         raise Failed("NO_ANSWERS", WHY["NO_ANSWERS"])
     answers = [dict(x, moves=sorted({_full(rep, m) for m in x.get("moves", [])})) for x in answers]
     opened = {"by": actor, "for": doc["for"], "answers": answers, "silence": doc.get("silence")}
-    why = problem(rep, opened)
-    if why:
-        raise Failed(why, WHY[why])
-    goal, serves = (_full(rep, doc["goal"]) if doc.get("goal") else None), sorted({_full(rep, x) for x in doc.get("serves", [])})
-    lineage = rep["lineages"][G.lineage_of(rep, _full(rep, doc["revises"]))]["leaf"] if doc.get("revises") else None
-    body = {"state": "open", "statement": doc["question"], "answers": goal, "serves": serves, "opened": opened}
+    lineage = _revised(rep, actor, doc["revises"]) if "revises" in doc else None
+    was = rep["_recs"][lineage]["body"] if lineage else {}
     schema = RM.OBLIGATION2 if RM.OBLIGATION2 in rep["schemas"] else RM.OBLIGATION
+    guard = least_guard(rep, schema, "open")
     if lineage:
-        schema = rep["_recs"][lineage]["schema"]
-    refs = {m for x in answers for m in x["moves"]} | set(serves) | ({goal} if goal else set())
-    return R.record("entity", actor, 0, {k: v for k, v in body.items() if v is not None}, schema, lineage=lineage, refs=refs)
+        schema, guard = rep["_recs"][lineage]["schema"], rep["_recs"][lineage]["guard"]
+    if schema in (RM.OBLIGATION, RM.OBLIGATION2):
+        body = {"serves": [], **was, "state": "open", "statement": doc["question"], "opened": opened}
+        if doc.get("goal") is not None:
+            body["answers"] = _full(rep, doc["goal"])
+        if "serves" in doc:
+            body["serves"] = sorted({_full(rep, x) for x in doc["serves"]})
+    else:                                       # a question put in a thing of another kind: that thing's other members stay as they are (Codex on #906)
+        named, asks = [k for k in ("goal", "serves") if k in doc], _asks(was)
+        if named or asks is None:
+            raise Failed("REVISES", f"{doc['revises']} is a {schema}: its new version changes what is asked, its answers and its silence, not {named or 'its members'}")
+        body = dict(was, opened=opened, **{asks: doc["question"]})
+    refs = {m for x in answers for m in x["moves"]} | R.body_refs(_fields(rep, schema), body)       # whatever its members name (antigravity on #906)
+    return R.record("entity", actor, 0, body, schema, lineage=lineage, refs=refs, guard=guard)
+
+
+def _fields(rep, schema):
+    """The fields of a schema this store counts; without it nothing could be filed, and the write says so."""
+    i = rep["schemas"].get(schema)
+    return rep["_recs"][i]["body"]["fields"] if i else {}
+
+
+def unfit(rep, signed):
+    """Why the question `signed` holds, as it is signed, could not be put to a person: its day of silence is counted from
+    that date, which may be later than the one it was made at."""
+    why = problem(rep, signed[0]["body"]["opened"], signed[0]["at"])
+    return [f"{why}: {WHY[why]}"] if why else []
+
+
+def _would_file(repo, rep, actor, rec):
+    """Refused where filing `rec` as `actor`'s next record would be: the write asks the same (store.takes). Nothing is written."""
+    from . import work as W
+    trust, profile, _ = repo.config()
+    if not any(E.may_sign(trust, actor, k) for k in trust["keys"].get(actor, [])):
+        raise Failed("SIGNER", f".warrant/v3.json binds to {actor!r} no key that may sign")
+    here = repo.store.snapshot()
+    rec = dict(rec, at=max([repo.next_at(actor), *repo._after(here, [rec])]), prev=repo.head(actor))
+    why = unfit(rep, [rec])
+    if why:
+        raise Failed(*why[0].split(": ", 1))
+    trust, lines = W.as_signed(trust, [rec])
+    takes(repo.store.root, here, [rec], lines, trust, profile, SRC.joined(repo.root))
 
 
 def hearing(row, actor, reading, answer=None, said=None, words=None, where=None):
@@ -297,7 +362,7 @@ def hearing(row, actor, reading, answer=None, said=None, words=None, where=None)
 
 def _space(roots):
     from . import serve as SV
-    return SV.Space({Path(r).resolve().name: str(Path(r).resolve()) for r in roots}) if roots else SV.Space.from_home()
+    return SV.Space.of(roots)
 
 
 def run(argv):
@@ -332,15 +397,16 @@ def run(argv):
     repo = Repo(a.root)
     rep = repo.report()
     if a.cmd == "ask":
-        rec = asking(rep, a.actor, json.loads(Path(a.file).read_text()))    # NOSONAR S8707: the operator's argument
-        if a.check:
-            print("OK")
-            return 0
+        rec = asking(rep, a.actor, C.parse(Path(a.file).read_text()))    # NOSONAR S8707: the operator's argument
     else:
         rec = _hearing(repo, rep, a, now)
+    if a.cmd == "ask" and a.check:
+        _would_file(repo, rep, a.actor, rec)
+        print("OK")
+        return 0
     if not a.key:
         raise Failed("SEED", "--key names the seed that signs it")
-    dump({"filed": repo.file(a.actor, load_key(a.key, repo.root), [rec])})
+    dump({"filed": repo.file(a.actor, load_key(a.key, repo.root), [rec], unfit=(lambda signed: unfit(rep, signed)) if a.cmd == "ask" else None)})
     return 0
 
 

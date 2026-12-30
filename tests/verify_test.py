@@ -11,12 +11,14 @@ import base64
 import contextlib
 import functools
 import hashlib
+import http.client
 import io
 import itertools
 import json
 import os
 import random
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -31,6 +33,7 @@ from warrant import anchor as AN
 from warrant import engine as E
 from warrant import graph as G
 from warrant import jcs as C
+from warrant import store as ST
 from warrant import keys as K
 from warrant import merkle as M
 from warrant import pins as P
@@ -1042,6 +1045,40 @@ def anchor_cases():
           and not none["holds"] and none["anchors"] == [], (broken, self_, own, none))
 
 
+def anchor_in_source_cases():
+    """An anchor a source of the store holds has its blob there: it is read from there, whoever checks it or goes on from it."""
+    from warrant import gate as GT
+    from warrant import public_anchor as PA
+    from world import moved_to_source
+    a = anchored_store("s0fractal/sa", carol=False)
+    b = Repo(name="s0fractal/sb", git_init=True)
+    b.put("alice", "schema", GT.RULES_SCHEMA)
+    b.put("bob", "entity", dict(json.loads((b.dot / "v3.json").read_text()), state="in force"), GT.RULES)
+    b.put("alice", "schema", AN.SCHEMA)
+    b.attest("bob", b.put("alice", "schema", PA.SCHEMA))
+    b.commit("rules")
+    base, rb = b.store.lines(), RP.Repo(b.root)
+    AN.witness(rb, a.root, "carol", KEYS["carol"])
+    pending = bytes([PA.OP_ATTEST]) + PA.TAG_PENDING + PA.encode_varbytes(PA.encode_varbytes(b"https://calendar.example"))
+    ots = PA.build_ots_file(M.roots(SN.at_commit(b.root, git(b.root, "rev-parse", "HEAD")))["records"], pending)
+    PA.record_anchor(rb, "carol", KEYS["carol"], ots)
+    moved_to_source(b, base, "carol")
+    held, stamps = AN.check(rb, a.root), PA.check(rb)
+    a.entity("alice", "obligation@1", {"state": "open", "statement": "later", "serves": []})
+    a.commit("later")
+    try:
+        on = AN.witness(rb, a.root, "carol", KEYS["carol"])
+    except RP.Failed as e:
+        on = e.code
+    asked = []
+    from warrant_agent import public_anchor as UP
+    with mock.patch.object(UP, "upgrade_proof", lambda records, blob, *_: asked.append(blob)):
+        UP.upgrade_store(rb, "carol", KEYS["carol"])
+    check("AN10 an anchor and a stamp that a source holds are checked, gone on from and upgraded with the blobs of that source",
+          held["holds"] and stamps["holds"] and S.hex64(on) and AN.check(rb, a.root)["holds"] and asked == [ots],
+          (held, [x["problem"] for x in stamps["anchors"]], on, asked))
+
+
 def anchor_rely_cases():
     """`warrant-agent rely` reads anchors: the store asked about is checked in each store anchoring it, named by the
     receiver (--anchor) or by the publisher (v3.json `anchors`), each read over HTTP(S) under its own rules."""
@@ -1152,7 +1189,10 @@ def anchor_init_cases():
     a.entity("alice", "obligation@1", {"state": "open", "statement": "i", "serves": []})
     a.commit("i")
     w = Path(tempfile.mkdtemp(dir=TMP)) / "witness"
-    ids = AN.init(w, "carol", KEYS["carol"], "s0fractal/witness")
+    try:
+        ids = AN.init(w, "carol", KEYS["carol"], "s0fractal/witness")
+    except ST.Refused as e:                       # a store that could not take its own rules
+        return check("AN7 `warrant anchor init` makes a witness's store of its own", False, str(e))
     rw = RP.Repo(w)
     rep = rw.report()
     ident = G.identity(rep, rw.store.snapshot())["identity"]
@@ -1290,6 +1330,14 @@ def witness_schema_cases():
             out.append(V.verify(json.dumps(pkg).encode(), trust or cfg["trust"], profile or cfg["profile"], witness=w))
         return out
 
+    def rival(r, body, lineage=None):
+        """A second schema of a name: no writer files it beside the first, a merge brings it."""
+        r.t += 1
+        i, line = R.line(R.record("schema", "alice", r.t, body, lineage=lineage), KEYS["alice"])
+        r.store.add_lines([line])
+        r.known = None
+        return i
+
     stricter = dict(THING, fields=dict(THING["fields"], reason="str"))
     seen = {}
     for how in ("later version", "renamed", "rival", "acceptance", "renamed, its acceptance"):
@@ -1302,7 +1350,10 @@ def witness_schema_cases():
             for i in [i for i, e in r.store.snapshot().lines.items() if e[0]["record"]["kind"] == "schema"]:
                 r.attest("bob", i)
         body = dict(stricter, name="other@1") if "renamed" in how else stricter
-        hid = r.put("alice", "schema", body, lineage=None if how == "rival" else first)
+        if how == "rival":
+            hid = rival(r, body)
+        else:
+            hid = r.put("alice", "schema", body, lineage=first)
         if "acceptance" in how:
             hid = r.attest("bob", hid)
         r.commit(how)
@@ -1345,7 +1396,7 @@ def witness_schema_cases():
         if k == 0:
             r.put("alice", "schema", stricter, lineage=first)
         if k == 1:
-            r.put("alice", "schema", stricter)
+            rival(r, stricter)
         if k == 2:                                  # backed by two, the later version by both, its backing challenged
             cfg = json.loads((r.dot / "v3.json").read_text())
             cfg["profile"]["quorum"], cfg["profile"]["roles"]["schema/author"] = {"schema/author": 2}, ["alice", "bob"]
@@ -1362,7 +1413,7 @@ def witness_schema_cases():
             r.put("bob", "attest", {"target": first, "verdict": "read"}, refs=[first])
         if k == 5:                                  # a rival that took the name later: its first version decides that it counts
             other = r.put("alice", "schema", dict(THING, name="other@1"))
-            r.put("alice", "schema", stricter, lineage=other)
+            rival(r, stricter, lineage=other)
         r.commit("made")
     wrong, relied, tried = [], [], 0
     for k, (r, first, d, _) in enumerate(made):
@@ -2027,6 +2078,56 @@ def public_anchor_cases():
           res)
 
 
+def no_http_cases():
+    """What this package asks over the network answers in no HTTP, or its address only looks like this machine's (ACC-3, of #680)."""
+    from warrant import public_anchor as PA
+    from warrant_agent import errors as ER
+    from warrant_agent import public_anchor as APA
+    from warrant_agent import remote as RMT
+    from warrant_agent import tlog as SHOW
+    digest, asked = "ab" * 32, []
+    good = bytes([PA.OP_ATTEST]) + PA.TAG_PENDING + PA.encode_varbytes(PA.encode_varbytes(b"https://cal.example"))
+
+    def opener(req, timeout=None):
+        asked.append(req.full_url)
+        if "garbage" in req.full_url:
+            raise http.client.BadStatusLine("SSH-2.0")
+        return io.BytesIO(good)
+
+    def told(ask, *kinds):
+        """Whether `ask` fails as its caller expects it to, naming what came."""
+        try:
+            return ask()
+        except Exception as e:                   # NOSONAR
+            return "BadStatusLine" in str(e) if isinstance(e, kinds) else repr(e)
+    kept = told(lambda: APA.stamp_digest(digest, calendars=["https://garbage.example", "https://cal.example"], opener=opener)["calendar"])
+    proof = PA.build_ots_file(digest, good)
+    said = [told(lambda: APA.upgrade_proof(digest, proof, {"https://cal.example"}, opener=lambda *a, **k: opener(mock.Mock(full_url="garbage"))), OSError),
+            told(lambda: APA.fetch_header(1, ("https://garbage.example",), opener=opener), RuntimeError)]
+    srv = socket.create_server(("127.0.0.1", 0))
+
+    def garble():
+        for _ in range(2):
+            with srv.accept()[0] as c:
+                c.recv(65536)
+                c.sendall(b"SSH-2.0-nothing\r\n\r\n")
+    threading.Thread(target=garble, daemon=True).start()
+    here = f"http://127.0.0.1:{srv.getsockname()[1]}/"
+    said += [told(lambda: RMT._get(here, 100, allow={"127.0.0.1"}), ER.AgentError),
+             told(lambda: SHOW.show(R.record("attest", "bob", 1, {"target": digest, "verdict": "accept"}, refs=[digest]), here, {}, 5), RP.Failed)]
+    srv.close()
+    check("NH1 an answer that is no HTTP is a failure that is named, of a calendar, an explorer, a store and a log, and the next calendar is asked",
+          kept == "https://cal.example" and said == [True] * 4, (kept, said))
+    asked.clear()
+    far = ["http://127.0.0.1.evil.example", "http://127.0.0.1@evil.example", "https://127.0.0.1@evil.example", "http://cal.example", "ftp://127.0.0.1", "https://"]
+    try:
+        APA.stamp_digest(digest, calendars=far, opener=opener)
+    except RuntimeError:
+        pass
+    APA.stamp_digest(digest, calendars=["http://127.0.0.1:1"], opener=opener)
+    check("NH2 a calendar elsewhere is asked over https alone, also where its name begins as this machine's address", asked == ["http://127.0.0.1:1/digest"], asked)
+
+
 def public_anchor_history_cases():
     """A stamp against the history (obligation 044f79ca, the public log): which commit's records it is of, whether the
     store still holds them, and the calendar's block once there is one."""
@@ -2130,6 +2231,12 @@ def public_anchor_history_cases():
     right = PA.check(RP.Repo(r.root))["anchors"][0]
     check("PA7b so is one moved to a store that only a signed store@1 names; under another store's identity that branch stands for nothing",
           (wrong["moved"], wrong["missing"], right["moved"], right["missing"]) == ({}, [first], {"alice": 1}, []), (wrong, right))
+    subprocess.run(["git", "-C", str(r.root), "update-index", "--add", "--cacheinfo", f"120000,{blob},.warrant/archive/current"], env=env, check=True)
+    tree = subprocess.run(["git", "-C", str(r.root), "write-tree"], env=env, capture_output=True, check=True).stdout.decode().strip()
+    git(r.root, "update-ref", "refs/heads/stores/alice", git(r.root, "commit-tree", tree, "-m", "a link beside them").strip())
+    linked = PA.check(RP.Repo(r.root))["anchors"][0]
+    check("LNK4 a store with a link in it, which no reader joins, stands for none of the records moved there",
+          (linked["moved"], linked["missing"]) == ({}, [first]), linked)
 
     r, first, at = world("s0fractal/pa8")
     leaf = stamp(r)
@@ -2325,8 +2432,8 @@ def verify_anchor_cases():
     # VA9: a public-anchor lineage of two histories, each version's proof good on its own
     pa_env = next(json.loads(x) for x in pkg_ok["lines"] if json.loads(x)["record"].get("schema") == PA.NAME)["record"]
     pa_first = R.rid(pa_env)
-    later = [R.line(R.record("entity", "alice", pa_env["at"], dict(pa_env["body"], calendar=f"https://{n}.example"), PA.NAME,
-                             lineage=pa_first, prev=pa_first, refs=pa_env["refs"]), KEYS["alice"])[1].decode().strip() for n in "xy"]
+    later = [R.line(R.record("entity", "alice", pa_env["at"], dict(pa_env["body"], digest=n * 64), PA.NAME,
+                             lineage=pa_first, prev=pa_first, refs=pa_env["refs"]), KEYS["alice"])[1].decode().strip() for n in "ab"]
     grew = answered(json.dumps(dict(pkg_ok, lines=[*pkg_ok["lines"], later[0]])).encode(), r.trust, r.profile)
     split = answered(json.dumps(dict(pkg_ok, lines=[*pkg_ok["lines"], *later])).encode(), r.trust, r.profile)
     check("VA9 a public anchor whose lineage forked is no anchor, though each version's proof verifies alone: the problem is "
@@ -2336,6 +2443,21 @@ def verify_anchor_cases():
           and "forked" in (split["public_anchors"]["anchors"][0]["problem"] or "")
           and any(x.startswith("public-anchor: verification failed") for x in split["not_established"])
           and not any(x.startswith("public-anchor:") for x in split["established"]), (grew["public_anchors"], split["public_anchors"]))
+
+    # VA18 (a blind reading of #680, ACC-3): a good proof, and a record that says more of it than it holds
+    got = []
+    for said in ({"bitcoin_height": 900_000}, {"calendar": "https://b.example"}, {"calendar": None}):
+        env, raw = R.line(R.record("entity", "alice", pa_env["at"], dict(pa_env["body"], **said), PA.NAME,
+                                   lineage=pa_first, prev=pa_first, refs=pa_env["refs"]), KEYS["alice"])
+        there = answered(json.dumps(dict(pkg_ok, lines=[*pkg_ok["lines"], raw.decode().strip()])).encode(), r.trust, r.profile)["public_anchors"]
+        was = r.store.lines()
+        r.store.add_lines([raw])
+        here = PA.check(RP.Repo(r.root))
+        r.store.write_lines(was)
+        got.append([(x["holds"], x["anchors"][0]["problem"]) for x in (there, here)])
+    beyond = "the record names a {} its proof does not hold"
+    check("VA18 a block or a calendar that an anchor's record names and its proof does not hold is a problem, in a package and in the store; a record that names none is not",
+          got == [[(False, beyond.format("bitcoin_height"))] * 2, [(False, beyond.format("calendar"))] * 2, [(True, None)] * 2], got)
 
     # VA17: the same proof of the same root, said to be of another store
     other = dict(pkg_ok, lines=[
@@ -2629,6 +2751,17 @@ def verify_clauses_cases():
     other.commit("another store")
     AN.witness(RP.Repo(b.root), other.root, "carol", KEYS["carol"])
     bundle = AN.export_bundle(RP.Repo(b.root))
+    whole = b.store.file.read_bytes()
+    spoiled = {}
+    for junk in (b"no json\n", b'{"not": "a record"}\n', b"[]\n", b'{"record": 7, "sig": null}\n'):
+        b.store.file.write_bytes(whole + junk)
+        try:
+            spoiled[junk] = AN.export_bundle(RP.Repo(b.root)) == bundle
+        except Exception as e:
+            spoiled[junk] = repr(e)
+    b.store.file.write_bytes(whole)
+    check("VA20 a line of the store that is no record is left out of the export, as every reader leaves it, and stops nothing",
+          set(spoiled.values()) == {True}, spoiled)
     trust = {"warrant": "trust/3", "keys": {**a.trust["keys"], "carol": b.trust["keys"]["carol"]}}
     snap = a.store.snapshot()
     raw = lambda roots=(done,), blobs=True, drop="": json.dumps({  # noqa: E731
@@ -2831,14 +2964,17 @@ def two_witnesses_cases():
     r, d, _, s1, _, _ = witness_repo()
     rp = RP.Repo(r.root)
     seen = git(r.root, "rev-parse", "HEAD")
-    s2 = SN.witness(rp, "bob", KEYS["bob"])
+    told = "WT35 an actor's snapshots are the leaves of its own snapshot@1 lineages, and an actor who witnessed nothing has none"
+    try:
+        s2 = SN.witness(rp, "bob", KEYS["bob"])
+    except ValueError as e:                     # bob's first taken for the next of carol's
+        return check(told, False, str(e))
     r.put("carol", "attest", {"verdict": "accept", "target": s2}, SN.NAME, refs=[s2])      # carol's, under that name, no snapshot
     r.entity("carol", "obligation@1", {"state": "open", "statement": "carol's own", "serves": []})
     r.commit("bob witnesses it too")
     rep = rp.report()
     own = {a: SN.leaves(rep, a) for a in ("carol", "bob", "alice")}
-    check("WT35 an actor's snapshots are the leaves of its own snapshot@1 lineages, and an actor who witnessed nothing has none",
-          own == {"carol": [s1], "bob": [s2], "alice": []}, own)
+    check(told, own == {"carol": [s1], "bob": [s2], "alice": []}, own)
     frame = [R.rid(x["record"]) for x in SN.prove(rp, s1, [d])["lines"]]
     s3 = SN.witness(rp, "carol", KEYS["carol"], seen)
     s4 = SN.witness(rp, "bob", KEYS["bob"])
@@ -2899,7 +3035,8 @@ def witness_refuses_cases():
     for name, change in (("a word for a commit", {"commit": "HEAD"}), ("an option for a commit", {"commit": f"--output={place}"}),
                          ("part of a commit", {"commit": head[:12]}), ("a commit with a newline", {"commit": head + "\n"})):
         i = snap_of(**change)
-        with mock.patch.object(SN, "git", side_effect=AssertionError("Git was asked")):
+        asks = AssertionError("Git was asked")
+        with mock.patch.object(SN, "git", side_effect=asks), mock.patch.object(SN, "linked", side_effect=asks):
             asked[name] = [code(lambda: SN.at_commit(r.root, change["commit"]))]
         asked[name] += [code(lambda: SN.check_snapshot(rp, i)), code(lambda: SN.prove(rp, i, [d])),
                         code(lambda: SN.witness(rp, "carol", KEYS["carol"]))]
@@ -3203,6 +3340,8 @@ def refused_code(fn):
         return None
     except RP.Failed as e:
         return e.code
+    except ST.Refused as e:                        # the store's own last word: an answer too, not a crash of the case
+        return f"REFUSED {e}"
 
 
 def main():
@@ -3225,7 +3364,9 @@ def main():
             witness_requires_cases,
             witness_walk_cases,
             anchor_cases,
+            anchor_in_source_cases,
             public_anchor_cases,
+            no_http_cases,
             public_anchor_history_cases,
             public_anchor_block_cases,
             verify_anchor_cases,

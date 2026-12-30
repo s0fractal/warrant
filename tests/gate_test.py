@@ -185,6 +185,23 @@ def catch_up_cases():
     a = p.assess()
     check("E29 a head that merged the base after the acceptance is held to X's clean merge with the base: eligible "
           "with no new review", codes(a) == set() and a.accept is not None, a.reasons)
+    owed = lambda s, who: [s.r.entity(who, "obligation@1", {"state": "open", "statement": f"{who} {n}", "serves": []}) for n in range(20)]
+    p = PR(before_base=union, before_x=lambda s: owed(s, "alice"))
+    git(p.r.root, "checkout", "-q", "master")
+    owed(p, "carol")                                       # both sides add lines at the same places
+    p.base = p.r.commit("the base moves on")
+    git(p.r.root, "checkout", "-q", "feature")
+    head = merged(p)
+    mirror = p.r.home / "mirror.git"
+    git(p.r.root, "clone", "-q", "--bare", ".", str(mirror))
+    git(mirror, "symbolic-ref", "HEAD", "refs/heads/none")     # as the waker's: no branch of its own
+    asked = lambda root: GT.assess(root, p.base, {"number": 7, "state": "open", "draft": False, "base": "master", "head": head,
+                                                  "labels": [], "branch": "feature", "head_repo": REPO}, green(head))
+    got = [asked(p.r.root), asked(mirror)]
+    (p.r.root / ".gitattributes").write_text("")               # a checkout whose own file says otherwise
+    got.append(asked(p.r.root))
+    check("E132 the answer is the same in a checkout, in a mirror, which has none to read .gitattributes from, and in a checkout "
+          "that changed them: the base's hold", [codes(x) for x in got] == [set()] * 3, [x.reasons for x in got])
     p = PR(before_base=union)
     advance(p)
     merged(p)
@@ -663,6 +680,18 @@ def shadow_cases():
 
 def unreadable_cases():
     p = PR()
+    link = {".warrant/archive/current": ("120000", b"../records.jsonl")}
+    head_, base_ = grown(p.r, p.head, link), grown(p.r, p.base, link)
+    a = p.assess(head=head_)
+    try:
+        GT.Base(p.r.root, base_)
+        got = "read"
+    except GT.Refused as e:
+        got = e.code, "is a link" in str(e)
+    after = grown(p.r, base_, {".warrant/archive/current": None})
+    voids = GT.reverted_rules(p.r.root, p.base, also=(base_, after))
+    check("LNK8 a link in the store refuses a pull request at its head and the gate's whole run at its base; a merge of such a store, before it or after, "
+          "makes no version of the rules void", codes(a) == {"STORE_ENTRY"} and not a.due and got == ("STORE_ENTRY", True) and voids == frozenset(), (a.reasons, got, voids))
     odd = grown(p.r, p.head, {b"docs/caf\xe9.txt": b""})           # Latin-1 bytes: a path Git holds and UTF-8 does not
     try:
         a = p.assess(head=odd)
@@ -1465,8 +1494,8 @@ def codex_356_cases():
     pr = {"number": 8, "state": "open", "draft": False, "base": "master", "head": head, "labels": [],
           "branch": f"gate/revert/7-{qm[:12]}", "head_repo": REPO, "author": "github-actions[bot]"}
     control = GT.assess(q.root, qm, pr, green(head))
-    blob = git(q.root, "rev-parse", f"{head}:.warrant/merge.json")
-    git(q.root, "update-index", "--cacheinfo", f"120000,{blob},.warrant/merge.json")
+    blob = git(q.root, "rev-parse", f"{head}:AGENTS.md")
+    git(q.root, "update-index", "--cacheinfo", f"120000,{blob},AGENTS.md")
     linked = git(q.root, "commit-tree", git(q.root, "write-tree"), "-p", qm, "-m", f"Revert #7\n\nwarrant-gate revert of {qm}")
     bad = GT.assess(q.root, qm, dict(pr, head=linked), green(linked))
     check("E81 the gate's exact revert compares each path's mode as well as its object: the same blobs with an owner path "
@@ -2060,10 +2089,12 @@ def braked_world(until, roles=None):
 def ended_brake_cases():
     """A veto already in the base before the brake ended is enforced by a later run (a failed revert retried); one that
     reached the base only after the end is not (Codex af30dd9b)."""
-    def world(late):
+    global PRES
+
+    def world(late, at=None):
         until = 1793062800        # an hour after world.git's commit time, 2026-10-27T00:00:00Z
         r, v = braked_world(until, dict(ROLES, challenger=["dave"]))
-        r.put("dave", "challenge", {"target": v, "statement": "Veto the changed rules"}, refs=[v])
+        r.put("dave", "challenge", {"target": v, "statement": "Veto the changed rules"}, refs=[v], **({} if at is None else {"at": until + at}))
         git(r.root, "add", "-A")
         when = f"@{until + (60 if late else -60)} +0000"   # the forge's time of the commit that brought the veto
         subprocess.run(["git", "-C", str(r.root), "commit", "-q", "-m", "the owner's veto"], check=True, capture_output=True,
@@ -2087,6 +2118,14 @@ def ended_brake_cases():
 
     r, b, until = world(late=False)
     timely = GT.enforce_brakes(r.root, b, Hub(), [], now=until + 1)
+    tip = b.commit                      # the last commit made in time holds a link in its store: the one before it says what was filed by then
+    for tree in ({".warrant/archive/current": ("120000", b"../records.jsonl")}, {".warrant/archive/current": None}):
+        tip = grown(r, tip, tree)
+    brake, = GT.brakes(r.root, b.commit, open_only=False)
+    walk = GT.first_parent
+    with mock.patch.object(GT, "first_parent", lambda root, c: [(x, p, until + 5 if x == tip else min(t, until), m) for x, p, t, m in walk(root, c)]):
+        beside = GT.timely_veto(r.root, GT.Base(r.root, tip), brake)
+    check("LNK9 a veto filed in time is found behind a commit whose store is refused", bool(beside), beside)
     r2, b2, until2 = world(late=True)
     hub = Hub()
     tardy = GT.enforce_brakes(r2.root, b2, hub, [], now=until2 + 120)
@@ -2094,6 +2133,16 @@ def ended_brake_cases():
           "retried; a veto that reached the base only after the end opens no revert (Codex af30dd9b)",
           len(timely) == 1 and "opened" in timely[0][1] and tardy == []
           and all(m == "GET" and p.startswith("issues?") for p, m in hub.calls), (timely, tardy, hub.calls))
+    before, PRES = PRES, dict(PRES, **{t: dict(PRES[t], fuse_hours=24) for t in ("watched", "constitutional") if t in PRES})
+    try:
+        r, b, until = world(late=False, at=-1800)
+        first, retry = (GT.enforce_brakes(r.root, b, Hub(), [], now=until + s) for s in (1, 30 * 3600))
+        r2, b2, until2 = world(late=False, at=-25 * 3600)
+        spent = GT.enforce_brakes(r2.root, b2, Hub(), [], now=until2 + 1)
+    finally:
+        PRES = before
+    check("E99b with fuse_hours the veto that stood at the brake's end is still enforced by a retry after its fuse, and one "
+          "whose fuse was spent by then is not", len(first) == len(retry) == 1 and spent == [], (first, retry, spent))
 
 
 def source_tip_cases():

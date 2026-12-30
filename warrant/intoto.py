@@ -37,6 +37,7 @@ from pathlib import Path
 from . import engine as E
 from . import jcs as C
 from . import keys as K
+from . import plain as PL
 from . import records as R
 from . import shapes as S
 from .store import Args
@@ -212,7 +213,7 @@ def verify_record(env, signers=(), trust=None):
          f"the receiver has ended that key of {r['actor']!r}, and this record is not among those of it that still count")
     return {"verdict": "VERIFIED", "record": i, "kind": r["kind"], "actor": r["actor"], "schema": r["schema"], "signer": K.key_id(signer),
             "subjects": [x["name"] for x in stmt["subject"]], "actor_key_bound": None if trust is None else True,
-            "not_established": "whether the record counts: a guard, a role, a challenge are the store's (warrant status)"}
+            "not_established": NOT_ESTABLISHED}
 
 
 def _receiver_ok(trust):
@@ -334,7 +335,7 @@ def verify(env, signers=(), trust=None):
     return {"verdict": "VERIFIED", "acceptance": p["acceptance"], "actor": actor, "target": p["target"],
             "schema": p["schema"], "subjects": [x["name"] for x in stmt["subject"]], "signer": K.key_id(signer),
             "signer_actor": keys.get(signer), "first_person": signer == p["actorKey"], "actor_key_bound": bound,
-            "not_established": "whether the acceptance counts: a guard, a role, a challenge are the store's (warrant status)"}
+            "not_established": NOT_ESTABLISHED}
 
 
 class _Twice(ValueError):
@@ -416,12 +417,15 @@ def _inside(path):
 def _read_store(a):
     """(snapshot, trust, repository name, the repository's root) of --store, else of the repository's store."""
     from .repo import Repo
+    from .sources import checkout_of
     from .store import Store
-    from .store import read_inside
     dot = _inside(a.store) if a.store is not None else Repo().dot
-    doc = _receiver(read_inside(dot / "v3.json", dot), "v3.json")    # a link out of the store is refused, not followed
+    if a.store is not None:
+        checkout_of(a.store)                          # a repository's own, reached through a link: refused by this name too
+    store = Store(dot)                                # a store with a link in it is refused before its rules are read
+    doc = _receiver((dot / "v3.json").read_bytes(), "v3.json")
     need(isinstance(doc.get("repository"), str) and _same(doc["repository"], doc["repository"]), "RECEIVER", "v3.json names no repository")
-    return Store(dot).snapshot(), doc["trust"], doc["repository"], dot.parent
+    return store.snapshot(), doc["trust"], doc["repository"], dot.parent
 
 
 def _receiver(raw, what):
@@ -470,6 +474,12 @@ def _safe(text):
         return e
 
 
+# Said with every envelope that verifies, in these words: given an acceptance alone, each of six local models took it for more than it says;
+# given nearly these words beside it, one did (experiments/export-read).
+NOT_ESTABLISHED = ("whether it counts: whether the actor holds a role the reader asks for, whether enough others accepted, whether an objection stands, and whether "
+                   "a later version replaced it are judged over the whole store (warrant status), not from this file")
+
+
 def _line(r):
     if r["verdict"] != "VERIFIED":
         return f"REFUSED {r['code']} {r['why']}"
@@ -496,7 +506,9 @@ def _verify_cmd(a):
         except Refused as e:
             results.append({"verdict": "REFUSED", "code": e.code, "why": str(e)})
     for r in results:
-        print(json.dumps(r, sort_keys=True) if a.json else _line(r))
+        print(json.dumps(r, sort_keys=True) if a.json else PL.line(_line(r)))
+    if not a.json and any(r["verdict"] == "VERIFIED" for r in results):
+        print(f"NOT ESTABLISHED {NOT_ESTABLISHED}")
     return 0 if results and all(r["verdict"] == "VERIFIED" for r in results) else 1
 
 
@@ -553,10 +565,10 @@ def main(argv=None):
             return _blob_cmd(a, snap) if a.op == "blob" else _records_cmd(a, snap)
         return _export_cmd(a, snap, trust, repository, root)
     except Refused as e:
-        print(f"REFUSED {e.code} {e}", file=sys.stderr)
+        print(f"REFUSED {e.code} {PL.line(e)}", file=sys.stderr)
         return 2
     except (OSError, ValueError, KeyError) as e:
-        print(f"REFUSED IO {e}", file=sys.stderr)
+        print(f"REFUSED IO {PL.line(e)}", file=sys.stderr)
         return 2
 
 

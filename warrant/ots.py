@@ -180,3 +180,11 @@ def build_ots_file(digest_hex: str, calendar_response: bytes) -> bytes:
     ots = OTS_MAGIC + encode_varint(OTS_VERSION) + bytes([OP_SHA256]) + bytes.fromhex(digest_hex) + bytes(calendar_response)
     verify_ots_proof(digest_hex, ots)
     return ots
+
+
+def beyond(body, verified):
+    """What the record says of its proof and the proof does not, or None: its signer's word on a block is no block."""
+    for field, held in (("calendar", {p["calendar"] for p in verified["pending"]}), ("bitcoin_height", {b["height"] for b in verified["bitcoin"]})) if verified else ():
+        if body.get(field) is not None and body[field] not in held:
+            return f"the record names a {field} its proof does not hold"
+    return None

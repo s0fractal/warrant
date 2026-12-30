@@ -19,27 +19,29 @@ def keys_of(trust, actor):
     return set(ks) if isinstance(ks, list) else set()
 
 
+def _find(parent, x):
+    """The root of `x` in a union-find forest, its path halved on the way."""
+    while parent[x] != x:
+        parent[x] = parent[parent[x]]
+        x = parent[x]
+    return x
+
+
 def groups(voices):
     """[{"names", "stores", "keys", "members"}] of `voices` [(name, store, keys)] joined where they share a key, in a
     stable order; `members` are the indices of the voices joined.
     A voice with no key is a group of its own unless another voice has its very (name, store)."""
     parent = list(range(len(voices)))
-
-    def find(i):
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
     seen = {}
     for i, (name, store, keys) in enumerate(voices):
         for k in sorted(keys) or [("unbound", name, store)]:
             if k in seen:
-                parent[find(i)] = find(seen[k])
+                parent[_find(parent, i)] = _find(parent, seen[k])
             else:
                 seen[k] = i
     out = {}
     for i, (name, store, keys) in enumerate(voices):
-        g = out.setdefault(find(i), {"names": set(), "stores": set(), "keys": set(), "members": set()})
+        g = out.setdefault(_find(parent, i), {"names": set(), "stores": set(), "keys": set(), "members": set()})
         g["members"].add(i)
         g["names"].add(name)
         g["stores"].add(store)
@@ -104,12 +106,6 @@ def behavioral(recs, basis, *, threshold=0.85, min_shared=1):
     shared_targets = sum(1 for s in target_actors.values() if len(s) >= 2)
     parent = {a: a for a in actors}
 
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
     pairs, unmeasured = [], 0
     challenged = {t for (_, t), (_, stance) in latest.items() if stance == "challenge"}
     threshold_bps = round(threshold * 10000)
@@ -127,7 +123,7 @@ def behavioral(recs, basis, *, threshold=0.85, min_shared=1):
             rho_bps = (agree * 10000) // len(common)
             correlated = agree * 10000 >= threshold_bps * len(common)
             if correlated:
-                ra, rb = find(a), find(b)
+                ra, rb = _find(parent, a), _find(parent, b)
                 if ra != rb:
                     parent[rb] = ra
             pairs.append({"actors": [a, b], "shared": len(common), "agree": agree,
@@ -135,7 +131,7 @@ def behavioral(recs, basis, *, threshold=0.85, min_shared=1):
 
     grouped = {}
     for a in actors:
-        grouped.setdefault(find(a), []).append(a)
+        grouped.setdefault(_find(parent, a), []).append(a)
     clusters = sorted(({"members": sorted(ms), "size": len(ms)} for ms in grouped.values()),
                       key=lambda c: (-c["size"], c["members"]))
     return {

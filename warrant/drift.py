@@ -54,6 +54,7 @@ from . import claims as C
 from . import graph as G
 from .pins import FRESH, RULES, blobs, compare, paths_of, resolve_files, still, unreadable, whole_path
 from .pins import verdict as _verdict
+from . import plain as PL
 from . import shapes as S
 from .repo import Failed, Repo, dump, env_root, git, main
 from .store import Args
@@ -287,7 +288,7 @@ def lines(d):
                 out.append("  " + " ".join(w for w in (f["verdict"], f["path"], f["detail"]) if w))
     n = sum(1 for x in d.values() if x["verdict"] != "UNCHANGED")
     out.append(f"drift: {len(d)} pinned acceptance(s) read, {n} stale")
-    return "\n".join(out) + "\n"
+    return PL.lines(out) + "\n"
 
 
 def _accepted_files(rep, L):
@@ -447,7 +448,7 @@ def impact_lines(m, res=None):
         # full ids: a result names what decided it whole, in text as in JSON (Codex ca975fe9)
         out.append(f"root {res.get('root')} · lens {res.get('lens')} · checkout tree {ck.get('tree')}"
                    + (" with claims" if ck.get("claims") else " without claims"))
-    return "\n".join(out) + "\n"
+    return PL.lines(out) + "\n"
 
 
 def run(argv=None):

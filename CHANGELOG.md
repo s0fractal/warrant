@@ -6,6 +6,154 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **Two sessions of one actor no longer fork what they change at once.** Each read the store, wrote the next version after the same one, and was told it was filed:
+  the obligation (or claim, or schema) had two heads from then on, no state, and no way back, for a version names one predecessor. The second to write is now refused as
+  `LINEAGE_FORK`, under the writers' lock, and run again it follows the first. Two branches that each hold a version still fork when they meet, as they must.
+  Under a quorum two next versions of a schema may still wait side by side; the word that would let a second one count, and take the schema out of force, is refused
+  as `SCHEMA_CONFLICT`, also when a source holds the schema, and so is a schema under which a version nobody counted would fork what stands. A second opening of a review is refused by `prepare` already, not by `commit` alone.
+  Nor do they begin one thing twice: two `review open` of one pull request, at once or one after the other, left it with two histories and no way to file its head. The second is refused, and so is a
+  claim, goal, obligation or witness's snapshot that another writer began after the command had read the store (`BEGUN_TWICE`). One begun beside an older of the same key on
+  purpose names that one in `refs`; `prepare` writes it there.
+- **What no reader would count is not filed.** A record under a schema that still waits for its second author, under one nobody knows, or with a body or a guard its schema does
+  not take was written, its writer was told so with an id, and every reader left it out as `INVALID`; two openings of one review, or two next versions of one duty, waited there
+  to count together the day the schema did. It is refused now, with the reader's own reason. File the schema, have it backed, then file under it. Lines that a merge or an import
+  brings are read as before. `ask` that revises a question a goal puts writes a goal, not an obligation's members under a goal's name.
+- **No write is a workspace's last.** An import, or a record, that left the store larger than the workspace's `store_bytes` was taken, and every call after it refused. It is refused
+  before anything is written (`RESOURCE_LIMIT`). And `join` takes in every branch of a chain that lies whole in a source; it left one out.
+- **`warrant put` holds to what the other tools do.** It opened a review a second time, which left it with two histories and no way to file its head, and began a goal, a claim or a duty that
+  stood already; it is refused as `BEGUN_TWICE`, and what is begun beside another knowingly names it with `--ref`. A schema that only a source holds gives `put` its least guard, and
+  `attest` says what it saw against a target a source holds.
+- **`prepare` asks what the write will ask.** It offered a second next version of an obligation and told its caller to commit it unchanged, which `commit` refused. Both go by one
+  function now (`store.takes`), and by the workspace's bound. What a source took in after a command had read it is another's beginning too (`BEGUN_TWICE`), and two bodies are the
+  same when they are written alike: `true` and `1` are two.
+  `act` offers no batch the write would refuse either, one write begins nothing twice, and a claim is one by its id, whichever specification it is of: `claims file` with one
+  id twice, or run at once for two specifications, left a claim with two histories.
+- **Nothing is filed that a reader would list as a problem.** The next version of a record nobody holds yet, of another's lineage, or dated before the version it follows, was
+  written and counted for nobody, or for everybody the day its predecessor came: two such versions left an obligation with no state. All of them are refused with the reader's own
+  word, and so is a record that would bring two next versions of one thing into force. A next version is dated no earlier than the one it follows, whatever this machine's clock says.
+  `join --at` before the branch it takes in is refused, where it said "joined" and joined nothing. `status --actor` shows what is asked of an actor, and no longer tells a guest with
+  a question waiting that nothing can wait for them.
+- **What the agent interface prepares it can commit.** `prepare` chained a record on the head of its signer's chain as read with the store's sources, `commit` holds
+  it to the store's own: an actor whose newer branch lay in a source was told `CHAIN_MOVED` every time, with `rechain` too. `act` already read it rightly.
+  And the last check of `commit` and `act`, under the writers' lock, reads the sources as the first did: the next version of a lineage that only a source holds was refused as `LINEAGE_BROKEN`.
+
+- **A schema is held to the same rule.** The word that first puts a schema in force is refused where a merge left two next versions of one thing waiting under it; a next version of a schema
+  nobody holds is not filed; and a schema that counts by a migration keeps its name against a second one, which was taken and left everything filed under the first out.
+  Nor does that word open one review twice where a merge left two openings waiting, or the word that has another store read beside this one. And `review open` or an agent's act takes in the one tip of its signer's chain that a source holds
+  ahead of the store: it told of none, went on beside it, and so forked the chain it had just called whole.
+- **The Claude Code plugin files Warrant 3 records** (its version 0.4.0). It wrote the retired 0.x format through `warrant-verify`, whose command has the
+  same name as this package's: beside Warrant 3 it filed nothing, and said so in a log alone. One decision is one record now, a month has a store of its
+  own, and the report names a record edited or taken out. What was filed before stays where it is and is not read. Whoever set `WARRANT_CLI`
+  to `warrant-verify`'s command has to take that out.
+- **The README says what it is good for, by our own experiments, and what it is not.** It also said in two places that Warrant neither reads nor
+  writes in-toto, which it does. The refusals of `warrant end` say what failed, that nothing was written, and what to do. All of it after an outside
+  reading of the project (2026-12-27).
+- **The review waker gives no head up over a limit that cut a run short.** A run that ended at the reviewer's usage limit after it had
+  left something in its worktree counted as a failed attempt: nobody rested, the next reviewer was not asked, and three such runs gave
+  the head up (myc#52, myc#58). It is no attempt now, and what it left is kept in a worktree of its own. A retried wake of a pull
+  request starts in a clean worktree, as a retried acceptance did: what a failed attempt signed in part is no part of the next verdict.
+- **`batch` refuses a call it did not understand.** `{"op": "context", "arg": {...}}` was answered as a call without arguments, and two calls of one id
+  gave two answers under it. Every other request refused an unknown member already. Found by reading what merged without a second family (WAR-28).
+
+- **The gate gives one answer wherever it is asked.** A head that merged its base in is held to a clean merge of the two, and that merge was made with the
+  `.gitattributes` of the checkout the gate ran in. A bare mirror has none: the records' `merge=union` did not hold, a clean merge read as a conflict
+  (`TAIL_CHANGES`), and the review waker, which asks its mirror, called nobody to a pull request the merge gate found in order. The attributes
+  are now those of the base commit.
+
+- **Silence decides nothing before the person could have read the question.** `warrant-agent ask` took a question whose silence acted from a time
+  already past, and the queue showed it as in force at once. Silence now acts a day after the question was put at the earliest; a question that says
+  less goes back to its author (`SILENCE_TOO_SOON`). A new version (`revises`) dropped the goal and the works it did not name, and could follow
+  any record, a closed obligation too; now it keeps them and follows only an open question of its author. `questions`, `leans`, `serve` and
+  the page contract, given two repositories whose directories have one name, read one of them and said nothing; they refuse. Found by reading what
+  merged without a second family (WAR-28).
+
+- **A mark of what a reader has seen holds only what counted then.** The browser's reader (and `warrant serve`) marked every line, one whose signature did
+  not hold too. An acceptance served spoiled at the mark and whole afterwards changed nothing "since the mark"; one served whole and then spoiled took
+  its lineage's reliance away and the watch still answered `silent`, exit 0. Now the first is what changed and the second is `not established`. A mark
+  made of a store with such lines reads some records as new once. A lineage opened no longer draws a line whose signature does not hold as its
+  actor's word.
+
+- **`site/reader.mjs` refuses what was typed wrong.** An empty `--config` (an unset shell variable) read the store under its own rules instead of the
+  reader's; a mistyped option was none at all. It reads its options as the other JavaScript commands do. Both found by reading what merged without a
+  second family (WAR-28).
+
+- **The browser's reader no longer says `ELIGIBLE` over a map of files that is spoiled.** An acceptance may name its files by a blob. The reader decoded it
+  loosely, dropped a byte order mark and compared the files; the gate, `rely` and `warrant_verify` refuse such a map and say `STALE`. In the same way a
+  spoiled copy of a source's first rules record in the store's own file gave the store that source's identity. Found by reading what merged without a
+  second family (WAR-28).
+
+- **The review waker's sandbox for antigravity closes the machine's Unix sockets.** It denied the ports of this machine and left sockets that are files
+  open: the reviewer, who holds no key, could have asked the user's ssh-agent to sign, or driven any program that listens on one. It reaches only its own
+  now, and the one that looks names up. Found by reading what merged without a second family (WAR-28).
+
+- **A spoiled line in a source no longer takes the place of the store's own in the browser's reader.** It united lines by their decoded text, and a
+  decoder drops a byte order mark: a source that served a record with one before it put the record out, and what it accepted read as open. The Python
+  reader unites bytes and was right. Found by reading what merged without a second family (WAR-28).
+
+- **`warrant anchor export` goes on past a line that is no record.** One such line in the store, which every reader rejects and names, ended the export
+  with a traceback, so nobody could be handed the anchors. Found by reading what merged without a second family (WAR-28).
+
+- **`leans` shows a bet on or of a claim.** A work was read as over in any state but `open` and `head`, so a lean of a claim, or of a pull request
+  another actor carries, left the list the moment it was filed; and a claim nothing backs yet read as ground that stands. A work is over now only where its
+  state says it is closed. Found by reading what merged without a second family (WAR-28).
+
+- **`warrant intoto verify` says what it does not establish.** docs/INTOTO.md said that it did; only `--json` had it. Under its lines it now says that whether the
+  acceptance counts (role, number, objections, a later version) is judged over the store. Six local models that got the bare statement took it for more than it says in 28 of 54 answers,
+  and in 4 of 54 with such a sentence (experiments/export-read).
+
+- **`warrant status` names a state nobody can reach.** A schema may ask for an acceptor whose role nobody holds, or let one actor alone file what that
+  actor may not accept: what waits there waits for ever, and nothing said so. `no way in` names each such state, why, and how many lineages wait there
+  (`out_of_reach` in JSON). No verdict changes. In this ecosystem's stores it named four on its first day; one held 88 claims.
+
+- **A record's text no longer passes for a line of ours.** `show`, `roadmap view`, `claims view`, `review view`, `questions`, `leans` and the voices' `list`
+  printed a statement as it stood: one that held a line break could begin a line that reads as the command's own (`ELIGIBLE ...`), and an escape could
+  erase the line above it in a terminal. Every answer in text now gives a record's words the line they stand on: line breaks are spaces, and what a reader
+  would not see (controls, turns of direction, tags) is written out as `\u001b`. JSON output is as before.
+
+- **Claude Code plugin: the witness sees every line of a command.** It read a command line as one line, so a `git push`, a commit, a `rm -rf` or a test on the
+  second line of a script, behind `sudo`, `time` or `timeout`, in a parenthesis, or beside a comment with an apostrophe left no record, though its policy says
+  that it does. The guard beside it read such lines rightly but took a quoted `#` for a comment; both now use one reader. `git merge-base`, which only reads, is
+  no longer recorded as a merge. The suite also holds the report's window, the week of recalled denials and that no key is made inside the store.
+
+- **A name nobody here knows is no name with nothing to do.** `roadmap due --actor Claude` for `claude` printed nothing, and `status --actor` "may attest 0":
+  each now says that the actor has no key, role or record here (`due` beside its answer, on standard error, exit 0 as before). `assess --lineage` of what is no
+  lineage answered `null` and `unread --path` of what is not there "0 of the 0 lines": both are refused.
+
+- **The JavaScript commands refuse what was typed wrong.** `warrant.mjs assess --as-of ""` (an unset shell variable) answered as of 1970, `--as-off 5` and an
+  `--as-of` with nothing after it as if nothing had been asked, and a `--store` that is not there as an empty store, each with exit 0. Each is refused now, with
+  exit 2; `read.mjs` too. (Found while its two JSON readers were compared with Python's over 660 000 damaged texts and 73 000 receivers: those agree.)
+
+- **`rely` says what is known of the one who accepted.** Beside every answer that stands: how often its acceptors miss a fault is not measured, or, by your
+  own `--measured FILE` (`measured/1`), in how many trials they found it, with the model and the day, for 90 days or until the model changes (docs/VERIFY.md). No
+  verdict changes. In JSON, `sensitivity`.
+
+- **`rely --selection` counted a reader's acceptance as a check from outside.** An actor that holds `claim/verifier` or `replayer` and also accepts
+  by judgement is a reader: this store's own share grounded outside its models was said to be 385 of 1111 and is 212. A claim that lost its standing is no longer called strengthened
+  for listing one witness more, and at an address the publisher's `actor_families` are read as in a checkout, so two acceptors of one family are one.
+
+- **A failed revert is retried after the veto's fuse too.** With `fuse_hours` set, a veto that stood when its brake ended was dropped where the revert had
+  failed and the retry came after the fuse. The fuse is read at the brake's end. (These four were found by a reader of `experiments/refutations`, ACC-3.)
+
+- **The Claude Code plugin writes down what an install guard would have stopped** (ACC-6; plugin 0.3.0). For each package a Bash command installs: whether the
+  store named for it on this machine has an accepted record of that version, by `warrant-agent rely`. It stops nothing and asks about no package whose store
+  is not named. `guard.py scan` reads the same from the session transcripts.
+
+- **A join takes in the branch a source holds, at once.** Where one branch of a writer's chain was here and the other in a declared source, `warrant review join`
+  could name its own `prev` and leave the fork open until a second run, and `warrant join` never saw the source's branch. Both, and an agent's act, now name
+  the tips their own head does not reach (Codex 9512115f6cc9).
+
+- **`roadmap reconcile` tells the whole reason of a release.** Of a reason and its trigger in two entries only the last was told, and of a release whose later
+  proposal is challenged neither (Codex 6ab735b8f4f2). `roadmap view` keeps an obligation under the goal its version in force answers: a version nobody had
+  accepted moved it under another.
+
+- **A challenger no longer answers its own challenge.** `inbox` took any record that names a challenge in `answers` for its answer: the challenger's own
+  version, another's stand, or a stand that gives no reason. Now it is a version by anyone but the challenger, for work is taken over, or the author's stand
+  as `reconcile` reads one (`graph.stood`). WAR-11's closure had named this as left over.
+
+- **The bridge answers with a voice it signed.** An issue whose voice was already filed was answered with the first line that named `github-bridge` and the
+  issue, signed or not. The bridge now reads its store as the merge gate reads its receipts: a line that is not its writer's stops the run, and nothing is filed or answered.
+- **A finding's test may write a colon after its case.** `FAIL F1: ...` was read as no result, so a proof that was there counted for nothing. No filed replay
+  changes: no test that was replayed in our four stores prints one. Two readers of `experiments/refutations` printed it on the same day.
 - **A store writes only whole lines, and the lines it weighed.** `Store.write_lines`, and so `add_lines` and `fmt`, refuse a line without its end or with one
   inside it: such lines ran into each other on disk and took readable records with them. `add_lines` reads an iterator once: with `readable` it weighed the lines
   and then wrote none. The commands passed whole lines and lists; callers of the Python API need not (findings of Codex on #898).
@@ -21,6 +169,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   profile, and of the sources a reader reads beside the store: a chain at its limit in a source took one more link here (a finding of Codex on #885).
   A writer that goes by a trust of its own (`put --trust FILE`) is held to the store's rules as well: under a trust that knows fewer actors a chain is
   shorter, and the store's own readers refused what it let through (Codex on #898). (A walk of its own, in the first form of this change, disagreed with the reader three times: findings of antigravity on #885.)
+
+- **A Bitcoin block an anchor's record names is one its proof holds.** `warrant public-anchor check` and `warrant verify` showed the block height and the
+  calendar the record's signer wrote, and said the anchor holds, though the proof beside it held neither; it is a problem now. A calendar, an explorer, a
+  store or a log that answers no HTTP is a failure with its name, not a traceback, and the next calendar is asked. And
+  `http://127.0.0.1.evil.example` is no address of this machine. Found by a blind reading of #680 (experiments/refutations).
 
 - **`--trust ""` is refused, not read as left out.** `warrant assess --trust "$MINE"` with `MINE` unset assessed a store under the store's own
   trust and said ELIGIBLE. The same held of `--profile`, of `--key` (the act was signed with `WARRANT_KEY`), of `--declared`, `--ots` and `--out`,
@@ -42,6 +195,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   `--sign-again SEED` (a list the store's `rules@1` record could not hold, some 200 ids, is refused) another key of the actor signs those records once more, so a key of any number of records can end. An older reader refuses a trust with this member.
   `--except ID` leaves out what came after `ID` in the actor's chain, also past a record another of its keys signed and one a source moved to its archive, or that HEAD holds, in its archive or its records file, and the checkout leaves out (Codex on #898), and the answer names what goes on after a record that is nowhere here, by whatever key the links between were signed (`after_a_gap`); signing again is refused where the store
   would grow past what a reader takes (Codex 726e018a9371, abf79755921c).
+  A package that would do so is refused by `handoff import` as well, before any of its files is put (`RESOURCE_LIMIT`).
+  A key does not end while HEAD names a source of its actor, in `sources.json` or a `store@1` record, that the checkout does not (Codex on #898).
   A key does not end while HEAD names a source of its actor, in `sources.json` or a `store@1` record, that the checkout does not, be it left out or dropped there and not committed (Codex on #898).
   Nor while Git cannot find what HEAD or a source's branch names: a broken ref is not a branch that is absent, and a repository Git cannot open is not a store without history (Codex on #898).
   What HEAD holds is read whatever the store's directory is called: a name that begins with a colon or a newline was read as another place, which holds nothing (Codex on #898),

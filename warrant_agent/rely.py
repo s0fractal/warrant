@@ -49,6 +49,11 @@ answered lineage also has `behind`: the distinct operators and families that acc
 operator counted once, and the actors your file does not name. It changes no verdict. A store read here binds names to
 keys by its own v3.json, so an entry of your file names an actor here only by its `keys`.
 
+An acceptance says that a reader found nothing, and a reader who misses much finds nothing too. So each standing answer has
+`sensitivity`: of every actor who accepted it and is no code-hashed checker, how often it misses a fault. That is "not measured"
+unless your own file says otherwise (`--measured FILE`, a measured/1, docs/VERIFY.md): then the counts, the model and the day, for 90 days or until
+the day the model changed. It changes no verdict; what a store says of its own readers' eyes is not read.
+
 With `--policy FILE --action NAME` (your own action-policy/1, docs/VERIFY.md; it needs --operators) each answered
 lineage has `gate`, whether NAME may rest on it, and one that may not is refused by a code and exit 1:
     NOT_ELIGIBLE            the verdict is neither RELY nor NOT DONE
@@ -63,11 +68,14 @@ lineage has `gate`, whether NAME may rest on it, and one that may not is refused
     INSUFFICIENT_FAMILIES, INSUFFICIENT_OPERATORS   fewer than asked; an operator that is the author's does not count
 What a record says of itself (its text, the families or operators its store declares) is never read for it."""
 import argparse
+from datetime import date, timedelta
 import json
 from pathlib import Path
 import re
 import sys
+import time
 
+from warrant import jcs as C
 from . import api
 from . import gate as GT
 from . import remote as RM
@@ -76,6 +84,7 @@ from warrant import anchor as AN
 from warrant import drift as D
 from warrant import envelope as EV
 from warrant import graph as G
+from warrant import plain as PL
 from warrant import rules as RU
 from warrant import shapes as S
 from warrant.store import Args
@@ -109,10 +118,8 @@ def _is_strict_strengthening(prev_body, cur_body):
     pw, cw = set(prev_body.get("witnesses") or ()), set(cur_body.get("witnesses") or ())
     if pw - cw:
         return False
-    if len(cw) > len(pw):
-        return True
     ps, cs = prev_body.get("state"), cur_body.get("state")
-    return (ps, cs) in (("provisional", "active"), ("unbacked", "backed"), ("open", "backed"))
+    return (ps == cs and len(cw) > len(pw)) or (ps, cs) in (("provisional", "active"), ("unbacked", "backed"), ("open", "backed"))
 
 
 def _is_externally_grounded(eff, path, acc, repro_targets, ext_roles):
@@ -200,7 +207,9 @@ def selection_report(rep, profile=None, merge_cfg=None, recs=None):
     """Audit how criteria in `rep` are selected and grounded (external checks vs model-only vs owner signatures)."""
     recs = recs if recs is not None else (rep.get("_recs") or {})
     roles = (profile or {}).get("roles") or {}
-    ext_roles = set(roles.get("claim/verifier") or ()) | set(roles.get("replayer") or ())
+    # one that also accepts by judgement is a reader, not a checker, whatever other role it holds
+    judges = {a for role, who in roles.items() if role.endswith("/acceptor") for a in who or ()}
+    ext_roles = (set(roles.get("claim/verifier") or ()) | set(roles.get("replayer") or ())) - judges
     owner_roles = set(roles.get("pr/owner") or ()) | set(roles.get("contract/owner") or ())
     af_map = (merge_cfg or {}).get("actor_families") or {}
     challenges = rep.get("challenges") or {}
@@ -228,7 +237,7 @@ def selection_text(s):
         f"evolution: strengthenings={e['strengthenings']} weakenings_or_rewrites={e['weakenings_or_rewrites']} owner_waiting={e['owner_waiting']}",
         f"challenges: total={c['total']} reproduced={c['reproduced']} unconfirmed_owner_vetoes={c['unconfirmed_owner_vetoes']}",
     ]
-    return "\n".join(lines) + "\n"
+    return PL.lines(lines) + "\n"
 
 
 def reliance_basis(verdict_word, author, accepted_by, as_actor=None):
@@ -248,6 +257,75 @@ def reliance_basis(verdict_word, author, accepted_by, as_actor=None):
     if acc:
         return "retold"
     return "none"
+
+
+MEASURED = "measured/1"
+MEASURED_DAYS = 90                               # how long a measure of a reader is shown: what serves a name changes
+COUNTS = ("faulty", "caught", "sound", "refused")
+
+
+def _day(v):
+    """The date `v` (YYYY-MM-DD) names, or None."""
+    try:
+        return date.fromisoformat(v) if isinstance(v, str) and re.match(r"\d{4}-\d\d-\d\d\Z", v) else None
+    except ValueError:
+        return None
+
+
+def measured_problem(doc):
+    """None when `doc` is a measured/1, the receiver's own word on what readers were shown and what they found; else why not:
+    {"warrant": "measured/1", "actors": {ACTOR: {"keys": [public key, ...], "model": NAME, "at": DAY, "until"?: DAY,
+    "faulty": N, "caught": of them, "sound": N, "refused": of them}}}. `until` is the day the actor's model changed."""
+    def entry(x):
+        return (isinstance(x, dict) and {"keys", "model", "at", *COUNTS} <= set(x) <= {"keys", "model", "at", "until", *COUNTS}
+                and isinstance(x["keys"], list) and x["keys"] and all(S.hex64(k) for k in x["keys"]) and S.is_actor(x["model"])
+                and _day(x["at"]) and ("until" not in x or _day(x["until"]))
+                and all(type(x[n]) is int for n in COUNTS)
+                and 0 <= x["caught"] <= x["faulty"] and x["faulty"] > 0 and 0 <= x["refused"] <= x["sound"])
+    ok = isinstance(doc, dict) and set(doc) == {"warrant", "actors"} and doc["warrant"] == MEASURED and isinstance(doc["actors"], dict) \
+        and all(S.is_actor(a) and entry(x) for a, x in doc["actors"].items())
+    return None if ok else ("measured is {warrant: measured/1, actors: {actor: {keys: [key], model: name, at: day, until?: day, "
+                            "faulty: n > 0, caught: of them, sound: n, refused: of them}}}")
+
+
+def _lapsed(x, today):
+    """Why the measure `x` says nothing of its actor on the day `today`, or None."""
+    at, until = _day(x["at"]), _day(x.get("until"))
+    if at > today:
+        return f"its measure is dated ahead ({x['at']})"
+    if until is not None and until <= today:
+        return f"its measure of {x['at']} was of {x['model']}, which it left on {x['until']}"
+    if today - at > timedelta(days=MEASURED_DAYS):
+        return f"its measure of {x['at']} is older than {MEASURED_DAYS} days"
+    return None
+
+
+def sensitivity(rep, version, accepted_by, measured, keys, today=None):
+    """[{"actor", "measured": the receiver's entry or None, "why"}] of the actors who accepted `version` by judgement. An
+    entry names an actor as one of an operators/1 does (graph.behind): by the keys bound here, for what they signed."""
+    today = today or date.fromtimestamp(time.time())
+    known = (measured or {}).get("actors", {})
+    named = {"actors": {a: {"operator": a, "keys": x["keys"]} for a, x in known.items()}}
+    strange = set(G.behind(rep, version, named, keys, by_key=True)["accepted"]["unnamed"])
+    out = []
+    for a in sorted(x for x in accepted_by if isinstance(x, str) and not _is_checker_actor(x)):
+        x = known.get(a)
+        why = (None if x is None else "your measure is of other keys than the ones bound here" if a in strange else _lapsed(x, today))
+        out.append({"actor": a, "measured": x if x is not None and why is None else None, "why": why})
+    return out
+
+
+def sensitivity_text(rows):
+    """What `sensitivity` found, a line for each actor that is measured and one for the rest."""
+    out = []
+    for r in (r for r in rows if r["measured"]):
+        x = r["measured"]
+        out.append(f"{r['actor']} ({x['model']}, measured {x['at']}) found the fault in {x['caught']} of {x['faulty']} changes that held one"
+                   + (f" and refused {x['refused']} of {x['sound']} sound ones" if x["sound"] else "; no sound change was shown to it"))
+    rest = [r["actor"] + (f" ({r['why']})" if r["why"] else "") for r in rows if not r["measured"]]
+    if rest:
+        out.append(f"how often {', '.join(rest)} miss{'es' if len(rest) == 1 else ''} a fault is not measured")
+    return out
 
 
 def is_id(text):
@@ -511,6 +589,8 @@ def _ask(o, what, as_actor=None):
     why = o["rules"]["why"] or _broken(rows)
     if why:
         answered = [dict(x, verdict="DO NOT RELY", reliance_basis="none", why=why) for x in answered]
+    answered = [dict(x, sensitivity=sensitivity(rep, x["version"], x["accepted_by"], o.get("measured"), ws.doc["trust"]["keys"])
+                     if x["verdict"] in STANDING_VERDICTS else []) for x in answered]
     if o.get("rule") is not None:
         answered = [dict(x, gate=_gate(rep, view.recs, x, *o["rule"], o["operators"], o["history"])) for x in answered]
     return {"address": o["url"], "what": what, "matched": len(ids), "lineages": len(roots), "answered": answered,
@@ -522,10 +602,10 @@ def _ask(o, what, as_actor=None):
 
 
 def answer(url, what, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None, rule=None, history=None,
-           identity=None):
+           identity=None, measured=None):
     """`_ask` of one question over the store at `url`; `rule`: (action, its rule in the receiver's action-policy/1);
     `history`: gate.history of the receiver's own stores, for a rule that asks for one."""
-    return _ask(dict(_open(url, limits, anchors, allow, identity), operators=operators, rule=rule, history=history), what, as_actor=as_actor)
+    return _ask(dict(_open(url, limits, anchors, allow, identity), operators=operators, rule=rule, history=history, measured=measured), what, as_actor=as_actor)
 
 
 RELEASE = re.compile(r"(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?\Z")
@@ -545,11 +625,11 @@ def release_key(version):
 
 
 def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=None, operators=None, rule=None, history=None,
-             identity=None):
+             identity=None, measured=None):
     """{address, package, store, latest, releases: [...]}: `_ask` of every ref `PACKAGE==VERSION` the store's entities
     name exactly, newest first; `latest` is the newest of them. Read once (the published page, site/releases.txt, is
     this over the store at one commit)."""
-    o = dict(_open(url, limits, anchors, allow, identity), operators=operators, rule=rule, history=history)
+    o = dict(_open(url, limits, anchors, allow, identity), operators=operators, rule=rule, history=history, measured=measured)
     head = package + "=="
     refs = {n for r in o["view"].recs.values() if r.get("kind") == "entity" and isinstance(r.get("body"), dict)
             for n in _names(r["body"]) if n.startswith(head) and release_key(n[len(head):]) is not None}
@@ -581,6 +661,7 @@ def releases_text(r, address):
     top = r["releases"][0]
     out = [f"{pkg} {r['latest']} (latest): {word(top)}, {who(top)}",
            f"  {top['answered'][0]['why'] if top['answered'] else ''}",
+           *(f"  {line}" for line in dict.fromkeys(s for x in top["answered"] for s in sensitivity_text(x["sensitivity"]))),
            "RELY means the release was admitted under the rules it was published with (its release duty closed and "
            "accepted as its guard requires); it does not mean stable: a version with a, b or rc is a pre-release, "
            "and pip finds it only with --pre.",
@@ -593,7 +674,7 @@ def releases_text(r, address):
     for x in r["releases"]:
         v = x["answered"][0]["version"][:12] if x["answered"] else "-"
         out.append(f"  {x['version']:<10} {word(x):<16} {who(x)}; version {v}; basis {basis(x)}")
-    return "\n".join(out) + "\n"
+    return PL.lines(out) + "\n"
 
 
 def _header(a):
@@ -610,16 +691,11 @@ def _rules_line(r):
     return f"{RU.line(r)}; the store's identity is {r['identity']} (--identity holds a later read to it)"
 
 
-def _said(s):
-    """A record's text on one line of ours: what breaks a line or turns its direction is shown as a space."""
-    return "".join(c if c.isprintable() else " " for c in s)
-
-
 def _lines(x):
-    out = ["", f"{x['verdict']}: {_said(x['statement']) or x['version'][:12]}", f"  {_said(x['why'])}"]
+    out = ["", f"{x['verdict']}: {x['statement'] or x['version'][:12]}", f"  {x['why']}"]
     if x.get("gate"):
         g = x["gate"]
-        out.append(f"  gate {_said(g['action'])}: {'ALLOWED' if g['allowed'] else 'REFUSED (' + g['reason'] + ')'}; provenance "
+        out.append(f"  gate {g['action']}: {'ALLOWED' if g['allowed'] else 'REFUSED (' + g['reason'] + ')'}; provenance "
                    f"{g['observed_tier']} (asked: {g['required_tier']}), operators besides the author's "
                    f"{g['observed_operators']}/{g['required_operators']}, families {g['observed_families']}/{g['required_families']}")
         if not g["allowed"] and g["reason"] in REFUSED:
@@ -631,6 +707,7 @@ def _lines(x):
                    + (f"; NOT grounded: {x['ground']}" if x["ground"] else ""))
     if x.get("behind"):
         out += [f"  {line}" for said in G.behind_text(x["behind"]) for line in said]
+    out += [f"  {line}" for line in sensitivity_text(x["sensitivity"])]
     if x["challenges"]:
         out.append(f"  challenges on this version: {', '.join(c[:12] for c in x['challenges'])}")
     return out
@@ -659,11 +736,11 @@ def text(a):
     for x in a["answered"]:
         out.extend(_lines(x))
     if a["lineages"] > len(a["answered"]):
-        out.append(f"\n{a['lineages'] - len(a['answered'])} more lineage(s) match: name one by its id")
+        out += ["", f"{a['lineages'] - len(a['answered'])} more lineage(s) match: name one by its id"]
     if a["answered"]:
         v = a["answered"][0]["version"][:12]
-        out.append(f"\ncheck it yourself: git clone, then `python3 -m warrant show {v}` (signatures, guard, challenges)")
-    return "\n".join(out) + "\n"
+        out += ["", f"check it yourself: git clone, then `python3 -m warrant show {v}` (signatures, guard, challenges)"]
+    return PL.lines(out) + "\n"
 
 
 def _local_hint(text):
@@ -765,6 +842,7 @@ def main(argv=None):
     ap.add_argument("--identity", metavar="ID", help="the store's identity as you know it (an earlier answer prints it): another store here, or "
                     "one that names none, is not relied on")
     ap.add_argument("--operators", metavar="FILE", help="your operators/1 file: name the operators and model families behind each answer")
+    ap.add_argument("--measured", metavar="FILE", help="your measured/1 file: how many known faults each reader found, and when it was tried")
     ap.add_argument("--policy", metavar="FILE", help="your action-policy/1 file: what each action may rest on (with --action, --operators)")
     ap.add_argument("--action", metavar="NAME", help="the action of --policy you are about to take: refused (exit 1) unless its rule is met")
     ap.add_argument("--history", action="append", default=[], metavar="DIR",
@@ -772,12 +850,13 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         operators = None if a.operators is None else GT.own(a.operators, "--operators", G.operators_problem)
+        measured = None if a.measured is None else GT.own(a.measured, "--measured", measured_problem)
         rule = _rule(a)
         history = _history(a, rule, operators)
         if a.identity is not None and not S.hex64(a.identity):
             raise AgentError("BAD_REQUEST", "--identity is 64 hex")
         if a.selection:
-            if a.what is not None or a.releases is not None or rule is not None:
+            if a.what is not None or a.releases is not None or rule is not None or measured is not None:
                 ap.error("--selection takes only ADDRESS")
             if Path(a.address).is_dir():
                 from warrant.repo import Repo
@@ -786,12 +865,12 @@ def main(argv=None):
                 _, profile, _ = repo.config()
                 rep = repo.report()
                 mp = root_dir / ".warrant" / "merge.json"
-                mcfg = json.loads(mp.read_text()) if mp.is_file() else None
+                mcfg = C.parse(mp.read_text()) if mp.is_file() else None
                 sel = selection_report(rep, profile=profile, merge_cfg=mcfg)
             else:
                 url = RM._checked(address(a.address), set())
                 o = _open(url, anchors=a.anchor)
-                sel = selection_report(o["rep"], profile=o["ws"].doc.get("profile"), recs=o["view"].recs)
+                sel = selection_report(o["rep"], profile=o["ws"].doc.get("profile"), merge_cfg=o["ws"].merge_config(), recs=o["view"].recs)
             sys.stdout.write(json.dumps(sel, sort_keys=True, indent=1, ensure_ascii=False) + "\n" if a.json
                              else selection_text(sel))
             return 0
@@ -801,12 +880,13 @@ def main(argv=None):
         url = RM._checked(address(a.address), set())
         if a.releases:
             res = releases(url, a.releases, anchors=a.anchor, as_actor=a.as_actor, operators=operators, rule=rule, history=history,
-                           identity=a.identity)
+                           identity=a.identity, measured=measured)
             sys.stdout.write(json.dumps(res, sort_keys=True, indent=1, ensure_ascii=False) + "\n" if a.json
                              else releases_text(res, a.address))
             top = res["releases"][0]["answered"] if res["releases"] else []
             return 0 if top and all(_may(x) for x in top) else (1 if top else 2)
-        res = answer(url, a.what, anchors=a.anchor, as_actor=a.as_actor, operators=operators, rule=rule, history=history, identity=a.identity)
+        res = answer(url, a.what, anchors=a.anchor, as_actor=a.as_actor, operators=operators, rule=rule, history=history, identity=a.identity,
+                     measured=measured)
     except AgentError as e:
         sys.stdout.write(json.dumps(e.to_json(), sort_keys=True) + "\n")
         return 2

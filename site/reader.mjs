@@ -48,7 +48,7 @@
 // watched ones and moved (toward: the cone, for attention, never for the outcome).
 //
 // Where the bytes of a cited id are (resolved(), `--resolve`): here, in a store read beside, missing, or not fetched.
-import { assessPrepared, canon, canonStr, cmp, codeIdentity, hex64, isActor, loadsLenient, prepare, pyEq, Refused, sigDigits, signedBytes, utf16, verifySig } from "./warrant.mjs";
+import { assessPrepared, canon, canonStr, cmp, codeIdentity, hex64, isActor, loads, loadsLenient, options, prepare, pyEq, Refused, sigDigits, signedBytes, utf16, verifySig } from "./warrant.mjs";
 
 
 export const MIGRATION = "migration@1";
@@ -152,8 +152,11 @@ async function sourcesDoc(root, fetcher) {
   try { return JSON.parse(new TextDecoder().decode(raw)); } catch { throw new Refused(`${root}.warrant/sources.json: not JSON`); }
 }
 
+// A line's text only where the bytes are it: a plain decoder drops a byte order mark and replaces what is no UTF-8, and a
+// line so spoiled would read as the record it is not (the engine rejects both).
+const STRICT = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const actorOf = (line) => {
-  try { return JSON.parse(new TextDecoder().decode(line)).record.actor; } catch { return null; }     // unreadable: no actor's
+  try { return JSON.parse(STRICT.decode(line)).record.actor; } catch { return null; }     // unreadable: no actor's
 };
 
 // The sources a store's own signed store@1 records name (warrant/subscriptions.py sources_from_store): [{name, ref,
@@ -242,7 +245,7 @@ async function blobsAt(names, roots, backend, fetcher) {
 
 // {lines, sources, bases}: the store's own lines and each declared source's lines by its actors, in canonical order.
 async function withSources(root, own, doc, backend, fetcher, sourceBase, sourceCommit) {
-  const dec = new TextDecoder(), byText = new Map(own.map((l) => [dec.decode(l), l])), sources = [], bases = [];
+  const byBytes = new Map(own.map((l) => [bytesKey(l), l])), sources = [], bases = [];
   const signed = await signedSources(own, doc, backend, (names) => blobsAt(names, [root], backend, fetcher));
   for (const s of mergeSources(declaredSources(await sourcesDoc(root, fetcher)), signed)) {
     if (s.ref === null) {
@@ -258,12 +261,12 @@ async function withSources(root, own, doc, backend, fetcher, sourceBase, sourceC
       continue;
     }
     const mine = raw === null ? [] : split(raw).filter((l) => s.actors.includes(actorOf(l)));
-    for (const l of mine) byText.set(dec.decode(l), l);
+    for (const l of mine) byBytes.set(bytesKey(l), l);
     if (raw !== null) bases.push(at);
     sources.push({ name: s.name, ref: s.ref, commit: raw === null ? null : commit, base: raw === null ? null : at, records: mine.length,
                    left_out: raw === null ? 0 : split(raw).length - mine.length });
   }
-  const lines = [...byText.values()];
+  const lines = [...byBytes.values()];
   return { lines: lines.length === own.length ? lines : await canonicalOrder(lines, backend), sources, bases };
 }
 
@@ -353,9 +356,9 @@ export async function storeIdentity(rep, lines, backend, own = null) {
 // record is there, the only kind this is asked about.
 async function ownIds(lines, store, backend) {
   if (!store.own || !store.sources?.length || ![...lines.values()].some((envs) => isRules(envs[0]?.record))) return null;
-  const dec = new TextDecoder(), own = new Set();
+  const own = new Set();
   for (const l of store.own) {
-    try { own.add(await backend.sha256(canon(JSON.parse(dec.decode(l)).record))); } catch { /* no record: no version */ } // NOSONAR S9382
+    try { own.add(await backend.sha256(canon(loads(l.subarray(0, -1)).record))); } catch { /* a line the engine rejects */ } // NOSONAR S9382
   }
   return own;
 }
@@ -468,7 +471,7 @@ function counted(r, rec) {
 
 function resolveFiles(files, blobs) {
   if (typeof files === "string" && hex64(files) && blobs?.has(files)) {
-    try { return JSON.parse(new TextDecoder().decode(blobs.get(files))); } catch { return files; }
+    try { return JSON.parse(STRICT.decode(blobs.get(files))); } catch { return files; }           // spoiled bytes are no map (warrant/pins.py)
   }
   return files;
 }
@@ -931,11 +934,12 @@ export function rows(r) {
   return out.sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || utf16(a.id, b.id));
 }
 
-// {version: [the ids of the attests and challenges whose body.target it is]}, in record order; of `only` versions alone
+// {version: [the ids of the admitted attests and challenges whose body.target it is]}, in record order (a line whose signature
+// does not hold is nobody's word, and was drawn as its actor's); of `only` versions alone
 // when given (one lineage opened), else of every target (every lineage opened at once).
 function onIndex(r, only) {
   const keep = only ? new Set(only) : null, on = new Map();
-  for (const [id, rec] of r.recs) {
+  for (const [id, rec] of admitted(r)) {
     const t = rec.body?.target;
     if ((rec.kind === "attest" || rec.kind === "challenge") && (keep ? keep.has(t) : typeof t === "string")) {
       if (!on.has(t)) on.set(t, []);
@@ -1087,6 +1091,12 @@ function markProblem(m) {
   return null;
 }
 
+// The records of a read that its assessment admits, [id, record]: what a mark holds and what is new since one. A line whose
+// signature does not hold is in `recs` and speaks for nobody: marked as seen, it hid the record it says it is, once that came
+// whole; and looked for by its id alone, a marked record served spoiled was no loss, and silence was said over it.
+const admitted = (r) => [...r.recs].filter(([id]) => graphIndex(r).nodes.has(id));
+const admittedIds = (r) => admitted(r).map(([id]) => id);
+
 const norm = (address) => (address.endsWith("/") ? address : address + "/");
 
 // The identity of the rules a read was assessed under: the digest of {trust, profile}, whoever gave them.
@@ -1116,8 +1126,8 @@ export function rulesId(r, backend) { return docId({ trust: r.rules.trust, profi
 // watched lineage (`floors`, floorOf): what the records alone cannot reproduce (a pinned file compared with the tree
 // served now) is then compared with what was seen. Without one the mark is as it was.
 export async function makeMark(r, base, backend, at = Math.floor(Date.now() / 1000), { watch } = {}) {
-  const stores = { [norm(base)]: await markOf(r.recs.keys(), backend) };
-  for (const o of r.others ?? []) if (o.r && !(norm(o.address) in stores)) stores[norm(o.address)] = await markOf(o.r.recs.keys(), backend);
+  const stores = { [norm(base)]: await markOf(admittedIds(r), backend) };
+  for (const o of r.others ?? []) if (o.r && !(norm(o.address) in stores)) stores[norm(o.address)] = await markOf(admittedIds(o.r), backend);
   const floors = {};
   for (const L of parseWatch(watch ?? []).ids) if (r.rep.lineages[L]) floors[L] = floorOf(r, L);
   const rv = rulesVersion(r);
@@ -1251,9 +1261,9 @@ async function markRefusal(r, mark, root, backend) {
 // {past, stores}: the marked subset of the main store assessed under `r`'s rules, with (when `r` read others) the
 // marked subset of each other store under its own; `stores` the count of each against its mark entry.
 async function pastOf(r, mark, root, backend, source) {
-  const m = await unmark(mark.stores[root], r.recs.keys(), backend);
+  const m = await unmark(mark.stores[root], admittedIds(r), backend);
   const past = await read(await subsetOf(r.store, m.seen, backend), { ...r.rules, whose: r.whose }, backend, source);
-  const stores = [{ address: root, marked: m.marked, gone: m.gone, unverified: m.unverified, new: r.recs.size - past.recs.size }];
+  const stores = [{ address: root, marked: m.marked, gone: m.gone, unverified: m.unverified, new: admitted(r).length - past.recs.size }];
   if (r.others) {
     past.others = [];
     for (const o of r.others) {
@@ -1270,10 +1280,10 @@ async function pastOf(r, mark, root, backend, source) {
 async function otherPast(o, mark, backend, source) {
   if (!o.r) return { other: o, store: null };
   const e = mark.stores[norm(o.address)];
-  const mo = e ? await unmark(e, o.r.recs.keys(), backend) : { seen: new Set(), marked: null, gone: 0, unverified: 0 };
+  const mo = e ? await unmark(e, admittedIds(o.r), backend) : { seen: new Set(), marked: null, gone: 0, unverified: 0 };
   const pr = await read(await subsetOf(o.r.store, mo.seen, backend), receiver(o.r.store.doc, null), backend, source);
   return { other: { ...o, r: pr },
-           store: { address: norm(o.address), marked: mo.marked, gone: mo.gone, unverified: mo.unverified, new: o.r.recs.size - pr.recs.size } };
+           store: { address: norm(o.address), marked: mo.marked, gone: mo.gone, unverified: mo.unverified, new: admitted(o.r).length - pr.recs.size } };
 }
 
 // {fresh, touched}: the new records (here and in the other stores read) and, by lineage, those each touches (an
@@ -1292,7 +1302,7 @@ function newRecords(r, past) {
     t.ids.add(id);
     if (Number.isInteger(rec.at) && (t.at === null || rec.at > t.at)) t.at = rec.at;
   };
-  const added = (now, then) => { for (const [id, rec] of now.recs) if (!then.recs.has(id)) touch(id, rec); };
+  const added = (now, then) => { for (const [id, rec] of admitted(now)) if (!then.recs.has(id)) touch(id, rec); };
   added(r, past);
   (r.others ?? []).forEach((o, k) => { if (o.r) added(o.r, past.others[k].r); });
   return { fresh, touched };
@@ -1481,11 +1491,11 @@ function comparisonReasons(r, s, roots) {
 // [{store, id, rec}] of the records new since the mark: this store's, then each other store read.
 function newSince(r, s) {
   const out = [];
-  for (const [id, rec] of r.recs) if (!s.past.recs.has(id)) out.push({ store: s.root, id, rec });
+  for (const [id, rec] of admitted(r)) if (!s.past.recs.has(id)) out.push({ store: s.root, id, rec });
   (r.others ?? []).forEach((o, k) => {
     if (!o.r) return;
     const then = s.past.others?.[k]?.r;
-    for (const [id, rec] of o.r.recs) if (!then?.recs.has(id)) out.push({ store: o.address, id, rec });
+    for (const [id, rec] of admitted(o.r)) if (!then?.recs.has(id)) out.push({ store: o.address, id, rec });
   });
   return out;
 }
@@ -1636,7 +1646,7 @@ export function cone(r, roots) {
 // of it, or an attest or a challenge on one), with the latest time among them.
 function freshByLineage(r, s) {
   const { rootOf } = graphIndex(r), out = new Map();
-  for (const [id, rec] of r.recs) {
+  for (const [id, rec] of admitted(r)) {
     if (s.past.recs.has(id)) continue;
     const L = rootOf.get(rec.kind === "attest" || rec.kind === "challenge" ? rec.body?.target : id);
     if (L === undefined) continue;
@@ -2051,11 +2061,16 @@ const USAGE = "usage: reader.mjs --base URL [--full] [--pins] [--with URL]... [-
   + "  --resolve: where the bytes of each id are (`resolve`); a value that is no record id is refused by name.\n"
   + "  --envelope: the life-cycle card of each record (`envelope`), as `warrant envelope ID --json` gives it; null for a record not here.\n";
 
-// The CLI's options: the value after `name`, every value after a repeated `name`, whether a flag is given.
-function options(argv) {
-  const opt = (name) => { const k = argv.indexOf(name); return k >= 0 ? argv[k + 1] : undefined; };
-  const all = (name) => argv.flatMap((a, k) => (a === name && k + 1 < argv.length ? [argv[k + 1]] : []));
-  return { opt, all, has: (name) => argv.includes(name) };
+// The CLI's options, read by the engine's own rule (warrant.mjs options: what is mistyped, empty, twice or without its value is
+// refused; an empty --config was the store's own rules in place of the reader's): the value of `name`, the values of one that
+// may be repeated, whether one is given.
+const ONCE = ["--base", "--config", "--lineage", "--mark", "--write-mark", "--actor"], MANY = ["--with", "--watch", "--frame", "--resolve", "--envelope"];
+function optionsOf(argv) {
+  // a --watch with nothing after it is an empty watch list, which has its own answer: not established, exit 4
+  const bare = argv.findIndex((a, i) => a === "--watch" && (i + 1 >= argv.length || argv[i + 1].startsWith("--")));
+  const given = options(argv.filter((_, i) => i !== bare), ONCE, ["--full", "--pins", "--toward-exit"], 0, MANY);
+  if (bare >= 0) given["--watch"] ??= [];
+  return { opt: (name) => given[name], all: (name) => given[name] ?? [], has: (name) => Object.hasOwn(given, name) };
 }
 
 // The CLI's `resolve`: {ids: resolved() of each id asked, refused: [{value, why}] (parseWatch's rule), completeness}.
@@ -2089,9 +2104,9 @@ async function main(argv) {
   const fs = await import("node:fs");
   const { nodeBackend } = await import("./warrant.mjs");
   const backend = await nodeBackend();
-  const o = options(argv), base = o.opt("--base");
-  if (!base) { process.stderr.write(USAGE); return 2; }
   try {
+    const o = optionsOf(argv), base = o.opt("--base");
+    if (base === undefined) { process.stderr.write(USAGE); throw new Refused("--base is required"); }
     const { r, source, tree } = await cliRead(o, base, backend, fs);
     const watch = o.has("--watch") ? o.all("--watch") : null, marked = o.opt("--mark") !== undefined;
     const s = marked || watch ? await since(r, marked ? markFile(fs, o.opt("--mark")) : null, backend, source, { base, fetcher: tree }) : null;

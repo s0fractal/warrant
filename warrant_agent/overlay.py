@@ -18,6 +18,7 @@ from the reader's own trust: "every source agrees" can be one store, and a store
 key would sign that holder's acceptances (Codex, 2026-11-12); such a binding is named, not admitted. What the reader cannot find is not counted: a challenge in a
 store the reader did not choose does not exist for this assessment (the overlay is honest, not complete)."""
 from warrant import engine as EN
+from warrant import graph as G
 from warrant import jcs as C
 from warrant.store import Snapshot
 
@@ -64,10 +65,7 @@ def receiver(reader_trust, reader_profile, sources):
 
 def assess(snaps, trust, profile):
     """The report of the union of `snaps` under (trust, profile), with its records."""
-    v = EN.View(compose(snaps), trust, profile)
-    rep = v.report()
-    rep["_recs"], rep["_basis"], rep["_blobs"] = v.recs, v.basis, v.snap.blobs
-    return rep
+    return G.reported(EN.View(compose(snaps), trust, profile))
 
 
 def identity(snaps, trust, profile, code, identities=None):

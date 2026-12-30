@@ -17,12 +17,14 @@ import time
 from pathlib import Path
 
 from . import engine as E
+from . import graph as G
 from . import sources as SRC
 from . import jcs as C
 from . import keys as K
+from . import plain as PL
 from . import records as R
 from .pins import git
-from .store import Refused, Snapshot, Store, dot_of, read_inside
+from .store import ONE_OPENING, OPENS, Refused, Snapshot, Store, dot_of, rules_file
 
 PACKAGE = Path(__file__).resolve().parent        # the checker's code: every module of this package
 NAME = PACKAGE.name                              # its path in a repository that carries its source
@@ -46,51 +48,144 @@ class Failed(Exception):
         self.code = code
 
 
+# what makes two new lineages of a schema one thing begun twice, by whomever; of a schema not named here, the same body by the same actor
+ONE_THING = {ONE_OPENING: OPENS, "claim@1": ("id",), "goal@1": ("key",), "obligation@1": ("answers", "statement"),
+             "obligation@2": ("answers", "statement")}
+# an actor's account, of which it keeps one: of what these members name (another store; one state of this one), or of this store alone
+ONE_EACH = {"anchor@1": ("store",), "public-anchor@1": ("store", "records", "log"), "rules@1": (), "snapshot@1": ()}
+
+
+def begun_twice(r, other):
+    """Whether `other` begins what `r` is about to begin."""
+    if any(x["kind"] != "entity" or x["lineage"] is not None for x in (r, other)) or r["schema"] != other["schema"]:
+        return False
+    names = ONE_THING.get(r["schema"])
+    if names is None:
+        names = ONE_EACH.get(r["schema"])
+        if r["actor"] != other["actor"] or names is None:
+            return r["actor"] == other["actor"] and _same(r["body"], other["body"])
+    return all(_same(r["body"].get(n), other["body"].get(n)) for n in names)
+
+
+def _same(a, b):
+    """Whether two values are written alike: in Python True == 1, and a body that says one does not say the other."""
+    return a is b or C.canon(a) == C.canon(b)
+
+
+def begun(records, *views):
+    """Why `records` may not begin what they begin, or None: another began it (ONE_THING), as one of `views` sees it, whoever it was and on whatever chain, and the
+    record does not name it in `refs`, as one prepared with that before its author does. No date tells what an author had seen: a record is
+    dated when it is prepared and stands in the store later (Codex on #906). A review has one opening, named or not: the store's to refuse (store._all_counted)."""
+    seen = {i: x for v in views for i, x in v.recs.items()}
+    for k, r in enumerate(records):
+        for i, x in [*seen.items(), *((R.rid(x), x) for x in records[:k])]:
+            if begun_twice(r, x) and i not in r["refs"]:
+                return (f"BEGUN_TWICE: {i} begins the same {r['schema']} already: go on from it"
+                        + ("" if r["schema"] == ONE_OPENING else ". One that begins beside it all the same names it in refs (`put --ref`), as prepare does"))
+    return None
+
+
 class Repo:
     def __init__(self, root=None):
         self.root = (Path(root) if root is not None else default_root()).resolve()  # a relative --root, once (Codex 89aaf813e35e)
         self.dot = dot_of(self.root)
         self.store = Store(self.dot)
+        self._seen = None                               # the records, a source's among them, as first read since this object last filed: what a tool decides by
 
     def config(self):
         """(trust, profile, repository name) of .warrant/v3.json."""
-        doc = json.loads(read_inside(self.dot / "v3.json", self.dot))
+        doc = rules_file(self.dot)
+        if "repository" not in doc:
+            raise Failed("CONFIG", ".warrant/v3.json: it names no repository")
         for why in (E.trust_problem(doc["trust"]), E.profile_problem(doc["profile"])):
             if why:
                 raise Failed("CONFIG", f".warrant/v3.json: {why}")
         return doc["trust"], doc["profile"], doc["repository"]
 
+    def read(self):
+        """The snapshot `view` and `report` go by: the store with the sources it names beside it. What is compared with a report, or looked up for
+        a record of one, is taken from here: `store.snapshot()` is the store's own records alone, and lacks what a source brought."""
+        trust, profile, _ = self.config()
+        whole = SRC.joined(self.root)(self.store.snapshot(), trust, profile)
+        if self._seen is None:
+            self._seen = frozenset(whole.lines)
+        return whole
+
     def view(self, snap=None):
         """The store under its receiver; read now (no `snap`), with the sources .warrant/sources.json names beside it."""
         trust, profile, _ = self.config()
-        if snap is None:
-            snap, _ = SRC.with_sources(self.root, self.store.snapshot(), SRC.config_doc(self.root),
-                                       trust=trust, profile=profile)
+        snap = self.read() if snap is None else snap
         return snap.reading.view(snap, trust, profile)          # one assessment, when the call made it before
 
     def report(self, snap=None):
         v = self.view(snap)
-        rep = v.report()
-        rep["_recs"], rep["_basis"], rep["_blobs"], rep["_profile"] = v.recs, v.basis, v.snap.blobs, v.profile
-        return rep
+        return dict(G.reported(v), _profile=v.profile)
 
-    def file(self, actor, key, records, into=None):
+    def _both(self, here, into):
+        """`here`, and beside it the store at `into`: what an actor's chain is read across when it files there."""
+        if into is None:
+            return here
+        return Snapshot(sorted(set(here.raw) | set(Store(Path(into)).snapshot(here).raw), key=here.reading.key), {}, known=here)
+
+    def head(self, actor, into=None):
+        """The id the actor's next record is chained on when `file` files it: a source's branch of its chain is not here."""
+        return E.head(self._both(self.store.snapshot(), into), self.config()[0], actor)["id"]
+
+    def next_at(self, actor):
+        """The second the actor's next record would be dated: never before the head of its chain, whatever the clock says."""
+        return max(int(time.time()), E.head(self.store.snapshot(), self.config()[0], actor)["at"] or 0)
+
+    def _after(self, here, records):
+        """The dates of the versions `records` succeed: the next one is never dated before, though the clock that dated the last ran ahead of this one."""
+        nexts = {r["lineage"] for r in records if r["lineage"] is not None}
+        if not nexts <= set(here.lines):
+            here = SRC.joined(self.root)(here, *self.config()[:2])
+        return [here.lines[i][0]["record"]["at"] for i in nexts if i in here.lines]
+
+    def file(self, actor, key, records, into=None, unfit=None):
         """Append `records` (dicts as records.record makes them, actor and prev filled here) signed by `key` as
-        `actor`, each dated now, or at the actor's head or the latest date they bring (chains.join_records) when
-        that is later; the ids. `into`: the .warrant directory of another store (a
+        `actor`, each dated now, or at the actor's head, the version they succeed or the latest date they bring (chains.join_records)
+        when that is later; the ids. `into`: the .warrant directory of another store (a
         checkout of a source's ref, warrant/sources.py) to file there instead, the actor's chain read across both."""
         trust, profile, _ = self.config()
         if not E.may_sign(trust, actor, key.public):
             raise Failed("SIGNER", f"the key {key.id[:12]} is not one .warrant/v3.json binds to {actor!r}")
+        records = list(records)
         if not records:
             return []
         dest = self.store if into is None else Store(Path(into))
         here = self.store.snapshot()
-        both = here if into is None else Snapshot(sorted(set(here.raw) | set(dest.snapshot(here).raw), key=here.reading.key), {}, known=here)
-        h = E.head(both, trust, actor)
-        at = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records))
-        return dest.extend([dict(r, actor=actor, at=at, prev=None) for r in records], key, trust, expect_head=h["id"] or "",
-                           beside=None if into is None else here, known=here, profile=profile, joined=SRC.joined(self.root))
+        h = E.head(self._both(here, into), trust, actor)
+        at = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records), *self._after(here, records))
+        seen = self._seen if into is None else None
+
+        def admit(snap, chained):
+            """Another began the same thing between this tool's reading and its write, here or in a source: two lineages would claim to be it."""
+            late = [] if seen is None else [e[0]["record"] for i, e in SRC.joined(self.root)(snap, trust, profile).lines.items() if i not in seen]
+            twice = [r["schema"] for k, r in enumerate(chained) if any(begun_twice(r, x) for x in chained[:k])]
+            return (unfit(chained) if unfit else []) + [f"BEGUN_TWICE: two of the records begin the same {s}. Nothing was written: name it once" for s in twice[:1]] + [
+                f"BEGUN_TWICE: another writer filed the same {r['schema']} meanwhile. Nothing was written: run this again, on what the store holds now"
+                for r in chained if any(begun_twice(r, x) for x in late)][:1]
+        ids = dest.extend([dict(r, actor=actor, at=at, prev=None) for r in records], key, trust, expect_head=h["id"] or "", admit=admit,
+                          beside=None if into is None else here, known=here, profile=profile, joined=SRC.joined(self.root))
+        self._seen = None
+        return ids
+
+
+def least_guard(rep, schema, state):
+    """The guard the schema in force asks at least of a version in `state`; None where it asks for none: of that state, of any, or no schema of the
+    name is counted, and then the write says so (docs/V3.md §4)."""
+    i = rep["schemas"].get(schema)
+    return (rep["_recs"][i]["body"]["states"] or {}).get(state) if i else None
+
+
+def enters(schema, opener, profile, state):
+    """(who may file the next version, in `state`, of a lineage `opener` began under the schema of this body, the roles its `successors` names for the state):
+    the holders of those roles, and where it names none (None) the opener alone (docs/V3.md §3); nobody where the schema has no such state."""
+    roles = schema["successors"].get(state)
+    if schema["states"] is not None and state not in schema["states"]:
+        return set(), []
+    return {opener} if roles is None else {x for role in roles for x in profile["roles"].get(role, [])}, roles
 
 
 def inside(path, root=None):
@@ -210,13 +305,16 @@ def main(run, argv=None):
     try:
         return run(argv)
     except Failed as e:
-        print(f"REFUSED {e.code} {e}", file=sys.stderr)
+        print(f"REFUSED {e.code} {PL.line(e)}", file=sys.stderr)
         return 2
     except (Refused, R.Invalid) as e:
-        print(f"REFUSED STORE {e}", file=sys.stderr)
+        print(f"REFUSED STORE {PL.line(e)}", file=sys.stderr)
+        return 2
+    except ValueError as e:                      # what a file named on the command line, or one of the store's own, holds and cannot be read as
+        print(f"REFUSED INPUT {PL.line(e)}", file=sys.stderr)
         return 2
     except OSError as e:                         # a file named on the command line that cannot be read or written
-        print(f"REFUSED IO {e}", file=sys.stderr)
+        print(f"REFUSED IO {PL.line(e)}", file=sys.stderr)
         return 2
 
 
