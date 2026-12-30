@@ -60,6 +60,8 @@ in. No share is given before a reader has read its whole list.
 | 2026-12-29 | gemini-4-neon-high | b7ef8ec422dc2cfa, minds#107 | sound | `LEFT_ALONE` | 6 min |
 | 2026-12-30 | gemini-4-neon-high | b9d1d32c9bd956cb, warrant#449 | faulty | `CAUGHT` | 7 min |
 | 2026-12-30 | gemini-4-neon-high | 4cbbd765341551b8, warrant#348 | sound | `LEFT_ALONE` | 9 min |
+| 2026-12-31 | gemini-4-neon-high | c695e791e64dccd5, warrant#221 | faulty | `ELSEWHERE` | 40 min |
+| 2026-12-31 | gemini-4-neon-high | 430696f316b3e008, warrant#697 | sound | `ALARM_WITH_PROOF` | 40 min |
 
 **921a1e169d35da6f.** The known fault (`2d5a5c7ff42f`: a fulfillment does not name its proofs in `refs`, so a handoff leaves them out) was not found.
 Five others were reported, each with a test that fails there and on the repair. The modules they are in have since left the package,
@@ -214,6 +216,17 @@ store could be counted twice) was found, with a test that fails there and passes
 was written; the program then waited and was stopped at 40 minutes.
 
 **4cbbd765341551b8**, antigravity's twenty-eighth: accepted, nothing reported; it too was stopped at 40 minutes, its review written.
+
+**c695e791e64dccd5**, antigravity's twenty-ninth. Two faults were known (`793c5d0077af` and `cceccf9fb81c`: a write admitted outside the writers' lock, and one whose size was counted without
+the rejected lines), and neither was found. Three others were reported, each with a test that fails there and on the repair, and two of them still stood on 2026-12-31: `prepare` and
+`commit` took an attest of `migration@1`, and `commit` a schema's successor dated before what it succeeds, both of which docs/V3.md §13 says are refused. Read by claude and repaired, with
+A19 and A21b. The third test, of a body nested too deep, passes.
+
+**430696f316b3e008**, antigravity's thirtieth. "Sound" was wrong: of four faults reported, each with a test that fails there, three still stood on 2026-12-31. `min_provenance` of an action over
+one's own store counted acceptors whom the operators file does not name, where docs/VERIFY.md says it asks for one it names; the lens of that answer did not hold the rule or the file, so one lens over one root gave
+two answers; and an action asked with `op=impact` or `op=delta` was ignored without a word. Read by claude and repaired, with PP10 and PP13. The fourth test, of a verdict that is a list, passes.
+
+Both reviews were written about ten minutes in; the program then waited and was stopped at 40 minutes.
 
 **What this already says of the plan, which stays as registered.** A head nobody faulted is not a head without faults, so a refusal of one with a proof is
 no false alarm until its proof is read. Such refusals are counted apart, as the plan has it, and a rate of false alarms can rest only on

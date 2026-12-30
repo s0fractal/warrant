@@ -6,6 +6,10 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **An action over one's own store counts only acceptors that the operators file names.** `warrant_graph op=envelope` with an `action`, and `warrant envelope --policy`, met a rule's `min_provenance`
+  with the acceptance of an account nobody had named, where `rely` over another's store did not; such an action is refused now (`UNACCEPTED`). The lens of the answer holds the
+  rule and the operators file, `action`, `min_provenance` and `min_families` are refused with any other `op`, and `prepare` and `commit` refuse an attest of `migration@1`
+  and a schema's successor dated before what it succeeds while it still waits for its quorum.
 - **The review waker's Claude names its model, and rests when it has no credits.** `claude -p` ran whatever model the user's own settings name; where that one needs usage credits there
   were none of, it printed one line and exited 1, and three such attempts gave each head and closure up. An entry of `repositories.json` may say `"model": "opus"`, and a run that printed
   nothing but its limit is no attempt: the next reviewer of the roster is asked.
