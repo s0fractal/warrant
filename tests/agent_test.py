@@ -457,8 +457,13 @@ def refusal_cases():
     mig = Repo()
     lines = len(mig.store.lines())
     m = both({"kind": "entity", "schema": R.MIGRATION, "body": {"state": "open"}}, mig)
+    was = mig.entity("alice", "obligation@1", {"state": "open", "statement": "s", "serves": []})
+    said = api.call(cfg_of(mig, "alice"), "prepare", {"workspace": "w", "kind": "attest", "schema": R.MIGRATION, "target": was, "body": {"verdict": "accept"}})
+    hand = R.record("attest", "alice", mig.t + 1, {"target": was, "verdict": "accept"}, R.MIGRATION, refs=[was], prev=E.head(mig.store.snapshot(), mig.trust, "alice")["id"])
+    m += (err(said), err(api.call(cfg_of(mig, "alice"), "commit", {"workspace": "w", "record": hand})))
     check("A19 a record of the reserved migration@1 is refused at prepare and commit (6d6bb700: an entity of it was filed "
-          "and crashed every later assessment)", m[:2] == ("INVALID_RECORD", "INVALID_RECORD") and len(mig.store.lines()) == lines, m)
+          "and crashed every later assessment), an attest too, which the engine lists as no problem",
+          m[:2] == m[3:] == ("INVALID_RECORD", "INVALID_RECORD") and len(mig.store.lines()) == lines + 1, m)
     p = api.call(cfg_of(repo, "alice"), "prepare", {"workspace": "w", "kind": "schema", "body": note})
     c = api.call(cfg_of(repo, "alice"), "commit", {"workspace": "w", "record": ok(p).get("record")})
     rep = repo.report()
@@ -481,6 +486,18 @@ def refusal_cases():
           "(LINEAGE_BACKDATED is a problem every gate refuses)",
           "ok" in p and err(c) == "INVALID_RECORD" and "LINEAGE_BACKDATED" in c.get("message", "") and "ok" in c2 and not probs,
           (p, c, c2, probs))
+    two = Repo(roles=dict(ROLES, **{"schema/author": ["alice", "bob"]}))
+    two.profile["quorum"] = {"schema/author": 2}
+    two.write_config()
+    for sid in two.schemas.values():
+        two.attest("bob", sid)
+    ahead = two.t + 10**5
+    older = two.put("alice", "schema", note, at=ahead)
+    two.put("bob", "attest", {"target": older, "verdict": "accept"}, refs=[older], at=ahead)
+    hand = R.record("schema", "alice", ahead - 1, dict(note, fields={"text": "str", "tag": "str?"}), lineage=older, prev=E.head(two.store.snapshot(), two.trust, "alice")["id"])
+    c = api.call(cfg_of(two, "alice"), "commit", {"workspace": "w", "record": hand})
+    check("A21b a schema's successor too, while it waits for its quorum and the engine lists nothing of it", "note@1" in two.report()["schemas"]
+          and err(c) == "INVALID_RECORD" and "LINEAGE_BACKDATED" in c.get("message", ""), c)
     deep = Repo()
     prev = None
     for n in range(LIMITS["requires"]):
@@ -2648,7 +2665,7 @@ def scar_cases():
     with mock.patch.object(G, "ledger", lambda *_a: {"bob": {"refuted": [], "missed": [["v", "c"]]}}):
         missed = GT.history(("one", {"max_refuted": 0}), [(rep, {"bob": ["K1", "K2"], "ann": ["K3"]}, {}, {})] * 2)
     check("RH7 a canary missed counts as a refutation, for the acceptor and for the version's author, under every key bound to them, once",
-          missed == {k: [("v", "c")] for k in ("K1", "K2", "K3")}, missed)
+          missed == {k: [["v", "c"]] for k in ("K1", "K2", "K3")}, missed)
     odd = [EV.policy_problem({"warrant": "action-policy/1", "actions": {"x": {"min_provenance": "retold", "max_refuted": n}}}) for n in (0, 3, -1, True, "0", None)]
     odd.append(EV.policy_problem({"warrant": "action-policy/1", "actions": {"x": {"min_provenance": "retold", "min_operators": 0}}}))
     check("RH8 max_refuted is a count from 0, the minimums from 1; anything else is no policy",
@@ -2805,7 +2822,7 @@ def persuasion_cases():
             except Exception as e:
                 half.append(getattr(e, "code", type(e).__name__))
         # a workspace of one's own: warrant_graph op=envelope, and the same files named on the server's command line
-        ids = {n: rely(gated, n)["ok"]["answered"][0]["version"] for n in ("retold", "rejected", "both words", "accepted and refused", "borrowed names")}
+        ids = {n: rely(gated, n)["ok"]["answered"][0]["version"] for n in ("retold", "rejected", "both words", "accepted and refused", "borrowed names", "borrowed checker")}
         own3 = Config(dict(home, gate={"policy": pol, "operators": ops}, workspaces={n.replace(" ", "-"): {"repo": str(base / n)} for n in ids}))
 
         def card(n, **kw):
@@ -2814,8 +2831,23 @@ def persuasion_cases():
             except Exception as e:
                 return type(e).__name__
             return x.get("error") or (x["ok"]["data"].get("policy_gate") or {}).get("reason")
+        ranged = lambda op, **kw: api.call(own3, "graph", dict({"workspace": "retold", "op": op, "range": "HEAD..HEAD"}, **kw)).get("message", "").split(",")[0]  # noqa: E731
         cards = [card("retold", action="merge"), card("retold", action="install"), card("rejected", action="merge"), card("both words", action="merge"), card("accepted and refused", action="merge"), card("borrowed names", action="merge"),
-                 card("retold", action="fly"), card("retold", action="install", min_provenance="retold"), card("retold"), card("retold", op="why", action="read")]
+                 card("retold", action="fly"), card("retold", action="install", min_provenance="retold"), card("retold"), card("retold", op="why", action="read"),
+                 card("borrowed names", action="read"), card("borrowed checker", action="install"),
+                 *(ranged(op, **kw) for op in ("impact", "delta") for kw in ({"action": "read"}, {"min_provenance": "retold"}))]
+
+        def lens():
+            x = api.call(own3, "graph", {"workspace": "retold", "op": "envelope", "target": ids["retold"], "action": "read"})["ok"]
+            return x["root"], x["lens"]
+        was = {n: Path(n).read_text() for n in (pol, ops)}
+        lenses = [lens(), lens()]
+        rules = json.loads(was[pol])["actions"]
+        for n, to in ((pol, {"warrant": "action-policy/1", "actions": dict(rules, install={"min_provenance": "retold"})}),
+                      (pol, {"warrant": "action-policy/1", "actions": dict(rules, read={"min_provenance": "replayed"})}), (ops, {"warrant": "operators/1", "actors": {"zed": {"operator": "zed"}}})):
+            Path(n).write_text(json.dumps(to))
+            lenses.append(lens())
+            Path(n).write_text(was[n])
         flags = []
         for more in (["--policy", pol, "--operators", ops], ["--policy", pol], ["--operators", ops], [], ["--policy", ops, "--operators", ops]):
             ap = argparse.ArgumentParser()
@@ -2863,7 +2895,10 @@ def persuasion_cases():
           and listed[1] is None and half == ["BAD_REQUEST"] * 5, (listed, half))
     check("PP10 warrant_graph op=envelope holds a version of a workspace to the same policy, refusals in the same codes; only "
           "op=envelope takes an action, and never with a minimum of the request's", cards == [
-              "ALLOWED", "RETOLD_ONLY", "UNACCEPTED", "UNACCEPTED", "UNACCEPTED", "INSUFFICIENT_FAMILIES", "NOT_PERMITTED", "BAD_REQUEST", None, "BAD_REQUEST"], cards)
+              "ALLOWED", "RETOLD_ONLY", "UNACCEPTED", "UNACCEPTED", "UNACCEPTED", "UNACCEPTED", "NOT_PERMITTED", "BAD_REQUEST", None, "BAD_REQUEST",
+              "UNACCEPTED", "UNACCEPTED", *["action goes with op=envelope", "min_provenance and min_families go with op=envelope"] * 2], cards)
+    check("PP13 the same lens over the same root is the same answer: the action's rule and the operators file are in the lens of a card that a policy was held to, and a change of another action's rule is not",
+          len({r for r, _ in lenses}) == 1 and lenses[0] == lenses[1] == lenses[2] and len({x for _, x in lenses}) == 3, lenses)
     check("PP11 the server takes the two files on its command line, both or neither, and does not start on one it cannot read",
           flags == [{"policy": pol, "operators": ops}, "BAD_REQUEST", "BAD_REQUEST", None, "BAD_REQUEST"], flags)
     check("PP9 the operator's policy is read again for every call: a rule raised or dropped while the server runs holds at once",

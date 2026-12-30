@@ -62,5 +62,5 @@ def history(rule, stores):
     out = {}
     for store in stores:
         for k, rows in G.refuted_keys(*store).items():
-            out[k] = sorted({tuple(x) for x in [*out.get(k, ()), *rows]})
+            out[k] = [list(x) for x in sorted({tuple(x) for x in [*out.get(k, ()), *rows]})]
     return out

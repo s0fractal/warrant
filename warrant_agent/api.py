@@ -273,12 +273,13 @@ def graph(cfg, req):
     ws.permit("graph")
     op = req["op"]
     need(isinstance(op, str) and op in GRAPH_OPS, "BAD_REQUEST", f"op is one of {list(GRAPH_OPS)}")
-    if op in ("impact", "delta"):
-        return _graph_range(ws, op, req.get("range"))
     need("action" not in req or op == "envelope" and not {"min_provenance", "min_families"} & set(req), "BAD_REQUEST",
          "action goes with op=envelope, and the operator's policy says its minimums")
+    need(op == "envelope" or not {"min_provenance", "min_families"} & set(req), "BAD_REQUEST", "min_provenance and min_families go with op=envelope")
     need(not ({"threshold", "min_shared"} & set(req)) or op == "voices", "BAD_REQUEST",
          "threshold and min_shared go with op=voices")
+    if op in ("impact", "delta"):
+        return _graph_range(ws, op, req.get("range"))
     rule, operators = GT.rule_for(cfg, req["action"]) if "action" in req else (None, None)
     snap, view, trust, profile = _assess(ws)
     rep = _report(ws, view)
@@ -307,8 +308,9 @@ def graph(cfg, req):
         data = dict(EV.envelope_of(rep, i, view.recs, profile, ws.repo, view.basis, snap.blobs), sources_not_read=view.sources_not_read)
         query = {"op": op, "target": i}
         if rule is not None:
-            EV.hold(data, rep, i, view.recs, operators, trust["keys"], *rule, profile, own_history(cfg, rule))
-            query["action"] = rule[0]
+            seen = own_history(cfg, rule)
+            EV.hold(data, rep, i, view.recs, operators, trust["keys"], *rule, profile, seen)
+            query.update(action=rule[0], held_to=C.doc_id([rule[1], operators, seen]))      # the operator's files and what their stores refuted: in no root, and they change the answer
         if min_prov is not None or min_fam is not None:
             data["policy_gate"] = EV.check_provenance(data, min_prov or EV._RETOLD, min_fam or 1)
             if min_prov is not None:
@@ -511,6 +513,8 @@ def _refusals(snap, view, trust, profile, r):
     except (Refused, R.Invalid) as e:
         return [f"the store with it would be refused: {e}"]
     out = [f"{c}: {d}" for c, x, d in after.problems if [c, x, d] not in view.problems]     # an INVALID record is one too
+    if r["schema"] == R.MIGRATION:                          # an attest of it by whoever is no migrator lists no problem, and vouches for nothing
+        out.append(f"INVALID: {R.MIGRATION} is the migration's own word (docs/V3.md section 9), which nobody files here")
     return out + (_schema_problems(view, r) if r["kind"] == "schema" else [])
 
 
@@ -535,6 +539,8 @@ def _schema_problems(view, r):
         out.append(f"SCHEMA_CONFLICT: {r['lineage'][:12]} is not the counted leaf of {p['body']['name']!r}; a successor of it forks")
     elif b["name"] != p["body"]["name"]:
         out.append(f"a successor keeps its schema's name {p['body']['name']!r}")
+    if p is not None and r["at"] < p["at"]:
+        out.append("LINEAGE_BACKDATED: dated before the version it succeeds")
     return out
 
 
