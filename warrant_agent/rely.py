@@ -643,22 +643,25 @@ def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=
     head = package + "=="
     refs = {n for r in o["view"].recs.values() if r.get("kind") == "entity" and isinstance(r.get("body"), dict)
             for n in _names(r["body"]) if n.startswith(head) and release_key(n[len(head):]) is not None}
-    order = sorted(refs, key=lambda n: release_key(n[len(head):]), reverse=True)
+    order = {}                                             # one release under each of its spellings (1.0 and 1.0.0 are one, PEP 440): which came first out of a set said another verdict each time
+    for n in sorted(refs, key=lambda n: (len(n), n)):
+        order.setdefault(release_key(n[len(head):]), []).append(n)
     rows, named = [], lambda i: _names(o["view"].recs[i]["body"])
 
-    def names_now(ref):
-        """What answers for a lineage on `ref`: its newest version, or the one in force, where that names it; else None, and it takes no other lineage's place."""
+    def names_now(refs):
+        """What answers for a lineage on a release, named by one of `refs`: its newest version, or the one in force, where that names it; else None, and it takes no other lineage's place."""
         def pick(root):
             lin = o["rep"]["lineages"].get(root)
             if lin is None:                                # a record outside every lineage
                 return None
             newest, force = _targets(o["rep"], (), [root], False)[0], lin["effective"]
-            if any(ref in named(v) for v in (_ends(lin, o["view"].recs) if lin["forks"] else (newest,))):      # a fork answers by its root, and names what its ends do
+            if any(refs & named(v) for v in (_ends(lin, o["view"].recs) if lin["forks"] else (newest,))):      # a fork answers by its root, and names what its ends do
                 return newest
-            return force if force and ref in named(force) else None            # one that waits and drops the name hides nothing the version in force says
+            return force if force and refs & named(force) else None            # one that waits and drops the name hides nothing the version in force says
         return pick
-    for ref in order:
-        now = _ask(o, ref, as_actor=as_actor, pick=names_now(ref))["answered"]
+    for _, (ref, *others) in sorted(order.items(), reverse=True):
+        now = {x["version"]: x for n in (ref, *others) for x in _ask(o, n, as_actor=as_actor, pick=names_now({ref, *others}))["answered"]}
+        now = [now[v] for v in sorted(now, key=lambda v: (now[v]["lineage"] or "", v))]
         if now:
             rows.append({"ref": ref, "version": ref[len(head):], "answered": now, "lineages": len({x["lineage"] for x in now})})
     one = _ask(o, rows[0]["ref"] if rows else head, as_actor=as_actor)

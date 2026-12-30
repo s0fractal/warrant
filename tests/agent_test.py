@@ -711,7 +711,7 @@ def blocked_cases():
     from warrant_agent.config import held
     given = {n.elts[0].value for n in ast.walk(ast.parse((ROOT / "warrant/gate.py").read_text())) if isinstance(n, ast.Tuple) and len(n.elts) == 2
              and isinstance(n.elts[0], ast.Constant) and isinstance(n.elts[0].value, str) and re.fullmatch(r"[A-Z]+(_[A-Z]+)+", n.elts[0].value)}
-    reads = [f for f in ast.parse((ROOT / "warrant/gate.py").read_text()).body if isinstance(f, ast.FunctionDef) and f.name in ("store_at", "store_entries", "entries", "objects")]
+    reads = [f for f in ast.parse((ROOT / "warrant/gate.py").read_text()).body if isinstance(f, ast.FunctionDef) and f.name in ("store_at", "_store_at", "store_entries", "entries", "objects")]
     given |= {n.args[1].value for f in reads for n in ast.walk(f) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "Refused"}       # what reading the head's store refuses is a reason too
     check("BL1 every code the gate gives a pull request is said in words, with who can change it and what they do, and no other; `explain` knows each",
           given == set(BL.MEANS) and all(len(x) == 3 and all(x) and x[1] in ("author", "reviewer", "owner", "time", "github") for x in BL.MEANS.values())
@@ -751,6 +751,14 @@ def blocked_cases():
     check("BL2 of a change nobody has read yet it says that a reviewer can accept it and from when silence merges it; once that has passed, that the next run takes it",
           [(x["code"], x["who"]) for x in waits.get("reasons", [])] == [("NO_ACCEPT", "reviewer")] and waits["silent_from"] == now - 60 + 3600 and waits["mergeable"] is False
           and passed.get("mergeable") is True and passed["reasons"] == [] and passed["silent_from"] is None and p.r.store.lines() == before, (waits, passed))
+    from warrant import records as REC
+    from collections import Counter
+    from warrant import store as ST
+    with mock.patch.object(ST, "_parse", wraps=ST._parse) as parsed, mock.patch.object(REC, "verifies", wraps=REC.verifies) as verified:
+        ask(p, checks=lambda h: green(h, completed=now - 60))
+    reads, signs = Counter(c.args[0] for c in parsed.call_args_list), Counter((c.args[1], JCS.canon(c.args[2])) for c in verified.call_args_list)
+    check("BL27 however many moments and commits one question looks at, each line of their stores is parsed once and its signature checked once; and nothing is kept for the next",
+          len(reads) >= len(before) and set(reads.values()) == {1} and set(signs.values()) == {1} and GT._KEPT.get() is None, (reads.most_common(2), signs.most_common(2)))
     red = ask(p, checks=lambda h: dict(green(h, completed=now - 60), check_runs=[dict(green(h, completed=now - 60)["check_runs"][0], conclusion="failure")])).get("ok", {})
     alone = ask(PR(accept=False), checks=lambda h: green(h, completed=now - 60)).get("ok", {})
     check("BL3 it promises no silence where something else stands in the way, or where the rules have no such window",
@@ -1972,6 +1980,13 @@ def rely_cases():
         shutil.copytree(many.dot, r.root / "many" / ".warrant")
         got["many"] = RL.releases(url + "many/", "pkg", anchors=["http://127.0.0.1:1/"], allow={"127.0.0.1"})
         got["page"] = RL.releases_text(got["many"], "github.com/o/n")
+        spelt = Repo()
+        for n, ref in enumerate(("pkg==1.0", "pkg==1.0.0", "pkg==0.9")):       # one release under two spellings: accepted under one, open under the other
+            v = spelt.entity("alice", "obligation@1", {"state": "open" if n == 1 else "done", "statement": ref, "serves": [], "refs": [ref]})
+            if n != 1:
+                spelt.attest("bob", v)
+        shutil.copytree(spelt.dot, r.root / "spelt" / ".warrant")
+        got["spelt"] = [(x["version"], x["lineages"], sorted(y["verdict"] for y in x["answered"])) for x in RL.releases(url + "spelt/", "pkg", allow={"127.0.0.1"})["releases"]]
         crowd = Repo()
         for n in range(66):                                  # more than one answer of context takes
             crowd.entity("alice", "obligation@1", {"state": "open", "statement": f"part {n}", "serves": [], "refs": ["pkg==1.0"]})
@@ -2064,6 +2079,8 @@ def rely_cases():
           "lineages that named it once take no place of one that names it now, and however many name it, each is read",
           now[:1] == [("1.0", ["DO NOT RELY", "RELY", "WAITING"])] and now[1:4] == [("0.7", ["NOT DONE"]), ("0.6", ["NOT DONE"]), ("0.5", ["DO NOT RELY"])] and [v for v, _ in now] == ["1.0", "0.7", "0.6", "0.5", "0.1"]
           and [x["lineages"] for x in got["many"]["releases"][1:3]] == [1, 6] and got["many"]["latest"] == "1.0", now)
+    check("A56h two spellings of one release (1.0, 1.0.0) are one release, answered on every lineage that names it under either",
+          got["spelt"] == [("1.0", 2, ["NOT DONE", "RELY"]), ("0.9", 1, ["RELY"])], got["spelt"])
     check("A56f a release that more lineages name than one answer of `context` takes is answered on every one of them", got["crowd"] == [(66, ["NOT DONE"] * 66)], got["crowd"])
     check("A56c the page says why for each answer on the newest release, a challenge above all, and which source and which anchor it could not read",
           against[:12] in got["page"] and "NOT READ: the-checker" in got["page"] and "anchors in http://127.0.0.1:1/" in got["page"], got["page"])

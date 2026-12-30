@@ -113,8 +113,11 @@ def blocked(api, cfg, req):
     ws = cfg.workspace(req["workspace"])
     ws.permit("context")
     need(ws.repo is not None, "BAD_REQUEST", f"workspace {ws.name!r} is a store alone: a pull request needs a repository checkout")
-    root = str(ws.repo)
+    with GT.reading_once():                             # a pull request is assessed at more than one moment, on the same bytes
+        return _blocked(ws, pr, str(ws.repo))
 
+
+def _blocked(ws, pr, root):
     def admitted(commit):
         ws.admit(held_at(root, commit))                # by its size, before a record of it is read (docs/V3.md §13)
         return commit
