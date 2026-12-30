@@ -1716,6 +1716,15 @@ def guard_cases():
     check("GD2 what a command installs: the name as its index spells it, the version only when it is exact, a file, path or variable said to have no "
           "name; not a word of an option, a document written to a file, a comment, a dry run or a quoted text",
           got == table, {c: v for c, v in got.items() if v != table[c]})
+    pins = ["demo==1.0", "demo== 1.0", "demo ==1.0", "demo == 1.0", " Demo [dev]\t== 1.0 ", "demo==2.0"]
+    got = [read(f"pip install '{pin}'") for pin in pins]
+    check("GD6 whitespace in a quoted pip pin never sends the observer to the newest release (#906)",
+          got == [["pypi demo 1.0"]] * 5 + [["pypi demo 2.0"]], got)
+    specs = ["demo (== 1.0)", "demo >=0, == 1.0, <2", "demo==1.0; python_version == '3.12'",
+             "demo; python_version == '3.12'", "demo == 1.*", "demo != 1.0"]
+    got = [read(f'pip install "{spec}"') for spec in specs]
+    check("GD7 exact pins survive other bounds and markers, while wildcards and marker comparisons are not pins",
+          got == [["pypi demo 1.0"]] * 3 + [["pypi demo None"]] * 3, got)
     from witness import classify_command
     yes, ran = "consequential", "check"
     table = {

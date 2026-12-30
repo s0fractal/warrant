@@ -47,10 +47,20 @@ NAMELESS = {"-r": "a file of requirements", "--requirement": "a file of requirem
 VALUES = NAMELESS.keys() | {"-c", "--constraint", "--report", "--log", "--progress-bar", "--timeout", "--retries", "--trusted-host", "-t", "--target", "-i", "--index-url", "--extra-index-url", "-f", "--find-links", "--python", "-p", "--prerelease",
                   "--prefix", "--root", "--only-binary", "--no-binary", "--platform", "--python-version", "--pip-args", "--registry",
                   "--features", "-F", "--version", "--path", "--git", "--marketplace", "--scope", "-s", "--cache-dir", "--config-settings"}
-VERSION = {"pypi": re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?(?:==([A-Za-z0-9.!+_-]+)|((?:[<>=!~]=?|===).*)|)"),
+VERSION = {"pypi": re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?:\s*\[[^\]]*\])?\s*(\(?[<>=!~;].*)?"),
            "npm": re.compile(r"((?:@[\w.-]+/)?[\w.-]+)(?:@(\d[\w.+-]*)|(@.+)|)"),
            "claude-plugin": re.compile(r"([\w.-]+@[\w.-]+)()()")}
 OTHER = re.compile(r"([\w.@+-]+?)(?:@v?(\d[\w.+-]*)|(@.+)|)")
+
+
+def _pin(spec):
+    """An exact pip pin can share a requirement with other bounds. Ignore comparisons in the environment marker."""
+    bounds = (spec or "").partition(";")[0].strip().strip("()")
+    for part in bounds.split(","):
+        match = re.fullmatch(r"={2,3}\s*([A-Za-z0-9.!+_-]+)", part.strip())
+        if match:
+            return match[1]
+    return None
 
 
 def _names(words, kind, one):
@@ -73,7 +83,8 @@ def _names(words, kind, one):
                 out.append((kind, None, None, "a path, an address or a variable"))
             else:
                 name = re.sub(r"[-_.]+", "-", m[1]).lower() if kind == "pypi" else m[1]
-                out.append((kind, name, m[2] or None, None))
+                version = _pin(m[2]) if kind == "pypi" else m[2] or None
+                out.append((kind, name, version, None))
             if one:
                 break
     return [] if dry else out
