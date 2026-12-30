@@ -275,10 +275,10 @@ def rewritten(root, ref):
     then = {x for x in git_bytes(root, "show", f"{ref}:.warrant/records.jsonl").split(b"\n") if x.strip()}
     now = {x for x in (dot / "records.jsonl").read_bytes().split(b"\n") if x.strip()}
     blobs = tag_blobs(root, ref)
-    copies = {}                                 # name -> every byte string a copy of that name holds here
+    copies = {}                                 # name -> every byte string a copy of that name holds here: one the tag lacks may be brought home from a source it read
     if (dot / "blobs").is_dir():
         for p in (dot / "blobs").iterdir():
-            if p.name in blobs and p.is_file() and not p.is_symlink():
+            if p.is_file() and not p.is_symlink():
                 copies.setdefault(p.name, []).append(p.read_bytes())
     unavailable = []
 

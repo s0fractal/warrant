@@ -2124,6 +2124,32 @@ def view_binding_cases():
     seen["back"] = lens()
     check("VB3 a file that Git tracks though .gitignore names it is in the lens, its edit and its loss too, and to ask writes no object into the repository "
           "(antigravity's reading of #591)", seen["kept"] == seen["back"] and len(set(seen.values())) == 4 and objects() == was and trees[0] == trees[1] is not None, (seen, trees, len(was), len(objects())))
+    odd.unlink()
+    (r.root / "away").mkdir()
+    (r.root / "away" / "in.py").write_text("X = 5\n")
+    odd.symlink_to("lib")
+    (r.root / ".gitignore").write_text("hidden.py\nkept/\n")
+    (r.root / "kept").mkdir()
+    (r.root / "kept" / "in.py").write_text("X = 4\n")
+    git(r.root, "add", "-f", "hidden.py", "kept/in.py")
+    r.commit("a kept link to a directory, and a kept file in one")
+    tree, seen = lambda: TG.code_id(r.root)["tree"], {}                # noqa: E731
+    seen["to lib"] = tree()
+    odd.unlink()
+    odd.symlink_to("away")
+    seen["to away"] = tree()
+    odd.unlink()
+    odd.symlink_to("nowhere")
+    seen["to nothing"] = tree()
+    odd.unlink()
+    seen["no link"] = tree()
+    shutil.rmtree(r.root / "kept")
+    seen["no file in it"] = tree()
+    (r.root / "kept").symlink_to("away")
+    seen["its directory a link"] = tree()
+    check("VB4 a link that Git tracks though .gitignore names it is in the lens by where it points, to a directory too; a file whose directory became a link is gone, and leaves "
+          "the lens a tree (antigravity on #914)", None not in seen.values() and len(set(seen.values())) >= 5
+          and len({seen[k] for k in ("to lib", "to away", "to nothing", "no link", "no file in it")}) == 5, seen)
     r2, _ = drift_repo()
     r2.commit("records after the acceptance: HEAD is not the accepted commit")
     shallow = r2.home / "shallow"
@@ -3681,6 +3707,37 @@ def release_sources_cases():
     check("D14 what n read in a source is n's history: a source named no longer, or for fewer of its actors, is lost with what it holds, unless that was brought home; one that is gone is named",
           got == {"sources.json": [whole, dict(whole, records=2), dict(whole, records=1), whole, 1, 1],
                   "a store@1 record": [whole, dict(whole, records=4), dict(whole, records=3), whole, 1, 1]}, got)
+
+
+def brought_home_cases():
+    """What a source n read held is kept when it is brought home, its files as its records (antigravity on #914)."""
+    r = Repo(git_init=True)
+    base = r.store.lines()
+    o = r.entity("carol", "obligation@1", {"state": "open", "statement": "carol's", "serves": []})
+    said = r.blob(b"why carol holds it")
+    r.put("carol", "challenge", {"target": o, "statement": "wait", "report": said}, refs=[o])
+    theirs, file = r.store.lines(), r.dot / "blobs" / said
+    held = file.read_bytes()
+    git(r.root, "update-ref", "refs/heads/stores/c", r.commit("a source"))
+    names = r.dot / "sources.json"
+    names.write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": "c", "ref": "refs/heads/stores/c", "actors": ["carol"]}]}))
+    r.store.write_lines(base)
+    file.unlink()
+    r.commit("n")
+    git(r.root, "tag", "v0.3")
+    lost = lambda: {k: len(v) for k, v in DF.rewritten(r.root, "v0.3").items()}  # noqa: E731
+    seen = {"as n read it": lost()}
+    names.unlink()
+    seen["named no longer"] = lost()
+    r.store.write_lines(theirs)
+    seen["the records alone"] = lost()
+    file.write_bytes(held + b"!")
+    seen["another file of its name"] = lost()
+    file.write_bytes(held)
+    seen["brought home"] = lost()
+    check("D15 a file that n read in a source is kept by a copy here, when the source is named no longer: by one of its bytes, and by no other",
+          seen == {"as n read it": {"records": 0, "blobs": 0}, "named no longer": {"records": 2, "blobs": 1}, "the records alone": {"records": 0, "blobs": 1},
+                   "another file of its name": {"records": 0, "blobs": 1}, "brought home": {"records": 0, "blobs": 0}}, seen)
 
 
 def differential_cases():
@@ -9340,7 +9397,7 @@ if __name__ == "__main__":
         home_cases,
         impact_cases,
         differential_cases,
-        release_sources_cases,
+        release_sources_cases, brought_home_cases,
         ledger_cases,
         canary_cases,
         foreign_json_cases,

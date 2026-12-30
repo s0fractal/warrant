@@ -34,7 +34,9 @@ def code_id(root, tool=None):
             env |= {"GIT_INDEX_FILE": str(Path(d) / "index"), "GIT_OBJECT_DIRECTORY": str(Path(d) / "objects"),
                     "GIT_ALTERNATE_OBJECT_DIRECTORIES": os.pathsep.join(['"' + store.replace("\\", "\\\\").replace('"', '\\"') + '"', *filter(None, [env.get("GIT_ALTERNATE_OBJECT_DIRECTORIES")])])}
             git("add", "-A", "--", ".", ":!.warrant")
-            there = [f for f in hidden.split(b"\0") if f and os.path.lexists(os.path.join(os.fsencode(root), f)) and not os.path.isdir(os.path.join(os.fsencode(root), f))]
+            at = lambda f: os.path.join(os.fsencode(root), f)  # noqa: E731
+            linked = lambda f: any(os.path.islink(at(f[:i])) for i, c in enumerate(f) if c == 47)      # noqa: E731  # it lies behind a link: Git takes none of it
+            there = [f for f in hidden.split(b"\0") if f and not linked(f) and (os.path.islink(at(f)) or os.path.exists(at(f)) and not os.path.isdir(at(f)))]
             git("update-index", "-z", "--add", "--stdin", data=b"".join(f + b"\0" for f in there))
             tree = git("write-tree").decode().strip()
         except subprocess.CalledProcessError:

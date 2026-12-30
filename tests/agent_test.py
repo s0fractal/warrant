@@ -761,6 +761,18 @@ def blocked_cases():
     over = ask(q, checks=lambda h: green(h, completed=now - 60)).get("ok", {})
     check("BL5 nor for a change whose author is no reviewer, or whose head passes a finding over: that is said now, not when the window has run out",
           strangers.get("silent_from", 0) is None and over.get("silent_from", 0) is None and [x["code"] for x in over["reasons"]] == ["NO_ACCEPT", "FINDING_UNANSWERED"], (strangers, over))
+    tier = lambda one, two: dict(silent, watched={"paths": ["code.py"], "window_hours": one, "solo_window_hours": two, "families": 2})  # noqa: E731
+    fresh = lambda h: green(h, completed=now - 60)  # noqa: E731
+    both = ask(PR(merge=tier(1, 24), before_base=reviewers), checks=fresh).get("ok", {})
+    one = ask(PR(accept=False, merge=tier(1, 24), before_base=reviewers), checks=fresh).get("ok", {})
+    check("BL6 a change two families stand behind waits its own window, not the longer one of silence, and is told that it waits for nobody; one that a single family stands "
+          "behind is told of the longer, and that an acceptance still waits the shorter",
+          [([x["code"] for x in y.get("reasons", [])], y.get("silent_from"), y.get("note", "")[:40]) for y in (both, one)]
+          == [(["WATCHED_WINDOW"], now - 60 + 3600, "It has the acceptances it needs: it merg"),
+              (["NO_ACCEPT", "WATCHED_FAMILIES", "WATCHED_WINDOW"], now - 60 + 24 * 3600, "Another family's acceptance merges it on")], (both, one))
+    unseen = ask(p, pulls=[], checks=fresh)
+    check("BL7 of a pull request that came into the base while it was read, which the gate assessed nothing of, it says to ask again, never that it can be merged",
+          unseen.get("error") == "REFUSED" and "ask again" in unseen["message"], unseen)
     shut = ask(p, pulls=[], state="closed").get("ok", {})
     elsewhere = ask(p, pulls=[], base="other").get("ok", {})
     gone = ask(p, tip="e" * 40)
