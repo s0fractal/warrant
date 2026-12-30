@@ -783,9 +783,9 @@ def blocked_cases():
             v.r.put("carol", "attest", {"target": no, "on": v.head_v, "verdict": "reproduces"}, refs=[no, v.head_v])
         v.r.commit("a veto")
         got = ask(v, checks=lambda h: green(h, completed=lit - 7200)).get("ok", {})                      # noqa: B023
-        told.append(("OWNER_VETO" in [x["code"] for x in got.get("reasons", [])], got.get("silent_from", 0) and got["silent_from"] - lit))
+        told.append(("OWNER_VETO" in [x["code"] for x in got.get("reasons", [])], got.get("silent_from", 0) and got["silent_from"] - lit, "what ends by itself" in got.get("note", "")))
     check("BL9 a veto that nobody reproduced ends with its fuse, and the moment told is that one, not the end of a window of files the change leaves alone; one that was reproduced "
-          "ends by no clock", told == [(True, 24 * 3600), (True, None)], told)
+          "ends by no clock", told == [(True, 24 * 3600, True), (True, None, False)], told)
     unseen = ask(p, pulls=[], checks=fresh)
     check("BL7 of a pull request that came into the base while it was read, which the gate assessed nothing of, it says to ask again, never that it can be merged",
           unseen.get("error") == "REFUSED" and "ask again" in unseen["message"], unseen)

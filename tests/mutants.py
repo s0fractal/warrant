@@ -375,6 +375,7 @@ MUTANTS = [
     ('BL21M', 'warrant_agent/blocked.py', 'and pr > 0', 'and pr > 1', AGENT, ['BL10']),
     ('RL56G', 'warrant_agent/rely.py', 'if len(top["answered"]) > 1 else ""', 'if len(top["answered"]) > 0 else ""', AGENT, ['A56e']),
     ('RL56H', 'warrant_agent/rely.py', 'if st["sources_not_read"] else ""),\n           *_anchor_lines', 'if True else ""),\n           *_anchor_lines', AGENT, ['A56e']),
+    ("BL22M", "warrant_agent/blocked.py", '{"WATCHED_WINDOW", "OWNER_VETO"}', '{"WATCHED_WINDOW"}', AGENT, ["BL9"]),
     ('BL11M', "warrant_agent/blocked.py", '            need(a.reasons, "REFUSED",', '            need(True, "REFUSED",', AGENT, ['BL7']),
     ("BL3M", "warrant_agent/blocked.py", "then is not None and then.eligible", "then is not None", AGENT, ["BL3", "BL5"]),
     ("BL6M", "warrant_agent/blocked.py", "if r[0] not in a.codes()]", "if False]", AGENT, ["BL5"]),
