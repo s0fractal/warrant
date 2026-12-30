@@ -2375,6 +2375,29 @@ def roadmap_cases():
     check("P03c where the schema names roles for the next version, a holder of them files it whoever began the duty, and its root's actor is told so and refused; the view waits for the holder",
           got == [2, 2, 0, 0] and all(f"only a holder of roadmap/acceptor {x} it" in said.getvalue() for x in ("revises", "closes")) and (waits.get("actor"), waits.get("act")) == ("bob", "close"),
           (got, said.getvalue(), waits))
+    got = {}                                            # Codex d597a0b1, fd7a5e25 on #906: a schema that asks no guard of `done`, and one that lets nobody enter it
+    for name, states, done in (("bare", {"done": None}, ["roadmap/acceptor"]), ("shut", {}, [])):
+        s = Repo()
+        s.put("alice", "schema", dict(was, states=dict(was["states"], **states), successors=dict(was["successors"], open=["roadmap/acceptor"], done=done)),
+              lineage=s.schemas["obligation@1"])
+        s.profile["roles"]["roadmap/acceptor"] = ["bob"]
+        s.write_config()
+        one, two = (s.entity("alice", "obligation@1", {"state": "open", "statement": x, "serves": []}) for x in ("one", "two"))
+        away = {x["act"] for x in RM.unreachable(RP.Repo(s.root).report(), s.profile, s.t + 40 * 86400).values()}
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            codes = [RP.main(RM.run, ["--root", str(s.root), "close", "--obligation", x, "--established", "x", *more, "--actor", "bob", "--key", str(s.seed("bob"))])
+                     for x, more in ((two, ("--requires", one)), (one, ()))]
+        rep = RP.Repo(s.root).report()
+        leaves = [rep["_recs"][rep["lineages"][x]["leaf"]]["guard"] for x in (one, two)]
+        got[name] = away, codes, [rep["lineages"][x]["state"] for x in (one, two)], [g and (g["quorum"], g["requires"]) for g in leaves], one
+    check("P03d `close` files a version with no guard where the schema asks none of `done`, and with what it is to wait for where that is named; where nobody may enter `done`, "
+          "the one who may go on is told to revise, not to close",
+          got["bare"][:3] == ({"close"}, [0, 0], ["done", "done"]) and got["bare"][3] == [None, (0, [got["bare"][4]])]
+          and got["shut"][:3] == ({"revise"}, [2, 2], ["open", "open"]), got)
+    bare = {"schemas": {"x@1": "i"}, "_recs": {"i": {"body": {"states": None}}}}
+    check("P03e the least guard of a state is none where the schema names no states, or not this one, or is not counted",
+          [RP.least_guard(bare, n, "done") for n in ("x@1", "y@1")] == [None, None]
+          and RP.least_guard({"schemas": {"x@1": "i"}, "_recs": {"i": {"body": {"states": {"open": {}}}}}}, "x@1", "done") is None)
     lines = (r.dot / "records.jsonl").read_bytes()
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
         closed = tool("close", "--obligation", o, "--established", "x", "--actor", "bob", "--key", str(r.seed("bob")))
