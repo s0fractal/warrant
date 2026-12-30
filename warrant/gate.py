@@ -70,7 +70,7 @@ from . import engine as E
 from . import graph as G
 from . import jcs as C
 from . import shapes as S
-from .store import Args, Snapshot, _line_id
+from .store import Args, Reading, Snapshot, _line_id
 
 GATE = "warrant-review/gate@1"
 GATE_FIELDS = ("gate", "base", "required", "owner_paths")
@@ -224,6 +224,8 @@ def objects(root, oids):
 
 def files_at(root, commit, paths):
     """{path: bytes} of the regular files `paths` at `commit` (an absent one left out; any other mode refused)."""
+    if RECORDS in paths:
+        _admit(root, commit)
     rows = {p: (m, t, o) for m, t, o, p in entries(root, commit, ".") if p in paths}
     for p, (m, t, _) in rows.items():
         if (m, t) != (REGULAR, "blob"):
@@ -245,14 +247,24 @@ def store_entries(root, commit):
     return rows
 
 
-_KEPT = contextvars.ContextVar("kept", default=None)       # the stores read under `reading_once`, by (root, commit)
+_KEPT = contextvars.ContextVar("kept", default=None)       # what `reading_once` keeps
+
+
+class NotAdmitted(Exception):
+    """A store that the caller of `reading_once` does not read: no reason against a pull request and no defect of the gate, so nothing here answers for it."""
+
+
+class _Kept:
+    def __init__(self, admit):
+        self.admit, self.admitted, self.stores, self.reading = admit, set(), {}, Reading()
 
 
 @contextlib.contextmanager
-def reading_once():
-    """Under it each commit's store is read once (a commit's bytes do not change), and a line that several commits hold is parsed and its signature checked once: for a caller
-    that asks the gate about one pull request at several moments (docs/V3.md §13)."""
-    token = _KEPT.set({})
+def reading_once(admit=None):
+    """Under it each commit's store is read once (a commit's bytes do not change), and a line that several commits hold is decoded and its signature checked once: for a caller
+    that asks the gate about one pull request at several moments (docs/V3.md §13). `admit(root, commit)` is asked of each commit, or tree, once before a record of it is read,
+    and raises NotAdmitted for one that the caller does not take."""
+    token = _KEPT.set(_Kept(admit))
     try:
         yield
     finally:
@@ -265,9 +277,23 @@ def store_at(root, commit):
     if kept is None:
         return _store_at(root, commit)
     at = str(root), commit
-    if at not in kept:
-        kept[at] = _store_at(root, commit, known=next((snap for snap, _ in kept.values()), None))
-    return kept[at]
+    if at not in kept.stores:
+        _admit(root, commit)
+        kept.stores[at] = _store_at(root, commit, known=kept)
+    return kept.stores[at]
+
+
+def _admit(root, commit):
+    kept = _KEPT.get()
+    if kept is not None and kept.admit is not None and (str(root), commit) not in kept.admitted:
+        kept.admit(root, commit)
+        kept.admitted.add((str(root), commit))
+
+
+def _record_id(raw):
+    """The id of the record object that a stored line holds, in whatever spelling and signed or not (the head's own rejected lines refuse it elsewhere), or None for a line that
+    holds none; decoded once under `reading_once`."""
+    return (kept.reading if (kept := _KEPT.get()) else Reading()).key(raw)[0] or None
 
 
 def _store_at(root, commit, known=None):
@@ -1028,13 +1054,7 @@ def _lineage(b, rep, n):
 
 
 def _ids(lines):
-    out = []
-    for raw in lines:
-        try:
-            out.append(C.doc_id(C.loads(raw.rstrip(b"\n"))["record"]))
-        except (ValueError, KeyError, TypeError):
-            out.append(None)
-    return out
+    return [_record_id(raw) for raw in lines]
 
 
 def _uncited(rep, added, blobs):
@@ -1161,10 +1181,8 @@ def _filed(root, commit):
     also the hash of a blob that holds its text, and one put in the record's place is no record."""
     out = {("blob", p[len(BLOBS):]) for _, _, _, p in entries(root, commit, ".warrant") if p.startswith(BLOBS)}
     for raw in lines_of(files_at(root, commit, [RECORDS]).get(RECORDS, b"")):
-        try:
-            out.add(("record", C.doc_id(C.loads(raw.rstrip(b"\n"))["record"])))
-        except (ValueError, KeyError, TypeError, RecursionError):
-            out.add(("line", C.digest(raw)))                # no reader reads it, and it was there
+        i = _record_id(raw)
+        out.add(("record", i) if i is not None else ("line", C.digest(raw)))                # no reader reads it, and it was there
     return out
 
 
@@ -2156,6 +2174,8 @@ def _assess_one(root, b, pr, checks, hold, present_, now=None):
     names it as one."""
     try:
         return assess(root, b, pr, checks, hold=hold, now=now, present=present_)
+    except NotAdmitted:
+        raise
     except Exception as e:
         a = Assessment(pr, b.commit)
         a.shared.append(("GATE_ERROR", f"#{pr['number']}: the gate could not assess it: {type(e).__name__}"))
