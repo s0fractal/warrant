@@ -113,13 +113,22 @@ def blocked(api, cfg, req):
     ws = cfg.workspace(req["workspace"])
     ws.permit("context")
     need(ws.repo is not None, "BAD_REQUEST", f"workspace {ws.name!r} is a store alone: a pull request needs a repository checkout")
-    with GT.reading_once():                             # a pull request is assessed at more than one moment, on the same bytes
-        return _blocked(ws, pr, str(ws.repo))
+
+    def admit(root, commit):                           # by its size, before a record of it is read (docs/V3.md §13): an earlier commit of the branch too
+        try:
+            ws.admit(held_at(root, commit))
+        except AgentError as e:
+            raise GT.NotAdmitted(e) from None
+    try:
+        with GT.reading_once(admit):                   # a pull request is assessed at more than one moment, on the same bytes
+            return _blocked(pr, str(ws.repo))
+    except GT.NotAdmitted as e:
+        raise e.args[0] from None
 
 
-def _blocked(ws, pr, root):
+def _blocked(pr, root):
     def admitted(commit):
-        ws.admit(held_at(root, commit))                # by its size, before a record of it is read (docs/V3.md §13)
+        GT._admit(root, commit)
         return commit
     try:
         here = GT.Base(root, admitted(GT.git(root, "rev-parse", "HEAD").decode().strip()))       # names the repository and its base branch

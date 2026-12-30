@@ -717,6 +717,8 @@ def blocked_cases():
           given == set(BL.MEANS) and all(len(x) == 3 and all(x) and x[1] in ("author", "reviewer", "owner", "time", "github") for x in BL.MEANS.values())
           and set(BL.MEANS) <= set(GL.TERMS), sorted(given ^ set(BL.MEANS)))
 
+    cfg_limits = {}
+
     def ask(p, pulls=None, checks=green, tip=None, **pr):
         head = GT.git(str(p.r.root), "rev-parse", "HEAD").decode().strip()
         facts = dict({"number": 7, "state": "open", "draft": False, "base": "master", "head": head, "labels": [], "branch": "feature", "head_repo": "s0fractal/warrant", "title": "t"}, **pr)
@@ -737,7 +739,7 @@ def blocked_cases():
             def checks(self, sha):
                 return checks(sha)
         with mock.patch.object(GT, "GitHub", Hub), mock.patch.object(GT, "fetch", lambda *_a, **_k: head):
-            return api.call(cfg_of(p.r, "bob"), "blocked", {"workspace": "w", "pr": 7})
+            return api.call(cfg_of(p.r, "bob", **({"limits": cfg_limits} if cfg_limits else {})), "blocked", {"workspace": "w", "pr": 7})
     now = int(time.time())
     silent = dict(MERGE, solo={"window_hours": 1})
 
@@ -753,12 +755,12 @@ def blocked_cases():
           and passed.get("mergeable") is True and passed["reasons"] == [] and passed["silent_from"] is None and p.r.store.lines() == before, (waits, passed))
     from warrant import records as REC
     from collections import Counter
-    from warrant import store as ST
-    with mock.patch.object(ST, "_parse", wraps=ST._parse) as parsed, mock.patch.object(REC, "verifies", wraps=REC.verifies) as verified:
+    with mock.patch.object(JCS, "decoded", wraps=JCS.decoded) as read, mock.patch.object(REC, "verifies", wraps=REC.verifies) as verified:
         ask(p, checks=lambda h: green(h, completed=now - 60))
-    reads, signs = Counter(c.args[0] for c in parsed.call_args_list), Counter((c.args[1], JCS.canon(c.args[2])) for c in verified.call_args_list)
-    check("BL27 however many moments and commits one question looks at, each line of their stores is parsed once and its signature checked once; and nothing is kept for the next",
-          len(reads) >= len(before) and set(reads.values()) == {1} and set(signs.values()) == {1} and GT._KEPT.get() is None, (reads.most_common(2), signs.most_common(2)))
+    lines = {x.rstrip(b"\n") for x in before}
+    reads, signs = Counter(c.args[0] for c in read.call_args_list if c.args[0] in lines), Counter((c.args[1], JCS.canon(c.args[2])) for c in verified.call_args_list)
+    check("BL27 however many moments and commits one question looks at, each line of their stores is decoded once, whoever asks for it, and its signature checked once; and nothing is kept for the next",
+          set(reads) == lines and set(reads.values()) == {1} and set(signs.values()) == {1} and GT._KEPT.get() is None, (reads.most_common(2), signs.most_common(2)))
     red = ask(p, checks=lambda h: dict(green(h, completed=now - 60), check_runs=[dict(green(h, completed=now - 60)["check_runs"][0], conclusion="failure")])).get("ok", {})
     alone = ask(PR(accept=False), checks=lambda h: green(h, completed=now - 60)).get("ok", {})
     check("BL3 it promises no silence where something else stands in the way, or where the rules have no such window",
@@ -828,6 +830,22 @@ def blocked_cases():
     got = [within(there), within(there - 1), within(there - 1, on=big.base), within(there - 1, tip=last, head=big.base), within(here - 1)]
     check("BL24 the store of the checkout, of the base and of the pull request's head are each admitted by their size before a record is read, as every store is: one byte over is RESOURCE_LIMIT",
           here < there and exact and got == [(None, None, True), ("RESOURCE_LIMIT", "RESOURCE_LIMIT", False), *[("RESOURCE_LIMIT", None, False)] * 2, ("RESOURCE_LIMIT", "RESOURCE_LIMIT", False)], (here, there, exact, got))
+    kept = {}
+
+    def draft(p):                        # a commit of the branch whose record the next one takes out again
+        was = p.r.store.lines()
+        p.r.entity("alice", "obligation@1", {"state": "open", "statement": "draft " * 900, "serves": []})
+        p.r.commit("a draft")
+        kept["size"], kept["line"] = held(p.r.store), (set(p.r.store.lines()) - set(was)).pop().rstrip(b"\n")
+        p.r.store.write_lines(was)
+    p = PR(accept=False, merge=silent, before_base=reviewers, before_x=draft)
+    seen = []
+    for size in (kept["size"], kept["size"] - 1):
+        with mock.patch.dict(cfg_limits, store_bytes=size, context_bytes=65536, read_bytes=4096), mock.patch.object(JCS, "decoded", wraps=JCS.decoded) as read:
+            a = ask(p, checks=lambda h: green(h, completed=now - 60))
+        seen.append((a.get("error"), "RECORDS_REMOVED" in [x["code"] for x in a.get("ok", {}).get("reasons", [])], kept["line"] in [c.args[0] for c in read.call_args_list]))
+    check("BL32 the store of an earlier commit of the branch is admitted by its size too, before a record of it is read: what it held is asked where silence would merge",
+          held(p.r.store) < kept["size"] and seen == [(None, True, True), ("RESOURCE_LIMIT", False, False)], seen)
     odd = []
     for path, mode in ((b".warrant/link", b"120000 blob "), (b".warrant/\xff", b"100644 blob "), (b".warrant/records.jsonl", b"160000 commit "), (b".warrant/records.jsonl", b"100644 blob ")):
         q = PR(before_base=reviewers)
