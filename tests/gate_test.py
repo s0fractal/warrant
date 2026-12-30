@@ -2421,6 +2421,21 @@ def rules_cases():
     brought = [seen(before_base=genesis, before_x=waits), seen(before_x=lambda p: (genesis(p), waits(p))),
                seen(before_base=genesis, before_x=lambda p: (waits(p), p.r.put("bob", "entity", dict(doc_of(p.r), state="in force"), RULES, lineage=p.w)))]
     held = seen(before_base=lambda p: (genesis(p), waits(p)))
+
+    def ripe(p):
+        genesis(p)
+        p.w = p.r.put("bob", "entity", dict(doc_of(p.r), repository="x/y", state="in force"), RULES, lineage=p.g, guard=R.guard(1, ["pr/owner"]))
+
+    def picks(p, more=False):
+        """The word that the base's waiting version waits for, and its file; with `more`, a version without a guard on top of it."""
+        doc = dict(doc_of(p.r), repository="x/y")
+        p.r.attest("dave", p.w)
+        if more:
+            p.r.put("bob", "entity", dict(doc, state="in force"), RULES, lineage=p.w)
+        (p.r.dot / "v3.json").write_text(json.dumps(doc))
+    put = [seen(before_base=ripe, before_x=picks), seen(before_base=ripe, before_x=lambda p: picks(p, True)), seen(before_base=ripe)]
+    check("RC48 nor is one that the base holds waiting put in force, by the word it waits for or under a next version: no reader takes a version with a guard for the rules, and the base "
+          "would be read under none", put == [{"RULES_GUARD"}] * 2 + [set()], put)
     check("RC46 a rules version with a guard is not brought to the base, where no version could follow the one in force again (RULES_GUARD), nor beside a genesis or "
           "under a next version; a base that holds one already refuses nobody for it", (brought, held) == ([{"RULES_GUARD"}] * 3, set()), (brought, held))
 

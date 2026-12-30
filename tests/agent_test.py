@@ -818,6 +818,28 @@ def blocked_cases():
     got = [within(there), within(there - 1), within(there - 1, on=big.base), within(there - 1, tip=last, head=big.base), within(here - 1)]
     check("BL24 the store of the checkout, of the base and of the pull request's head are each admitted by their size before a record is read, as every store is: one byte over is RESOURCE_LIMIT",
           here < there and exact and got == [(None, None, True), ("RESOURCE_LIMIT", "RESOURCE_LIMIT", False), *[("RESOURCE_LIMIT", None, False)] * 2, ("RESOURCE_LIMIT", "RESOURCE_LIMIT", False)], (here, there, exact, got))
+    odd = []
+    for path, mode in ((b".warrant/link", b"120000 blob "), (b".warrant/\xff", b"100644 blob "), (b".warrant/records.jsonl", b"160000 commit ")):
+        q = PR(before_base=reviewers)
+        root, tip = str(q.r.root), GT.git(str(q.r.root), "rev-parse", "HEAD").decode().strip()
+        run = lambda *a, stdin=None: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@invalid", "-C", root, *a], input=stdin, check=True, capture_output=True).stdout      # noqa: B023, E731
+        rows = [x for x in run("ls-tree", "-z", tip + ":.warrant").split(b"\0") if x and not x.endswith(b"\t" + path.split(b"/")[1])]
+        blob = run("hash-object", "-w", "--stdin", stdin=b"elsewhere").strip()
+        inner = run("mktree", "-z", stdin=b"\0".join([*rows, mode + (tip.encode() if b"commit" in mode else blob) + b"\t" + path.split(b"/")[1], b""])).strip()
+        outer = [x for x in run("ls-tree", "-z", tip).split(b"\0") if x and not x.endswith(b"\t.warrant")]
+        tree = run("mktree", "-z", stdin=b"\0".join([*outer, b"040000 tree " + inner + b"\t.warrant", b""])).strip().decode()
+        bad = run("commit-tree", tree, "-p", tip, "-m", "odd").decode().strip()
+        for place in ("head", "base") if b"commit" not in mode else ("head",):       # no pull request brings a base such a one: STORE_ENTRY
+            facts = {"number": 7, "state": "open", "draft": False, "base": "master", "head": bad if place == "head" else tip, "labels": [], "branch": "feature", "head_repo": "s0fractal/warrant", "title": "t"}
+            hub = mock.Mock(**{"return_value.tip.return_value": q.base if place == "head" else bad, "return_value.pulls.return_value": [facts], "return_value.checks.side_effect": green})
+            with mock.patch.object(GT, "GitHub", hub), mock.patch.object(GT, "fetch", lambda *_a, **_k: facts["head"]):      # noqa: B023
+                try:
+                    a = api.call(cfg_of(q.r, "bob"), "blocked", {"workspace": "w", "pr": 7})
+                except Exception as e:                      # NOSONAR: a traceback is no answer
+                    a = {"error": repr(e)}
+            odd.append((place, a.get("error"), [x["code"] for x in a.get("ok", {}).get("reasons", [])][:1]))
+    check("BL25 a link, a name that is no UTF-8 or a commit in place of a file in the store of a pull request's head is the gate's reason why it is not merged, and in the base's a refusal, never a crash",
+          odd == [("head", None, ["STORE_ENTRY"]), ("base", "REFUSED", []), ("head", None, ["HEAD_UNREADABLE"]), ("base", "REFUSED", []), ("head", None, ["STORE_ENTRY"])], odd)
     unseen = ask(p, pulls=[], checks=fresh)
     check("BL7 of a pull request that came into the base while it was read, which the gate assessed nothing of, it says to ask again, never that it can be merged",
           unseen.get("error") == "REFUSED" and "ask again" in unseen["message"], unseen)
@@ -1916,7 +1938,7 @@ def rely_cases():
         six = [many.entity("alice", "obligation@1", {"state": "open", "statement": f"moved on, {n}", "serves": [], "refs": ["pkg==0.7"]}) for n in range(7)]
         for root in sorted(six)[:-1]:                        # all but the last in order of id say now that they were another release
             many.entity("alice", "obligation@1", {"state": "open", "statement": "moved on", "serves": [], "refs": ["pkg==0.6"]}, lineage=root)
-        torn = many.entity("alice", "obligation@1", {"state": "open", "statement": "torn", "serves": []})
+        torn = many.entity("alice", "obligation@1", {"state": "open", "statement": "torn", "serves": [], "refs": ["pkg==3.0"]})        # nor what it was begun for
         torn = many.entity("alice", "obligation@1", {"state": "open", "statement": "torn", "serves": [], "refs": ["pkg==0.4"]}, lineage=torn)       # a release that neither end names
         for word in ("one", "another"):
             many.entity("alice", "obligation@1", {"state": "done", "statement": f"torn, {word}", "serves": [], "refs": ["pkg==0.5"]}, lineage=torn)
