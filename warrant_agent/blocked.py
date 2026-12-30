@@ -82,6 +82,13 @@ def moments(root, b, a, checks):
     return sorted({max(int(x), int(time.time())) for x in ends})
 
 
+def held_at(root, commit):
+    """The bytes of the store in the tree of `commit`, its records and its blobs, as Git knows them: none is read (config.held is this of a store on the disk)."""
+    ids = [o for _, t, o, p in GT.store_entries(root, commit) if t == "blob" and (p == GT.RECORDS or p.startswith(GT.BLOBS))]
+    said = subprocess.run(["git", "--no-replace-objects", "-C", root, "cat-file", "--batch-check=%(objectsize)"], input="".join(f"{o}\n" for o in ids), capture_output=True, text=True, check=True)
+    return sum(map(int, said.stdout.split()))
+
+
 def told(a, then=None, at=None):
     """The assessment `a` in words. `then`: the gate's assessment of the same at `at`, the first moment it would merge with nobody saying more, or the last at which a
     window ends. If it merges there, `silent_from` is that moment; what stands in the way there alone (a finding passed over) is a reason already now."""
@@ -106,18 +113,22 @@ def blocked(api, cfg, req):
     ws.permit("context")
     need(ws.repo is not None, "BAD_REQUEST", f"workspace {ws.name!r} is a store alone: a pull request needs a repository checkout")
     root = str(ws.repo)
+
+    def admitted(commit):
+        ws.admit(held_at(root, commit))                # by its size, before a record of it is read (docs/V3.md §13)
+        return commit
     try:
-        here = GT.Base(root, GT.git(root, "rev-parse", "HEAD").decode().strip())       # names the repository and its base branch
+        here = GT.Base(root, admitted(GT.git(root, "rev-parse", "HEAD").decode().strip()))       # names the repository and its base branch
         hub, checks = GT.GitHub(here.repository), {}
         tip = GT._sha(hub.tip(here.gate["base"]))
         try:
             GT.git(root, "rev-parse", "--verify", "--quiet", f"{tip}^{{commit}}")
         except subprocess.CalledProcessError:
             GT.git(root, "fetch", "--no-tags", "--quiet", "origin", tip)
-        b = GT.Base(root, tip)
-        ask, after = hub.checks, GT.brake_after(b, GT.presence_until(root, b, hub))
-        hub.checks = lambda sha: checks.setdefault(sha, ask(sha))
-        found, then, at = GT.survey(root, b, hub, {pr}, present_=after), None, None
+        b = GT.Base(root, admitted(tip))
+        ask, until = hub.checks, GT.presence_until(root, b, hub)
+        hub.checks = lambda sha: checks.setdefault(sha, ask(admitted(sha)))              # asked once the head is fetched, before it is assessed
+        found, then, at = GT.survey(root, b, hub, {pr}, present_=GT.brake_after(b, until)), None, None
         if not found:                                  # not among the open ones into the base: what it is says why
             a = GT.Assessment(hub.pull(pr), tip)
             a.reasons += GT.pr_reasons(b, a.pr)
@@ -125,7 +136,7 @@ def blocked(api, cfg, req):
             found = [a]
         a = found[0]
         for at in moments(root, b, a, checks[a.pr["head"]]) if not a.eligible and a.pr["head"] in checks else ():
-            then = GT.assess(root, b, a.pr, checks[a.pr["head"]], now=at, present=after)
+            then = GT.assess(root, b, a.pr, checks[a.pr["head"]], now=at, present=GT.brake_after(b, until, now=at))       # who is present now may not be then
             if then.eligible:
                 break
     except GT.Refused as e:

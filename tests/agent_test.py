@@ -708,6 +708,7 @@ def blocked_cases():
     from gate_test import MERGE, PR, green
     from warrant import gate as GT
     from warrant_agent import blocked as BL
+    from warrant_agent.config import held
     given = {n.elts[0].value for n in ast.walk(ast.parse((ROOT / "warrant/gate.py").read_text())) if isinstance(n, ast.Tuple) and len(n.elts) == 2
              and isinstance(n.elts[0], ast.Constant) and isinstance(n.elts[0].value, str) and re.fullmatch(r"[A-Z]+(_[A-Z]+)+", n.elts[0].value)}
     check("BL1 every code the gate gives a pull request is said in words, with who can change it and what they do, and no other; `explain` knows each",
@@ -786,6 +787,37 @@ def blocked_cases():
         told.append(("OWNER_VETO" in [x["code"] for x in got.get("reasons", [])], got.get("silent_from", 0) and got["silent_from"] - lit))
     check("BL9 a veto that nobody reproduced ends with its fuse, and the moment told is that one, not the end of a window of files the change leaves alone; one that was reproduced "
           "ends by no clock", told == [(True, 24 * 3600), (True, None)], told)
+    vetoed = dict(MERGE, presence={"login": "owner", "days": 1, "since": 1}, watched={"paths": ["code.py"], "families": 2, "veto_role": "pr/owner", "fuse_hours": 1, "window_hours": 3, "solo_window_hours": 6})
+    v = PR(merge=vetoed, before_base=reviewers)
+    v.r.put("dave", "challenge", {"target": v.head_v, "statement": "wait"}, refs=[v.head_v])
+    v.r.commit("a veto")
+    at, told = v.r.t, []
+    for until in (at + 60, at + 7200, None):                       # the owner's presence, which takes the windows away, ends before the fuse, after it, or is not
+        with mock.patch.object(GT, "presence_until", lambda *_a, until=until: until), mock.patch.object(GT.time, "time", lambda: at):
+            told.append((ask(v, checks=lambda h: green(h, completed=at)).get("ok", {}).get("silent_from") or 0) - at)      # noqa: B023
+    check("BL23 what is to come is read by who is present then, not by who is now: a window that the owner's presence takes away is there again once that has ended",
+          told == [3 * 3600, 3600, 3 * 3600], told)
+    big = PR(before_base=reviewers)
+    big.r.blob(b"what it rests on" * 40)
+    big.r.commit("a file beside the records")
+    here, there = [BL.held_at(str(big.r.root), c) for c in (big.base, GT.git(str(big.r.root), "rev-parse", "HEAD").decode().strip())]
+
+    def within(size, on=None, tip=big.base, head=None):
+        """What `blocked` and `context` say where the workspace admits `size` bytes; `on`: the commit checked out; `tip`, `head`: the base's and the pull request's."""
+        head = head or last
+        cfg = cfg_of(big.r, limits={"store_bytes": size, "context_bytes": 65536, "read_bytes": 4096})
+        facts = {"number": 7, "state": "open", "draft": False, "base": "master", "head": head, "labels": [], "branch": "feature", "head_repo": "s0fractal/warrant", "title": "t"}
+        hub = mock.Mock(**{"return_value.tip.return_value": tip, "return_value.pulls.return_value": [facts], "return_value.checks.side_effect": green})
+        if on:
+            subprocess.run(["git", "-C", str(big.r.root), "checkout", "-q", on], check=True, capture_output=True)
+        with mock.patch.object(GT, "GitHub", hub), mock.patch.object(GT, "fetch", lambda *_a, **_k: head), mock.patch.object(GT, "assess", wraps=GT.assess) as read:
+            a = api.call(cfg, "blocked", {"workspace": "w", "pr": 7})
+        return a.get("error"), api.call(cfg, "context", {"workspace": "w"}).get("error"), read.called
+    last = GT.git(str(big.r.root), "rev-parse", "HEAD").decode().strip()
+    exact = there == held(big.r.store)
+    got = [within(there), within(there - 1), within(there - 1, on=big.base), within(there - 1, tip=last, head=big.base), within(here - 1)]
+    check("BL24 the store of the checkout, of the base and of the pull request's head are each admitted by their size before a record is read, as every store is: one byte over is RESOURCE_LIMIT",
+          here < there and exact and got == [(None, None, True), ("RESOURCE_LIMIT", "RESOURCE_LIMIT", False), *[("RESOURCE_LIMIT", None, False)] * 2, ("RESOURCE_LIMIT", "RESOURCE_LIMIT", False)], (here, there, exact, got))
     unseen = ask(p, pulls=[], checks=fresh)
     check("BL7 of a pull request that came into the base while it was read, which the gate assessed nothing of, it says to ask again, never that it can be merged",
           unseen.get("error") == "REFUSED" and "ask again" in unseen["message"], unseen)
@@ -1881,7 +1913,11 @@ def rely_cases():
         many.attest("bob", looked)
         still = many.entity("alice", "obligation@1", {"state": "open", "statement": "the first", "serves": [], "refs": ["pkg==0.1"]})
         many.entity("alice", "obligation@1", {"state": "done", "statement": "the first", "serves": []}, lineage=still)
+        six = [many.entity("alice", "obligation@1", {"state": "open", "statement": f"moved on, {n}", "serves": [], "refs": ["pkg==0.7"]}) for n in range(7)]
+        for root in sorted(six)[:-1]:                        # all but the last in order of id say now that they were another release
+            many.entity("alice", "obligation@1", {"state": "open", "statement": "moved on", "serves": [], "refs": ["pkg==0.6"]}, lineage=root)
         torn = many.entity("alice", "obligation@1", {"state": "open", "statement": "torn", "serves": []})
+        torn = many.entity("alice", "obligation@1", {"state": "open", "statement": "torn", "serves": [], "refs": ["pkg==0.4"]}, lineage=torn)       # a release that neither end names
         for word in ("one", "another"):
             many.entity("alice", "obligation@1", {"state": "done", "statement": f"torn, {word}", "serves": [], "refs": ["pkg==0.5"]}, lineage=torn)
         (many.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
@@ -1889,6 +1925,11 @@ def rely_cases():
         shutil.copytree(many.dot, r.root / "many" / ".warrant")
         got["many"] = RL.releases(url + "many/", "pkg", anchors=["http://127.0.0.1:1/"], allow={"127.0.0.1"})
         got["page"] = RL.releases_text(got["many"], "github.com/o/n")
+        crowd = Repo()
+        for n in range(66):                                  # more than one answer of context takes
+            crowd.entity("alice", "obligation@1", {"state": "open", "statement": f"part {n}", "serves": [], "refs": ["pkg==1.0"]})
+        shutil.copytree(crowd.dot, r.root / "crowd" / ".warrant")
+        got["crowd"] = [(x["lineages"], [y["verdict"] for y in x["answered"]]) for x in RL.releases(url + "crowd/", "pkg", allow={"127.0.0.1"})["releases"]]
         vf = r.root / "operators.json"
         vf.write_text(json.dumps({"warrant": "operators/1", "actors": {"alice": {"operator": "ann", "keys": [KEYS["alice"].public]},
                                                                          "bob": {"operator": "ann", "family": "qwen", "keys": [KEYS["bob"].public]}}}))
@@ -1972,8 +2013,11 @@ def rely_cases():
           and 'warrant-agent rely github.com/o/n "pkg==3.0"' in page, (order, words, page))
     now = [(x["version"], sorted({y["verdict"] for y in x["answered"]})) for x in got["many"]["releases"]]
     check("A56b a release that no version now names is not answered by its lineage's acceptance, and a record outside every lineage makes no newest release; one the "
-          "version in force names stays while a version without it waits, and so does one that the ends of a fork name and its beginning does not",
-          now[:1] == [("1.0", ["DO NOT RELY", "RELY", "WAITING"])] and now[1:2] == [("0.5", ["DO NOT RELY"])] and [v for v, _ in now] == ["1.0", "0.5", "0.1"] and got["many"]["latest"] == "1.0", now)
+          "version in force names stays while a version without it waits, and so does one that the ends of a fork name and its beginning does not; "
+          "lineages that named it once take no place of one that names it now, and however many name it, each is read",
+          now[:1] == [("1.0", ["DO NOT RELY", "RELY", "WAITING"])] and now[1:4] == [("0.7", ["NOT DONE"]), ("0.6", ["NOT DONE"]), ("0.5", ["DO NOT RELY"])] and [v for v, _ in now] == ["1.0", "0.7", "0.6", "0.5", "0.1"]
+          and [x["lineages"] for x in got["many"]["releases"][1:3]] == [1, 6] and got["many"]["latest"] == "1.0", now)
+    check("A56f a release that more lineages name than one answer of `context` takes is answered on every one of them", got["crowd"] == [(66, ["NOT DONE"] * 66)], got["crowd"])
     check("A56c the page says why for each answer on the newest release, a challenge above all, and which source and which anchor it could not read",
           against[:12] in got["page"] and "NOT READ: the-checker" in got["page"] and "anchors in http://127.0.0.1:1/" in got["page"], got["page"])
     check("A56d what the reader is told to install is the reader, whatever package was asked about", "pip install --pre warrant-graph\n" in got["page"]
