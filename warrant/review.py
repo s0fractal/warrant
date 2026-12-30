@@ -391,7 +391,7 @@ def _head_state(repo, opener, a, schema):
     if a.actor == opener:
         return "head"
     roles, held = schema["successors"].get("carried"), repo.config()[1]["roles"]
-    if roles is None:
+    if not roles:                                    # not named, or named with no role that may enter it
         raise Failed("REVIEW", f"#{a.pr} is {opener}'s, and the {PR_HEAD} this store counts lets no other actor file its head")
     if not any(a.actor in held.get(r, []) for r in roles):
         raise Failed("REVIEW", f"#{a.pr} is {opener}'s: only a holder of {', '.join(roles)} may carry it")
