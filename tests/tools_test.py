@@ -2362,6 +2362,19 @@ def roadmap_cases():
     check("P03 `revise` files an open version with the new statement by the lineage's root actor, and refuses anyone else",
           by_other == 2 and "only that actor revises it" in said.getvalue() and by_root == 0 and lin["state"] == "open" and len(lin["versions"]) == 2
           and rep["_recs"][lin["effective"]]["body"]["statement"] == "new words", (by_other, by_root, lin))
+    s = Repo()                                          # Codex ba70e43b on #906: who files the next version is the schema's to say
+    was = next(x["body"] for x in RP.Repo(s.root).report()["_recs"].values() if x["kind"] == "schema" and x["body"]["name"] == "obligation@1")
+    s.put("alice", "schema", dict(was, successors=dict(was["successors"], open=["roadmap/acceptor"], done=["roadmap/acceptor"])), lineage=s.schemas["obligation@1"])
+    s.profile["roles"]["roadmap/acceptor"] = ["bob"]
+    s.write_config()
+    duty = s.entity("alice", "obligation@1", {"state": "open", "statement": "old words", "serves": []})
+    does = lambda who, *argv: RP.main(RM.run, ["--root", str(s.root), *argv, "--obligation", duty, "--actor", who, "--key", str(s.seed(who))])           # noqa: E731
+    waits = RM.unreachable(RP.Repo(s.root).report(), s.profile, s.t + 40 * 86400).get(duty, {})
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+        got = [does(who, *argv) for who in ("alice", "bob") for argv in (("revise", "--statement", "new words"), ("close", "--established", "x"))]
+    check("P03c where the schema names roles for the next version, a holder of them files it whoever began the duty, and its root's actor is told so and refused; the view waits for the holder",
+          got == [2, 2, 0, 0] and all(f"only a holder of roadmap/acceptor {x} it" in said.getvalue() for x in ("revises", "closes")) and (waits.get("actor"), waits.get("act")) == ("bob", "close"),
+          (got, said.getvalue(), waits))
     lines = (r.dot / "records.jsonl").read_bytes()
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
         closed = tool("close", "--obligation", o, "--established", "x", "--actor", "bob", "--key", str(r.seed("bob")))
@@ -2373,7 +2386,7 @@ def roadmap_cases():
     rep = rp.report()
     lin = rep["lineages"][o]
     check("P04 `release` files the released version by a roadmap/owner, its reason as the residual, and refuses the holder",
-          by_holder == 2 and "only the owner releases" in said.getvalue() and by_owner == 0 and lin["state"] == "released"
+          by_holder == 2 and "only a holder of roadmap/owner releases it, and alice is none" in said.getvalue() and by_owner == 0 and lin["state"] == "released"
           and rep["_recs"][lin["effective"]]["body"].get("residual") == ["no longer wanted"], (by_holder, by_owner, lin))
 
     r = Repo()

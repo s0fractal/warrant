@@ -266,11 +266,12 @@ def _full(rep, prefix):
 
 
 def _revised(rep, actor, prefix):
-    """The leaf a new version of a question follows: of an open question `actor` put, the only one who may (docs/V3.md §3)."""
+    """The leaf a new version of a question follows: of an open question `actor` put, as the queue names who asks: who signed the leaf, whoever began
+    the thing it is put in (Codex ba70e43b on #906). Whether the schema lets him file the next one the write asks (store.takes)."""
     L = G.lineage_of(rep, _full(rep, prefix))
     leaf = rep["lineages"][L]["leaf"] if L else None
     r = rep["_recs"][leaf] if leaf else None
-    if r is None or G.opened_for(r["body"]) is None or r["body"].get("state", "open") != "open" or rep["_recs"][L]["actor"] != actor:
+    if r is None or G.opened_for(r["body"]) is None or r["body"].get("state", "open") != "open" or r["actor"] != actor:
         raise Failed("REVISES", f"{prefix} is no open question that {actor} put")
     return leaf
 

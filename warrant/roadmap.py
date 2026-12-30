@@ -205,10 +205,10 @@ def unreachable(rep, profile, now, days=UNREACHABLE_DAYS):
     the days then count from the version that waits).
     The debt is shown, never dropped or moved: another takes it up by an act of its own (a98d5c702389).
 
-        answer   the last version is challenged and not stood by: its author stands, or the root's actor files a version;
+        answer   the last version is challenged and not stood by: its author stands, or one who may file the next version does (followers: the root's actor, unless the schema names roles);
         accept   it waits only for attests, and one actor may still give one: it holds the role, is not the author, and its
                  acceptance is not counted yet. Who noted it, declined it or challenged it may still accept (Codex 13dde9470438);
-        close    it is open: the root's actor closes or revises it.
+        close    it is open: one who may file the next version closes or revises it.
 
     Not listed: what waits for another obligation (that one is), and what nobody may accept (`check` and the frontier)."""
     recs, last = rep["_recs"], {}
@@ -220,14 +220,14 @@ def unreachable(rep, profile, now, days=UNREACHABLE_DAYS):
         if lin["schema"] not in OBLIGATIONS or not v:
             continue
         row, stands = rep["versions"][v], G.stood(rep, v, recs)
-        author, opener = recs[v]["actor"], recs[L]["actor"]
+        author, next_ = recs[v]["actor"], followers(rep, profile, L, "open")[0] | followers(rep, profile, L, "done")[0]
         if any(c not in stands for c in row["challenged_by"]):
-            act, may = "answer", {author, opener}
+            act, may = "answer", {author} | next_
         elif row["guard"] == "PENDING":
             act, may = "accept", {a for role in row["roles"] for a in profile["roles"].get(role, [])} - {author, *row["accepted_by"]}
             may = set() if row["open"] else may
         else:
-            act, may = "close", {opener} if recs[v]["body"].get("state") == "open" else set()
+            act, may = "close", next_ if recs[v]["body"].get("state") == "open" else set()
         if len(may) == 1:
             who = may.pop()
             if last.get(who, recs[v]["at"]) <= now - days * DAY:
@@ -518,7 +518,7 @@ def run(argv=None):
         emit(VW.bound(rep, repo.root, {"ROADMAP.md": view(rep, away)})["ROADMAP.md"], a.out, root)
         return 0
     key = load_key(a.key, root)
-    rec = _release(rep, a, profile) if a.cmd == "release" else {"oblige": _obligation, "close": _closure, "revise": _revision}[a.cmd](rep, a)
+    rec = _obligation(rep, a) if a.cmd == "oblige" else {"close": _closure, "revise": _revision, "release": _release}[a.cmd](rep, a, profile)
     dump({"filed": repo.file(a.actor, key, [rec])})
     return 0
 
@@ -552,6 +552,16 @@ def _lineage(rep, a):
     return L, rep["_recs"][rep["lineages"][L]["leaf"]]["body"]
 
 
+def followers(rep, profile, L, state):
+    """(who may file the next version of L in `state`, how to say it): the holders of the roles its schema's `successors` names for the state, and where it
+    names none the root's actor alone (docs/V3.md §3). Anyone else's the assessment excludes (LINEAGE_NOT_AUTHOR), so a tool refuses it before it is signed."""
+    i, opener = rep["schemas"].get(rep["lineages"][L]["schema"]), rep["_recs"][L]["actor"]
+    roles = rep["_recs"][i]["body"]["successors"].get(state) if i else None
+    if roles is None:
+        return {opener}, f"{L[:12]} was opened by {opener}: only that actor"
+    return {x for role in roles for x in profile["roles"].get(role, [])}, f"{L[:12]}: only a holder of {' or '.join(roles) or 'no role at all'}"
+
+
 def _successor(rep, a, L, prev, state, **notes):
     """A successor of L's leaf in `state`, carrying the leaf's statement, answers and serves (docs/V3.md §3), on the
     lineage's own schema, with that schema's guard for the state when it has one (obligation@2's `released`)."""
@@ -563,32 +573,32 @@ def _successor(rep, a, L, prev, state, **notes):
                     refs=([body["answers"]] if body["answers"] else []) + body["serves"], guard=g)
 
 
-def _revision(rep, a):
-    """The `open` version `revise` files: a new statement, by the lineage's root actor (the only one who may file a
-    successor in a state no role is named for, docs/V3.md §3); refused for anyone else before it is signed."""
+def _revision(rep, a, profile):
+    """The `open` version `revise` files: a new statement, by who may file one there (followers)."""
     L, prev = _lineage(rep, a)
-    if rep["_recs"][L]["actor"] != a.actor:
-        raise Failed("AUTHOR", f"{L[:12]} was opened by {rep['_recs'][L]['actor']}: only that actor revises it")
+    may, only = followers(rep, profile, L, "open")
+    if a.actor not in may:
+        raise Failed("AUTHOR", f"{only} revises it")
     return _successor(rep, a, L, dict(prev, statement=a.statement), "open")
 
 
 def _release(rep, a, profile):
-    """The `released` version `release` files: the obligation forgiven, its reason as the residual, by a roadmap/owner
-    (the schema's successors); refused for an actor without that role before it is signed. On obligation@2 it waits
+    """The `released` version `release` files: the obligation forgiven, its reason as the residual, by who may file one there (followers; a
+    roadmap/owner, in the schemas `warrant init` files). On obligation@2 it waits
     for a roadmap/acceptor other than the releasing actor."""
     L, prev = _lineage(rep, a)
-    if a.actor not in profile["roles"].get("roadmap/owner", []):
-        raise Failed("ROLE", f"{a.actor} is no roadmap/owner: only the owner releases an obligation")
+    may, only = followers(rep, profile, L, "released")
+    if a.actor not in may:
+        raise Failed("ROLE", f"{only} releases it, and {a.actor} is none")
     return _successor(rep, a, L, prev, "released", residual=[a.reason])
 
 
-def _closure(rep, a):
-    """The `done` version `close` files on an obligation's leaf, with the schema's guard and what it requires, by the
-    lineage's root actor; anyone else's the assessment excludes (LINEAGE_NOT_AUTHOR), so it is refused before it is signed."""
+def _closure(rep, a, profile):
+    """The `done` version `close` files on an obligation's leaf, with the schema's guard and what it requires, by who may file one there (followers)."""
     L, prev = _lineage(rep, a)
-    opener = rep["_recs"][L]["actor"]
-    if a.actor != opener:
-        raise Failed("AUTHOR", f"{L[:12]} was opened by {opener}: only that actor closes it. Say what is done in a pull request that serves it")
+    may, only = followers(rep, profile, L, "done")
+    if a.actor not in may:
+        raise Failed("AUTHOR", f"{only} closes it. Say what is done in a pull request that serves it")
     body = {"state": "done", "statement": prev["statement"], "answers": prev.get("answers"), "serves": prev.get("serves", []),
             "evidence": sorted(a.evidence), "refs": a.ref, "established": a.established, "residual": a.residual}
     schema = rep["lineages"][L]["schema"]
