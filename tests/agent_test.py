@@ -3990,6 +3990,22 @@ def question_cases():
         (r.dot / "v3.json").write_text(json.dumps(rules))
     check("QU24 `ask --check` holds the question to what its filing will: it says OK to none that would be refused",
           [x[0] for x in said] == [2, 2] and said[0] == said[1] and code == 4 and er.getvalue().count("SIGNER") == 2 and len(space.report("w")["_recs"]) == n + 2, (er.getvalue(), len(space.report("w")["_recs"]) - n, said, code))
+    s = Repo()                                      # Codex ba70e43b on #906: bob asks in a thing alice began, where the schema lets a role go on with it
+    was = next(x[0]["record"]["body"] for x in s.store.snapshot().lines.values() if x[0]["record"]["body"].get("name") == "obligation@1")
+    s.put("alice", "schema", dict(was, successors=dict(was["successors"], open=["roadmap/acceptor"])), lineage=s.schemas["obligation@1"])
+    begun = s.entity("alice", "obligation@1", {"state": "open", "statement": "study", "serves": []})
+    asked = s.entity("bob", "obligation@1", {"state": "open", "statement": "go?", "serves": [], "opened": {
+        "by": "bob", "for": "carol", "answers": [ans("yes", "go"), ans("no", "stop")], "silence": silence}}, lineage=begun)
+    again = {"question": "go now?", "for": "carol", "answers": [ans("yes", "go"), ans("no", "stop")], "silence": silence, "revises": asked}
+
+    def anew(who, *flags):
+        (s.home / "again.json").write_text(json.dumps(again))
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+            return CLI.main(["ask", str(s.home / "again.json"), "--root", str(s.root), "--actor", who, *(flags or ("--key", str(s.seed(who))))]), out.getvalue()
+    got = [anew("alice", "--check"), anew("bob", "--check"), anew("bob")]
+    row = [(x["question"], x["by"]) for x in QU.queue({"w": RP.Repo(s.root).report()}, s.t)["waiting"]]
+    check("QU18 a question is its asker's to put again, as the queue names him, whoever began the thing it is put in",
+          [x[0] for x in got] == [2, 0, 0] and "is no open question that alice put" in got[0][1] and row == [("go now?", "bob")], (got, row))
     twin = r.home / "twin" / r.root.name
     twin.mkdir(parents=True)
     errs = []

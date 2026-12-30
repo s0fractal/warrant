@@ -235,7 +235,7 @@ def _built(api, ws, repo, rep, view, snap, actor, req):
             a = SimpleNamespace(actor=actor, obligation=ob, evidence=sorted(set(evidence)), ref=req.get("refs") or [],
                                 established=est, residual=req.get("residual"),
                                 requires=[api._resolve(snap, x) for x in req.get("requires") or []])
-            return [RM._closure(rep, a)]
+            return [RM._closure(rep, a, repo.config()[1])]
         t = api._resolve(snap, req.get("target") or "")
         return [R.record("attest", actor, 0, G.with_seen(view.report(), {"target": t, "verdict": "accept"}), refs=[t])]
     except Failed as e:
