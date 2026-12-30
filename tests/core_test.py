@@ -1321,6 +1321,7 @@ def graph_cases():
     hers, theirs, own, forked = asks("bob", "p"), asks("carol", "q"), asks("bob", "r", "bob"), asks("bob", "s")
     sides = [asks("bob", x, lineage=forked) for x in ("s1", "s2")]
     said = {i: w.attest("bob", i, verdict="decline", reason="no key") for i in (hers, theirs, waits, own, forked, *sides)}
+    w.put("bob", "entity", {"state": "open", "statement": "what rests on it", "serves": []}, "obligation@1", refs=[hers])      # citing it after is no answer to it
     recs = {R.rid(json.loads(x)["record"]): json.loads(x)["record"] for x in w.lines}
     rep = dict(w.report(), _recs=recs)
     try:

@@ -3075,6 +3075,7 @@ def mcp_cases():
                 found = await s.call_tool("warrant_find", {"workspace": "w", "kind": "attest", "actor": "bob"})
                 held = [await s.call_tool("warrant_graph", {"workspace": "w", "op": "envelope", "target": obl, "action": a}) for a in ("merge", "fly")]
                 held.append(await s.call_tool("warrant_remote", {"url": "https://example.invalid/", "op": "rely", "text": "x==1", "action": "fly"}))
+                why = await s.call_tool("warrant_blocked", {"workspace": "nowhere", "pr": 7})
                 act = {"workspace": "w", "act": "review-open"}
                 old = await s.call_tool("warrant_act", dict(act, pr=7, title="seven"))
                 act["records"] = (old.structured_content or {}).get("records")
@@ -3085,8 +3086,9 @@ def mcp_cases():
                 odd += [await s.call_tool("warrant_act", {"workspace": "w", "act": "review-open", "pr": x, "title": "t"}) for x in (True, 7.0)]
                 odd.append(await s.call_tool("warrant_graph", {"workspace": "w", "op": "voices", "threshold": True}))
                 strict = [x.is_error for x in odd], repo.store.file.read_bytes() == was, (await s.call_tool("warrant_act", dict(act, rechain=True))).is_error
-                return names, c, bad, pre, filed, box, found, held, strict
-    names, c, bad, pre, filed, box, found, held, strict = asyncio.run(run())
+                return names, c, bad, pre, filed, box, found, held, strict, why
+    names, c, bad, pre, filed, box, found, held, strict, why = asyncio.run(run())
+    check("M05 stdio MCP: warrant_blocked is asked as the Python API is, and refuses with its code", why.is_error and "UNKNOWN_WORKSPACE" in "".join(x.text for x in why.content), why)
     check("M04 stdio MCP: a value of another type is refused, as the Python API refuses it, not turned into one it takes: 1 and \"true\" are not true, true is not a number; "
           "nothing is written, and the same act with true is filed", strict == ([True] * 9, True, False), strict)
     check("M03 stdio MCP: the server's policy holds warrant_graph op=envelope, and an action it does not name is refused by "
