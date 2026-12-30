@@ -3145,10 +3145,15 @@ def first_contact_cases():
     r.attest("eve", d, checked=["nobody counts this"])
     _, text = cli(r.root, "show", d)
     said = json.loads(cli(r.root, "show", d, "--json")[1] or "{}").get("said")
+    d2 = r.entity("alice", "obligation@1", {"state": "done", "statement": "t", "serves": []})
+    r.attest("bob", d2, verdict="noted", checked=["no acceptance"])
+    r.attest("bob", d2, residual=["the docs"])
+    _, other = cli(r.root, "show", d2)
     check("FC4 `show` gives what the one who accepted a version says they checked and left open, as their words, on one line each; "
           "nothing of one whose acceptance does not count, and nothing where no one said it",
           not silent and "  bob says it checked: a link for a file\n" in text and "nobody counts" not in text and "says it left open" not in text and "\nlines" not in text
-          and said == [{"actor": "bob", "checked": ["a link for a file", "two\nlines"]}], (text, said))
+          and said == [{"actor": "bob", "checked": ["a link for a file", "two\nlines"]}]
+          and [x for x in other.splitlines() if " says it " in x] == ["  bob says it left open: the docs"], (text, said, other))
     check("FC3 every subcommand of `warrant --help` has a line of help", all(f"    {n} " in helped for n in CLI.HELP), helped[-400:])
 
 

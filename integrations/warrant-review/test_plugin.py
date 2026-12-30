@@ -792,7 +792,7 @@ def reviewers():
     w.wake(by_claude)
     first, second = run.calls
     wt = base / "trees" / f"11-{heads[0][:12]}"
-    check("W15", first["cmd"][:2] == ["/bin/claude", "-p"] and "--plugin-dir" in first["cmd"]
+    check("W15", first["cmd"][:2] == ["/bin/claude", "-p"] and "--plugin-dir" in first["cmd"] and " ".join(first["cmd"][:-1]).endswith(f"--add-dir {Path.home() / WAKER.WARRANT} --output-format text")
           and first["cmd"][first["cmd"].index("--plugin-dir") + 1] == str(w.plugin) and first["cwd"] == str(wt)
           and first["stdout"] == str(home / "results" / f"11-{heads[0]}.md")
           and "you are the actor claude, your seed is /k/claude.seed" in first["cmd"][-1]
@@ -816,13 +816,13 @@ def reviewers():
             kw["stdout"].write(self.words.encode())
             return super().__call__(cmd, **kw)
     ends = {}
-    for n, (code, words) in enumerate(((1, credit), (1, "You've hit your weekly limit\n"), (0, credit), (1, "The review quotes it:\n" + credit), (1, "no such plugin\n")), 20):
+    for n, (code, words) in enumerate(((1, credit), (1, "You've hit your weekly limit\n"), (0, credit), (1, "The review quotes it:\n" + credit), (1, "no such plugin\n"), (1, credit.strip() + " and so on" * 30)), 20):
         there = Path(tempfile.mkdtemp(prefix="codex-waker-spent-"))
         x = WAKER.Waker(dict(entry(home, base / "trees"), home=str(there), reviewers=roster), replayers=base / "no-seeds", codex="/bin/codex",
                         claude="/bin/claude", run=Says(code, words), clock=lambda: now[0])
         line = x.wake(dict(by_codex, pr=n))[1]
         ends[n] = ("at its usage limit" in line, x.resting("claude") > now[0], len(x.memo(dict(by_codex, pr=n))[1]["attempts"]))
-    check("W52", list(ends.values()) == [(True, True, 0)] * 2 + [(False, False, 1)] * 3,
+    check("W52", list(ends.values()) == [(True, True, 0)] * 2 + [(False, False, 1)] * 4,
           "a Claude run that printed nothing but its limit, or that its model needs credits, is no attempt and lets it rest, so the next of the "
           "roster is asked; one that exited 0, that quotes the words, or that failed otherwise is an attempt (seen 2026-12-30: three attempts "
           "for each of six heads and closures, all given up)", ends)
@@ -1241,13 +1241,13 @@ def standing_in():
     good = [WAKER.verdict_in("Read it.\n```json\n" + json.dumps(d) + "\n```\n", form) for d, form in (
         ({"verdict": "accept"}, "head"), (says_no, "version"), ({"verdict": "answered", "note": "yes"}, "question"),
         ({"verdict": "challenge", "findings": [finding]}, "head"),
-        ({"verdict": "accept", "checked": [" a link in place of a file "], "residual": ["the JavaScript"]}, "head"), ({"verdict": "accept", "residual": ["b"] * 5}, "question"))]
+        ({"verdict": "accept", "checked": [" a link in place of a file "], "residual": ["the JavaScript"]}, "head"), ({"verdict": "accept", "residual": ["b" * 400] * 5}, "question"))]
     bad = []
     for said, form in (("I accept it.", "version"), ('{"verdict": "accept"}\nbut wait', "version"), (json.dumps(says_no), "head"),
-                       ('{"verdict": "answered", "note": "yes"}', "version"), ('["accept"]', "version"), ("", "head"),
+                       ('{"verdict": "answered", "note": "yes"}', "version"), ('["accept"]', "version"), ('{"verdict": "refuse"}', "head"), ("{}", "version"), ("", "head"),
                        (json.dumps({"verdict": "challenge", "findings": []}), "head"),
                        *((json.dumps({"verdict": "accept", **x}), "head") for x in (
-                           {"checked": []}, {"checked": "all of it"}, {"checked": [" "]}, {"checked": ["a"] * 6}, {"residual": ["a" * 401]}, {"residual": [1]}, {"checked": ["a"], "but": ["b"]})),
+                           {"checked": []}, {"checked": "all of it"}, {"checked": "all"}, {"checked": [" "]}, {"checked": ["a"] * 6}, {"residual": ["a" * 401]}, {"residual": [1]}, {"checked": ["a"], "but": ["b"]})),
                        (json.dumps({"verdict": "challenge", "findings": [dict(finding, target="ab" * 32)]}), "head")):
         try:
             bad.append(WAKER.verdict_in(said, form))

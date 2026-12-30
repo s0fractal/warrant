@@ -238,11 +238,14 @@ def hunt(ms, tests=None, seconds=600):
             m["outcome"], m["by"] = judge(m, mine, took, copy, tmp, seconds)
         finally:
             free.put((copy, tmp))
-        if m["outcome"] != "NOTICED":
+        if m["outcome"] == "SURVIVED":
             with lock:
                 print(told(m), flush=True)
     with ThreadPoolExecutor(len(places)) as pool:
         list(pool.map(one, ms))
+    for f in sorted({m["file"] for m in ms if m["outcome"] == "NOT_REACHED"}):       # by the file: a script that no test runs would fill the page with its every line
+        at = [m["line"] for m in ms if m["file"] == f and m["outcome"] == "NOT_REACHED"]
+        print(f"NOT_REACHED {f}: {len(at)} on lines {', '.join(map(str, sorted(set(at))))}")
     return ms
 
 
