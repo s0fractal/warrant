@@ -574,14 +574,17 @@ def _gate(rep, recs, x, action, rule, operators=None, history=None):
     return EV.remember(check(b), b, operators, history, rule, check)
 
 
-def _ask(o, what, as_actor=None):
-    """{address, store, what, matched, answered: [...], anchored: [...]}: the verdict on each lineage `what` names."""
+def _ask(o, what, as_actor=None, pick=None):
+    """{address, store, what, matched, answered: [...], anchored: [...]}: the verdict on each lineage `what` names, the first MAX of them. With `pick`, a lineage's root to
+    the version of it to answer for, or None for a lineage that is not meant: on every one that it picks."""
     ws, view, rep, rows = o["ws"], o["view"], o["rep"], o["rows"]
     ids = matches(view.recs, what)
     roots = _roots(rep, ids)
-    targets = _targets(rep, ids, roots, is_id(what.strip().lower()))
+    targets = _targets(rep, ids, roots, is_id(what.strip().lower())) if pick is None else [v for v in map(pick, roots) if v is not None]
     _compare(o, targets)
-    caps = api.context(RM._Cfg(ws), {"workspace": "remote", "targets": sorted(set(targets))[:64]})["targets"] if targets else {}
+    caps, each = {}, sorted(set(targets))[:None if pick else 64]
+    for n in range(0, len(each), MAX):                 # a few at a time: an answer of context is bounded in targets and in bytes
+        caps |= api.context(RM._Cfg(ws), {"workspace": "remote", "targets": each[n:n + MAX]})["targets"]
     answered = [_pins(_row(t, caps.get(t) or {}, o["closed"], as_actor=as_actor), ws) for t in targets]
     if o.get("operators") is not None:
         answered = [dict(x, behind=G.behind(rep, x["version"], o["operators"], ws.doc["trust"]["keys"], by_key=True)
@@ -642,15 +645,20 @@ def releases(url, package, limits=None, anchors=(), allow=frozenset(), as_actor=
             for n in _names(r["body"]) if n.startswith(head) and release_key(n[len(head):]) is not None}
     order = sorted(refs, key=lambda n: release_key(n[len(head):]), reverse=True)
     rows, named = [], lambda i: _names(o["view"].recs[i]["body"])
+
+    def names_now(ref):
+        """What answers for a lineage on `ref`: its newest version, or the one in force, where that names it; else None, and it takes no other lineage's place."""
+        def pick(root):
+            lin = o["rep"]["lineages"].get(root)
+            if lin is None:                                # a record outside every lineage
+                return None
+            newest, force = _targets(o["rep"], (), [root], False)[0], lin["effective"]
+            if ref in named(newest) or lin["forks"] and any(ref in named(v) for v in _ends(lin, o["view"].recs)):
+                return newest
+            return force if force and ref in named(force) else None            # one that waits and drops the name hides nothing the version in force says
+        return pick
     for ref in order:
-        now = []
-        for x in _ask(o, ref, as_actor=as_actor)["answered"]:
-            lin = o["rep"]["lineages"].get(x["lineage"]) or {}
-            force = lin.get("effective")
-            if x["lineage"] and (ref in named(x["version"]) or lin.get("forks") and any(ref in named(v) for v in _ends(lin, o["view"].recs))):
-                now.append(x)
-            elif force and ref in named(force):            # one that waits and drops the name hides nothing the version in force says
-                now += _ask(o, force, as_actor=as_actor)["answered"]
+        now = _ask(o, ref, as_actor=as_actor, pick=names_now(ref))["answered"]
         if now:
             rows.append({"ref": ref, "version": ref[len(head):], "answered": now, "lineages": len({x["lineage"] for x in now})})
     one = _ask(o, rows[0]["ref"] if rows else head, as_actor=as_actor)
