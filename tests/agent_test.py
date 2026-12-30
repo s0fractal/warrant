@@ -711,6 +711,8 @@ def blocked_cases():
     from warrant_agent.config import held
     given = {n.elts[0].value for n in ast.walk(ast.parse((ROOT / "warrant/gate.py").read_text())) if isinstance(n, ast.Tuple) and len(n.elts) == 2
              and isinstance(n.elts[0], ast.Constant) and isinstance(n.elts[0].value, str) and re.fullmatch(r"[A-Z]+(_[A-Z]+)+", n.elts[0].value)}
+    reads = [f for f in ast.parse((ROOT / "warrant/gate.py").read_text()).body if isinstance(f, ast.FunctionDef) and f.name in ("store_at", "store_entries", "entries", "objects")]
+    given |= {n.args[1].value for f in reads for n in ast.walk(f) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "Refused"}       # what reading the head's store refuses is a reason too
     check("BL1 every code the gate gives a pull request is said in words, with who can change it and what they do, and no other; `explain` knows each",
           given == set(BL.MEANS) and all(len(x) == 3 and all(x) and x[1] in ("author", "reviewer", "owner", "time", "github") for x in BL.MEANS.values())
           and set(BL.MEANS) <= set(GL.TERMS), sorted(given ^ set(BL.MEANS)))
@@ -819,13 +821,13 @@ def blocked_cases():
     check("BL24 the store of the checkout, of the base and of the pull request's head are each admitted by their size before a record is read, as every store is: one byte over is RESOURCE_LIMIT",
           here < there and exact and got == [(None, None, True), ("RESOURCE_LIMIT", "RESOURCE_LIMIT", False), *[("RESOURCE_LIMIT", None, False)] * 2, ("RESOURCE_LIMIT", "RESOURCE_LIMIT", False)], (here, there, exact, got))
     odd = []
-    for path, mode in ((b".warrant/link", b"120000 blob "), (b".warrant/\xff", b"100644 blob "), (b".warrant/records.jsonl", b"160000 commit ")):
+    for path, mode in ((b".warrant/link", b"120000 blob "), (b".warrant/\xff", b"100644 blob "), (b".warrant/records.jsonl", b"160000 commit "), (b".warrant/records.jsonl", b"100644 blob ")):
         q = PR(before_base=reviewers)
         root, tip = str(q.r.root), GT.git(str(q.r.root), "rev-parse", "HEAD").decode().strip()
         run = lambda *a, stdin=None: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@invalid", "-C", root, *a], input=stdin, check=True, capture_output=True).stdout      # noqa: B023, E731
         rows = [x for x in run("ls-tree", "-z", tip + ":.warrant").split(b"\0") if x and not x.endswith(b"\t" + path.split(b"/")[1])]
-        blob = run("hash-object", "-w", "--stdin", stdin=b"elsewhere").strip()
-        inner = run("mktree", "-z", stdin=b"\0".join([*rows, mode + (tip.encode() if b"commit" in mode else blob) + b"\t" + path.split(b"/")[1], b""])).strip()
+        blob = b"1" * 40 if path.endswith(b"jsonl") else run("hash-object", "-w", "--stdin", stdin=b"elsewhere").strip()      # an object Git lacks, as in a partial clone
+        inner = run("mktree", "--missing", "-z", stdin=b"\0".join([*rows, mode + (tip.encode() if b"commit" in mode else blob) + b"\t" + path.split(b"/")[1], b""])).strip()
         outer = [x for x in run("ls-tree", "-z", tip).split(b"\0") if x and not x.endswith(b"\t.warrant")]
         tree = run("mktree", "-z", stdin=b"\0".join([*outer, b"040000 tree " + inner + b"\t.warrant", b""])).strip().decode()
         bad = run("commit-tree", tree, "-p", tip, "-m", "odd").decode().strip()
@@ -838,8 +840,9 @@ def blocked_cases():
                 except Exception as e:                      # NOSONAR: a traceback is no answer
                     a = {"error": repr(e)}
             odd.append((place, a.get("error"), [x["code"] for x in a.get("ok", {}).get("reasons", [])][:1]))
-    check("BL25 a link, a name that is no UTF-8 or a commit in place of a file in the store of a pull request's head is the gate's reason why it is not merged, and in the base's a refusal, never a crash",
-          odd == [("head", None, ["STORE_ENTRY"]), ("base", "REFUSED", []), ("head", None, ["HEAD_UNREADABLE"]), ("base", "REFUSED", []), ("head", None, ["STORE_ENTRY"])], odd)
+    check("BL25 a link, a name that is no UTF-8, a commit in place of a file or a file whose bytes Git lacks in the store of a pull request's head is the gate's reason why it is not merged, and in the base's a refusal or the gate's own error, never a crash",
+          odd == [("head", None, ["STORE_ENTRY"]), ("base", "REFUSED", []), ("head", None, ["HEAD_UNREADABLE"]), ("base", "REFUSED", []), ("head", None, ["STORE_ENTRY"]),
+                  ("head", None, ["GIT_OBJECT"]), ("base", None, ["GATE_ERROR"])], odd)
     real, broken = GT.assess, []
     for when in ("ever", "later"):
         def stops(*a, now=None, when=when, **k):
