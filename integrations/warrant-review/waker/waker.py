@@ -56,7 +56,7 @@ each with its own base branch, bare mirror, state directory (below, HOME is that
 One wake per head, and per closure: one whose attempt exited 0 is never woken again (delete its memo
 to wake it again). An attempt that exited otherwise (or never finished) is retried after BACKOFF
 seconds, doubled each time, at most MAX_TRIES attempts in all; then the memo says it gave up. A run that ended at
-its agent's usage limit (Codex: LIMIT, the last line of its log; antigravity: settle, its JSON envelope) reviewed nothing
+its agent's usage limit (Codex: LIMIT, the last line of its log; Claude: SPENT, all it printed; antigravity: settle, its JSON envelope) reviewed nothing
 and is no attempt, whatever it left (its worktree is moved aside): the memo keeps it under `limited`, and HOME/resting.json holds every wake of that reviewer for this
 repository for LIMIT_WAIT seconds, or until the reset the agent named (at most MAX_REST). Meanwhile the next reviewer of
 the roster who may give the verdict is asked in its place, and the verdict's pull request says so; once the rest is over
@@ -130,6 +130,7 @@ MAX_TRIES = 3
 BACKOFF = 900
 LIMIT_WAIT = 3600                           # how long a reviewer at its usage limit is left alone before the next try
 LIMIT = re.compile(rb"ERROR: You.{1,3}ve hit your usage limit\b")     # codex exec's last line then; it exits 1
+SPENT = re.compile(r"requires usage credits\b|\bhit your (?:\w+ )?limit\b|\busage limit reached\b", re.I)     # the one line `claude -p` prints in place of a review
 QUOTA = re.compile(r"RESOURCE_EXHAUSTED|\b(?:individual )?quota (?:reached|exceeded|exhausted)\b", re.I)   # agy's words for its limit
 RESETS = re.compile(r"\bresets in (?=\d)(?:(\d{1,4})h)?(?:(\d{1,4})m)?(?:(\d{1,4})s)?", re.I)
 MAX_REST = 24 * 3600                        # the longest a reviewer rests on its own word before it is asked again
@@ -164,7 +165,8 @@ ACCEPTOR = "codex"                          # who is asked for roadmap verdicts 
 ROADMAP_ACCEPTOR = "roadmap/acceptor"       # the role whose holders in the roster may stand in for it (Waker.acceptors)
 AGENTS = ("codex", "claude", "antigravity")   # what a reviewer runs: `codex exec`, `claude -p` or `agy -p` (Waker.invocation)
 DEFAULT_REVIEWERS = ({"actor": "codex", "agent": "codex"},)
-REVIEWER = ("actor", "agent", "seed")
+REVIEWER = ("actor", "agent", "seed", "model")
+MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,99}\Z")   # a model as `claude --model` takes it; never read as an option
 ACTOR_ID = re.compile(r"[a-z0-9][a-z0-9_.:-]{0,63}\Z")
 CLIENT = Path("skills") / "warrant-review" / "scripts" / "warrant-mcp-call"   # the skill's stdio MCP client, in the plugin
 PUT_OFF = ("released", "withdrawn")          # the states of a duty or goal that say it is not done, and why
@@ -237,7 +239,8 @@ def served(home):
 
 def reviewers_problem(rs):
     """Why `rs` is not a reviewer roster, or None: a non-empty list, in the order the waker prefers them, of
-    {actor, agent: one of AGENTS, seed?: an absolute path the prompt names (never read by the waker)}, no actor twice.
+    {actor, agent: one of AGENTS, seed?: an absolute path the prompt names (never read by the waker),
+    model?: what `claude -p` runs with, else that user's default}, no actor twice.
     An agent of KEYLESS needs one: its prompt does not name it, and the base's `warrant` signs with it (Waker.sign)."""
     if not (isinstance(rs, list) and rs):
         return "reviewers is a non-empty list"
@@ -245,7 +248,9 @@ def reviewers_problem(rs):
         if not (isinstance(r, dict) and {"actor", "agent"} <= set(r) <= set(REVIEWER) and isinstance(r["actor"], str)
                 and ACTOR_ID.match(r["actor"]) and r["agent"] in AGENTS
                 and (r.get("seed") is None or (isinstance(r["seed"], str) and Path(r["seed"]).is_absolute()))):
-            return f"a reviewer is {{actor, agent: {'|'.join(AGENTS)}, seed?: an absolute path}}: {json.dumps(r)[:120]}"
+            return f"a reviewer is {{actor, agent: {'|'.join(AGENTS)}, seed?: an absolute path, model?}}: {json.dumps(r)[:120]}"
+        if "model" in r and not (r["agent"] == "claude" and isinstance(r["model"], str) and MODEL.match(r["model"])):
+            return f"{r['actor']}: only an entry whose agent is claude names a model, by its name alone"
         if r["agent"] in KEYLESS and not r.get("seed"):
             return f"{r['actor']}'s agent {r['agent']} holds no key: its entry names the seed the waker signs its verdicts with"
     if len({r["actor"] for r in rs}) != len(rs):
@@ -929,7 +934,8 @@ class Waker:
         result = self.home / "results" / f"{key}.md"
         if rev["agent"] == "claude":
             return [self.claude, "-p", "--permission-mode", "auto", "--plugin-dir", str(self.plugin),
-                    "--add-dir", str(Path.home() / WARRANT), "--output-format", "text", text], result
+                    "--add-dir", str(Path.home() / WARRANT), "--output-format", "text",
+                    *(("--model", rev["model"]) if rev.get("model") else ()), text], result
         if rev["agent"] == "antigravity":    # `path` is its desk (agy_profile holds it there); settle() reads its envelope
             rules = {"allow": ["command(*)", f"read_file({path})", f"write_file({path})"], "deny": AGY_DENY}
             home, tmp = Path.home(), tmp_of(path)
@@ -1084,7 +1090,7 @@ class Waker:
             attempt["kept"] = left[:20]
         else:
             git("-C", str(self.mirror), "worktree", "remove", str(path))
-        if rest is None and r.returncode != 0 and at_limit(logged, before):
+        if rest is None and r.returncode != 0 and (at_limit(logged, before) or result and not keyless and spent(result)):
             rest = LIMIT_WAIT
         if attempt.get("abstained"):         # no failure to retry: the next of the roster is asked
             doc["attempts"].pop()
@@ -1443,6 +1449,13 @@ def at_limit(log, start):
         f.seek(start)
         lines = f.read().rstrip().splitlines()
     return bool(lines and LIMIT.match(lines[-1]))
+
+
+def spent(result):
+    """Whether all that a failed `claude -p` run printed is one line that says its user's limit is hit, or that the model needs credits there are
+    none of. Its message goes to `result`, not to the log."""
+    said = Path(result).read_text(errors="replace").strip()
+    return len(said) <= 300 and "\n" not in said and bool(SPENT.search(said))
 
 
 def settle(result):

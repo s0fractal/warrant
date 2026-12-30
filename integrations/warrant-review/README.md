@@ -38,14 +38,15 @@ An entry may name its reviewers, in the order the waker prefers them: `"reviewer
 reviewed by codex). For each due head the waker wakes the first reviewer that is not the pull request's author (an
 attest by the head version's own actor never counts toward its guard), and keeps that reviewer for the head's
 retries. `codex` runs `codex exec` as below; `claude` runs `claude -p --permission-mode auto --plugin-dir <this
-plugin>` in the wake's worktree, its last message the result. The prompt names the actor and, when the roster gives
+plugin>` in the wake's worktree, its last message the result; with `"model": "opus"` in its entry it runs that model, else
+the user's default. The prompt names the actor and, when the roster gives
 one, the seed's path (the waker never reads it; for antigravity it signs with it: Standing in). Only a reviewer the base's profile makes a `pr/acceptor` counts at
 the gate: the roster chooses whom to wake, the profile whose verdict counts.
 
 ### Standing in
 
-A reviewer whose run ended at its usage limit rests (`resting.json` in the entry's `home`: an hour for Codex, whose
-message is not read for a time; for antigravity until the reset it names, a day at most). For Codex and Claude that is the
+A reviewer whose run ended at its usage limit rests (`resting.json` in the entry's `home`: an hour for Codex and Claude, whose
+messages are not read for a time; for antigravity until the reset it names, a day at most). For Codex and Claude that is the
 whole check of resources, the agent's own refusal read from its last run; antigravity's quota is read before it too (below). While it rests, the next reviewer of the
 roster is asked in its place, for a pull request's head (unless it wrote it) and for a roadmap version (if the base's
 profile makes it a `roadmap/acceptor`, and the version is not its own). Once the rest is over the first is asked first

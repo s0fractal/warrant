@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **The review waker's Claude names its model, and rests when it has no credits.** `claude -p` ran whatever model the user's own settings name; where that one needs usage credits there
+  were none of, it printed one line and exited 1, and three such attempts gave each head and closure up. An entry of `repositories.json` may say `"model": "opus"`, and a run that printed
+  nothing but its limit is no attempt: the next reviewer of the roster is asked.
 - **A draft of the second version of the in-toto predicate** (docs/intoto/acceptance-v2.md): it says itself what an acceptance does not establish, for readers of the statement alone took it for
   more than it says in 28 of 54 answers; it writes the time as RFC 3339 does and ignores a member it does not know. `warrant intoto verify` reads both versions and says which
   one it read; `export` writes version 1, unchanged, unless `--draft-v2` is given.
