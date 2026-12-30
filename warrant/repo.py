@@ -172,6 +172,13 @@ class Repo:
         return ids
 
 
+def least_guard(rep, schema, state):
+    """The guard the schema in force asks at least of a version in `state`; None where it asks for none: of that state, of any, or no schema of the
+    name is counted, and then the write says so (docs/V3.md §4)."""
+    i = rep["schemas"].get(schema)
+    return (rep["_recs"][i]["body"]["states"] or {}).get(state) if i else None
+
+
 def inside(path, root=None):
     """The real path of a file a tool reads or writes on an operator's word, refused unless it lies in the checkout."""
     real, base = os.path.realpath(path), os.path.realpath(root if root is not None else default_root())
