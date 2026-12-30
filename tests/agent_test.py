@@ -1324,8 +1324,8 @@ def work_cases():
         bobs_own = cfg_of(r, "bob")
         shown = api.call(bobs_own, "act", {"workspace": "w", "act": "review-head", "pr": 7}).get("ok", {})
         done = api.call(bobs_own, "act", {"workspace": "w", "act": "review-head", "records": shown.get("records", [])}).get("ok", {})
-        rows = [(x["lineage"] == root, x["at"], x["body"]["state"]) for x in shown.get("records", [])]
-        got[state] = rows == [(True, ahead, state)] and done.get("filed") == shown["ids"]
+        rows = [(x["lineage"] == root, x["at"], x["body"].get("state")) for x in shown.get("records", [])]
+        got[state] = rows == [(True, ahead, state)] and done.get("filed") == shown.get("ids")
     check("WK2d act: review-head dates the head no earlier than the opening it follows, another's or one only a source holds, and files it", got == {"carried": True, "head": True}, got)
     after = ok(api.call(cfg, "inbox", {}))
     do = lambda box: [(x["do"], x["id"]) + ((x["challenge"],) if "challenge" in x else ()) for w in box.get("workspaces", []) for x in w["items"]]  # noqa: E731
