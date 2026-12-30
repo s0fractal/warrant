@@ -14,6 +14,8 @@ counted challenge that stands against it with its statement, that completeness i
 the page."""
 import re
 
+from warrant import graph as G
+
 LENS = "lens@1"
 SCHEMA = {"name": LENS, "fields": {"state": "str", "name": "str", "applies": "str", "card": "obj", "why": "str?"},
           "states": {"active": None, "retired": None}, "closed": [], "successors": {}}
@@ -75,23 +77,6 @@ def lenses(rep):
     return {i: r["body"] for i, r in rep["_recs"].items() if r["kind"] == "entity" and r.get("schema") == LENS}
 
 
-def _depths(recs, actor):
-    """{record id: its place in the actor's own chain}: each record's `prev` is the actor's record before it, so a
-    later adoption is deeper whatever its `at` says (two in one second tie on `at`)."""
-    mine = {i: r for i, r in recs.items() if r["actor"] == actor}
-    depth = {}
-    for i in mine:
-        path, x = [], i
-        while x in mine and x not in depth:
-            path.append(x)
-            x = mine[x].get("prev")
-        base = depth.get(x, -1) if x in mine else -1
-        for y in reversed(path):
-            base += 1
-            depth[y] = base
-    return depth
-
-
 def adopted(reports, reader):
     """[(key, store, version id)] of the lens versions the reader adopted, read over every report: an adoption is the
     reader's own record and may live in any store (the reader's own, most often), the lens in another. Each version
@@ -106,7 +91,7 @@ def adopted(reports, reader):
     for name, rep in sorted(reports.items()):
         if "_error" in rep or not reader:
             continue
-        depth = _depths(rep["_recs"], reader)
+        depth = G.places(rep["_recs"], reader)
         for i, r in rep["_recs"].items():
             b = r["body"]
             if r["kind"] == "attest" and r["actor"] == reader and b.get("verdict") == "adopt" and b.get("target") in lv:

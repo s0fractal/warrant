@@ -37,7 +37,7 @@ DIGESTS = {
     "warrant/ots.py": "29632b5a395621128305aeea09a2a4d94e8ab44cf071a9c8c25c828a37b17f67",
     "warrant/pins.py": "f99b4b0e036dbe20842baf88be962fa96f0d9d48cdae4844986359fb3ebc57ab",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
-    "warrant/graph.py": "9097b5223529725dc0785ae03be683f5050c8b8727ea93f7a6f57bfb3feb2625",
+    "warrant/graph.py": "f2e1dd2b0008a1d95b7a75cefb8ce5173c864815c18118882b50c73ce743309a",
     "warrant/store.py": "a94528e27f2bc0a4905f5d01920fef199033f887a5d2246a636ce63f0b28b1be",
     "warrant/engine.py": "2bdddb2add34c27916b8144cae07339cd4d1e7e8a3df8a90db5da54427ed2841",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
@@ -1552,24 +1552,42 @@ def bare(rep):
 
 def declined_by(rep, nodes, into, actor, recs=None):
     """[{version, lineage, schema, decline, reason}], sorted: each lineage's latest version whose body asks `actor`
-    (`opened.for`) and whose last answer by `actor`, of its attests and challenges by (`at`, id), is an attest of verdict `decline`: "I cannot",
+    (`opened.for`) and whose last answer by `actor`, of its attests and challenges by `at` and then its own chain (`places`), is an attest of verdict `decline`: "I cannot",
     apart from no answer. Who declined and then answered declines no longer (antigravity, reading #450).
     Any attest or challenge answers an ask (asked_of); a decline is the answer that says it settles nothing, and with
     why (`reason`, a string with a character outside BLANK, else None: a decline that names no reason is shown as one). No guard counts it:
     a guard waits for the verdict its match names (accept, reproduces), and decline is none of them."""
     recs = recs if recs is not None else rep.get("_recs") or {}
-    out = []
+    out, place = [], None
     for root, lin in sorted(rep["lineages"].items()):
         v = lin["leaf"]
         if v is None or nodes[v]["actor"] == actor or opened_for((recs.get(v) or {}).get("body")) != actor:
             continue
-        _, a, rel = max(((nodes[a]["at"], a, rel) for rel, a in into.get(v, ()) if rel in ("attest", "challenge") and nodes[a]["actor"] == actor), default=(0, None, None))
+        place = places(recs, actor) if place is None else place
+        _, _, a, rel = max(((nodes[a]["at"], place.get(a, -1), a, rel) for rel, a in into.get(v, ()) if rel in ("attest", "challenge") and nodes[a]["actor"] == actor), default=(0, 0, None, None))
         body = (recs.get(a) or {}).get("body") or {}
         if rel == "attest" and body.get("verdict") == DECLINE:
             reason = body.get("reason")
             out.append({"version": v, "lineage": root, "schema": lin["schema"], "decline": a,
                         "reason": reason if isinstance(reason, str) and reason.strip(BLANK) else None})
     return out
+
+
+def places(recs, actor=None):
+    """{record id: its place in its actor's own chain}, of every actor's records or of `actor`'s: each record's `prev` is the one its actor signed before it (docs/V3.md §7), so
+    of an actor's two words dated in one second the later is known, whatever their ids say (Codex on #914)."""
+    mine = {i: r for i, r in recs.items() if actor is None or r.get("actor") == actor}
+    at = {}
+    for i in mine:
+        path, x = [], i
+        while x in mine and x not in at and mine[x].get("actor") == mine[i].get("actor"):
+            path.append(x)
+            x = mine[x].get("prev")
+        base = at[x] if x in at and mine[x].get("actor") == mine[i].get("actor") else -1
+        for y in reversed(path):
+            base += 1
+            at[y] = base
+    return at
 
 
 def opened_for(body):
