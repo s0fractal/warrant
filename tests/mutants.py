@@ -388,6 +388,7 @@ MUTANTS = [
     ("BL27M", "warrant_agent/blocked.py", ' if typ == b"blob" and size.isdigit())', ' if size.isdigit() or typ == b"commit")', AGENT, ["BL25"]),
     ("BL29M", "warrant_agent/blocked.py", 'GT._assess_one(root, b, a.pr, checks[a.pr["head"]], False, GT.brake_after(b, until, now=at), now=at)', 'GT.assess(root, b, a.pr, checks[a.pr["head"]], now=at, present=GT.brake_after(b, until, now=at))', AGENT, ["BL26"]),
     ("BL30M", "warrant_agent/blocked.py", ' if typ == b"blob" and size.isdigit())', ' if typ == b"blob")', AGENT, ["BL25"]),
+    ("BL31M", "warrant_agent/blocked.py", "except (ValueError, LookupError, TypeError, AttributeError) as e:", "except LookupError as e:", AGENT, ["BL28"]),
     ("BL28M", "warrant_agent/blocked.py", "    said = subprocess.run([\"git\", \"--no-replace-objects\", \"-C\", root, \"ls-tree\"", "    GT.store_entries(root, commit)\n    said = subprocess.run([\"git\", \"--no-replace-objects\", \"-C\", root, \"ls-tree\"", AGENT, ["BL25"]),
     ("RL56S", "warrant_agent/rely.py", '(_ends(lin, o["view"].recs) if lin["forks"] else (newest,))', '(newest, *_ends(lin, o["view"].recs))', AGENT, ["A56b"]),
     ('BL11M', "warrant_agent/blocked.py", '            need(a.reasons, "REFUSED",', '            need(True, "REFUSED",', AGENT, ['BL7']),

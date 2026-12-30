@@ -144,4 +144,6 @@ def blocked(api, cfg, req):
         raise AgentError("REFUSED", str(e), gate=e.code) from None
     except (OSError, subprocess.CalledProcessError) as e:
         raise AgentError("REFUSED", f"git or gh could not be asked: {type(e).__name__}") from None
+    except (ValueError, LookupError, TypeError, AttributeError) as e:                # an error of the gate's own on the pull request is GATE_ERROR above: what is left is an answer of another shape
+        raise AgentError("REFUSED", f"git or gh answered something else than was asked: {type(e).__name__}") from None
     return told(a, then, at)

@@ -857,6 +857,14 @@ def blocked_cases():
                 broken.append(repr(e))
     check("BL26 a defect of the gate on a pull request, met now or at a later moment, is the reason it gives (GATE_ERROR), as the gate's own run does, never a crash",
           broken == [(False, True)] * 2, broken)
+    odd_answers = []
+    for said in (b"<html>", b"{}", b"[]", b"null", b'{"commit": null}'):
+        with mock.patch.object(GT.GitHub, "__init__", lambda self, repo, said=said: vars(self).update(repo=repo, gh="gh", _run=lambda *_a, **_k: subprocess.CompletedProcess([], 0, said, b""))):
+            try:
+                odd_answers.append(api.call(cfg_of(p.r, "bob"), "blocked", {"workspace": "w", "pr": 7}).get("error"))
+            except Exception as e:                      # NOSONAR: a traceback is no answer
+                odd_answers.append(repr(e))
+    check("BL28 an answer of GitHub's in another shape than was asked for (a proxy's page, a member short) is a refusal, never a crash", odd_answers == ["REFUSED"] * 5, odd_answers)
     unseen = ask(p, pulls=[], checks=fresh)
     check("BL7 of a pull request that came into the base while it was read, which the gate assessed nothing of, it says to ask again, never that it can be merged",
           unseen.get("error") == "REFUSED" and "ask again" in unseen["message"], unseen)
