@@ -1378,6 +1378,23 @@ def work_cases():
     frec = repo.store.snapshot().lines.get((apart.get("filed") or [None])[0], [{}])[0].get("record", {})
     check("WK2c act: review-head says that only another model family's acceptance merges it, as `warrant review head --awaits-family` does",
           frec.get("body", {}).get("residual") == ["awaits another model family's acceptance"], frec)
+    from warrant import review as RV
+    from world import moved_to_source
+    ahead, got = int(time.time()) + 10**6, {}                                  # Codex a47a3fac on #906: the clock that dated the opening ran ahead of this one
+    for author, state in (("carol", "carried"), ("bob", "head")):
+        r = Repo(git_init=True)
+        r.put("alice", "schema", RV.PR_HEAD_SCHEMA, lineage=r.schemas["pr-head@1"])
+        base = r.store.lines()
+        root = r.put(author, "entity", {"state": "open", "repository": "s0fractal/warrant", "pr": 7, "title": "t", "serves": []}, "pr-head@1", at=ahead)
+        if author == "bob":
+            moved_to_source(r, base, author)                                   # only a source holds his own opening
+        r.commit("opened")
+        bobs_own = cfg_of(r, "bob")
+        shown = api.call(bobs_own, "act", {"workspace": "w", "act": "review-head", "pr": 7}).get("ok", {})
+        done = api.call(bobs_own, "act", {"workspace": "w", "act": "review-head", "records": shown.get("records", [])}).get("ok", {})
+        rows = [(x["lineage"] == root, x["at"], x["body"].get("state")) for x in shown.get("records", [])]
+        got[state] = rows == [(True, ahead, state)] and done.get("filed") == shown.get("ids")
+    check("WK2d act: review-head dates the head no earlier than the opening it follows, another's or one only a source holds, and files it", got == {"carried": True, "head": True}, got)
     after = ok(api.call(cfg, "inbox", {}))
     do = lambda box: [(x["do"], x["id"]) + ((x["challenge"],) if "challenge" in x else ()) for w in box.get("workspaces", []) for x in w["items"]]  # noqa: E731
     check("WK3 inbox: the signer's closure waits on roadmap/acceptor; bob's inbox asks him to attest it and the pull request's head; bob's challenge "
