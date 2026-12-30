@@ -165,6 +165,23 @@ def claims_cases():
             filed.append(str(e))
     check("C05c where the schema names a role for `retired`, its holder retires another's claim and the opener without it files nothing",
           filed == [0, 1] and RP.Repo(r.root).report()["lineages"][v2]["state"] == "retired", filed)
+    observed = []
+    for accepted in (True, False):
+        r = claims_repo()
+        repo = RP.Repo(r.root)
+        r.put("alice", "schema", dict(kept, states=dict(kept["states"], retired=kept["states"]["backed"])), lineage=r.schemas["claim@1"])
+        v2 = claim(r, source=RETIRED, id="SPEC-1-1")
+        if accepted:
+            r.attest("carol", v2)
+        before = codes(r)
+        [pending] = CL.retire_v2(repo, "alice", KEYS["alice"])
+        rep = repo.report()
+        during = codes(r)
+        again = CL.retire_v2(repo, "alice", KEYS["alice"])
+        r.attest("carol", pending)
+        observed.append((before, during, again, codes(r), CL.live(rep).get(v2) == rep["_recs"][v2]["body"]))
+    check("C05d a pending retirement keeps the prior claim under check, with no second retirement (#906)",
+          observed == [(["V2_CLAIM_LIVE"], ["V2_CLAIM_LIVE"], [], [], True)] * 2, observed)
     r = claims_repo()
     claim(r, mutants=["Z2"])
     check("C06 a mutant whose cases are not among the claim's witnesses is refused", codes(r) == ["MUTANT_OFF_CLAIM"], codes(r))
@@ -365,6 +382,30 @@ def checker_cases():
           len(first) == 1 and rep["versions"][L]["guard"] == "MET" and a["commit"] == base
           and a["tree"] == git(r.root, "rev-parse", f"{base}^{{tree}}") and a.get("code") == RP.checker_code(base, r.root)
           and set(a.get("env", {})) == {"python", "cryptography"} and again == [], (first, a, again))
+    q = checker_repo()
+    kept = next(x["body"] for x in RP.Repo(q.root).report()["_recs"].values() if x["kind"] == "schema" and x["body"]["name"] == "claim@1")
+    q.put("alice", "schema", dict(kept, states=dict(kept["states"], retired=kept["states"]["backed"])), lineage=q.schemas["claim@1"])
+    stands = claim(q)
+    rq = RP.Repo(q.root)
+    body = rq.report()["_recs"][stands]["body"]
+    q.commit("a backed leaf")
+    CL.replay(rq, CHECKER_KEY)
+    q.commit("accepted while it was a leaf")
+    retirement = q.put("alice", "entity", dict(body, state="retired", reason="x"), CL.CLAIM, lineage=stands, guard=kept["states"]["backed"])
+    with (q.root / "tests" / "q_test.py").open("a") as f:
+        f.write("\n# the old evidence is stale\n")
+    top = q.commit("pending retirement and a changed witness")
+    seen = rq.report()
+    more = CL.replay(rq, CHECKER_KEY)
+    check("C11b pending retirement keeps the previous acceptance visible but the checker cannot refresh a non-leaf (V3 §14)",
+          seen["versions"][retirement]["guard"] == "PENDING" and seen["lineages"][stands]["effective"] == stands
+          and more == [] and "backed, leaf retired PENDING, checked at" in CL.view(seen, q.root), more)
+    put_as(q, CL.CHECKER, {"target": stands, "verdict": "accept", "commit": top, "tree": git(q.root, "rev-parse", f"{top}^{{tree}}"),
+                           **RP.identity(q.root), "witnesses": body["witnesses"], "mutants": body["mutants"]}, [stands])
+    q.commit("an acceptance naming the effective predecessor at a commit where it was no longer the leaf")
+    why = refused_code(CL.verify, rq, top)
+    check("C11c CI refuses a new checker acceptance of the effective predecessor during pending retirement (V3-14-25)",
+          why and "CLAIM_PREFLIGHT" in why, why)
     ok = CL.verify(rp, base)
     held = []
     once = CL.verify(rp, base, frozenset(), held)
