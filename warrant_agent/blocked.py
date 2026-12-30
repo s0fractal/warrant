@@ -136,7 +136,7 @@ def blocked(api, cfg, req):
             found = [a]
         a = found[0]
         for at in moments(root, b, a, checks[a.pr["head"]]) if not a.eligible and a.pr["head"] in checks else ():
-            then = GT.assess(root, b, a.pr, checks[a.pr["head"]], now=at, present=GT.brake_after(b, until, now=at))       # who is present now may not be then
+            then = GT._assess_one(root, b, a.pr, checks[a.pr["head"]], False, GT.brake_after(b, until, now=at), now=at)       # as the gate itself asks, an error a reason; who is present now may not be then
             if then.eligible:
                 break
     except GT.Refused as e:
