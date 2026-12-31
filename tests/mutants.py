@@ -186,7 +186,7 @@ MUTANTS = [
     ("RM4M", "warrant/removed.py", '_lines(root, "HEAD") - set(lines))]', 'set())]', TOOLS, ["RM2"]),
     ("UHM1", "warrant/cli.py", 'if r["actor"] == a.actor:\n        why = "nobody', 'if False:\n        why = "nobody', TOOLS, ["UH1"]),
     ("UHM2", "warrant/cli.py", 'elif view is not None and not view.holds(a.actor, *roles):', 'elif False:', TOOLS, ["UH1"]),
-    ("UHM3", "warrant/cli.py", 'if r is None or r["kind"] != "entity" or not (r["guard"] and r["guard"]["quorum"]):', 'if r is None or r["guard"] and not r["guard"]["quorum"]:', TOOLS, ["UH2"]),
+    ("UHM3", "warrant/cli.py", 'if not guard["quorum"]:\n        return None\n    roles', 'if False:\n        return None\n    roles', TOOLS, ["UH2"]),
     ("UHM4", "warrant/cli.py", '    if body.get("verdict") != "accept":\n        return None\n    store', '    store', TOOLS, ["UH2"]),
     ("UHM5", "warrant/cli.py", ': `warrant init` makes a store here")', '")', TOOLS, ["UH3"]),
     ("RNB1M", "warrant/removed.py", "text.rfind(b',\"sig\":')", "text.find(b',\"sig\":')", TOOLS, ["RM22"]),

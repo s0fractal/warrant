@@ -161,16 +161,19 @@ def unheard(a, body):
         pass
     held = snap.lines.get(body.get("target"))
     r = held[0]["record"] if held else None
-    if r is None or r["kind"] != "entity" or not (r["guard"] and r["guard"]["quorum"]):
+    if r is None or r["kind"] != "entity":
         return None
-    roles = r["guard"]["roles"]
+    guard = r["guard"] or R.guard()
+    if not guard["quorum"]:
+        return None
+    roles = guard["roles"]
     if r["actor"] == a.actor:
         why = "nobody's acceptance of their own version does"
     elif view is not None and not view.holds(a.actor, *roles):
         why = f"{a.actor} holds none of its roles here"
     else:
         return None
-    return f"filed, and it counts for nothing: {why}. {r['schema']} waits for {r['guard']['quorum']} attest(s) by {', '.join(roles) or 'another actor'}"
+    return f"filed, and it counts for nothing: {why}. {r['schema']} waits for {guard['quorum']} attest(s) by {', '.join(roles) or 'another actor'}"
 
 
 def schema_of(a, name):
