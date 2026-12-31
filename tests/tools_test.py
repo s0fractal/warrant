@@ -8206,6 +8206,22 @@ def _refusal(f, *a):
         return e.code
 
 
+def named_by_bytes_cases():
+    """removed._named reads a record's id from its line's bytes, so that a source's archives are not parsed line by line."""
+    r = Repo(git_init=True)
+    g = r.entity("alice", "goal@1", {"state": "open", "text": ',"sig":null}', "key": "G1"})
+    r.attest("bob", g, a={"sig": None, "z": 1}, sig={"sig": "x", "t": ["}", ',"sig":{']}, z="\u0457\n")
+    r.attest("carol", g)
+    from warrant import removed as RMV
+    from warrant.store import _line_id
+    raws = (r.dot / "records.jsonl").read_bytes().splitlines()
+    want = {raw: _line_id(raw)[0] for raw in raws}
+    now = RMV.Now(Store(r.dot).snapshot(), JCS.parse((r.dot / "v3.json").read_bytes())["trust"])
+    check("RM22 a record's id read from its line's bytes is the one the parser gives, whatever members of the record are called",
+          len(raws) >= 3 and all(RMV._named(raw) == RMV._named(raw + b"\n") == i for raw, i in want.items())
+          and now.among(raws, {g}) == now.among(raws, {g}, {"alice"}) == {g} and now.among(raws, {g}, {"bob"}) == set(), want)
+
+
 def removed_records_cases():
     """`warrant status` names a signed record that this checkout's history held and no store read here holds (SIG-5). Observed
     2026-12-25: an acceptance cut from the middle of its writer's chain reopened an obligation, and status said nothing."""
@@ -9807,7 +9823,7 @@ if __name__ == "__main__":
         status_brakes_cases,
         shown_store_cases,
         end_key_cases,
-        removed_records_cases,
+        named_by_bytes_cases, removed_records_cases,
         removed_records_review_cases,
         odd_names_cases,
         random_history_cases,
