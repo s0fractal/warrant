@@ -39,7 +39,7 @@ from world import ROOT, check, finish
 DIST = "warrant-graph"
 PUBLIC = ("warrant", "warrant_agent", "warrant_graph")
 SCRIPTS = {"warrant": "warrant.cli:main", "warrant-agent": "warrant_agent.cli:main",
-           "warrant-agent-mcp": "warrant_agent.mcp_server:main", "warrant-review": "warrant.review:entry",
+           "warrant-agent-mcp": "warrant_agent.mcp_server:main", "warrant-graph": "warrant_agent.mcp_server:main", "warrant-review": "warrant.review:entry",
            "warrant-gate": "warrant.gate:main", "warrant-claims": "warrant.claims:entry", "warrant-roadmap": "warrant.roadmap:entry"}
 REQUIRES = ["cryptography>=41"]
 EXTRAS = {"mcp"}
