@@ -988,7 +988,7 @@ MUTANTS = [
     ("NW22M", "warrant/cli.py", "asked(b, state, recs[L][\"body\"].get(b[\"pinned\"]) if \"pinned\" in b else None)\n", "b[\"states\"][state]\n", TOOLS, ["NW8"]),
     ("NW23M", "warrant/cli.py", "if any(g[\"match\"].get(k, x) != x for k, x in pin.items()):", "if False:", TOOLS, ["NW8"]),
     ("NW24M", "warrant/cli.py", 'for pin in ((None, {}) if', 'for pin in (({},) if', TOOLS, ["NW8"]),
-    ("NW25M", "warrant/cli.py", "g[\"roles\"] if g[\"quorum\"] else profile[\"roles\"]", "g[\"roles\"]", TOOLS, ["NW8"]),
+    ("NW25M", "warrant/cli.py", "g[\"roles\"] if g[\"quorum\"] else [r for r in profile[\"roles\"] if S.is_actor(r)]", "g[\"roles\"]", TOOLS, ["NW8"]),
     ("PG18", "warrant/envelope.py", "least <= n <= J.MAX_INT", "least <= n", AGENT, ["PP4"]),
     ("NW8M", "warrant/cli.py", 'used = [x for x in found if x["used"]]', "used = found", TOOLS, ["NW1"]),
     # the figure of a flow and its launcher (experiments/flow, WAR-21 and WAR-22): a rule of its README turned off, one at a time
