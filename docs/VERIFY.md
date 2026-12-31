@@ -396,8 +396,8 @@ ours serves or computes any of it; `?base=URL` makes a page a link, `&l=ID` one 
   still open, and one of its roles is the actor's; and the lineages the actor wrote whose engine reliance is
   `CHALLENGED`. Each item links to its lineage. The words are the engine's, not the reader's (no pins comparison). The
   observer mostly asks it of the agents, so the actor is never assumed to be the reader; with no actor named nothing
-  is computed. Not established: that the store holds every act of the actor's (completeness `UNATTESTED`); the gate's
-  `due_for` adds a schema filter and a lineage verdict of `OK`, which this does not.
+  is computed. Not established: that the store holds every act of the actor's (completeness `UNATTESTED`); the gate
+  asks the same function of three schemas alone (`warrant.graph.due`).
 - **The desk (`site/desk.html`; `node site/desk.mjs`).** Several stores on one screen, one block each: name, whose rules
   (the publisher's own), records and rejected, the reliance counts (the rule above: never `ELIGIBLE` on pins not
   compared), how many lineages have a standing counted challenge, what changed since that store's mark (the reader's

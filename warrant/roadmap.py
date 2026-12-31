@@ -15,7 +15,7 @@ tool shows them, lists what waits for an acceptor, and files obligations and the
 
 `due` is what the review waker reads at the base: a goal or obligation version whose guard waits only for
 attests by a role the actor holds (nothing it requires is open), not the actor's own, neither attested nor
-challenged by it (warrant.gate due_for, the same rule the merge gate admits a verdict pull request by)."""
+challenged by it (warrant.graph due, by which the merge gate admits a verdict pull request too)."""
 import argparse
 import re
 import subprocess
@@ -29,7 +29,7 @@ from . import jcs as C
 from . import plain as PL
 from . import records as R
 from . import rules as RU
-from .gate import ACTOR_FAMILIES, Refused, actor_families_problem, due_for, first_parent, git, reverted_rules, schemas_due
+from .gate import ACTOR_FAMILIES, Refused, actor_families_problem, first_parent, git, reverted_rules
 from . import shapes as S
 from .pins import linked
 from .repo import Failed, Repo, dump, emit, enters, env_root, least_guard, load_key, main
@@ -59,7 +59,14 @@ def goals(rep):
 def due(rep, profile, actor):
     recs, keys = rep["_recs"], goals(rep)
     out = []
-    for d in due_for(rep, profile, actor, SCHEMAS):
+    for d in G.due(rep, profile, actor, SCHEMAS):
+        if d["schema"] == "schema":             # one short of its quorum that the actor may back
+            s = recs[d["version"]]
+            out.append({"closure": d["version"], "item": 0, "duty": d["version"], "schema": "schema", "goal": None,
+                        "statement": f"the schema {d['name']}, filed by {s['actor']}, is short of its schema/author quorum: back "
+                                     "it (an attest without a schema, verdict accept, targeting it) or challenge it",
+                        "evidence": [], "refs": list(s.get("refs") or []), "subject": None, "requires": [], "asked": bool(d.get("asked"))})
+            continue
         b = recs[d["version"]]["body"]
         g = recs[d["version"]]["guard"] or {}
         out.append({"closure": d["version"], "item": 0, "duty": d["lineage"], "schema": d["schema"],
@@ -67,12 +74,6 @@ def due(rep, profile, actor):
                     "evidence": sorted(b.get("evidence") or []), "refs": list(b.get("refs") or []),
                     "subject": b.get("subject"), "requires": g.get("requires", []), "asked": bool(d.get("asked")),
                     "state": b.get("state")})
-    for d in schemas_due(rep, profile, actor):      # a schema short of its quorum that the actor may back
-        s = recs[d["version"]]
-        out.append({"closure": d["version"], "item": 0, "duty": d["version"], "schema": "schema", "goal": None,
-                    "statement": f"the schema {d['name']}, filed by {s['actor']}, is short of its schema/author quorum: back "
-                                 "it (an attest without a schema, verdict accept, targeting it) or challenge it",
-                    "evidence": [], "refs": list(s.get("refs") or []), "subject": None, "requires": [], "asked": True})
     return out
 
 

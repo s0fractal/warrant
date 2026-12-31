@@ -133,6 +133,17 @@ def frontier(rep, profile, actor, recs=None):
             "schemas": schemas_waiting(rep, roles, nodes, acted, actor)}
 
 
+def due(rep, profile, actor, schemas, recs=None):
+    """What of the frontier waits for `actor`'s verdict, as one list: the leaves of lineages of `schemas` it may attest or was
+    asked, by lineage, then each schema short of its quorum it may back. `asked` marks what any verdict of its answers,
+    whether or not a guard counts it. The merge gate admits a verdict by this list, and the review waker wakes by it."""
+    f = frontier(rep, profile, actor, recs)
+    rows = {x["lineage"]: {"version": x["version"], "lineage": x["lineage"], "schema": x["schema"], **mark}
+            for told, mark in ((f["asked"], {"asked": True}), (f["attest"], {})) for x in told if x["schema"] in schemas}
+    return [rows[root] for root in sorted(rows)] + [
+        {"version": x["version"], "lineage": x["version"], "schema": "schema", "name": x["name"], "asked": True} for x in f["schemas"]]
+
+
 def stranger(rep, trust, profile, actor, recs=None):
     """Why nothing can wait for `actor` here, or None: the receiver gives it no key and no role, no record is its own, and none asks it anything.
     A mistyped name (`due --actor Claude`) reads as one with nothing to do."""
@@ -145,9 +156,9 @@ def stranger(rep, trust, profile, actor, recs=None):
 
 def schemas_waiting(rep, roles, nodes, acted, actor):
     """The schema records short of their quorum (the report's `schemas_pending`) that `actor` may back: it holds
-    schema/author, did not file the record and has neither attested nor challenged it. The rule of
-    warrant.gate.schemas_due, which wakes the actor on them (SD3 holds the two equal); without it a schema waiting for
-    its second author was due at the gate and missing from every frontier, the agent's and the reader's."""
+    schema/author, did not file the record and has neither attested nor challenged it. Its acceptance (an attest without a
+    schema, the only one that backs it) or a challenge answers it; without this nobody was woken on a schema: rules@1
+    (e8aacad8, #400) waited for its second author with no duty naming him."""
     if "schema/author" not in roles:
         return []
     return [{"version": i, "name": p["name"]} for i, p in sorted(rep.get("schemas_pending", {}).items())

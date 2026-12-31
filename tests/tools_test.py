@@ -6044,8 +6044,7 @@ def harness_cases():
 
 def asked_cases():
     """What was asked of an actor (a version whose body names it in `opened.for`, minds Q1 81d731d3): graph.frontier's
-    `asked`, the gate's due_for and `roadmap due` (the review waker's queue), the agent's frontier (MCP)."""
-    from warrant import gate as GT
+    `asked`, graph.due and `roadmap due` (the review waker's queue), the agent's frontier (MCP)."""
     from warrant import graph as G
     from warrant import roadmap as RM
     from warrant_agent import api
@@ -6059,20 +6058,22 @@ def asked_cases():
     prof = r.profile
     asked = lambda rep, actor: [x["version"] for x in G.frontier(rep, prof, actor).get("asked", [])]
     before_bob, before_carol = asked(rep, "bob"), asked(rep, "carol")
-    due = [d for d in GT.due_for(rep, prof, "bob", ("goal@1", "obligation@1")) if d.get("asked")]
+    due = [d for d in G.due(rep, prof, "bob", ("goal@1", "obligation@1")) if d.get("asked")]
     rdue = [d for d in RM.due(rep, prof, "bob") if d.get("asked")]
     cfg = Config({"agent_api": "warrant-agent/3", "workspaces": {"w": {"repo": str(r.root), "operations": ["graph"]}}})
     mcp = api.call(cfg, "graph", {"workspace": "w", "op": "frontier", "actor": "bob"})
     via_mcp = [x["version"] for x in (mcp.get("ok", {}).get("data") or {}).get("asked", [])]
     check("FA1 a version whose body names an actor in `opened.for` is in that actor's frontier as `asked` (with no guard "
-          "waiting on it), in no other's; the gate's due_for and `roadmap due` mark it asked (the review waker's queue), "
+          "waiting on it), in no other's; graph.due and `roadmap due` mark it asked (the review waker's queue), "
           "and the agent's frontier through MCP has it",
           before_bob == [q] and before_carol == [] and [d["version"] for d in due] == [q] and [d["closure"] for d in rdue] == [q]
           and via_mcp == [q], (before_bob, before_carol, due, rdue, via_mcp))
-    all_due = [d["version"] for d in GT.due_for(rep, prof, "bob", ("goal@1", "obligation@1"))]
+    all_due = [d["version"] for d in G.due(rep, prof, "bob", ("goal@1", "obligation@1"))]
     check("FA2 a question an actor asks itself is not shown to it (nor due for it), and an `opened.for` that is no string "
           "naming an actor (a list, an object, empty) is shown to no one", mine not in before_bob and mine not in all_due
           and not set(odd) & set(before_bob), (before_bob, all_due, mine, odd))
+    check("FA5 what is due holds the lineages of the schemas asked for and no other", G.due(rep, prof, "bob", ("obligation@1",)) == []
+          and [d["version"] for d in G.due(rep, prof, "bob", ("goal@1",))] == [q], G.due(rep, prof, "bob", ("obligation@1",)))
     r.attest("bob", q, verdict="answered")
     after_attest = asked(RP.Repo(r.root).report(), "bob")
     r2 = Repo()
@@ -8831,9 +8832,9 @@ def roadmap_view_cases():
 
 
 def schemas_due_cases():
-    """A schema short of its schema/author quorum is due for each holder who may back it (gate.schemas_due, `roadmap
+    """A schema short of its schema/author quorum is due for each holder who may back it (graph.schemas_waiting, `roadmap
     due`, the review waker's queue): rules@1 (e8aacad8, #400) waited for Codex with no duty naming him."""
-    from warrant import gate as GT
+    from warrant import graph as G
     from warrant import roadmap as RM
 
     def repo():
@@ -8856,15 +8857,14 @@ def schemas_due_cases():
     check("SD1 a schema short of its quorum is due for a schema/author who may back it (asked: any verdict answers), not "
           "for its filer and not for an actor without the role; the gate's due set holds it as `roadmap due` does",
           sch in before["schemas_pending"] and bob == [(sch, "schema", True)] and alice == [] and carol == []
-          and sch in [d["version"] for d in GT.schemas_due(before, r.profile, "bob")]
-          and sch not in [d["version"] for d in GT.schemas_due(before, r.profile, "alice")], (bob, alice, carol))
-    from warrant import graph as G
+          and sch in [d["version"] for d in G.due(before, r.profile, "bob", ())]
+          and sch not in [d["version"] for d in G.due(before, r.profile, "alice", ())], (bob, alice, carol))
     view = E.View(r.store.snapshot(), r.trust, r.profile)
     fr = {a: G.frontier(view.report(), r.profile, a, view.recs)["schemas"] for a in ("alice", "bob", "carol")}
-    check("SD3 the frontier lists the schema a schema/author may back by the gate's own rule (schemas_due): bob's, not "
+    check("SD3 the frontier lists the schema a schema/author may back, and what is due holds the same: bob's, not "
           "the filer's, not carol's, who holds no such role",
           {"version": sch, "name": "thing@1"} in fr["bob"] and sch not in [x["version"] for x in fr["alice"]] and fr["carol"] == []
-          and all([d["version"] for d in GT.schemas_due(before, r.profile, a)] == [x["version"] for x in fr[a]]
+          and all([d["version"] for d in G.due(before, r.profile, a, ())] == [x["version"] for x in fr[a]]
                   for a in fr), fr)
     r.attest("bob", sch)
     after = rep()

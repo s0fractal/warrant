@@ -653,52 +653,13 @@ class Base:
     def roadmap_due(self, actor):
         """{version ids} the base's own records hold due for `actor`'s verdict: the leaf of a goal@1, obligation@1 or obligation@2
         lineage whose guard waits only for attests by a role the actor holds (no open requirement), not its own,
-        neither attested nor challenged by it, a version that asks it, and a schema short of its quorum it may back
-        (the waker's `roadmap.py due`)."""
+        neither attested nor challenged by it, a version that asks it, and a schema short of its quorum it may back:
+        warrant.graph.due, which the waker's `roadmap.py due` reads too."""
         snap, problems = store_at(self.root, self.commit)
         if problems:
             return set()
         rep = assess_snapshot(self, snap)
-        return {x["version"] for x in due_for(rep, self.profile, actor, ("goal@1", "obligation@1", "obligation@2"))
-                + schemas_due(rep, self.profile, actor)}
-
-
-def due_for(rep, profile, actor, schemas):
-    """The versions of `schemas` waiting for `actor`'s verdict in report `rep` (warrant.graph.frontier's
-    rule, stated here again so that the gate's decision rests on no file outside the owner paths): each leaf whose
-    guard waits for a role the actor holds, and each leaf whose body asks it (`opened.for`, a string naming it; any
-    guard or none: frontier's `asked`, minds Q1 81d731d3), not its own and not yet attested or challenged by it. An
-    asked one is marked `asked`: the actor's answer to it is due, whether or not a guard counts it."""
-    roles = {r for r, a in profile["roles"].items() if actor in a}
-    acted = {r["body"]["target"] for r in _recs(rep).values() if r["kind"] in ("attest", "challenge") and r["actor"] == actor}
-    out = []
-    for root, lin in sorted(rep["lineages"].items()):
-        if lin["schema"] not in schemas or lin["verdict"] != "OK":
-            continue
-        v = lin["leaf"]                 # only the latest version: an earlier pending one was replaced by it
-        g = rep["versions"][v]
-        if v in acted or _recs(rep)[v]["actor"] == actor:
-            continue
-        o = (_recs(rep)[v].get("body") or {}).get("opened")
-        if g["guard"] == "PENDING" and g["short"] and not g["open"] and roles & set(g["roles"]):
-            out.append({"version": v, "lineage": root, "schema": lin["schema"]})
-        elif isinstance(o, dict) and isinstance(o.get("for"), str) and o["for"] == actor:
-            out.append({"version": v, "lineage": root, "schema": lin["schema"], "asked": True})
-    return out
-
-
-def schemas_due(rep, profile, actor):
-    """The schema records short of their quorum (the report's `schemas_pending`, docs/V3.md §4) that `actor` may back:
-    it holds `schema/author`, did not file the record and has neither attested nor challenged it. Its answer is due as
-    an asked one's is: an acceptance (an attest without a schema, verdict accept, the only one that backs it) or a
-    challenge. Without this no actor is ever woken on a schema: rules@1 (e8aacad8, #400) waited for its second author
-    with no duty naming him."""
-    if actor not in profile["roles"].get("schema/author", []):
-        return []
-    acted = {r["body"]["target"] for r in _recs(rep).values() if r["kind"] in ("attest", "challenge") and r["actor"] == actor}
-    return [{"version": i, "lineage": i, "schema": "schema", "name": p["name"], "asked": True}
-            for i, p in sorted(rep.get("schemas_pending", {}).items())
-            if actor not in p["backed_by"] and i not in acted and _recs(rep)[i]["actor"] != actor]
+        return {x["version"] for x in G.due(rep, self.profile, actor, ("goal@1", "obligation@1", "obligation@2"))}
 
 
 def _recs(rep):

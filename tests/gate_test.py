@@ -26,6 +26,7 @@ from types import SimpleNamespace
 from world import KEYS, ROLES, Repo, check, git, run_sections
 
 from warrant import gate as GT
+from warrant import graph as G
 from warrant import jcs as C
 from warrant.store import _line_id
 from warrant import imports as IM
@@ -409,7 +410,7 @@ def verdict_cases():
     d2 = r.entity("alice", "obligation@1", {"state": "done", "statement": "second", "serves": []}, lineage=o2, requires=[o1])
     rep = GT.assess_snapshot(type("B", (), {"trust": r.trust, "profile": r.profile})(), r.store.snapshot())
     check("E24 a version whose required lineage is open is not due for a verdict",
-          d2 not in {x["version"] for x in GT.due_for(rep, r.profile, "bob", ("obligation@1",))})
+          d2 not in {x["version"] for x in G.due(rep, r.profile, "bob", ("obligation@1",))})
 
 
 def check_cases():

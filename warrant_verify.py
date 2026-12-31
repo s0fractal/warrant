@@ -37,7 +37,7 @@ DIGESTS = {
     "warrant/ots.py": "29632b5a395621128305aeea09a2a4d94e8ab44cf071a9c8c25c828a37b17f67",
     "warrant/pins.py": "f99b4b0e036dbe20842baf88be962fa96f0d9d48cdae4844986359fb3ebc57ab",
     "warrant/records.py": "67736bae0c10a78463705dbba021e57e73e9e37bcda0c571c8af3548977a0771",
-    "warrant/graph.py": "f2e1dd2b0008a1d95b7a75cefb8ce5173c864815c18118882b50c73ce743309a",
+    "warrant/graph.py": "c5da7d6cee4cdc46ec4ed964c4cdf12ac1ff9ed2e3746e51dda43db9f4cf8462",
     "warrant/store.py": "a94528e27f2bc0a4905f5d01920fef199033f887a5d2246a636ce63f0b28b1be",
     "warrant/engine.py": "2bdddb2add34c27916b8144cae07339cd4d1e7e8a3df8a90db5da54427ed2841",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
@@ -1465,6 +1465,17 @@ def frontier(rep, profile, actor, recs=None):
             "schemas": schemas_waiting(rep, roles, nodes, acted, actor)}
 
 
+def due(rep, profile, actor, schemas, recs=None):
+    """What of the frontier waits for `actor`'s verdict, as one list: the leaves of lineages of `schemas` it may attest or was
+    asked, by lineage, then each schema short of its quorum it may back. `asked` marks what any verdict of its answers,
+    whether or not a guard counts it. The merge gate admits a verdict by this list, and the review waker wakes by it."""
+    f = frontier(rep, profile, actor, recs)
+    rows = {x["lineage"]: {"version": x["version"], "lineage": x["lineage"], "schema": x["schema"], **mark}
+            for told, mark in ((f["asked"], {"asked": True}), (f["attest"], {})) for x in told if x["schema"] in schemas}
+    return [rows[root] for root in sorted(rows)] + [
+        {"version": x["version"], "lineage": x["version"], "schema": "schema", "name": x["name"], "asked": True} for x in f["schemas"]]
+
+
 def stranger(rep, trust, profile, actor, recs=None):
     """Why nothing can wait for `actor` here, or None: the receiver gives it no key and no role, no record is its own, and none asks it anything.
     A mistyped name (`due --actor Claude`) reads as one with nothing to do."""
@@ -1477,9 +1488,9 @@ def stranger(rep, trust, profile, actor, recs=None):
 
 def schemas_waiting(rep, roles, nodes, acted, actor):
     """The schema records short of their quorum (the report's `schemas_pending`) that `actor` may back: it holds
-    schema/author, did not file the record and has neither attested nor challenged it. The rule of
-    warrant.gate.schemas_due, which wakes the actor on them (SD3 holds the two equal); without it a schema waiting for
-    its second author was due at the gate and missing from every frontier, the agent's and the reader's."""
+    schema/author, did not file the record and has neither attested nor challenged it. Its acceptance (an attest without a
+    schema, the only one that backs it) or a challenge answers it; without this nobody was woken on a schema: rules@1
+    (e8aacad8, #400) waited for its second author with no duty naming him."""
     if "schema/author" not in roles:
         return []
     return [{"version": i, "name": p["name"]} for i, p in sorted(rep.get("schemas_pending", {}).items())
