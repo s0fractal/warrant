@@ -891,9 +891,9 @@ def say(argv):
 
 def loop(argv):
     """`warrant review|gate|claims|roadmap|drift|snapshot|anchor|unread ARGS`: that module's own command, unchanged."""
-    from . import anchor, claims, drift, gate, review, roadmap, snapshot, unread
+    from . import anchor, claims, gate, impact, review, roadmap, snapshot, unread
     from .repo import main as run_tool
-    mod = {"review": review, "gate": gate, "claims": claims, "roadmap": roadmap, "unread": unread, "drift": drift,
+    mod = {"review": review, "gate": gate, "claims": claims, "roadmap": roadmap, "unread": unread, "drift": impact,
            "snapshot": snapshot, "anchor": anchor}[argv[0]]
     return mod.main(argv[1:]) if mod is gate else run_tool(mod.run, argv[1:])
 

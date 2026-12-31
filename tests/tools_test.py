@@ -33,6 +33,7 @@ from warrant import claims as CL
 from warrant import cli as CLI
 from warrant import differential as DF
 from warrant import drift as D
+from warrant import impact as IMP
 from warrant import engine as E
 from warrant import gate as GT
 from warrant import jcs as JCS
@@ -1843,15 +1844,15 @@ def drift_impact_cases():
     o2 = r.entity("alice", "obligation@1", {"state": "open", "statement": "serves the first", "serves": [o]})
     free = r.entity("alice", "obligation@1", {"state": "open", "statement": "rests on nothing", "serves": []})
     base = r.commit("two obligations rest on the claim")
-    m0 = D.impact(RP.Repo(r.root).report(), r.root)
+    m0 = IMP.impact(RP.Repo(r.root).report(), r.root)
     (r.root / "README").write_text("unrelated\n")
     (r.root / "lib" / "code.py").write_text("X = 2\n")
     head = r.commit("the mutated file changes, and a file no acceptance names")
-    m = D.impact(RP.Repo(r.root).report(), r.root, head, base)
-    text = D.impact_lines(m)
+    m = IMP.impact(RP.Repo(r.root).report(), r.root, head, base)
+    text = IMP.impact_lines(m)
     check("DR18 the impact answer names each claim a change made stale and every lineage resting on it, transitively, "
           "and leads with the count; nothing stale reads `impact: 0 affected`",
-          D.impact_lines(m0).startswith("impact: 0 affected\n") and [s["lineage"] for s in m["stale"]] == [L]
+          IMP.impact_lines(m0).startswith("impact: 0 affected\n") and [s["lineage"] for s in m["stale"]] == [L]
           and m["affected"] == sorted([o, o2]) and free not in m["affected"]
           and text.startswith("impact: 1 stale claim(s) -> 2 lineage(s) resting on them\n")
           and {"verdict": "CHANGED", "path": "lib/code.py", "detail": ""} in m["stale"][0]["files"], (m0, m, text))
@@ -1862,13 +1863,13 @@ def drift_impact_cases():
     cap = GR.MAX_NODES
     try:
         GR.MAX_NODES = 2                  # a walk that stops before the end: what rests on the claim is not all listed
-        cut = D.impact(RP.Repo(r.root).report(), r.root, head, base)
+        cut = IMP.impact(RP.Repo(r.root).report(), r.root, head, base)
     finally:
         GR.MAX_NODES = cap
     check("DR34 an impact whose walk stopped at the node bound says so: `complete` false and PARTIAL in its first line, "
           "never a partial count read as the whole (Codex e8a6dfdd); a whole walk is complete",
           m["complete"] is True and m["stale"][0]["complete"] is True and cut["complete"] is False
-          and "PARTIAL" in D.impact_lines(cut).splitlines()[0] and "PARTIAL" not in text, (cut, text))
+          and "PARTIAL" in IMP.impact_lines(cut).splitlines()[0] and "PARTIAL" not in text, (cut, text))
     import importlib.util
     spec = importlib.util.spec_from_file_location("graph_tool", ROOT / "tools" / "graph.py")
     TG = importlib.util.module_from_spec(spec)
@@ -1879,7 +1880,7 @@ def drift_impact_cases():
           g.get("drift") == m and "claims_by_mutated_file" not in g and roots == {"base": base, "head": head}, (g.get("drift"), m))
     shallow = Path(tempfile.mkdtemp()) / "shallow"
     git(r.root, "clone", "-q", "--depth", "1", f"file://{r.root}", str(shallow))
-    full_m, shallow_m = (json.dumps(D.impact(RP.Repo(x).report(), x), sort_keys=True) for x in (r.root, shallow))
+    full_m, shallow_m = (json.dumps(IMP.impact(RP.Repo(x).report(), x), sort_keys=True) for x in (r.root, shallow))
     check("DR43 impact reads no history: a clone holding HEAD alone (--depth 1, the accepted commit not in it) gives the "
           "bytes the full clone gives, its stale file's detail empty in both (Codex 609bf20e: with history read, the "
           "detail named a different commit under the same root and lens); when each file changed is `warrant drift`'s",
@@ -2015,10 +2016,10 @@ def drift_impact_cases():
           and all(len(x) == 64 for x in lenses.values()) and len(set(lenses.values())) == 4, lines)
     (r.root / "README").write_text("unrelated again\n")
     later = r.commit("another unrelated change")
-    m2 = D.impact(RP.Repo(r.root).report(), r.root, later, head)
+    m2 = IMP.impact(RP.Repo(r.root).report(), r.root, later, head)
     check("DR20 a claim already stale at BASE is not the change's: it is listed apart and counts nothing",
-          m2["stale"] == [] and [a["lineage"] for a in m2["already_stale"]] == [L] and D.impact_lines(m2).startswith("impact: 0 affected"), m2)
-    m3 = D.impact(RP.Repo(r.root).report(), r.root, base)
+          m2["stale"] == [] and [a["lineage"] for a in m2["already_stale"]] == [L] and IMP.impact_lines(m2).startswith("impact: 0 affected"), m2)
+    m3 = IMP.impact(RP.Repo(r.root).report(), r.root, base)
     check("DR24 the answer is of the commit it names, not of HEAD: at a commit before the change nothing is stale",
           m3["stale"] == [] and m3["head"] == base and D.checkout(r.root, base)["tree"] == git(r.root, "rev-parse", f"{base}^{{tree}}"), m3)
     out = r.home / "written"
@@ -2045,7 +2046,7 @@ def drift_impact_cases():
     (r.root / "lib" / "code.py").write_text("X = 3\n")
     head = r.commit("the mutated file changes")
     rep = RP.Repo(r.root).report()
-    m = D.impact(rep, r.root, head, base)
+    m = IMP.impact(rep, r.root, head, base)
     check("DR22 what rests on a claim is read from every version of it: a record citing an earlier version than the "
           "effective one is affected, and the claim's own versions are not", rep["lineages"][L]["effective"] == v2
           and [s["lineage"] for s in m["stale"]] == [L] and m["affected"] == [o], m)
@@ -2055,8 +2056,8 @@ def drift_impact_cases():
     first = other.entity("bob", "obligation@1", {"state": "open", "statement": "in another store, cites the first version",
                                                 "serves": [], "evidence": [L]})
     home = {"repositories": {"here": {"path": str(r.root)}, "there": {"path": str(other.root)}}}
-    m = D.impact(RP.Repo(r.root).report(), r.root, head, base, A.home_readings(home))
-    text = D.impact_lines(m)
+    m = IMP.impact(RP.Repo(r.root).report(), r.root, head, base, A.home_readings(home))
+    text = IMP.impact_lines(m)
     check("DR23 with Home's stores, a record in another store resting on any version of a stale claim is named with its "
           "store, and this checkout's own store is not counted twice",
           m["stores"] == ["there"] and [(e["store"], e["lineage"]) for e in m["stale"][0]["elsewhere"]] == sorted([("there", far), ("there", first)])
@@ -2070,8 +2071,8 @@ def drift_impact_cases():
     (r.root / "lib" / "code.py").write_text("X = 2\n")
     head = r.commit("the mutated file changes")
     home = {"repositories": {"here": {"path": str(r.root)}, "there": {"path": str(other.root)}}}
-    m = D.impact(RP.Repo(r.root).report(), r.root, head, base, A.home_readings(home))
-    alone = D.impact(RP.Repo(r.root).report(), r.root, head, base)
+    m = IMP.impact(RP.Repo(r.root).report(), r.root, head, base, A.home_readings(home))
+    alone = IMP.impact(RP.Repo(r.root).report(), r.root, head, base)
     check("DR28 with Home's stores the walk goes on through every store, this one too: a record elsewhere resting on a record "
           "here that rests on the claim is named, and so is a record here resting on it (Codex finding 72595e2154fd)",
           [(e["store"], e["lineage"]) for e in (m["stale"] or [{}])[0].get("elsewhere", [])] == [("there", far)]
@@ -2309,11 +2310,11 @@ def impact_foreign_verdict_cases():
     said = other.attest("bob", L, verdict="accept")
     objected = other.put("bob", "challenge", {"statement": "there, an objection to the claim", "target": L}, refs=[L])
     home = {"repositories": {"here": {"path": str(r.root)}, "there": {"path": str(other.root)}}}
-    m = D.impact(RP.Repo(r.root).report(), r.root, head, base, A.home_readings(home))
+    m = IMP.impact(RP.Repo(r.root).report(), r.root, head, base, A.home_readings(home))
     seen = sorted((e["store"], e.get("record"), e.get("kind")) for e in (m["stale"] or [{}])[0].get("elsewhere", []))
     res = {"root": "a" * 64, "lens": "b" * 64, "checkout": {"tree": "c" * 40, "claims": True}}
     try:
-        last = D.impact_lines(m, res).splitlines()[-1]
+        last = IMP.impact_lines(m, res).splitlines()[-1]
     except TypeError:                     # a text answer that takes no binding: a failure on the line below, not a crash
         last = None
     check("DR36 with Home's stores a foreign attest and a foreign challenge on the stale claim, in no lineage, are named "
@@ -2321,12 +2322,12 @@ def impact_foreign_verdict_cases():
           "read, each in full (Codex 9319a330 on G14; ca975fe9: they were cut to 12 characters)",
           seen == sorted([("there", said, "attest"), ("there", objected, "challenge")]) and m["stores"] == ["there"]
           and last == f"root {'a' * 64} · lens {'b' * 64} · checkout tree {'c' * 40} with claims"
-          and D.impact_lines(m).splitlines()[-1] != last, (seen, last))
+          and IMP.impact_lines(m).splitlines()[-1] != last, (seen, last))
     from warrant import bootstrap as BS
     far = Repo()
     sch = far.put("alice", "schema", dict(next(x for x in BS.SCHEMAS if x["name"] == "obligation@1"), name="foreign@1"), refs=[L])
     home2 = {"repositories": {"here": {"path": str(r.root)}, "far": {"path": str(far.root)}}}
-    m2 = D.impact(RP.Repo(r.root).report(), r.root, head, base, A.home_readings(home2))
+    m2 = IMP.impact(RP.Repo(r.root).report(), r.root, head, base, A.home_readings(home2))
     got = sorted((e["store"], e.get("record"), e.get("kind")) for e in (m2["stale"] or [{}])[0].get("elsewhere", []))
     check("DR37 a counted schema in another store that cites the stale claim rests on it too: --across names it, with its "
           "store, as it names a foreign attest (Codex 692bdd73: it was reached and dropped, the answer complete)",
@@ -3478,7 +3479,7 @@ def empty_option_cases():
             if "argparse.ArgumentParser(" in f.read_text().replace("class Args(argparse.ArgumentParser):", "")]
     check("K20 every command here reads its line with the parser that refuses one (store.Args)", bare == [], bare)
     early = [f"{d}.{f.stem}" for d in ("warrant", "warrant_agent") for f in sorted((ROOT / d).glob("*.py")) if "= env_root(" in f.read_text()]
-    early += ["warrant.cli " + c for c in CLI.LOOP if f"warrant.{c}" in early] + ["warrant_agent.cli anchor"]
+    early += ["warrant.cli " + c for c in CLI.LOOP if f"warrant.{'impact' if c == 'drift' else c}" in early] + ["warrant_agent.cli anchor"]
     took = {(m, *form): ended(*m.split(), *form) for m in early for form in (("--root", ""), ("--root=",), ("--root", "", "--help"), ("--root",), ("--root", str(r.root), "--help"), ("--root=" + str(r.root), "--help"))}
     odd = {k: v for k, v in took.items() if (v[0] != 0 if str(r.root) in "".join(k[1:]) else v[0] != 2 or
            ("USAGE --root names a directory" if k[1:] == ("--root",) else "REFUSED --root is given as an empty string") not in v[1])}
@@ -5965,6 +5966,58 @@ def c_cases():
 if __name__ == "__main__":
     sys.exit(run_sections([a_cases, b_cases, c_cases]))
 """
+
+
+KERNEL = {"jcs", "keys", "shapes", "records", "store", "engine"}
+
+
+def imports_of(packages):
+    """{module: {module it imports: the line}} of the packages' own modules, every import statement read wherever it stands."""
+    files = {p.relative_to(ROOT).with_suffix("").as_posix().replace("/", "."): p for k in packages for p in sorted((ROOT / k).rglob("*.py"))}
+    out = {m: {} for m in files}
+    for m, p in files.items():
+        for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
+            if isinstance(n, ast.ImportFrom):
+                base = ".".join([*(m.split(".")[:-n.level] if n.level else []), *([n.module] if n.module else [])])
+                names = [base, *(f"{base}.{a.name}" for a in n.names)]
+            else:
+                names = [a.name for a in n.names] if isinstance(n, ast.Import) else []
+            for x in names:
+                if x in files and x != m:
+                    out[m].setdefault(x, n.lineno)
+    return out
+
+
+def circle(graph):
+    """One circle of imports as ["a:line", ..., "a"], or [] when there is none."""
+    done = set()
+
+    def go(at, path):
+        if at in path:
+            loop = [*path[path.index(at):], at]
+            return [f"{a}:{graph[a][b]}" for a, b in zip(loop, loop[1:])] + [at]
+        if at in done:
+            return []
+        for x in sorted(graph[at]):
+            got = go(x, [*path, at])
+            if got:
+                return got
+        done.add(at)
+        return []
+    return next((c for c in (go(m, []) for m in sorted(graph)) if c), [])
+
+
+def layer_cases():
+    """The modules stand in layers (docs/LAYOUT.md): every import of warrant/ and warrant_agent/ is read, at the top of a
+    module or inside a function, and none closes a circle; the kernel imports nothing above it, the core nothing of the
+    agent's side (G24)."""
+    graph = imports_of(("warrant", "warrant_agent"))
+    up = sorted(f"{m}:{line} -> {x}" for m, xs in graph.items() for x, line in xs.items()
+                if (m.startswith("warrant.") and x.startswith("warrant_agent"))
+                or (m in {f"warrant.{k}" for k in KERNEL} and x not in {f"warrant.{k}" for k in KERNEL}))
+    late = {"a": {"b": 1}, "b": {"c": 2}, "c": {"a": 3}}
+    check("LY1 no modules import each other in a circle, also inside a function; the kernel imports nothing above it, nor the core the agent's side", len(graph) > 60 and circle(graph) == [] and up == [] and circle(late) == ["a:1", "b:2", "c:3", "a"],
+          {"circle": circle(graph), "up": up})
 
 
 def harness_cases():
@@ -9799,7 +9852,7 @@ if __name__ == "__main__":
         narrow_cases,
         resolve_cases,
         dropped_cases,
-        harness_cases,
+        harness_cases, layer_cases,
         asked_cases,
         subscription_cases,
         files_blob_cases,

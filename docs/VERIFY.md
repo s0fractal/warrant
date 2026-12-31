@@ -257,7 +257,7 @@ ours serves or computes any of it; `?base=URL` makes a page a link, `&l=ID` one 
 - **Pins compared with the tree at the address (opt-in).** `--pins`, the page's checkbox or `&pins=1`: the store's
   address is a tree's root too, so each file a claims checker's acceptance names (`{path: git blob}`) is fetched at
   that path, once per path, and hashed as Git hashes a blob (SHA-1 of `blob <length>\0` and the bytes). The rule is
-  the gate's (`warrant/drift.py drift`, `gate`; `warrant/claims.py acceptances`, `live`): only when the address serves
+  the gate's (`warrant/drift.py drift`, `gate`; `acceptances`; `warrant/claims.py live`): only when the address serves
   `.warrant/claims.json`, only live `claim@1` lineages, only attests by `claims-checker` that are SIGNED in the view and
   say `accept`; an acceptance without `closure: imports/1`, or whose files are not a non-empty `{path: blob}`, is not
   fresh; a claim is fresh when any acceptance on its effective version has every file fresh; only an engine `ELIGIBLE`

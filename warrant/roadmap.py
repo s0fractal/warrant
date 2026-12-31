@@ -29,14 +29,16 @@ from . import jcs as C
 from . import plain as PL
 from . import records as R
 from . import rules as RU
-from .gate import ACTOR_FAMILIES, Refused, actor_families_problem, first_parent, git, reverted_rules
+from .gate import ACTOR_FAMILIES, Refused, actor_families_problem, git, reverted_rules
 from . import shapes as S
 from .pins import linked
 from .repo import Failed, Repo, dump, emit, enters, env_root, least_guard, load_key, main
 from .sources import RECORDS
 from .store import Args
+from .unread import PR_HEAD, merged_in
+from .unread import unread as unread_merges
 
-GOAL, OBLIGATION, OBLIGATION2, PR_HEAD = "goal@1", "obligation@1", "obligation@2", "pr-head@1"
+GOAL, OBLIGATION, OBLIGATION2 = "goal@1", "obligation@1", "obligation@2"
 OBLIGATIONS = (OBLIGATION, OBLIGATION2)
 IDS = ("evidence", "requires", "serves")        # the options that take records' ids
 SCHEMAS = (GOAL, *OBLIGATIONS)
@@ -144,40 +146,6 @@ _NUMBERED = re.compile(r"G(0|[1-9][0-9]*)")
 
 RECONCILE_DAYS = 14
 DAY = 86_400
-
-
-def brought_by(root):
-    """{commit: (when, the first-parent commit of HEAD that brought it)}: each takes what no earlier one brought. {} outside
-    a checkout."""
-    try:
-        main = first_parent(root, "HEAD")
-        rows = [x.split() for x in git(root, "rev-list", "--parents", "HEAD").decode().splitlines()]
-    except subprocess.CalledProcessError:
-        return {}
-    parents, when = {x[0]: x[1:] for x in rows}, {}
-    for commit, _, at, _ in reversed(main):         # oldest first
-        todo = [commit]
-        while todo:
-            c = todo.pop()
-            if c not in when:
-                when[c] = (at, commit)
-                todo += parents.get(c, [])
-    return when
-
-
-def merged_in(root, rep):
-    """{pr-head@1 lineage: (when it was merged, the commit that merged it)}, read from the history of the checkout at
-    `root`: the commit its last version names is in HEAD's history, and the first-parent commit that brought it merged it. A gate that
-    merges files no `merged` observation, so a sweep that read only those saw no merge of this repository's after
-    2026-11-14. {} outside a checkout. Not seen: a squash or a rebase (the commit named is not in the history) and what
-    a shallow clone left out; a merge reverted since still counts."""
-    when, out = brought_by(root), {}
-    for L, lin in rep["lineages"].items():
-        if lin["schema"] == PR_HEAD:
-            heads = [r["body"]["commit"] for r in (rep["_recs"][v] for v in lin["versions"]) if r["body"].get("commit")]
-            if heads and heads[-1] in when:
-                out[L] = when[heads[-1]]
-    return out
 
 
 def filed_in(root, rep, merges):
@@ -501,7 +469,6 @@ def run(argv=None):
         got = reconcile(rep, now, a.days, {L: at for L, (at, _) in merges.items()},
                         filed_in(repo.root, rep, merges), unreachable(rep, profile, now))
         last = max((at for at, _ in merges.values()), default=None)
-        from .unread import unread as unread_merges      # it reads this module
         owed = len(unread_merges(repo.root, rep))
         if a.json:
             dump({"reconcile": got, "merges": {"git": len(merges), "newest": last, "unread": owed}})

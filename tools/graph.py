@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from warrant import claims as CL           # noqa: E402
 from warrant import drift as DR            # noqa: E402
+from warrant import impact as IMP          # noqa: E402
 from warrant import review as RV           # noqa: E402
 from warrant import roadmap as RM          # noqa: E402
 from warrant.repo import Failed, Repo, dump, main  # noqa: E402
@@ -91,7 +92,7 @@ def range_reports(repo, rng):
 def impact(repo, rng):
     base, head, reps = range_reports(repo, rng)
     d = G.impact(*reps)
-    d["drift"] = DR.impact(reps[1], repo.root, head, base)    # the code side: one definition, no harness run
+    d["drift"] = IMP.impact(reps[1], repo.root, head, base)    # the code side: one definition, no harness run
     return reps[1], {"base": base, "head": head}, d
 
 

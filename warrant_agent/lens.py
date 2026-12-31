@@ -126,15 +126,6 @@ def visible(d, card):
     return out
 
 
-def diff(d, a, b):
-    """(only under card a, only under card b): what one lens shows of the page that the other does not; the general
-    comparison of two views (view.py) with the lens varied and the state held."""
-    va, vb = {"visible": visible(d, card_of(a)), "floor": {}}, {"visible": visible(d, card_of(b)), "floor": {}}
-    from warrant_agent import view as VW
-    found = VW.difference(va, vb)
-    return found["vanished"], found["appeared"]
-
-
 def presentation(a, b):
     """[(what, under a, under b)] of how two cards draw what they both show differently: the layout, the order of
     versions, the activity, the order of the members, and each shared member's label and form. Two lenses that show

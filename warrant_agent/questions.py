@@ -44,6 +44,7 @@ from warrant.store import Args, takes
 
 from . import voices as VC
 from . import whatif as WI
+from .space import Space
 
 ANSWER, HEARD = "answer", "heard"
 A_DAY = 86400                # the least time silence is given: he sleeps, and reads his questions once a day
@@ -361,8 +362,7 @@ def hearing(row, actor, reading, answer=None, said=None, words=None, where=None)
 
 
 def _space(roots):
-    from . import serve as SV
-    return SV.Space.of(roots)
+    return Space.of(roots)
 
 
 def run(argv):

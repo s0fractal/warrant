@@ -4,6 +4,8 @@ from warrant import jcs as C
 from warrant import keys as K
 from warrant import shapes as S
 
+LIMITS = {"records": 200_000, "bytes": 256 << 20, "refs": 4096, "depth": 4096, "requires": 128}
+
 VERSION = "3"
 KINDS = ("schema", "entity", "attest", "challenge")
 MEMBERS = ("warrant", "kind", "actor", "at", "prev", "schema", "lineage", "refs", "guard", "body")

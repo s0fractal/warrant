@@ -24,12 +24,46 @@ from concurrent.futures import ThreadPoolExecutor
 from . import jcs as C
 from . import gate as GT
 from . import plain as PL
-from . import roadmap as RM
 from . import review as RV
 from .repo import Failed, Repo, dump, env_root, main
 from .store import Args
 
 RECORDS = ".warrant/"
+PR_HEAD = "pr-head@1"
+
+
+def brought_by(root):
+    """{commit: (when, the first-parent commit of HEAD that brought it)}: each takes what no earlier one brought. {} outside
+    a checkout."""
+    try:
+        main = GT.first_parent(root, "HEAD")
+        rows = [x.split() for x in GT.git(root, "rev-list", "--parents", "HEAD").decode().splitlines()]
+    except subprocess.CalledProcessError:
+        return {}
+    parents, when = {x[0]: x[1:] for x in rows}, {}
+    for commit, _, at, _ in reversed(main):         # oldest first
+        todo = [commit]
+        while todo:
+            c = todo.pop()
+            if c not in when:
+                when[c] = (at, commit)
+                todo += parents.get(c, [])
+    return when
+
+
+def merged_in(root, rep):
+    """{pr-head@1 lineage: (when it was merged, the commit that merged it)}, read from the history of the checkout at
+    `root`: the commit its last version names is in HEAD's history, and the first-parent commit that brought it merged it. A gate that
+    merges files no `merged` observation, so a sweep that read only those saw no merge of this repository's after
+    2026-11-14. {} outside a checkout. Not seen: a squash or a rebase (the commit named is not in the history) and what
+    a shallow clone left out; a merge reverted since still counts."""
+    when, out = brought_by(root), {}
+    for L, lin in rep["lineages"].items():
+        if lin["schema"] == PR_HEAD:
+            heads = [r["body"]["commit"] for r in (rep["_recs"][v] for v in lin["versions"]) if r["body"].get("commit")]
+            if heads and heads[-1] in when:
+                out[L] = when[heads[-1]]
+    return out
 
 
 def families(root):
@@ -55,7 +89,7 @@ def read_by(rep, gate, version):
 def unread(root, rep):
     """[{lineage, version, pr, title, actor, at, merge}] of the unread merges in HEAD's history, the newest first."""
     gate, out = families(root), []
-    for L, (at, merge) in RM.merged_in(root, rep).items():
+    for L, (at, merge) in merged_in(root, rep).items():
         v = rep["lineages"][L]["leaf"]
         if v and RV.merged_how(RV.git(root, "cat-file", "commit", merge)) == "solo" and not read_by(rep, gate, v):
             b = rep["_recs"][L]["body"]
@@ -87,7 +121,7 @@ def held(root, paths=()):
 def weigh(root, rows, lines):
     """`rows` with `lines` and `files` ({path: lines}), what each merge brought that HEAD still holds; the most first."""
     brought = {}
-    for c, (_, merge) in RM.brought_by(root).items():
+    for c, (_, merge) in brought_by(root).items():
         brought.setdefault(merge, set()).add(c)
     for x in rows:
         mine = brought.get(x["merge"], set())

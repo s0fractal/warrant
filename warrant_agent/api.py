@@ -36,7 +36,6 @@ The signer is the operator's configuration: no request names a key, a path or an
 seed is read only by commit. A record the engine would reject or list as a problem, or after which it would
 refuse the store, is refused at prepare and at commit, never filed: both assess the store with it (_refusals)."""
 import base64
-import json
 import sys
 import time
 from pathlib import Path
@@ -57,17 +56,19 @@ from warrant import verify as V
 from warrant.repo import begun, begun_twice
 from warrant.store import Inadmissible, Refused, Snapshot, _once, takes, views, weigh
 
-from . import AGENT_API, adapter_id
+from . import adapter_id
 from . import blocked as BL
 from . import gate as GT
 from . import glossary as GL
 from . import lean as LN
-from . import remote as RM_
+from . import rely as RL
+from . import remote as RM
 from . import voices as VO
 from . import whatif as WI
 from . import work as W
 from .config import OPERATIONS, STORE_DIR, bounds, repository_config
 from .errors import CODES, AgentError, need
+from .reading import _assess, _budget, _closed, _header, _PinnedWorkspace, _report, _resolve, context
 
 PACKAGE = V.PACKAGE
 _this = sys.modules[__name__]
@@ -75,18 +76,6 @@ GRAPH_OPS = ("around", "path", "why", "grounded", "envelope", "frontier", "ledge
 HANDOFF_OPS = ("export", "inspect", "import")
 BATCH_OPS = ("context", "graph", "find", "whatif", "next")
 BATCH_MAX = 16
-
-
-class _PinnedWorkspace:
-    """A read-only workspace wrapper pinned to one snapshot assessment for the duration of a `batch` call."""
-
-    def __init__(self, ws, snap, view, trust, profile, rep):
-        self._ws = ws
-        self._pinned = (snap, view, trust, profile)
-        self._rep = rep
-
-    def __getattr__(self, name):
-        return getattr(self._ws, name)
 
 
 class _PinnedConfig:
@@ -101,73 +90,6 @@ class _PinnedConfig:
         if name == self._pinned_ws.name:
             return self._pinned_ws
         return self._cfg.workspace(name)
-
-
-def _closed(req, required, optional=()):
-    need(isinstance(req, dict), "BAD_REQUEST", "a request is a JSON object")
-    extra, missing = set(req) - set(required) - set(optional) - {"workspace"}, set(required) - set(req)
-    need(not extra and not missing, "BAD_REQUEST", f"unknown members {sorted(extra)} or missing {sorted(missing)}")
-
-
-def _assess(ws, snap=None, known=None):
-    """`known`: a snapshot this call took before; the store is read again, its lines parsed once (store.Reading)."""
-    if snap is None and isinstance(ws, _PinnedWorkspace):
-        return ws._pinned
-    trust, profile = ws.receiver()
-    missed = list(getattr(ws, "sources_not_read", ()))       # a remote store names those itself (remote.py)
-    try:
-        if snap is None:            # a repository's store with the sources its v3.json and store@1 records name beside it
-            snap = ws.open().snapshot(known)
-            if ws.repo is not None:
-                snap, read = SRC.with_sources(ws.repo, snap, SRC.config_doc(ws.repo), trust=trust, profile=profile)
-                missed = SRC.unread(read)
-        view = snap.reading.view(snap, trust, profile)
-        view.sources_not_read = missed
-        return snap, view, trust, profile
-    except Refused as e:
-        raise AgentError("RESOURCE_LIMIT" if "limit" in str(e) else "REFUSED", str(e)) from None
-    except R.Invalid as e:
-        raise AgentError("RESOURCE_LIMIT" if "limit" in str(e) else "BAD_REQUEST", str(e)) from None
-
-
-def _report(ws, view):
-    """The view's report; in a repository's checkout, a claim whose claims checker acceptances all name other bytes
-    than its head's reads STALE, not ELIGIBLE (warrant.drift, G14). A workspace of a store alone has no tree to compare
-    the pins with: a lineage the gate covers reads PINS_NOT_CHECKED, never ELIGIBLE (docs/V3.md §10), unless it is read by
-    its address and the files were fetched from there (Remote.fetch_files): then those are compared."""
-    if isinstance(ws, _PinnedWorkspace) and view is ws._pinned[1]:
-        return ws._rep
-    rep = G.reported(view)
-    rep["_blobs"] = {**rep["_blobs"], **getattr(ws, "pin_maps", {})}
-    if getattr(ws, "tree", None) is not None:
-        rep["checkout"] = None
-        ws.compared = D.served(rep, ws.tree)
-    else:
-        D.reading(rep, ws.repo)
-    return G.bare(rep)
-
-
-def _resolve(snap, target):
-    """A record or blob id from a full id or a unique prefix of at least 8 hex characters."""
-    need(isinstance(target, str) and 8 <= len(target) <= 64 and all(c in "0123456789abcdef" for c in target),
-         "BAD_REQUEST", "a target is a record or blob id, or a prefix of at least 8 lowercase hex characters")
-    ids = [i for i in list(snap.lines) + list(snap.blobs) if i.startswith(target)]
-    need(len(set(ids)) == 1, "NOT_FOUND", f"{target} names {len(set(ids))} records or blobs here")
-    return ids[0]
-
-
-def _budget(out, limit):
-    data = json.dumps(out, sort_keys=True).encode()
-    need(len(data) <= limit, "RESOURCE_LIMIT", f"the result is {len(data)} bytes; this workspace answers {limit} "
-         "(name fewer targets, or read one)")
-    return out
-
-
-def _header(rep):
-    return {k: rep[k] for k in ("assessment", "snapshot", "trust", "profile", "as_of", "code", "completeness",
-                                "canonical", "basis")} | {"adapter": adapter_id(), "agent_api": AGENT_API,
-                                                          "rejected": len(rep["rejected"]), "problems": len(rep["problems"]),
-                                                          **({"checkout": rep["checkout"]} if "checkout" in rep else {})}
 
 
 def _signer(ws):
@@ -198,40 +120,6 @@ def workspace(cfg, req):
     return {"workspaces": out, "actions": GT.rules(gate)[0] if gate else None,
             **({} if cfg.workspaces else {"note": "No workspace is configured: warrant_remote reads any public store by its address (op=status, then find, context or rely). "
                                                   "To keep records of your own, the operator runs `warrant init` in a repository and `warrant home add`, or `warrant-agent-mcp init`."})}
-
-
-def context(cfg, req):
-    _closed(req, ("workspace",), ("targets", "actor"))
-    ws = cfg.workspace(req["workspace"])
-    ws.permit("context")
-    snap, view, _, profile = _assess(ws)
-    rep = _report(ws, view)
-    targets = req.get("targets") or []
-    need(isinstance(targets, list) and len(targets) <= 64, "BAD_REQUEST", "targets is a list of at most 64 ids")
-    nodes, _, into = G.index(rep)
-    caps = {}
-    for t in targets:
-        i = _resolve(snap, t)
-        cap = G.describe(rep, nodes, i)
-        if i in view.recs:
-            cap["record"] = view.recs[i]
-        cap["attests"] = sorted(a for rel, a in into.get(i, []) if rel == "attest")
-        cap["horizons"] = {a: G.horizon(rep, a, view.recs) for a in cap["attests"]}    # None: it names no horizon
-        cap["challenges"] = {c: rep["challenges"][c] for rel, c in into.get(i, []) if rel == "challenge"}
-        if i in rep["versions"]:          # what its reliance does not say: whether it rests on ground, and its pins
-            g = G.grounded(rep, i, view.recs)
-            cap["grounded"] = {"grounded": g["grounded"], "failing": g["failing"][:8], "failing_count": len(g["failing"])}
-            lin = rep["lineages"][G.lineage_of(rep, i)]
-            if "drift" in lin:
-                cap["drift"] = lin["drift"]
-        if i in rep["rejected"]:
-            cap["rejected"] = rep["rejected"][i]
-        caps[i] = cap
-    actor = req.get("actor") or (ws.signer[0] if ws.signer else None)
-    need(actor is None or S.is_actor(actor), "BAD_REQUEST", "actor is an actor id")
-    out = {**_header(rep), "sources_not_read": view.sources_not_read, "targets": caps,
-           "frontier": G.frontier(rep, profile, actor, view.recs) if actor else None}
-    return _budget(out, ws.limits["context_bytes"])
 
 
 def read(cfg, req):
@@ -755,7 +643,55 @@ def act(cfg, req):
 
 
 def remote(cfg, req):
-    return RM_.remote(_this, cfg, req)
+    _closed(req, ("url", "op"), ("under", "identity", "schema", "kind", "actor", "where", "text", "state", "leaves", "limit",
+                                     "targets", "action"))
+    need(req["op"] in RM.OPS, "BAD_REQUEST", f"op is one of {list(RM.OPS)}")
+    need(req.get("identity") is None or S.hex64(req["identity"]), "BAD_REQUEST", "identity is the store's, 64 hex (op=status gives it)")
+    allow = set(getattr(cfg, "remote", {}).get("allow_hosts", []))
+    if req["op"] == "rely":
+        return _rely(cfg, req, allow)
+    need("action" not in req, "BAD_REQUEST", "action goes with op=rely")
+    url = RM._checked(RL.address(req["url"]) if isinstance(req["url"], str) else "", allow)
+    under = cfg.workspace(req["under"]) if req.get("under") is not None else None
+    limits = under.limits if under else bounds(cfg)
+    ws = RM.Remote(url, limits, under, allow)
+    rules = ws.rules(req.get("identity"))
+    # what the publisher's rules decide is not told under rules the publisher did not sign; `status` says what is wrong
+    need(req["op"] == "status" or not rules["why"] or (under is not None and rules["state"] != "ANOTHER"), "REFUSED", str(rules["why"]))
+    rest = {k: v for k, v in req.items() if k not in ("url", "op", "under", "identity")}
+    if req["op"] == "find":
+        return dict(W.find(_this, RM._Cfg(ws), dict(rest, workspace="remote")), url=url, under=req.get("under"))
+    if req["op"] == "context":
+        _closed(rest, (), ("targets",))
+        return dict(context(RM._Cfg(ws), dict(rest, workspace="remote")), url=url, under=req.get("under"))
+    _closed(rest, (), ())
+    snap, view, _, _ = _assess(ws)
+    rep = _report(ws, view)
+    counts, challenges = {}, sum(1 for x in rep["challenges"].values() if x["counted"] and x.get("stands", True))
+    for lin in rep["lineages"].values():
+        key = f"{lin['schema']} {lin['state']}"
+        counts[key] = counts.get(key, 0) + 1
+    reliance = {}
+    for lin in rep["lineages"].values():
+        reliance[lin["reliance"]] = reliance.get(lin["reliance"], 0) + 1
+    return _budget({**_header(rep), "url": url, "under": req.get("under"), "repository": ws.doc.get("repository"),
+            "identity": G.identity(rep, snap), "rules": rules, "records": len(snap.lines), "lineages": dict(sorted(counts.items())),
+            "reliance": dict(sorted(reliance.items())), "challenges_standing": challenges,
+            "trusted": sorted(ws.receiver()[0].get("keys", {})),
+            # the sources it declares, each read at the commit its ref names, by its actors only; and those this
+            # read could not take in, whose records do not count here
+            "sources": ws.sources, "sources_not_read": ws.sources_not_read}, ws.limits["context_bytes"])
+
+
+def _rely(cfg, req, allow):
+    _closed(req, ("url", "op", "text"), ("action", "identity"))
+    need(all(isinstance(req[k], str) and req[k].strip() for k in ("url", "text")), "BAD_REQUEST",
+         "url is the store's address, text what you would rely on: a record id, or a name such as pkg==1.0")
+    rule, operators = GT.rule_for(cfg, req["action"]) if "action" in req else (None, None)
+    limits = bounds(cfg)
+    res = RL.answer(RM._checked(RL.address(req["url"]), allow), req["text"], limits, allow=allow, operators=operators, rule=rule,
+                    history=own_history(cfg, rule), identity=req.get("identity"))
+    return _budget(RL.told(res, req.get("action"), GT.rules(cfg.gate)[0] if getattr(cfg, "gate", None) else ()), limits["context_bytes"])
 
 
 def whatif(cfg, req):

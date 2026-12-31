@@ -20,12 +20,12 @@ import json
 
 from warrant import jcs as C
 from warrant import graph as G
+from warrant_agent import lens as LZ
 
 
 def observe(serve, rep, d, card, keep=None):
     """{"visible", "floor"} of lineage page `d` under `card`; with `keep(item)`, of the page holding only the activity
     it keeps (a challenge it drops stands no more)."""
-    from warrant_agent import lens as LZ
     if keep is not None:
         d = dict(d, versions=[dict(v, on=[x for x in v["on"] if keep(x)]) for v in d["versions"]])
     kept = {x["id"] for v in d["versions"] for x in v["on"]}
@@ -111,18 +111,6 @@ def digest(rows):
     return C.doc_id(json.loads(json.dumps(core)))
 
 
-def what_if(serve, root, snap, drop, card_of_schema, now=None):
-    """What would follow if the store held none of the records `drop` names: that state, assessed by the same engine
-    on a candidate (nothing filed, nothing moved), compared with the store as it is. {"rows": every lineage whose view
-    differs, from the hypothesis to now; "digest"; "dropped": how many records the hypothesis removes}."""
-    from warrant_agent import changes as CH
-    keep = set(snap.lines) - set(drop)
-    hyp = CH.report_of(root, CH.subset(snap, keep))
-    now = CH.report_of(root, snap) if now is None else now
-    rows, _ = delta(serve, hyp, now, card_of_schema)
-    return {"rows": rows, "digest": digest(rows), "dropped": len(set(snap.lines) & set(drop))}
-
-
 HYPOTHESES = {"challenges": "без жодного заперечення", "actor": "без жодного запису актора"}
 
 
@@ -134,3 +122,11 @@ def dropped(rep, without):
     if without.startswith("actor:") and len(without) > 6:
         return {i for i, r in rep["_recs"].items() if r["actor"] == without[6:]}
     return None
+
+
+def diff(d, a, b):
+    """(only under card a, only under card b): what one lens shows of the page that the other does not; the general
+    comparison of two views with the lens varied and the state held."""
+    va, vb = {"visible": LZ.visible(d, LZ.card_of(a)), "floor": {}}, {"visible": LZ.visible(d, LZ.card_of(b)), "floor": {}}
+    found = difference(va, vb)
+    return found["vanished"], found["appeared"]
