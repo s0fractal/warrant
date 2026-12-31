@@ -726,6 +726,10 @@ def out_of_reach_cases():
     ship = begun("bob", "ship@1")
     asks["far@1"] = R.guard(requires=[ship])              # what it waits for waits itself
     way("far@1", asks["far@1"])
+    asks["aimed@1"] = R.guard(1, ["v"], {"target": dead})      # antigravity on WAR-23: a guard may ask of an acceptance what none can say
+    way("aimed@1", asks["aimed@1"])
+    asks["past@1"] = R.guard(requires=[begun("alice", "aimed@1")])
+    way("past@1", asks["past@1"])
     filed = [("check@1", "later", w.put("alice", "entity", {"state": "done"}, "check@1", alices, guard=verify)), ("ship@1", "later", w.put("bob", "entity", {"state": "done"}, "ship@1", ship, guard=asks["ship@1"]))]
     for x in (1, 2):                                      # two next versions: nobody closes that one any more
         w.put("bob", "entity", {"state": "done"}, "check@1", split, guard=R.guard(1, ["v"], accept, requires=[done] * (x - 1)))
@@ -749,9 +753,10 @@ def out_of_reach_cases():
         got, want = {o["schema"]: o["begins"] for o in found}, {n: n in entered["first"] for n in {*asks, "check@1"} if n not in entered["later"]}
         seen |= set(want.items())
         wrong += [] if got == want else [(v, f, got, want)]
+        wrong += [o for o in found if o["schema"] == "aimed@1" and "names the target" not in o["why"]]
         wrong += [o for o in found if o["schema"] == "dead@1" and o["why"] != f"it requires {dead[:12]} closed, which no lineage here is"]
     check("NW6 a closed state that requires a lineage nobody here can close is out of reach too, first versions as well, and so is what waits for that in turn: what the engine says over every way to give two roles to three",
-          not wrong and {("ship@1", False), ("far@1", False), ("start@1", False), ("start@1", True), ("wait@1", False), ("check@1", False)} <= seen, (wrong[:3], seen))
+          not wrong and {("ship@1", False), ("far@1", False), ("start@1", False), ("start@1", True), ("wait@1", False), ("check@1", False), ("aimed@1", False), ("past@1", False)} <= seen, (wrong[:3], seen))
     r.profile["roles"].update({"x": ["alice"], "y": ["alice"]})
     r.write_config()
     one = cli(r.root, "status")[1]

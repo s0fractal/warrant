@@ -629,16 +629,19 @@ def out_of_reach(rep, trust, profile, recs):
     def held(roles):
         return may & {a for r in roles for a in profile["roles"].get(r, [])}
 
+    def counted(g):                         # an acceptance's target is the version it accepts: a version cannot hold its own id, so no guard that names a target is met
+        return set() if g is None or "target" in g["match"] else held(g["roles"])
+
     def needs(b, state):                    # the engine asks a `requires` of closed states alone
         return set((b["states"][state] or {}).get("requires", ())) if state in b["closed"] else set()
-    can = _closable(rep, recs, may, held, needs) if any(needs(recs[i]["body"], s) for i in rep["schemas"].values() for s in recs[i]["body"]["states"] or {}) else set()
+    can = _closable(rep, recs, may, held, counted, needs) if any(needs(recs[i]["body"], s) for i in rep["schemas"].values() for s in recs[i]["body"]["states"] or {}) else set()
     out = []
     for name, i in sorted(rep["schemas"].items()):
         b = recs[i]["body"]
         mine = [x for x in rep["lineages"].values() if x["schema"] == name]
         for state, g in sorted((b["states"] or {}).items()):
             named, need = b["successors"].get(state), g["quorum"] if g else 0
-            file, accept = may if named is None else held(named), held(g["roles"]) if g else set()
+            file, accept = may if named is None else held(named), counted(g)
             shut = sorted(needs(b, state) - can)
             enters = any(len(accept - {a}) >= need for a in file)
             if enters and not shut:
@@ -651,6 +654,8 @@ def out_of_reach(rep, trust, profile, recs):
                                                                     else "its schema names no role that may file a next version there")
             elif need and not g["roles"]:
                 why = f"it asks for {need} and names no role whose acceptance counts"
+            elif need and "target" in g["match"]:
+                why = "its guard names the target of the acceptance it asks for, and no version can hold its own id"
             elif len(accept) < need:
                 why = f"it asks for {need} of {' or '.join(g['roles'])}, and " + (f"{len(accept)} may sign: {', '.join(sorted(accept))}" if accept
                                                                                  else "nobody who may sign holds that")
@@ -661,7 +666,7 @@ def out_of_reach(rep, trust, profile, recs):
     return out
 
 
-def _closable(rep, recs, may, held, needs):
+def _closable(rep, recs, may, held, counted, needs):
     """The lineages that are closed or that somebody can close: a closed state of their schema is one that who may file it next (the root's own actor, or a holder of the roles
     that `successors` names) enters with acceptances of others, all that it and the versions before it require being closable itself. A least fixpoint, as the engine's (V3 §6): lineages that
     only wait for one another in a circle are none of them; nor is one with two next versions."""
@@ -677,7 +682,7 @@ def _closable(rep, recs, may, held, needs):
             before = {x for v in lin["versions"] for x in (recs[v]["guard"] or {}).get("requires", ())}
             for state in b["closed"]:
                 named, g = b["successors"].get(state), b["states"][state]
-                file, accept = may & {recs[L]["actor"]} if named is None else held(named), held(g["roles"]) if g else set()
+                file, accept = may & {recs[L]["actor"]} if named is None else held(named), counted(g)
                 if any(len(accept - {a}) >= (g["quorum"] if g else 0) for a in file):
                     ways.setdefault(L, []).append(before | needs(b, state))
     grew = True

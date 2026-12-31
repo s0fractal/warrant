@@ -913,7 +913,7 @@ MUTANTS = [
     ("UG3M", "warrant/graph.py", "        near = sorted(found)\n", "        near = []\n", TOOLS, ["UG1"]),
     ("UG4M", "warrant/graph.py", 'if lin["reliance"] == "ELIGIBLE" and lin["effective"]}', 'if lin["effective"]}', TOOLS, ["UG1"]),
     ("UG5M", "warrant/cli.py", '    return out + ([("", f"and', '    return out or ([("", f"and', TOOLS, ["UG2"]),
-    ("NW1M", "warrant/cli.py", 'accept = may if named is None else held(named), held(g["roles"]) if g else set()', 'accept = may if named is None else held(named), set(may) if g else set()', TOOLS, ["NW1"]),
+    ("NW1M", "warrant/cli.py", 'accept = may if named is None else held(named), counted(g)', 'accept = may if named is None else held(named), set(may) if g else set()', TOOLS, ["NW1"]),
     ("NW2M", "warrant/cli.py", "            enters = any(len(accept - {a}) >= need for a in file)\n", "            enters = bool(file) and len(accept) >= need\n", TOOLS, ["NW2"]),
     ("NW3M", "warrant/cli.py", "            begins = not shut and any(len(accept - {a}) >= need for a in may)", "            begins = not shut and bool(may)", TOOLS, ["NW2"]),
     ("NW4M", "warrant/cli.py", "if any(E.may_sign(trust, a, k) for k in keys)}\n\n    def held", "}\n\n    def held", TOOLS, ["NW3"]),
@@ -946,6 +946,7 @@ MUTANTS = [
     ("NW16M", "warrant/cli.py", "    while grew:\n        more = {L for L, each in ways.items() if L not in can and any(w <= can", "    while grew:\n        more = {L for L, each in ways.items() if L not in can and any(True", TOOLS, ["NW6"]),
     ("NW17M", "warrant/cli.py", "            can.add(L)\n", "            pass\n", TOOLS, ["NW6"]),
     ("MS9", "warrant_agent/rely.py", 'if x is not top else []', 'if False else []', AGENT, ["A60c"]),
+    ("NW18M", "warrant/cli.py", 'set() if g is None or "target" in g["match"] else held', 'set() if g is None else held', TOOLS, ["NW6"]),
     ("NW8M", "warrant/cli.py", 'used = [x for x in found if x["used"]]', "used = found", TOOLS, ["NW1"]),
     # the figure of a flow and its launcher (experiments/flow, WAR-21 and WAR-22): a rule of its README turned off, one at a time
     ("FL1M", "experiments/flow/flow.py", 'amount = given * kb["share_bp"] // WHOLE', 'amount = -(-given * kb["share_bp"] // WHOLE)', FLOW, ['FL1']),
