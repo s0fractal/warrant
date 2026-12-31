@@ -259,6 +259,18 @@ def operations():
     small = cfg_of(repo, limits={"store_bytes": 100, "context_bytes": 65536, "read_bytes": 4096})
     check("A09 a store beyond the workspace's bound is refused before it is read",
           err(api.call(small, "context", {"workspace": "w"})) == "RESOURCE_LIMIT")
+    whole = {"repo": str(repo.root), "operations": ["context"]}
+
+    def refused(ws, **top):
+        try:
+            Config({"agent_api": "warrant-agent/3", "workspaces": {"w": ws}, **top})
+        except ER.AgentError as e:
+            return e.code, e.message
+    slips = {"operatons": refused({"repo": whole["repo"], "operatons": ["context"]}), "trust": refused(dict(whole, trust="mine.json")),
+             "profil": refused({"store": "s", "trust": "t", "profile": "p", "profil": "p"}), "kye": refused(dict(whole, signer={"actor": "bob", "key": "k", "kye": "k"})),
+             "gates": refused(whole, gates={"policy": "p"})}
+    check("CF1 a member that a configuration does not have is refused by its name: a misspelled `operations` left the workspace every operation, a commit among them, and a "
+          "`trust` beside `repo` was not the one that counted", refused(whole) is None and all(x and x[0] == "BAD_REQUEST" and (k in x[1] or k == "kye") for k, x in slips.items()), slips)
     v2 = Config({"agent_api": "warrant-agent/1", "state": str(repo.home / "state"), "workspaces": {"w": {
         "store": str(repo.dot / "store"), "trust": {"bindings": "x", "roles": "y"}, "profile": "p",
         "signer": {"actor": "bob", "key": str(repo.seed("bob"))}, "operations": ["context", "read", "prepare", "commit", "compute"]}}})

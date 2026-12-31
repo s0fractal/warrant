@@ -9,6 +9,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **`warrant attest` says when an acceptance counts for nothing:** one of the signer's own version, or by an actor who holds none of the roles that the version's guard counts. It filed a valid
   record, printed its id and exited 0, and a newcomer took that for an acceptance. It still files it and exits 0; the reason goes to standard error. Where there is no store
   yet, a refusal names `warrant init`.
+- **A configuration of the agent interface with a member it does not have is refused.** A misspelled `operations` in `.warrant/agent.json` left the workspace every operation, `commit` among them, and
+  `trust` or `profile` beside `repo` was read by nobody. Configurations that `warrant init` and `warrant-agent-mcp init` wrote are read as before.
 - **An agent closes an obligation with a place in words,** as `warrant roadmap close --ref` does: `act close {refs}` was refused for want of a record's id, which a repository with no review
   loop does not have. The refusal of a closure that names nowhere to look says what would do.
 - **`warrant trust --bind ACTOR=SEED --role ROLE=ACTOR` brings the first signers into a repository's store.** `warrant init` leaves a `.warrant/v3.json` that trusts nobody, and only an

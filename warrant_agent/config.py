@@ -67,6 +67,10 @@ class Workspace:
             ops = [o for o in doc.get("operations", OPERATIONS) if o in OPERATIONS]
             doc = {"repo": str(store.parent.parent), "signer": doc.get("signer"),
                    "operations": ops + ["graph"] * ("read" in ops)}
+        else:                        # a member dropped in silence is a bound that nobody holds: `operatons` left the workspace every operation
+            named = {"repo"} if isinstance(doc, dict) and "repo" in doc else {"store", "trust", "profile"}
+            odd = sorted(set(doc) - named - {"signer", "operations", "limits"}) if isinstance(doc, dict) else ["what is no object"]
+            need(not odd, "BAD_REQUEST", f"workspace {name!r}: {', '.join(odd)} is not read beside {' and '.join(sorted(named))}; signer, operations and limits are")
         if "repo" in doc:
             self.repo = Path(doc["repo"])
             self.store, self.trust_path, self.profile_path = self.repo / STORE_DIR, None, None
@@ -77,7 +81,7 @@ class Workspace:
             self.trust_path, self.profile_path = Path(doc["trust"]), Path(doc["profile"])
         signer = doc.get("signer")
         if signer:
-            need(isinstance(signer, dict) and S.is_actor(signer.get("actor")) and isinstance(signer.get("key"), str),
+            need(isinstance(signer, dict) and (legacy or set(signer) == {"actor", "key"}) and S.is_actor(signer.get("actor")) and isinstance(signer.get("key"), str),
                  "BAD_REQUEST", f"workspace {name!r}: signer is {{actor, key}} with an actor id")
         self.signer = (signer["actor"], Path(signer["key"])) if signer else None
         ops = list(dict.fromkeys(doc.get("operations", OPERATIONS)))
@@ -144,6 +148,8 @@ class Config:
         api = doc.get("agent_api") if isinstance(doc, dict) else None
         need(api in (AGENT_API, V2_API), "UNSUPPORTED_VERSION", f"configuration must declare agent_api {AGENT_API!r}")
         need(isinstance(doc.get("workspaces"), dict) and (doc["workspaces"] or bare), "BAD_REQUEST", "workspaces is a non-empty object")
+        odd = sorted(set(doc) - {"agent_api", "workspaces", "remote", "gate"}) if api == AGENT_API else []
+        need(not odd, "BAD_REQUEST", f"a configuration has no {', '.join(odd)}; it holds agent_api, workspaces, remote? and gate?")
         rem = doc.get("remote", {})
         need(isinstance(rem, dict) and set(rem) <= {"allow_hosts"} and isinstance(rem.get("allow_hosts", []), list)
              and all(isinstance(h, str) and h for h in rem.get("allow_hosts", [])), "BAD_REQUEST",
