@@ -312,7 +312,7 @@ def policy_problem(doc):
     """None when `doc` is an action-policy/1: the receiver's own rule of what an action may rest on, {"warrant":
     "action-policy/1", "actions": {NAME: {"min_provenance": retold|replayed, "min_operators"?: N, "min_families"?: N,
     "max_refuted"?: N from 0}}}; else why not. An unknown member is refused: a misspelt one would silently be a weaker rule."""
-    count = lambda n, least=1: type(n) is int and n >= least  # noqa: E731
+    count = lambda n, least=1: type(n) is int and least <= n <= J.MAX_INT  # noqa: E731
     ok = isinstance(doc, dict) and set(doc) == {"warrant", "actions"} and doc["warrant"] == POLICY \
         and isinstance(doc["actions"], dict) and bool(doc["actions"]) and all(
             S.is_actor(n) and isinstance(r, dict) and "min_provenance" in r and set(r) <= _RULE
@@ -383,14 +383,19 @@ def check_action(env, behind, action, rule):
 
 def hold(card, rep, v, recs, operators, keys, action, rule, profile=None, history=None):
     """`card` (envelope_of version `v`) with `behind`, who stands behind it by the receiver's `operators`, and `policy_gate`:
-    whether `action` may rest on it under its `rule`."""
+    whether `action` may rest on it under its `rule`. An acceptor whom `operators` does not name counts for nothing: whose
+    word it is nobody here can say, though the store's own trust binds the name to a key."""
     card["behind"] = G.behind(rep, v, operators, keys)
 
     def again(b):
+        if v not in rep["versions"]:                       # an attest, say: nothing it is accepted as, and its card says what it is worth already
+            return check_action(card, b, action, rule)
         fewer = dict(rep, versions=dict(rep["versions"], **{v: dict(rep["versions"][v], accepted_by=b["accepted"]["actors"])}))
         lin = rep["lineages"].get(G.lineage_of(rep, v))
         return check_action(dict(card, reliance=dict(card["reliance"], provenance_tier=provenance_tier(fewer, lin, recs, v, profile))), b, action, rule)
-    card["policy_gate"] = remember(check_action(card, card["behind"], action, rule), card["behind"], operators, history, rule, again)
+    t = card["behind"]["accepted"]
+    named = dict(card["behind"], accepted=dict(t, actors=[a for a in t["actors"] if a not in t["unnamed"]]))
+    card["policy_gate"] = remember(again(named), card["behind"], operators, history, rule, again)
     if card["policy_gate"]["allowed"] and not consents(rep, v, recs):
         card["policy_gate"].update(allowed=False, reason="UNACCEPTED")
     return card

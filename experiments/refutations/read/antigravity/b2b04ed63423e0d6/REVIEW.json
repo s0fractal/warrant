@@ -1,0 +1,19 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": ["scripts/source-challenge.py:92"],
+      "statement": "known_good checks net.subnet_of(g) instead of net.overlaps(g), so a detector signal targeting a CIDR prefix broader than a --good network or host (such as a /24 covering a known-good /29 or /32, or a /29 covering a replayer's narrower /30) is neither challenged by file nor reproduced by replay even though it drops all known-good traffic in that range.",
+      "test": "review_1_test",
+      "case": "F1"
+    },
+    {
+      "severity": "P3",
+      "where": ["scripts/source-challenge.py:118"],
+      "statement": "read_chain splits monitor --dump output with str.splitlines() instead of '\\n', so any audit record whose free text contains Unicode U+2028 or U+2029 (which signal::parse and monitor --dump preserve because they are not char::is_control()) breaks the dump line and causes both file and replay to refuse the entire chain until log rotation.",
+      "test": "review_2_test",
+      "case": "F2"
+    }
+  ]
+}

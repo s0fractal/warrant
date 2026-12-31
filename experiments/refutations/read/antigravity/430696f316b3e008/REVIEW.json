@@ -1,0 +1,33 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P1",
+      "where": ["warrant/envelope.py:347", "warrant_agent/api.py:241"],
+      "statement": "EV.hold() checks min_provenance against the store's unfiltered provenance_tier instead of acceptors recognized by operators/1, so unnamed, key-mismatched, or unsigned acceptors still pass min_provenance='retold' and unrecognized checkers still pass min_provenance='replayed' through warrant_graph op=envelope.",
+      "test": "review_1_test",
+      "case": "F1"
+    },
+    {
+      "severity": "P2",
+      "where": ["warrant_agent/api.py:240", "warrant_agent/api.py:255"],
+      "statement": "warrant_graph op=envelope with action binds only the action name into query and omits the dynamic policy rule and operators mapping from lens, breaking the same-lens-over-same-root invariant whenever policy or operators files change.",
+      "test": "review_2_test",
+      "case": "F2"
+    },
+    {
+      "severity": "P2",
+      "where": ["warrant_agent/api.py:217", "warrant_agent/api.py:219"],
+      "statement": "warrant_agent/api.py:graph() returns early for op='impact' and op='delta' before checking that action is only allowed with op='envelope', so action requests on impact/delta succeed instead of returning BAD_REQUEST.",
+      "test": "review_3_test",
+      "case": "F3"
+    },
+    {
+      "severity": "P2",
+      "where": ["warrant/envelope.py:323"],
+      "statement": "EV.consents() inserts every admitted attest's verdict on the target into a set, so any admitted attest with an unhashable list or object verdict crashes warrant_graph op=envelope and warrant_remote op=rely with an unhandled TypeError.",
+      "test": "review_4_test",
+      "case": "F4"
+    }
+  ]
+}

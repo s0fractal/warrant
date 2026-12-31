@@ -1,0 +1,16 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": [
+        "warrant/jcs.py:58",
+        "warrant/jcs.py:84",
+        "warrant_verify.py:104"
+      ],
+      "statement": "jcs._plain recurses with two Python stack frames per nesting level (>512 frames at MAX_DEPTH), violating canon's iterative stack-independence contract so jcs.canon and jcs.loads raise RecursionError and store.Snapshot silently rejects valid nested records when called from moderate stack depth.",
+      "test": "review_1_test",
+      "case": "F1"
+    }
+  ]
+}

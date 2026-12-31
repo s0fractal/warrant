@@ -45,3 +45,54 @@ does not show: **2 of 36** (0.06) on the page alone, 0 of 36 with two sentences 
 
 The two halves are not to be set against each other. This one's sentences were easier to doubt: "it was checked, when this page was made" is a stronger claim than "no later version has replaced it",
 and the page says "Completeness: UNATTESTED" itself. Whether a reader misjudges what ELIGIBLE means was not asked. `warrant claims view` was not tried: it names what is STALE.
+
+## Version 2 as first drafted: it helps, and not enough (2026-12-28)
+
+Ten local models read three other acceptances in both versions ([versions-answers.jsonl](versions-answers.jsonl), `versions.py count`); an eleventh, `internlm2:7b`, was left out by the rule, for its answers
+end in a token that is no JSON. Nobody erred on a control. YES to one of the three sentences the document does not show:
+
+| | version 1 | the draft with `notEstablished` |
+|---|---|---|
+| enough acceptances | 16 of 30 | 7 of 30 |
+| no standing objection | 17 of 30 | 11 of 30 |
+| no later version | 13 of 30 | 13 of 30 |
+| together | 46 of 90 (0.51) | 31 of 90 (0.34) |
+
+Expected were a half and one in six. The five models of the first run went from 21 to 9 of 45; the five new ones, all small, from 25 to 22 of 45, and one of them (command-r7b) from 0 to 3 of 9.
+
+**Decided by the plan** (more than half of version 1's share is left): where or how the predicate says it is changed and tried again, before the draft is shown to anybody as finished.
+The 0.07 of the first run was for the words after the whole statement and for six models; it was not a promise about the same words inside it, and docs/intoto/acceptance-v2.md is not to lean on it.
+
+## Where and how: the member as drafted was the least of four, and the list was no help (2026-12-28)
+
+180 answers ([wordings-answers.jsonl](wordings-answers.jsonl), `wordings.py count`). One answer of `gpt-oss:20b` could not be read, so by the rule none of its answers count; nine models are left. YES to the three
+sentences, of 81 for each form:
+
+| form | YES | share |
+|---|---|---|
+| version 1 | 48 | 0.59 |
+| the member as drafted, one sentence, among the others | **22** | 0.27 |
+| the same sentence, last in the document | 30 | 0.37 |
+| a list of four clauses, among the others | 36 | 0.44 |
+| the list, last in the document | 45 | 0.56 |
+| the words after the statement (the first run's) | 17 | 0.21 |
+
+Both guesses and the expectation were wrong: the list did worse than the sentence in either place, and the end of the document was no better a place than its middle.
+
+## Again: more than half is left, so the draft says so (2026-12-28)
+
+The drafted member beside version 1 on three more acceptances ([again-answers.jsonl](again-answers.jsonl), `again.py count`), 60 answers, `gpt-oss:20b` again left out: **38 of 81** on version 1, **26 of 81** on
+the draft. That is 0.68 of version 1's share, more than the half the plan asked for. The second run's 0.46 was the luck of the least of four.
+
+The pair over its three runs, nine acceptances, each model where its answers were read:
+
+| | version 1 | the draft with `notEstablished` |
+|---|---|---|
+| enough acceptances | 47 of 84 | 18 of 84 |
+| no standing objection | 49 of 84 | 31 of 84 |
+| no later version | 36 of 84 | 30 of 84 |
+| together | 132 of 252 (0.52) | 79 of 252 (0.31) |
+
+**Decided by the plan:** the member stays, for fewer took the export for more than it says in each of the three runs; docs/intoto/acceptance-v2.md says that the words do not reliably reach a reader. No other
+wording is tried without a reason other than the number. What they reach best is the count of acceptances, and least that a later version may have come. All the readers are small local models; what a
+person or a large model makes of the member was not asked.

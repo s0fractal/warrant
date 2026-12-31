@@ -248,6 +248,12 @@ def _named(snap, prefix):
     return ids.pop()
 
 
+def _said(body):
+    """The lines of text an acceptance gives as `checked` and `residual`; a member that is no list of them says nothing."""
+    lines = {k: [s for s in body[k] if isinstance(s, str) and s.strip()] for k in ("checked", "residual") if isinstance(body.get(k), list)}
+    return {k: x for k, x in lines.items() if x}
+
+
 def show(a):
     """`show ID`: one record as this receiver reads it, in plain words (--json: the same as data)."""
     store = store_dir(a)
@@ -271,8 +277,12 @@ def show(a):
         out["guard"] = {"guard": v["guard"], "waiting": v["waiting"], "accepted_by": v["accepted_by"]}
         g = G.grounded(rep, i, view.recs)
         out["grounded"] = g["grounded"]
+        # what who accepted it says they checked and left open: their words, which nothing here checks (ACC-9)
+        out["said"] = [{"actor": x["actor"], **_said(x["body"])}
+                       for _, x in sorted(view.recs.items(), key=lambda e: (e[1]["at"], e[0]))
+                       if x["kind"] == "attest" and x["body"].get("target") == i and x["body"].get("verdict") == "accept" and D.counted(rep, x)]
     out["challenges"] = [{"id": c, "actor": view.recs[c]["actor"], "counted": x["counted"],
-                          "statement": str((view.recs[c].get("body") or {}).get("statement", ""))[:200]}
+                          "statement": str((view.recs[c].get("body") or {}).get("statement", ""))}
                          for c, x in sorted(rep["challenges"].items()) if x["target"] == i and c in view.recs]
     if out["kind"] == "rejected":
         out["rejected"] = rep["rejected"][i]
@@ -336,7 +346,7 @@ def show_text(x):
     b = x["body"] or {}
     for k in ("statement", "text", "title", "verdict", "reason"):
         if isinstance(b.get(k), str):
-            rows.append(f"  {k}: {b[k][:300]}")
+            rows.append(f"  {k}: {b[k]}")
     if "lineage" in x:
         lin, g = x["lineage"], x["guard"]
         here = "this version" if lin["leaf"] == x["id"] else f"leaf {str(lin['leaf'])[:12]}"
@@ -344,6 +354,9 @@ def show_text(x):
         rows.append(f"  guard: {g['guard']}" + (f", waits for {'; '.join(g['waiting'])}" if g["waiting"] else "")
                     + (f"; accepted by {', '.join(g['accepted_by'])}" if g["accepted_by"] else ""))
         rows.append(f"  grounded: {'yes' if x['grounded'] else 'no: it, or something it rests on, is not yet effective and ELIGIBLE'}")
+    for y in x.get("said", []):
+        for k, w in (("checked", "says it checked"), ("residual", "says it left open")):
+            rows += [f"  {y['actor']} {w}: {s}" for s in y.get(k, [])]
     for c in x["challenges"]:
         rows.append(f"  challenged by {c['actor']} ({'counted' if c['counted'] else 'not counted here'}): {c['statement']}")
     return PL.lines(rows) + "\n" + _unread_text(x["envelope"])
@@ -609,34 +622,121 @@ def out_of_reach(rep, trust, profile, recs):
     """[{schema, state, why, begins, waiting, used}] of the states of the schemas in force into which no lineage can move under this trust and
     profile (docs/V3.md §3, §4): the guard a state asks for counts nobody's acceptance of their own version, and a state its schema's `successors`
     names is entered by a holder of those roles alone. `begins`: a new lineage may start there, since `successors` binds the later versions only.
-    `waiting`: the lineages whose last version is there and waits, whether or not an earlier one stands; `used`: the lineages of the schema. What a guard `requires` is not looked at."""
+    `waiting`: the lineages whose last version is there and waits, whether or not an earlier one stands; `used`: the lineages of the schema. A closed state whose guard `requires` a lineage that nobody here can close is out of
+    reach too, for a next version and for a first one (_closable); what a single record requires, or its root pins, beyond its schema is not looked at, nor whether the store has room."""
     may = {a for a, keys in trust["keys"].items() if any(E.may_sign(trust, a, k) for k in keys)}
 
     def held(roles):
         return may & {a for r in roles for a in profile["roles"].get(r, [])}
+
+    def unsayable(g):
+        """Why no attest can say what guard `g` asks of one, or None: its target is the version it accepts, and it is a record, with a record's bounds."""
+        if "target" in g["match"]:
+            return "its guard names the target of the acceptance it asks for, and no version can hold its own id"
+        try:
+            R.record("attest", "a", 0, {**g["match"], "target": "0" * 64}, refs=["0" * 64])
+        except (R.Invalid, ValueError) as e:
+            return f"no record can say what its guard asks an acceptance to say: {str(e)[:120]}"
+        return None
+
+    def counted(g):
+        return set() if g is None or unsayable(g) else held(g["roles"])
+
+    def asked(b, state, pin):
+        """The least guard of a version entering `state` in a lineage whose root holds `pin` (None: nothing) in the member that the schema pins (docs/V3.md §4)."""
+        g = b["states"][state]
+        if pin is None or state not in b["closed"]:
+            return g
+        g = g or R.guard()
+        if any(g["match"].get(k, x) != x for k, x in pin.items()):
+            return R.guard(1, [])           # the two ask one member for two values
+        return g if g["quorum"] and not set(pin) - set(g["match"]) else R.guard(g["quorum"] or 1, g["roles"] if g["quorum"] else profile["roles"], {**g["match"], **pin}, g["requires"])
+
+    def unfileable(b, state, g, pin=0):
+        """Why no version can enter `state` under guard `g` with `pin` in the member that the schema pins, or None: the shortest body that the schema's
+        members allow is a record's too. An `obj` may be any value (docs/V3.md §4), a digit the shortest."""
+        some = {"str": "", "int": 0, "bool": True, "ref": "0" * 64, "obj": 0}
+        body = {k: pin if k == b.get("pinned") else some.get(t, []) for k, t in b["fields"].items() if not t.endswith("?")}
+        try:
+            R.record("entity", "a", 0, dict(body, state=state), "a", refs=["0" * 64], guard=g)
+        except (R.Invalid, ValueError) as e:
+            return f"no record can enter it: {str(e)[:120]}"
+        return None
+
+    def needs(b, state):                    # the engine asks a `requires` of closed states alone
+        return set((b["states"][state] or {}).get("requires", ())) if state in b["closed"] else set()
+    def entry(b, state, pin, shut):
+        """(why no lineage whose root pins `pin` can move into `state`, or None; whether one may begin there)."""
+        g = asked(b, state, pin)
+        named, need = b["successors"].get(state), g["quorum"] if g else 0
+        file, accept = may if named is None else held(named), counted(g)
+        enters, never = any(len(accept - {a}) >= need for a in file), unfileable(b, state, g)
+        begins = not shut and not unfileable(b, state, g, pin) and any(len(accept - {a}) >= need for a in may)
+        if never:
+            return never, begins
+        if enters and not shut:
+            return None, begins
+        if enters:
+            return f"it requires {', '.join(L[:12] for L in shut)} closed, which " + ("no lineage here is" if not any(L in rep["lineages"] for L in shut) else "nobody here can close"), begins
+        if not file:
+            return "nobody here may sign" if named is None else (f"nobody who may sign holds {' or '.join(named)}, who alone may file it" if named
+                                                                 else "its schema names no role that may file a next version there"), begins
+        if need and not g["roles"]:
+            return f"it asks for {need} and names no role whose acceptance counts", begins
+        if need and unsayable(g):
+            return unsayable(g), begins
+        if len(accept) < need:
+            return f"it asks for {need} of {' or '.join(g['roles'])}, and " + (f"{len(accept)} may sign: {', '.join(sorted(accept))}" if accept else "nobody who may sign holds that"), begins
+        return f"{', '.join(sorted(file))} alone may file it, no acceptance of one's own counts, and too few others hold {' or '.join(g['roles'])}", begins
+    can = _closable(rep, recs, may, held, counted, asked, unfileable, needs) if any(needs(recs[i]["body"], s) for i in rep["schemas"].values() for s in recs[i]["body"]["states"] or {}) else set()
     out = []
     for name, i in sorted(rep["schemas"].items()):
         b = recs[i]["body"]
         mine = [x for x in rep["lineages"].values() if x["schema"] == name]
-        for state, g in sorted((b["states"] or {}).items()):
-            named, need = b["successors"].get(state), g["quorum"] if g else 0
-            file, accept = may if named is None else held(named), held(g["roles"]) if g else set()
-            if any(len(accept - {a}) >= need for a in file):
+        pins = [pin for pin in ((None, {}) if b["fields"].get(b.get("pinned")) == "obj" else (None,))       # what a root may hold there: null, which pins nothing, or an object, two bytes less
+                if not all(unfileable(b, s, asked(b, s, pin), pin) for s in b["states"] or {})]
+        for state in sorted(b["states"] or {}):
+            shut = sorted(needs(b, state) - can)
+            entries = [entry(b, state, pin, shut) for pin in pins] or [("no record can begin a lineage of its schema", False)]
+            if not all(why for why, _ in entries):
                 continue
-            begins = any(len(accept - {a}) >= need for a in may)
-            if not file:
-                why = "nobody here may sign" if named is None else (f"nobody who may sign holds {' or '.join(named)}, who alone may file it" if named
-                                                                    else "its schema names no role that may file a next version there")
-            elif need and not g["roles"]:
-                why = f"it asks for {need} and names no role whose acceptance counts"
-            elif len(accept) < need:
-                why = f"it asks for {need} of {' or '.join(g['roles'])}, and " + (f"{len(accept)} may sign: {', '.join(sorted(accept))}" if accept
-                                                                                 else "nobody who may sign holds that")
-            else:
-                why = f"{', '.join(sorted(file))} alone may file it, no acceptance of one's own counts, and too few others hold {' or '.join(g['roles'])}"
+            why, begins = entries[0][0], any(x for _, x in entries)
             waiting = sum(bool(x["leaf"]) and rep["versions"][x["leaf"]]["guard"] == "PENDING" and recs[x["leaf"]]["body"].get("state") == state for x in mine)
             out.append({"schema": name, "state": state, "why": why, "begins": begins, "waiting": waiting, "used": len(mine)})
     return out
+
+
+def _closable(rep, recs, may, held, counted, asked, unfileable, needs):
+    """The lineages that are closed or that somebody can close: a version of theirs that waits in a closed state is one that others' acceptances can still meet, or a closed state of their schema is one that who may file it next (the root's own actor, or a holder of the roles
+    that `successors` names) enters with acceptances of others, all that it and the versions before it require being closable itself. A least fixpoint, as the engine's (V3 §6): lineages that
+    only wait for one another in a circle are none of them; nor is one with two next versions."""
+    body = lambda name: recs[rep["schemas"][name]]["body"]  # noqa: E731
+    can, ways = set(), {}
+    for L, lin in rep["lineages"].items():
+        if lin["schema"] not in rep["schemas"]:
+            continue
+        b = body(lin["schema"])
+        if lin["effective"] and recs[lin["effective"]]["body"].get("state") in b["closed"]:
+            can.add(L)
+        elif not lin["forks"]:
+            before = {x for v in lin["versions"] for x in (recs[v]["guard"] or {}).get("requires", ())}
+            v, later = lin["leaf"], set(lin["versions"])
+            while v and v != lin["effective"]:             # what waits already may still be accepted, though nobody could file it now
+                g, said = recs[v]["guard"], rep["versions"][v]
+                if recs[v]["body"].get("state") in b["closed"] and (g is None or len(set(said["accepted_by"]) | counted(g) - {recs[v]["actor"]}) >= g["quorum"]):
+                    ways.setdefault(L, []).append({x for y in later for x in (recs[y]["guard"] or {}).get("requires", ())})
+                later, v = later - {v}, recs[v]["lineage"]
+            for state in b["closed"]:
+                named, g = b["successors"].get(state), asked(b, state, recs[L]["body"].get(b["pinned"]) if "pinned" in b else None)
+                file, accept = may & {recs[L]["actor"]} if named is None else held(named), counted(g)
+                if any(len(accept - {a}) >= (g["quorum"] if g else 0) for a in file) and not unfileable(b, state, g):
+                    ways.setdefault(L, []).append(before | needs(b, state))
+    grew = True
+    while grew:
+        more = {L for L, each in ways.items() if L not in can and any(w <= can for w in each)}
+        can |= more
+        grew = bool(more)
+    return can
 
 
 def _out_of_reach_rows(found):

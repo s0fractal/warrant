@@ -1,0 +1,37 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P1",
+      "where": [
+        "warrant/differential.py:40",
+        "warrant/differential.py:49",
+        "warrant/differential.py:80",
+        "warrant/differential.py:147"
+      ],
+      "statement": "rewritten() accepts records moved from .warrant/records.jsonl into a declared source while published_report(), head_report(), and release_duties() still assess only Store(dot).snapshot() without .warrant/sources.json, so moving a standing challenge against the release duty to a declared source hides it from assessment and lets --release exit 0 (SAME).",
+      "test": "review_1_test",
+      "case": "F1"
+    },
+    {
+      "severity": "P2",
+      "where": [
+        "warrant/differential.py:152",
+        "warrant/sources.py:80"
+      ],
+      "statement": "rewritten() accepts blobs from declared sources by filename alone (here |= set(held)) and neither sources._blobs() nor Store.snapshot() verifies source blob SHA-256 digests, so replacing a deleted history blob with forged bytes under the same name in a declared source passes --release as SAME.",
+      "test": "review_2_test",
+      "case": "F2"
+    },
+    {
+      "severity": "P2",
+      "where": [
+        "warrant/differential.py:141",
+        "warrant/differential.py:147"
+      ],
+      "statement": "rewritten() reads declared sources only from the current checkout and never from release n's tag (ref:.warrant/sources.json), so dropping a source that n declared silently discards its records without refusing --release.",
+      "test": "review_3_test",
+      "case": "F3"
+    }
+  ]
+}

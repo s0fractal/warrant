@@ -6,6 +6,18 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant status` names a state that waits for another lineage which nobody here can close,** a first version there as well, and what waits for that in turn. It looked at who may file and accept, and not at what a
+  schema's guard `requires`. And `warrant-agent rely --releases` says beside each older release too how often its acceptor misses a fault, or that nobody measured it.
+- **An action over one's own store counts only acceptors that the operators file names.** `warrant_graph op=envelope` with an `action`, and `warrant envelope --policy`, met a rule's `min_provenance`
+  with the acceptance of an account nobody had named, where `rely` over another's store did not; such an action is refused now (`UNACCEPTED`). The lens of the answer holds the
+  rule and the operators file, `action`, `min_provenance` and `min_families` are refused with any other `op`, and `prepare` and `commit` refuse an attest of `migration@1`
+  and a schema's successor dated before what it succeeds while it still waits for its quorum.
+- **The review waker's Claude names its model, and rests when it has no credits.** `claude -p` ran whatever model the user's own settings name; where that one needs usage credits there
+  were none of, it printed one line and exited 1, and three such attempts gave each head and closure up. An entry of `repositories.json` may say `"model": "opus"`, and a run that printed
+  nothing but its limit is no attempt: the next reviewer of the roster is asked.
+- **A draft of the second version of the in-toto predicate** (docs/intoto/acceptance-v2.md): it says itself what an acceptance does not establish, for readers of the statement alone took it for
+  more than it says in 28 of 54 answers; it writes the time as RFC 3339 does and ignores a member it does not know. `warrant intoto verify` reads both versions and says which
+  one it read; `export` writes version 1, unchanged, unless `--draft-v2` is given.
 - **`warrant roadmap close` says which of its options takes what.** A sentence given to `--evidence`, which takes records' ids, was refused as "refs is a sorted list of distinct
   hex64", a member nobody had written. It is refused by the option's name now, with where the sentence goes (`--established`), and `--help` says it of each.
 - **An agent can ask why a pull request is not merged.** `warrant_blocked {workspace, pr}` (and `blocked` of the Python API and `warrant-agent`) gives the merge gate's own reading of it now, each

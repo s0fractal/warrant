@@ -17,6 +17,11 @@ def line(x):
                    else f"\\u{ord(c):04x}" if ord(c) < 0x10000 else f"\\U{ord(c):08x}" for c in s.replace("\r\n", "\n"))
 
 
+def cut(s, n):
+    """`s` where it is no longer than `n` characters, else what fits of it and an ellipsis: words left out are not left out in silence."""
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
 def lines(xs):
     """Each of `xs` on a line of its own (`line`), as one text with no line break after the last."""
     return "\n".join(line(x) for x in xs)

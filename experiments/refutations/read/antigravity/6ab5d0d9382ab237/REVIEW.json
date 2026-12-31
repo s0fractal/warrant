@@ -1,0 +1,40 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P1",
+      "where": ["warrant_agent/rely.py:276", "warrant_agent/rely.py:281"],
+      "statement": "releases() collects PACKAGE==VERSION refs from every entity version in view.recs rather than only versions in force or pending leaves of admitted lineages, so a dropped ref from a superseded version inherits the later accepted version's RELY verdict and an excluded LINEAGE_NOT_AUTHOR entity hijacks latest as NOT A VERSION.",
+      "test": "review_1_test",
+      "case": "F1"
+    },
+    {
+      "severity": "P2",
+      "where": ["warrant_agent/rely.py:267"],
+      "statement": "release_key() compares unnormalized numeric tuples of different lengths, so a pre-release such as 3.0.0a10 sorts newer than the final release 3.0 (and 1.0.0a1 newer than 1.0a2), allowing an accepted older alpha to mask a challenged newer release as latest.",
+      "test": "review_2_test",
+      "case": "F2"
+    },
+    {
+      "severity": "P2",
+      "where": ["warrant_agent/rely.py:288", "warrant_agent/rely.py:307"],
+      "statement": "releases_text() omits both store.sources_not_read and anchor check results, silently hiding unread declared sources and --anchor status lines from text readers.",
+      "test": "review_3_test",
+      "case": "F3"
+    },
+    {
+      "severity": "P2",
+      "where": ["warrant_agent/rely.py:302", "warrant_agent/rely.py:313"],
+      "statement": "When multiple lineages name the latest release, releases_text() displays only answered[0]['why'] and answered[0]['version'], so when an accepted lineage sorts first it explains DO NOT RELY / RELY as 'nothing counted stands against it' and hides the standing challenge.",
+      "test": "review_4_test",
+      "case": "F4"
+    },
+    {
+      "severity": "P3",
+      "where": ["warrant_agent/rely.py:309"],
+      "statement": "releases_text() emits pip install --pre \"{pkg}>={latest}\" for recomputing the verdict, which installs the queried package instead of warrant-graph for any other repository and asks to install an unadmitted or challenged latest version.",
+      "test": "review_5_test",
+      "case": "F5"
+    }
+  ]
+}

@@ -702,6 +702,7 @@ def releases_text(r, address):
     for x in r["releases"]:
         v = x["answered"][0]["version"][:12] if x["answered"] else "-"
         out.append(f"  {x['version']:<10} {word(x):<16} {who(x)}; version {v}; basis {basis(x)}")
+        out += [f"    {line}" for line in dict.fromkeys(s for y in x["answered"] for s in sensitivity_text(y["sensitivity"]))] if x is not top else []       # said of the latest above
     return PL.lines(out) + "\n"
 
 

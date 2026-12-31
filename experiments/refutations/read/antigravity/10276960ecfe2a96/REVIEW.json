@@ -1,0 +1,47 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": [
+        "integrations/codex-plugin/waker/waker.py:317",
+        "integrations/codex-plugin/waker/waker.py:381",
+        "integrations/codex-plugin/waker/waker.py:613"
+      ],
+      "statement": "When a pull request with a pending replay appears in not_due with an unfetched head (such as HEAD_MOVED from review.py due), _replay compares blob(base, CHECKER_FILE) against None for the missing head commit, misreports it as changing review_replay.py with ok=True, and covers earlier failures so pending becomes false and the branch is never replayed.",
+      "test": "review_replay_head_moved_test",
+      "case": "F1"
+    },
+    {
+      "severity": "P2",
+      "where": [
+        "integrations/codex-plugin/waker/waker.py:357",
+        "integrations/codex-plugin/waker/waker.py:364"
+      ],
+      "statement": "Waker.cover ignores legacy replay memos lacking an attempts list even though Waker.pending counts them via runs(), so completing a retry at a later head never marks the legacy memo covered_by, leaving pending true and replaying subsequent commits repeatedly.",
+      "test": "review_replay_legacy_cover_test",
+      "case": "F2"
+    },
+    {
+      "severity": "P2",
+      "where": [
+        "tools/roadmap.py:642",
+        "tools/roadmap.py:657",
+        "warrant/engine.py:938"
+      ],
+      "statement": "Refiling a roadmap closure more than once with done --replaces chains direct supersedes (u3 -> u2 -> u1) while engine.frontier checks only one hop of supersedes, so once u3 is accepted and the duty is DISCHARGED the engine frontier still asks the acceptor to accept u1.",
+      "test": "roadmap_replaces_chain_test",
+      "case": "F3"
+    },
+    {
+      "severity": "P2",
+      "where": [
+        "tools/roadmap.py:642",
+        "tools/roadmap.py:643"
+      ],
+      "statement": "Writer.done collects superseded closures across every candidate in r['candidates'] regardless of verdict or act, allowing an OVERCLAIMED transition by an unauthorized actor with supersedes=[u1] to hide a genuine PENDING closure u1 from done --replaces and permit a new done without superseding u1.",
+      "test": "roadmap_replaces_overclaimed_test",
+      "case": "F4"
+    }
+  ]
+}

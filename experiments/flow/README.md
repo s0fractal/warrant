@@ -26,7 +26,7 @@ An agent drafts and the person says yes (`warrant attest ID`, in the store's dir
 6. **What comes back feeds a later cycle.** A grant stays on what it was first taken from, so none is taken from itself in a circle, and what runs on it stays with the giver that promised it. (FL13, FL14, FL32)
 7. **A purpose is reached, not circled.** Every path of `serves` that counts ends at a purpose a person named. (FL15)
 8. **Dead ground gives nothing new.** When a purpose ends or is objected to, the grants on it stop, with all under them; what was spent stays in sight. Of two copies of the store a goal lies in, the one that objects decides. (FL16, FL17, FL23, FL30)
-9. **Not measured is not zero.** It is said, and its limit is held; what a grant's runs may take beyond what it has, for it ended or its share was cut, is held above it, and nobody there is promised it again. An objection to a spend frees nothing, nor does a second next version of it or of its grant; its meter's next version does. Where a store this one names was not read, no work starts under a grant. (FL18, FL19, FL20, FL25, FL27, FL29, FL31, FR12, FR13, FR14, FR16)
+9. **Not measured is not zero.** It is said, and its limit is held; what a grant's runs may take beyond what it has, for it ended or its share was cut, is held above it, and nobody there is promised it again. An objection to a spend frees nothing, nor does a second next version of it or of its grant: each grant that one of the two names holds the most they say of it; its meter's next version does. A number below zero measures nothing. Where a store this one names was not read, no work starts under a grant. (FL18, FL19, FL20, FL25, FL27, FL29, FL31, FL36, FL37, FL38, FR12, FR13, FR14, FR16)
 
 ## Use
 

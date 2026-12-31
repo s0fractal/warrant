@@ -1211,6 +1211,13 @@ def silence_cases():
     odd.r.commit("a line that is no record")
     odd.r.store.file.write_bytes(whole_file)
     odd = late(odd)
+    unsigned = PR(merge=solo, accept=False, before_base=two)
+    whole_file = unsigned.r.store.file.read_bytes()
+    first, *others = whole_file.splitlines(keepends=True)
+    unsigned.r.store.file.write_bytes(b"".join([C.canon(dict(json.loads(first), sig=None)) + b"\n", *others]))
+    unsigned.r.commit("a record without its signature")
+    unsigned.r.store.file.write_bytes(whole_file)
+    unsigned = late(unsigned)
 
     def kin(p):                             # carol is of alice's family, and accepts what passes over bob's finding
         p.r.profile["roles"]["pr/acceptor"] = ["alice", "bob", "carol"]
@@ -1230,6 +1237,8 @@ def silence_cases():
           all("RECORDS_REMOVED" in codes(x) and not x.eligible for x in (swap, mine, blobless, odd))
           and "FINDING_UNANSWERED" in codes(same) and not same.eligible and other.eligible,
           [x.reasons for x in (swap, mine, blobless, odd, same, other)])
+    check("SI4b a record is itself under any line that holds it: one that the branch held for a while without its signature is no loss",
+          unsigned.eligible and "RECORDS_REMOVED" not in codes(unsigned), unsigned.reasons)
 
     # the base takes a record out by itself (accepted there): no loss of the pull request's, which merges that in or did the same
     def moved(**how):
@@ -2400,21 +2409,22 @@ def rules_cases():
     check("RC30 a head whose .warrant/v3.json nests past any limit, or parses and has no canonical bytes (a float, a lone "
           "surrogate), refuses its pull request (RULES_PROJECTION) and never stops the gate's run over the others",
           set(map(str, foreign.values())) == {str({"RULES_PROJECTION"})}, foreign)
-    def seen(link=False, **k):
-        """What the gate says of the pull request; with `link`, of its head with the rules file a link in its tree alone, since no writer files a record in a
-        checkout that holds one."""
+    def seen(link=False, gone=False, **k):
+        """What the gate says of the pull request; with `link` or `gone`, of its head with the rules file a link in its tree alone, or absent from it, since no writer files
+        a record in a checkout so."""
         p = PR(**k)
         try:
-            a = p.assess(head=grown(p.r, p.head, {".warrant/v3.json": ("120000", b"../rules.json")}) if link else None)
+            a = p.assess(head=grown(p.r, p.head, {".warrant/v3.json": ("120000", b"../rules.json") if link else None}) if link or gone else None)
             return rcodes(a) | (codes(a) & {"STORE_ENTRY"})
-        except GT.Refused as e:
-            return str(e)
+        except (GT.Refused, KeyError) as e:
+            return repr(e)
     run = lambda p: (p.r.dot / "v3.json").chmod(0o755)
     shapes = {("link", True): seen(link=True, before_base=genesis), ("link", False): seen(link=True, before_x=genesis),
-              ("run", True): seen(before_base=genesis, before_x=run), ("run", False): seen(before_x=lambda p: (genesis(p), run(p)))}
-    check("RC45 a .warrant/v3.json that is a link or an executable is no file of the rules: the pull request is refused, a link as any in a store, the other with the rule's own code, "
+              ("run", True): seen(before_base=genesis, before_x=run), ("run", False): seen(before_x=lambda p: (genesis(p), run(p))),
+              ("gone", True): seen(gone=True, before_base=genesis), ("gone", False): seen(gone=True, before_x=genesis)}
+    check("RC45 a .warrant/v3.json that is a link or an executable, or is not there, is no file of the rules: the pull request is refused, a link as any in a store, the other with the rule's own code, "
           "beside a genesis too, and nothing is raised",
-          shapes == {(how, at): {"STORE_ENTRY" if how == "link" else "RULES_PROJECTION" if at else "RULES_GENESIS"} for how in ("link", "run") for at in (True, False)}, shapes)
+          shapes == {(how, at): {"STORE_ENTRY" if how == "link" else "RULES_PROJECTION" if at else "RULES_GENESIS"} for how in ("link", "run", "gone") for at in (True, False)}, shapes)
 
     def waits(p):
         p.w = p.r.put("bob", "entity", dict(doc_of(p.r), state="in force"), RULES, lineage=p.g, guard=R.guard(1, ["nobody/ever"]))

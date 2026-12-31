@@ -5,6 +5,7 @@ replay checker (warrant/review.py), the roadmap (warrant/roadmap.py) and what a 
     python3 tests/tools_test.py
 """
 import argparse
+import ast
 import base64
 import contextlib
 import hashlib
@@ -35,6 +36,7 @@ from warrant import drift as D
 from warrant import engine as E
 from warrant import gate as GT
 from warrant import jcs as JCS
+from warrant import plain as PL
 from warrant import home as H
 from warrant import keys as K
 from warrant import pins as P
@@ -712,6 +714,126 @@ def out_of_reach_cases():
     check("NW2 over every way to give two roles to three actors, it names exactly the states no version of theirs enters though all the others accept it, "
           "and says where a new lineage may still begin: what the engine itself says of each",
           not wrong and {("one", False), ("two", False), ("held", True), ("both", True), ("both", False)} <= seen, (wrong[:3], seen))
+    w, verify = Repo(git_init=True), R.guard(1, ["v"], accept)
+    way = lambda name, done, enters=None: w.put("alice", "schema", {"name": name, "fields": {"state": "str"}, "states": {"open": None, "done": done}, "closed": ["done"], "successors": enters or {}})  # noqa: E731
+    begun = lambda who, name: w.put(who, "entity", {"state": "open"}, name)  # noqa: E731
+    way("check@1", verify)
+    alices, done = begun("alice", "check@1"), begun("alice", "check@1")
+    split, dead = begun("bob", "check@1"), "ab" * 32
+    asks = {"ship@1": [alices], "start@1": [alices], "wait@1": [alices, split], "dead@1": [dead]}
+    asks = {n: R.guard(requires=x) for n, x in asks.items()}
+    for n, g in asks.items():
+        way(n, g, {"done": ["f"]} if n == "start@1" else None)
+    ship = begun("bob", "ship@1")
+    asks["far@1"] = R.guard(requires=[ship])              # what it waits for waits itself
+    way("far@1", asks["far@1"])
+    asks["aimed@1"] = R.guard(1, ["v"], {"target": dead})      # antigravity on WAR-23: a guard may ask of an acceptance what none can say
+    way("aimed@1", asks["aimed@1"])
+    asks["past@1"] = R.guard(requires=[begun("alice", "aimed@1")])
+    way("past@1", asks["past@1"])
+    way("once@1", verify, {"done": []})                    # Codex on #940: nobody may file its next version, and the first, which waits, may still be accepted
+    asks["then@1"] = R.guard(requires=[w.put("alice", "entity", {"state": "done"}, "once@1", guard=verify)])
+    way("then@1", asks["then@1"])
+    first = w.put("alice", "entity", {"state": "done"}, "check@1", guard=R.guard(1, ["v"], accept, requires=[begun("bob", "wait@1")]))
+    asks["never@1"] = R.guard(requires=[first])            # one that waits, and requires what nobody can close
+    way("never@1", asks["never@1"])
+    filed = [("check@1", "later", w.put("alice", "entity", {"state": "done"}, "check@1", alices, guard=verify)), ("ship@1", "later", w.put("bob", "entity", {"state": "done"}, "ship@1", ship, guard=asks["ship@1"]))]
+    for x in (1, 2):                                      # two next versions: nobody closes that one any more
+        w.put("bob", "entity", {"state": "done"}, "check@1", split, guard=R.guard(1, ["v"], accept, requires=[done] * (x - 1)))
+    for n, g in asks.items():
+        for a in acts:
+            filed.append((n, "first", w.put(a, "entity", {"state": "done"}, n, guard=g)))
+            filed += [(n, "later", w.put(b, "entity", {"state": "done"}, n, w.put(a, "entity", {"state": "open"}, n), guard=g)) for b in acts]
+    filed += [("check@1", h, w.put(a, "entity", {"state": "done"}, "check@1", begun(a, "check@1") if h == "later" else None, guard=verify)) for a in acts for h in ("first", "later")]
+    unsaid, before = w.store.snapshot(), RP.Repo(w.root).report()["_recs"]
+    for x in [i for i, x in before.items() if x["guard"] and x["kind"] == "entity"]:
+        for a in acts:
+            w.attest(a, x)
+    w.commit("what waits for another")
+    kept, known, wrong, seen = w.store.snapshot(), RP.Repo(w.root).report()["_recs"], [], set()
+    for bits in itertools.product((0, 1), repeat=6):
+        v, f = ([a for a, on in zip(acts, part) if on] for part in (bits[:3], bits[3:]))
+        profile = {"warrant": "profile/3", "roles": {"schema/author": ["alice"], "v": v, "f": f}}
+        rep = E.assess(kept, w.trust, profile)
+        stand = {lin["effective"] for lin in rep["lineages"].values()}
+        entered = {how: {s for s, h, x in filed if h == how and x in stand} for how in ("first", "later")}
+        found = [o for o in CLI.out_of_reach(rep, w.trust, profile, known) if o["schema"] in {*asks, "check@1"}]
+        early = {o["schema"]: o["begins"] for o in CLI.out_of_reach(E.assess(unsaid, w.trust, profile), w.trust, profile, before) if o["schema"] in {*asks, "check@1"}}
+        got, want = {o["schema"]: o["begins"] for o in found}, {n: n in entered["first"] for n in {*asks, "check@1"} if n not in entered["later"]}
+        seen |= set(want.items())
+        wrong += [] if got == want == early else [(v, f, got, early, want)]       # `early`: asked before anyone accepted anything, it says what their acceptances then do
+        wrong += [o for o in found if o["schema"] == "aimed@1" and "names the target" not in o["why"]]
+        wrong += [o for o in found if o["schema"] == "dead@1" and o["why"] != f"it requires {dead[:12]} closed, which no lineage here is"]
+    check("NW6 a closed state that requires a lineage nobody here can close is out of reach too, first versions as well, and so is what waits for that in turn: what the engine says over every way to give two roles to three",
+          not wrong and {("ship@1", False), ("far@1", False), ("start@1", False), ("start@1", True), ("wait@1", False), ("check@1", False), ("aimed@1", False), ("past@1", False), ("then@1", False), ("never@1", False)} <= seen, (wrong[:3], seen))
+    w, pins = Repo(git_init=True), {"lax": ({}, "obj?", None), "aim": ({"target": dead}, "obj?", verify), "odd": ({"verdict": "no"}, "obj?", verify),
+                                    "same": (accept, "obj?", verify), "long": ({"note": "x" * (R.BODY_MAX - 80)}, "obj?", None), "fits": ({"note": "x" * (R.BODY_MAX - 88)}, "obj?", None), "more": (accept, "obj?", R.guard(0, ["f"])), "bare": (None, "obj?", None), "must": ({}, "obj", None)}
+    way = lambda name, **kw: w.put("alice", "schema", {"name": name, "fields": {"state": "str"}, "states": {"open": None}, "closed": ["done"], "successors": {}, **kw})  # noqa: E731
+    closers, begun = {}, []
+    for n, (pin, kind, done) in pins.items():             # what a root pins, its closer's guard must ask for (antigravity on #940)
+        way(f"{n}@1", fields={"state": "str", "pin": kind}, states={"open": None, "done": done}, successors={"done": ["f"]}, pinned="pin")
+        roots = [w.put("alice", "entity", {"state": "open", "pin": pin}, f"{n}@1") for _ in range(4)]
+        needs = R.guard(requires=roots[:1])
+        way(f"after-{n}@1", states={"open": None, "done": needs})
+        g = done if pin is None else R.guard(1, done["roles"] if done and done["quorum"] else ["f", "schema/author", "v"], {**(done or {"match": {}})["match"], **pin})
+        closers[n] = [(a, {"state": "done", "pin": pin}, L, g) for a, L in zip(acts, roots[1:])]      # one to a lineage: three beside the one asked about, pinned as it is
+    unsaid, before = w.store.snapshot(), RP.Repo(w.root).report()["_recs"]
+    ends = {n: [w.put(a, "entity", b, f"{n}@1", L, guard=g) for a, b, L, g in x] for n, x in closers.items()}
+    begun = [w.put(a, "entity", {"state": "done", "pin": None}, "must@1") for a in acts]       # a null pins nothing, where the schema asks for the member too (Codex on #940)
+    moved = [w.put(a, "entity", {"state": "done", "pin": None}, "must@1", w.put("alice", "entity", {"state": "open", "pin": None}, "must@1")) for a in acts]
+    asked = RP.Repo(w.root).report()["_recs"]
+    by = {x: m if "note" in (m := ((asked.get(x) or {}).get("guard") or {}).get("match", {})) else accept for x in [*begun, *(v for x in ends.values() for v in x)]}
+    for x in [*begun, *(v for x in ends.values() for v in x)]:
+        for a in acts:
+            try:
+                w.put(a, "attest", {"target": x, **by[x]}, refs=[x])
+            except R.Invalid:                             # what its guard asks no record can say
+                pass
+    kept, wrong, seen = w.store.snapshot(), [], set()
+    for bits in itertools.product((0, 1), repeat=6):
+        v, f = ([a for a, on in zip(acts, part) if on] for part in (bits[:3], bits[3:]))
+        profile = {"warrant": "profile/3", "roles": {"schema/author": ["alice"], "v": v, "f": f}}
+        stand = {lin["effective"] for lin in E.assess(kept, w.trust, profile)["lineages"].values()}
+        shut = {n for n, x in ends.items() if stand & set(x)}
+        said = {o["schema"]: o["begins"] for o in CLI.out_of_reach(E.assess(unsaid, w.trust, profile), w.trust, profile, before)}
+        got = {n for n in pins if f"after-{n}@1" not in said}, said.get("must@1")
+        want = shut, None if stand & set(moved) else bool(stand & set(begun))
+        seen |= {(n, n in shut) for n in pins} | {want[1]}
+        wrong += [] if got == want else [(v, f, got, want)]
+    check("NW8 whether a lineage can be closed is asked with what its root pins: a member no acceptance can have, one the schema wants otherwise, an acceptance where the schema asks for none: what the engine says over every way to give two roles to three",
+          not wrong and seen == {(n, x) for n in pins for x in (False, True)} - {("aim", True), ("odd", True), ("long", True)} | {None, True}, (wrong[:3], seen))
+    w, some = Repo(git_init=True), {"s": "str", "n": "int", "b": "bool", "l": "strs", "m": "refs", "o": "obj", "x": "ref?", **{f"r{i}": "ref" for i in range(200)}}
+    ref, seen = w.schemas["goal@1"], []
+    for over in (0, 1):                                   # the shortest body of a state is a record's largest, or one byte more (Codex on #940)
+        body = {k: {"str": "", "int": 0, "bool": True, "ref": ref, "obj": 0}.get(t, []) for k, t in some.items() if t != "ref?"}
+        end = "d" * (R.BODY_MAX + over - len(JCS.canon(dict(body, state=""))))
+        w.put("alice", "schema", {"name": f"big{over}@1", "fields": dict(some, state="str"), "states": {"open": None, end: None}, "closed": [end], "successors": {}})
+        root = w.put("alice", "entity", dict(body, state="open"), f"big{over}@1", refs=[ref])
+        w.put("alice", "schema", {"name": f"on{over}@1", "fields": {"state": "str"}, "states": {"done": R.guard(requires=[root])}, "closed": ["done"], "successors": {}})
+        w.put("alice", "entity", {"state": "done"}, f"on{over}@1", guard=R.guard(requires=[root]))
+        rep = RP.Repo(w.root).report()
+        said = {o["schema"]: (o["begins"], o["waiting"], o["why"].split(":")[0]) for o in CLI.out_of_reach(rep, w.trust, w.profile, rep["_recs"]) if o["schema"].startswith(("big", "on"))}
+        try:
+            w.put("alice", "entity", dict(body, state=end), f"big{over}@1", root, refs=[ref])
+            seen.append((said, w.report()["lineages"][root]["state"] == end))
+        except R.Invalid:
+            seen.append((said, None))
+    for name, pinned in (("big2@1", {}), ("big3@1", {"pinned": "o"})):                  # a root holds an object in the member its schema pins, a byte more than the digit any other version may hold there
+        end = "d" * (R.BODY_MAX - len(JCS.canon(dict(body, state=""))))
+        w.put("alice", "schema", {"name": name, "fields": dict(some, state="str"), "states": {"open": None, end: None}, "closed": [end], "successors": {end: []}, **pinned})
+        rep = RP.Repo(w.root).report()
+        seen += [o["begins"] for o in CLI.out_of_reach(rep, w.trust, w.profile, rep["_recs"]) if o["schema"] == name]
+    pair, got = {**w.profile, "roles": {k: ["alice", "bob"] for k in w.profile["roles"]}}, []
+    lone = {"keys": {"alice": w.trust["keys"]["alice"]}}
+    for less in (0, 1, 2, 3):                             # one state alone, so every lineage begins there: what is left for a root's member is a digit, a digit more, {} or null
+        end = "d" * (R.BODY_MAX - less - len(JCS.canon(dict(body, state=""))))
+        w.put("alice", "schema", {"name": f"one{less}@1", "fields": dict(some, state="str"), "pinned": "o", "states": {end: None}, "closed": [end], "successors": {}})
+        rep = RP.Repo(w.root).report()
+        got.append([[(o["begins"], o["why"][:15]) for o in CLI.out_of_reach(rep, {**w.trust, **t}, pair, rep["_recs"]) if o["schema"] == f"one{less}@1"] for t in ({}, lone)])
+    check("NW10 no state is entered in a lineage no record can begin; where the shortest root is an object it pins, and one more must accept; where a null fits nothing is pinned",
+          got == [[[(False, "no record can b")]] * 2, [[], [(False, "alice alone may")]], [[], [(False, "alice alone may")]], [[], []]], got)
+    check("NW9 a state whose shortest body no record can hold is out of reach, and what requires it closed; one byte less is not", seen == [
+        ({}, True), ({"big1@1": (False, 0, "no record can enter it"), "on1@1": (False, 1, f"it requires {root[:12]} closed, which nobody here can close")}, None), True, False], seen)
     r.profile["roles"].update({"x": ["alice"], "y": ["alice"]})
     r.write_config()
     one = cli(r.root, "status")[1]
@@ -3152,6 +3274,40 @@ def first_contact_cases():
           "--json gives the same as data, and a prefix finds it",
           "waits for 1 attest(s) by roadmap/acceptor" in text and "lineage " in text and x.get("id") == d
           and x.get("guard", {}).get("guard") == "PENDING" and x.get("lineage", {}).get("root") == o, (text, x))
+    silent = "says it" in text
+    r.attest("bob", d, checked=["a link for a file", "two\nlines", 7, " "], residual="all of it")
+    r.attest("eve", d, checked=["nobody counts this"])
+    _, text = cli(r.root, "show", d)
+    said = json.loads(cli(r.root, "show", d, "--json")[1] or "{}").get("said")
+    d2 = r.entity("alice", "obligation@1", {"state": "done", "statement": "t", "serves": []})
+    r.attest("bob", d2, verdict="noted", checked=["no acceptance"])
+    r.attest("bob", d2, residual=["the docs"])
+    _, other = cli(r.root, "show", d2)
+    g = R.guard(1, ["roadmap/acceptor"], {"verdict": "accept", "scope": "all"})      # Codex on #940: one actor's word that the guard counts, beside one that it does not
+    d3 = r.entity("alice", "obligation@1", {"state": "done", "statement": "t", "serves": []}, guard=g)
+    r.attest("bob", d3, scope="sample", checked=["a sample"], residual=["the rest"])
+    r.attest("bob", d3, scope="all", checked=["the whole"])
+    whole = json.loads(cli(r.root, "show", d3, "--json")[1] or "{}").get("said")
+    long = "all of it " + "." * 400 + " but the last"
+    d5 = r.entity("alice", "obligation@1", {"state": "done", "statement": long, "serves": []})
+    r.attest("bob", d5, checked=[long])
+    r.put("bob", "challenge", {"target": d5, "statement": long}, refs=[d5])
+    told = cli(r.root, "show", d5)[1]
+    check("FC6 `show` gives a statement, what an acceptance says and what a challenge says whole: an exception may stand last (Codex on #940); a list cuts, and says so",
+          [x.strip().split(": ")[0] for x in told.splitlines() if x.endswith(" but the last")] == ["statement", "bob says it checked", "challenged by bob (counted)"]
+          and PL.cut("abcd", 4) == "abcd" and PL.cut("abcde", 4) == "abc…", told)
+    g = R.guard(1, ["roadmap/acceptor"], {"scope": "all"})                     # and of a guard that asks for no verdict: a decline meets it, and is no acceptance
+    r.put("alice", "schema", {"name": "reply@1", "fields": {"state": "str"}, "states": {"told": g}, "closed": ["told"], "successors": {}})
+    d4 = r.put("alice", "entity", {"state": "told"}, "reply@1", guard=g)
+    r.attest("bob", d4, scope="all", verdict="decline", checked=["what is declined"])
+    r.attest("bob", d4, scope="all", checked=["what is accepted"])
+    whole += json.loads(cli(r.root, "show", d4, "--json")[1] or "{}").get("said")
+    check("FC4 `show` gives what the one who accepted a version says they checked and left open, as their words, on one line each; "
+          "nothing of one whose acceptance does not count, and nothing where no one said it",
+          not silent and "  bob says it checked: a link for a file\n" in text and "nobody counts" not in text and "says it left open" not in text and "\nlines" not in text
+          and said == [{"actor": "bob", "checked": ["a link for a file", "two\nlines"]}]
+          and whole == [{"actor": "bob", "checked": ["the whole"]}, {"actor": "bob", "checked": ["what is accepted"]}]
+          and [x for x in other.splitlines() if " says it " in x] == ["  bob says it left open: the docs"], (text, said, other, whole))
     check("FC3 every subcommand of `warrant --help` has a line of help", all(f"    {n} " in helped for n in CLI.HELP), helped[-400:])
 
 
@@ -3753,6 +3909,119 @@ def brought_home_cases():
                    "another file of its name": {"records": 0, "blobs": 1}, "brought home": {"records": 0, "blobs": 0}}, seen)
 
 
+def moved_source_cases():
+    """What a source n read held is lost when its actor is read at another place that lacks it, and a tag of no v3.json is read by its sources.json (mutants of #914)."""
+    r = Repo(git_init=True)
+    base = r.store.lines()
+    r.entity("carol", "obligation@1", {"state": "open", "statement": "carol's", "serves": []})
+    git(r.root, "update-ref", "refs/heads/stores/c", r.commit("a source"))
+    r.store.write_lines(base)
+    r.entity("carol", "obligation@1", {"state": "open", "statement": "carol's other", "serves": []})
+    git(r.root, "update-ref", "refs/heads/stores/d", r.commit("another"))
+    r.store.write_lines(base)
+    names = lambda at: (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [{"name": at, "ref": f"refs/heads/stores/{at}", "actors": ["carol"]}]}))  # noqa: E731
+    names("c")
+    r.commit("n")
+    git(r.root, "tag", "v0.6")
+    rules = r.dot / "v3.json"
+    held = rules.read_bytes()
+    rules.unlink()
+    r.commit("n, of a time when a store had no v3.json")
+    git(r.root, "tag", "v0.7")
+    rules.write_bytes(held)
+    seen = {}
+    for tag in ("v0.6", "v0.7"):
+        names("c")
+        same = len(DF.rewritten(r.root, tag)["records"])
+        names("d")
+        seen[tag] = same, len(DF.rewritten(r.root, tag)["records"])
+    check("D17 what an actor's source held is lost when this store reads the actor at another place without it, though the actor is the same; a tag that has no v3.json is read by its "
+          "sources.json", seen == {"v0.6": (0, 1), "v0.7": (0, 1)}, seen)
+
+
+def changed_mutants_cases():
+    """tests/changed_mutants.py: mutants made on the lines a change touches, whose survivors its author reads (obligation b71bddea6968)."""
+    import changed_mutants as CM
+    src = ('"""doc"""\nKINDS = {"one", "two"}\n\n\ndef f(a, b):\n    """doc"""\n    if a < 3 and not b:\n        g(a)\n        return a\n'
+           '    return {"k": a}.get("k")\n')
+    say = lambda on=None: [(x[4][0], x[3]) for x in CM.edits(src, on)]                    # noqa: E731
+    want = {(2, 'left out of the set: "one"'), (2, 'left out of the set: "two"'), (7, "condition always true"), (7, "condition always false"), (7, "dropped from and: a < 3"),
+            (7, "dropped from and: not b"), (7, "not dropped"), (7, "< made <="), (7, "3 made 4"), (8, "statement deleted"), (9, "return emptied"), (10, "return emptied"),
+            (10, "key 'k' made another")}
+    whole = []
+    for a, b, new, *_ in CM.edits(src):
+        ast.parse(src[:a] + new + src[b:])
+        whole.append(src[:a] + new + src[b:])
+    wide = "x = 'є' if y == 'ї' else 1\n"
+    a, b, new, *_ = next(x for x in CM.edits(wide) if x[3] == "== made !=")
+    check("CM1 each operator changes one thing on the line it names, every result is a program and no two are one, no word of a docstring is touched, and only the lines asked for are changed",
+          set(say()) == want and len(say()) == len(want) == len(set(whole)) and {x[0] for x in say({2, 8})} == {2, 8}
+          and (wide.encode()[:a] + new.encode() + wide.encode()[b:]).decode().split() == "x = 'є' if y != 'ї' else 1".split(), sorted(set(say()) ^ want))
+
+    r = Repo(git_init=True)
+    (r.root / "pkg").mkdir()
+    (r.root / "tests").mkdir()
+    (r.root / "pkg" / "m.py").write_text("def f(x):\n    return x > 1\n\n\ndef g(x):\n    return x > 2\n\n\ndef h(x):\n    return x > 3\n")
+    (r.root / "tests" / "m_test.py").write_text("X = 1\n")
+    r.commit("before")
+    git(r.root, "checkout", "-q", "-b", "topic")
+    (r.root / "pkg" / "m.py").write_text((r.root / "pkg" / "m.py").read_text().replace("x > 2", "x > 5"))
+    (r.root / "tests" / "m_test.py").write_text("X = 2\n")
+    r.commit("a change")
+    (r.root / "pkg" / "m.py").write_text((r.root / "pkg" / "m.py").read_text().replace("x > 3", "x > 6"))
+    for name, text in (("сума.py", "X = 1\n"), ("a*.py", "X = 1\n"), ("a b.py", "X = 1\nY = 2\n")):            # names Git quotes, reads as a pattern or ends with a tab (Codex on #940)
+        (r.root / "pkg" / name).write_text(text)
+    git(r.root, "add", "-N", "pkg")
+    for k, v in (("core.quotePath", "true"), ("diff.noprefix", "true"), ("color.ui", "always")):          # nor does the reader's own Git decide what is read
+        git(r.root, "config", k, v)
+    lines = CM.changed(r.root, "master")
+    check("CM2 the lines are those a change added since it left its base, what is not committed yet too, of Python files that are no tests, whatever their names and the reader's settings of Git",
+          lines == {"pkg/m.py": {6, 10}, "pkg/сума.py": {1}, "pkg/a*.py": {1}, "pkg/a b.py": {1, 2}}, lines)
+
+    ms = {m["what"]: m for m in CM.made(r.root, {"pkg/m.py": {6}})}
+    ran = []
+
+    def run(test, copy, _tmp, extra=None):
+        ran.append((test, (extra or {}).get("WARRANT_SECTION")))
+        text = (copy / "pkg" / "m.py").read_text()
+        return (1 if ran[-1][1] == "sharp" and "x > 5" not in text else 0), ""
+    here = {("t", s): {("pkg/m.py", 6)} for s in ("sharp", "blunt")} | {("t", "elsewhere"): {("pkg/m.py", 2)}} | {j: {("pkg/m.py", 6)} for j in CM.BUILT}
+    took = {j: 0 for j in CM.BUILT} | {("t", "sharp"): 2, ("t", "blunt"): 1, ("t", "elsewhere"): 0}
+    was = (r.root / "pkg" / "m.py").read_bytes()
+    with mock.patch.object(CM.M, "run", run):
+        m = ms["> made >="]
+        seen = [CM.judge(m, here, took, r.root, None), list(ran)]
+        seen += [CM.judge(m, {k: v for k, v in here.items() if k[1] != "sharp"}, took, r.root, None)[0], CM.judge(m, {("t", "elsewhere"): {("pkg/m.py", 2)}}, took, r.root, None)[0],
+                 CM.judge(m, here, took, r.root, None, seconds=-1)]
+    check("CM3 a mutant is asked of the sections that reach its statement and of no other, nor of one that only holds a built file to its sources, the quickest first, until one does not end well; one that none notices, or none reaches, is said, "
+          "and so is how many were asked when the time ran out; the file is as it was",
+          seen == [("NOTICED", "t sharp"), [("t", "blunt"), ("t", "sharp")], "SURVIVED", "NOT_REACHED", ("SURVIVED", "0 of 2 sections run in -1 s")]
+          and (r.root / "pkg" / "m.py").read_bytes() == was, seen)
+
+    (r.root / "tests" / "n_test.py").write_text("from pkg.m import V\nassert V > 0\n")      # it finds what it imports only as the traced run did (Codex on #940)
+    (r.root / "pkg" / "m.py").write_text("V = 1\n")
+    names = CM.named(["./pkg/m.py:1", "pkg/../pkg/m.py:1", "pkg/m.py:2-3", f"{CM.M.ROOT}/pkg/m.py:4"])
+    m, = CM.made(r.root, {"pkg/m.py": {1}})
+    out = CM.judge(m, {("tests/n_test.py", None): {("pkg/m.py", 1)}}, {("tests/n_test.py", None): 0}, r.root, r.root / "tmp")
+    check("CM6 a file goes by one name however it is spelled, and a mutant is judged in the surroundings its lines were read in", names == {"pkg/m.py": {1, 2, 3, 4}} and out[0] == "SURVIVED", (names, out))
+    ends = []
+    for eol in (b"\n", b"\r\n"):                          # where a line ends decides no span (Codex on #940)
+        (r.root / "pkg" / "m.py").write_bytes(eol.join([b"# one", b"V = 1", b""]))
+        m, = CM.made(r.root, {"pkg/m.py": {2}})
+        a, b = m["span"]
+        ends.append(((r.root / "pkg" / "m.py").read_bytes()[a:b], m["new"]))
+    check("CM5 a span is of the file's bytes, whatever ends its lines", ends == [(b"1", "2")] * 2, ends)
+    away = Path(tempfile.mkdtemp())
+    (away / "sitecustomize.py").write_text(CM.TRACER)
+    (away / "prog.py").write_text("import sys\nif len(sys.argv) > 1:\n    print('never')\nprint('ran', [m for m in sys.modules.values() if getattr(m, '__file__', None) and 'sitecustomize' in str(m)])\n")
+    (away / "out").mkdir()
+    env = dict(os.environ, PYTHONPATH=str(away), WARRANT_LINES=str(away / "out"), WARRANT_LINES_OF=str(away))
+    out = subprocess.run([sys.executable, "-B", str(away / "prog.py")], capture_output=True, text=True, env=env).stdout
+    got = sorted({tuple(x.split("\t")) for p in (away / "out").iterdir() for x in p.read_text().splitlines()})
+    check("CM4 the lines a process ran are written down, by a module that shows no file of its own", out.strip() == "ran []"
+          and (not hasattr(sys, "monitoring") or [int(b) for a, b in got if a == "prog.py"] == [1, 2, 4]), (got, out))      # no lines before Python 3.12
+
+
 def another_store_cases():
     """A source is the store it is named as: one that n read by its identity is n's history though the ref is read now without it (antigravity on #914)."""
     from warrant import subscriptions as SUB
@@ -3953,6 +4222,12 @@ def differential_cases():
     (r.dot / "blobs" / spare).write_bytes(b"other bytes")
     swapped["here, other bytes"] = release("0.2", [closed])
     lost = DF.rewritten(r.root, "v0.2")["blobs"]                   # asked of the history alone: compared by bytes, not by name
+    (r.dot / "blobs" / "a-folder").mkdir()                         # what is no file is passed over
+    try:
+        lost += DF.rewritten(r.root, "v0.2")["blobs"]
+    except OSError as e:
+        lost.append(repr(e))
+    (r.dot / "blobs" / "a-folder").rmdir()
     (r.dot / "blobs" / spare).write_bytes(real)
     git(r.root, "update-ref", "-d", "refs/heads/stores/bl")
     (r.dot / "sources.json").unlink()
@@ -3961,7 +4236,7 @@ def differential_cases():
           "one of its name with other bytes is lost, in a source or here, where the store itself refuses it and no verdict is made "
           "(UNMADE) (Codex a38145f2 on the 3.0.0a9 closure)",
           got == {"source, same bytes": (0, "SAME", 0), "source, other bytes": (1, "REFUSED", 1),
-                  "here, other bytes": (2, "UNMADE", None)} and lost == [spare], (got, lost))
+                  "here, other bytes": (2, "UNMADE", None)} and lost == [spare] * 2, (got, lost))
     stages["no tag"] = release("0.3", [closed])
     stages["not a version"] = release("0.2^{}", [closed])         # git would read v0.2^{} as v0.2's commit
     git(r.root, "branch", "v0.4")                                   # a branch, not a tag (Codex finding 9b3268821dd4)
@@ -9011,6 +9286,8 @@ def intoto_cases():
     import base64
     import intoto_vectors as IV
     from warrant import intoto as I
+    XR_NOTE = next(ast.literal_eval(n.value) for n in ast.parse((ROOT / "experiments/export-read/ask.py").read_text()).body
+                   if isinstance(n, ast.Assign) and n.targets[0].id == "NOTE")          # the words the six models were given
     try:
         vec = IV.build()
     except Exception as e:                              # the case's FAIL, not the run's crash
@@ -9052,6 +9329,49 @@ def intoto_cases():
             off.append((c["case"], str(e)[:100]))
     check("IT8 what the document leaves open verifies: spaces, a member it does not name, a wrong keyid, a signature of another before the right one; and so do a record outside ASCII, a later version, a target that is no entity, and what lies at the edge of each limit",
           said == 35 and not off, (said, off))
+    says, off, two = 0, [], IV.build2()
+    for c in [*two["verified"], *two["refused"]]:
+        env, why = c["envelope"], c["case"]
+        says += 1
+        want = c.get("code", "VERIFIED")
+        try:
+            got = I.verify(env, c["signers"], c["trust"])["verdict"]
+        except Exception as e:                          # NOSONAR: a crash is no answer
+            got = getattr(e, "code", repr(e))
+        if got != want:
+            off.append((why, want, got))
+    check("IT30 every vector whose envelope holds a statement of version 1, carried over to the draft of version 2, gets the same answer; only a member of the predicate "
+          "that the document does not name is ignored there and refused by version 1; and so do the cases of the four differences alone", not off and says > 118, (says, off[:6]))
+    shapes = [json.loads(p.read_text()) for p in (IV.SHAPE, IV.SHAPE2)]
+    check("IT34 the draft's vectors and its JSON Schema are what tests/intoto_vectors.py builds, and each version's schema names the members its reader asks for: closed in version 1, open in the draft",
+          IV.DRAFT.read_text() == IV.text(IV.build2) and IV.SHAPE2.read_text() == IV.shape2()
+          and [(x["required"], list(x["properties"]), x["additionalProperties"]) for x in shapes] == [(list(m), list(m), o) for m, o in ((I.PREDICATE_MEMBERS, False), (I.PREDICATE2_MEMBERS, True))],
+          "run python3 tests/intoto_vectors.py")
+    two = I.statement(vec["actor_line"], IV.ACTOR.public, vec["target_record"], IV.REPO, I.PREDICATE2)
+    said = {}
+    for name, change in {"as it is": {}, "seconds": {"acceptedAt": vec["actor_line"]["record"]["at"]}, "another time": {"acceptedAt": "2026-11-13T00:00:00Z"}, "another spelling": {
+            "acceptedAt": two["predicate"]["acceptedAt"].replace("Z", "+00:00")}, "other words": {"notEstablished": "nothing"}, "no words": {"notEstablished": None},
+            "version 1's member beside it": {"at": 1}, "of version 1": {"kind": I.PREDICATE}, "a member dropped": {"drop": "notEstablished"}}.items():
+        x = json.loads(json.dumps(two))
+        x["predicateType"] = change.pop("kind", I.PREDICATE2)
+        x["predicate"].pop(change.pop("drop", None), None)
+        x["predicate"].update(change)
+        try:
+            said[name] = I.verify(I.envelope(x, IV.EXPORTER), [IV.EXPORTER.public])["verdict"]
+        except Exception as e:                          # NOSONAR: a crash is no answer
+            said[name] = getattr(e, "code", repr(e))
+    check("IT31 the draft says the time as RFC 3339 does and, in the words that were tried, what it does not establish; any other time or words are refused",
+          said == dict(dict.fromkeys(said, "PREDICATE"), **{"as it is": "VERIFIED", "version 1's member beside it": "VERIFIED"})
+          and two["predicate"]["acceptedAt"] == "2026-11-14T00:37:34Z" and two["predicate"]["notEstablished"] == XR_NOTE
+          and all(x in (IV.ROOT / "docs/intoto/acceptance-v2.md").read_text() for x in (f"   > {XR_NOTE}\n", f"`{I.PREDICATE2}`", str(I.LAST_SECOND))), (said, two["predicate"]["acceptedAt"]))
+    ends = []
+    for at in (0, I.LAST_SECOND, I.LAST_SECOND + 1, 2 ** 53 - 1):
+        line = IV.stored(vec["target_record"], at=at)
+        try:
+            ends.append(I.statement(line, IV.ACTOR.public, vec["target_record"], IV.REPO, I.PREDICATE2)["predicate"]["acceptedAt"])
+        except Exception as e:                          # NOSONAR: a crash is no answer
+            ends.append(getattr(e, "code", repr(e)))
+    check("IT32 a time RFC 3339 cannot write has no statement of version 2, and that is an answer", ends == ["1970-01-01T00:00:00Z", "9999-12-31T23:59:59Z", "PREDICATE", "PREDICATE"], ends)
     check("IT18 docs/intoto/unicode-14.0.0-assigned.txt, which a reader with another Unicode library goes by, is the table the reader here has",
           IV.TABLE.read_text() == IV.table() and sum(int(b, 16) - int(a, 16) + 1 for a, b in (x.split("-") for x in IV.TABLE.read_text().split()))
           == sum(IV.S.assigned14(c) for c in range(0x110000)))
@@ -9073,6 +9393,11 @@ def intoto_cases():
     code2, out2 = cli(r.root, "intoto", "verify", "env.jsonl", "--receiver", ".warrant/v3.json", "--json")
     rep = [json.loads(x) for x in out2.splitlines() if x.strip()]
     said = cli(r.root, "intoto", "verify", "env.jsonl", "--receiver", ".warrant/v3.json")[1].splitlines()
+    drafted = cli(r.root, "intoto", "export", "--all", "--draft-v2", "--key", str(seed), "--store", ".warrant")[1]
+    (r.root / "env2.jsonl").write_text(drafted)
+    read = cli(r.root, "intoto", "verify", "env2.jsonl", "--receiver", ".warrant/v3.json", "--json")
+    check("IT33 `export` writes version 1 unless the draft is asked for by name, and `verify` reads both and says which it was",
+          [x.get("predicate_type") for x in rep] == [I.PREDICATE] and read[0] == 0 and [json.loads(x).get("predicate_type") for x in read[1].splitlines()] == [I.PREDICATE2], (rep, read))
     check("IT29 `warrant intoto verify` says once, under its lines, what a verified envelope does not establish, and with --json in each answer; the four things only the store tells are named",
           sum(x.startswith("NOT ESTABLISHED ") for x in said) == 1 and said[-1] == f"NOT ESTABLISHED {I.NOT_ESTABLISHED}" and len(said) == len(out2.splitlines()) + 1
           and all(json.loads(x)["not_established"] == I.NOT_ESTABLISHED for x in out2.splitlines())
@@ -9445,7 +9770,7 @@ if __name__ == "__main__":
         home_cases,
         impact_cases,
         differential_cases,
-        release_sources_cases, brought_home_cases, another_store_cases,
+        release_sources_cases, brought_home_cases, moved_source_cases, changed_mutants_cases, another_store_cases,
         ledger_cases,
         canary_cases,
         foreign_json_cases,

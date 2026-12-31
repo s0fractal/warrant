@@ -1,0 +1,33 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": ["warrant/engine.py:930-933"],
+      "statement": "In _duty_needs, closed_by_admitted collects every candidate with verdict ADMITTED regardless of act (including delegate and substitute), so after dropping the results-acceptance check a holder can retire an un-superseded pending closure from the acceptor's frontier via a self- or delegate-accepted delegate transition that never closed the duty.",
+      "test": "review_1_test",
+      "case": "F1"
+    },
+    {
+      "severity": "P2",
+      "where": ["warrant/engine.py:932"],
+      "statement": "In _duty_needs, replaced_by_admitted checks only direct one-hop supersedes links from closed_by_admitted, so in a multi-replacement chain (t1 <- t2 <- t3 with t3 admitted) the earlier declined closure t1 remains in the acceptor's frontier.",
+      "test": "review_2_test",
+      "case": "F2"
+    },
+    {
+      "severity": "P2",
+      "where": ["tools/roadmap.py:610", "tools/roadmap.py:622"],
+      "statement": "After a replacement closure filed with done --replaces is accepted and retires the declined closure from engine.frontier, roadmap.py accept still queries raw PENDING candidates via CL.pending_for and silently admits the declined superseded closure instead of refusing the already-discharged duty.",
+      "test": "review_3_test",
+      "case": "F3"
+    },
+    {
+      "severity": "P3",
+      "where": ["warrant/pilot.py:176-180"],
+      "statement": "_Dir.__init__ rejects NUL bytes but does not check filesystem-path encodability, so a store path with an unencodable lone surrogate passes Receiver.from_config and crashes Receiver.resolve with an unhandled UnicodeEncodeError from os.open.",
+      "test": "review_4_test",
+      "case": "F4"
+    }
+  ]
+}

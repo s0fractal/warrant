@@ -1,0 +1,26 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": ["warrant_agent/api.py:275-291"],
+      "statement": "warrant_agent prepare and commit accept and file an attest record with the reserved migration@1 schema instead of refusing it as INVALID_RECORD.",
+      "test": "review_1_test",
+      "case": "F1"
+    },
+    {
+      "severity": "P2",
+      "where": ["warrant_agent/api.py:294-314"],
+      "statement": "Under a schema quorum of 2 or more, warrant_agent commit accepts and files a schema successor dated before its counted parent because _schema_problems omits the LINEAGE_BACKDATED check while pending schemas bypass _lineages.",
+      "test": "review_2_test",
+      "case": "F2"
+    },
+    {
+      "severity": "P2",
+      "where": ["warrant/store.py:149-151", "warrant/jcs.py:61", "warrant/jcs.py:103"],
+      "statement": "Store.extend only checks LINE_MAX and writes a depth-253 body with sibling containers that Snapshot immediately rejects as nested too deep, leaving the store non-canonical.",
+      "test": "review_3_test",
+      "case": "F3"
+    }
+  ]
+}

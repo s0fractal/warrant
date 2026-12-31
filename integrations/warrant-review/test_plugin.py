@@ -665,6 +665,7 @@ def ungated():
 def carried():
     """W50: the gate's carry of a verdict pull request, a branch it may open no pull request from, is opened by the waker."""
     import types
+    from unittest.mock import patch
     top = Path(tempfile.mkdtemp(prefix="codex-waker-carried-"))
     e, _ = served_repo(top, "s0fractal/myc", "main")
     work = top / "origin" / "s0fractal__myc"
@@ -700,6 +701,19 @@ def carried():
           "a branch the gate carried an open verdict pull request on, with no pull request ever opened from it, is opened by the waker: only "
           "one that merges exactly that head and this base, of this repository's verdict branches; a failure is a line, not the run's end (myc#79)",
           (none, one, other, was, no))
+    quiet = {"due": [], "not_due": []}
+
+    def once(dry, held, hold):
+        asked, home = [], Path(tempfile.mkdtemp(prefix="codex-waker-tick-"))
+        if hold:
+            (home / "HOLD").touch()
+        w = types.SimpleNamespace(repository="s0fractal/myc", branch="main", home=home, clock=lambda: 0, fetch=lambda: base, foreign=lambda _b: None, due=lambda _b: quiet)
+        with patch.multiple(WAKER, carries=lambda *x: asked.append(x[1:]) or ["  carried"], retry_lines=lambda *_x: [], acceptance_lines=lambda *_x: []):
+            said = WAKER.tick(w, dry, held)
+        return len(asked), all(x == (base, quiet) for x in asked), "  carried" in said
+    got = [once(*x) for x in ((False, False, False), (True, False, False), (False, True, False), (False, False, True))]
+    check("W53", got == [(1, True, True), (0, True, False), (0, True, False), (0, True, False)], "each round opens what the gate carried and says so; a round that only looks, or one "
+          "that is held by its caller or by the file HOLD, opens nothing", got)
 
 
 def configuration():
@@ -778,7 +792,7 @@ def reviewers():
     w.wake(by_claude)
     first, second = run.calls
     wt = base / "trees" / f"11-{heads[0][:12]}"
-    check("W15", first["cmd"][:2] == ["/bin/claude", "-p"] and "--plugin-dir" in first["cmd"]
+    check("W15", first["cmd"][:2] == ["/bin/claude", "-p"] and "--plugin-dir" in first["cmd"] and " ".join(first["cmd"][:-1]).endswith(f"--add-dir {Path.home() / WAKER.WARRANT} --output-format text")
           and first["cmd"][first["cmd"].index("--plugin-dir") + 1] == str(w.plugin) and first["cwd"] == str(wt)
           and first["stdout"] == str(home / "results" / f"11-{heads[0]}.md")
           and "you are the actor claude, your seed is /k/claude.seed" in first["cmd"][-1]
@@ -786,6 +800,32 @@ def reviewers():
           "the waker wakes the first reviewer of the roster that is not the pull request's author: a head codex wrote is "
           "Claude's (claude -p with the plugin, in the wake's worktree, its last message the result, its seed named), "
           "a head claude wrote is Codex's", [c["cmd"][:2] + [c["cmd"][-1][:90]] for c in run.calls])
+    named, credit = Agent(), "Fable 5.2 requires usage credits. Switch to another model, or manage usage credits at https://claude.ai/settings/usage, to continue.\n"
+    WAKER.Waker(dict(entry(home, base / "trees"), reviewers=[dict(roster[1], model="opus")]), replayers=base / "no-seeds",
+                claude="/bin/claude", run=named, clock=lambda: now[0]).wake(dict(by_codex, pr=15))
+    cmd = named.calls[0]["cmd"]
+    check("W51", cmd[-3:-1] == ["--model", "opus"] and "--model" not in first["cmd"],
+          "a Claude reviewer whose entry names a model runs with it, and with the user's default otherwise", cmd[:-1])
+
+    class Says(Agent):
+        def __init__(self, code, words):
+            super().__init__(code)
+            self.words = words
+
+        def __call__(self, cmd, **kw):
+            kw["stdout"].write(self.words.encode())
+            return super().__call__(cmd, **kw)
+    ends = {}
+    for n, (code, words) in enumerate(((1, credit), (1, "You've hit your weekly limit\n"), (0, credit), (1, "The review quotes it:\n" + credit), (1, "no such plugin\n"), (1, credit.strip() + " and so on" * 30)), 20):
+        there = Path(tempfile.mkdtemp(prefix="codex-waker-spent-"))
+        x = WAKER.Waker(dict(entry(home, base / "trees"), home=str(there), reviewers=roster), replayers=base / "no-seeds", codex="/bin/codex",
+                        claude="/bin/claude", run=Says(code, words), clock=lambda: now[0])
+        line = x.wake(dict(by_codex, pr=n))[1]
+        ends[n] = ("at its usage limit" in line, x.resting("claude") > now[0], len(x.memo(dict(by_codex, pr=n))[1]["attempts"]))
+    check("W52", list(ends.values()) == [(True, True, 0)] * 2 + [(False, False, 1)] * 4,
+          "a Claude run that printed nothing but its limit, or that its model needs credits, is no attempt and lets it rest, so the next of the "
+          "roster is asked; one that exited 0, that quotes the words, or that failed otherwise is an attempt (seen 2026-12-30: three attempts "
+          "for each of six heads and closures, all given up)", ends)
     alone = Agent()
     solo = WAKER.Waker(dict(entry(home, base / "trees"), reviewers=[roster[1]]), replayers=base / "no-seeds",
                        codex="/bin/codex", claude="/bin/claude", run=alone, clock=lambda: now[0])
@@ -814,13 +854,16 @@ def reviewers():
             return None
     got = {"roster": admitted(roster), "empty": admitted([]), "agent": admitted([{"actor": "x", "agent": "gpt"}]),
            "twice": admitted([roster[0], dict(roster[1], actor="codex")]), "relative seed": admitted([dict(roster[1], seed="k")]),
-           "extra": admitted([dict(roster[0], token="t")]), "keyless": admitted([{"actor": "x", "agent": "antigravity"}]), "actor": admitted([{"actor": "Bad Actor", "agent": "codex"}])}
+           "extra": admitted([dict(roster[0], token="t")]), "keyless": admitted([{"actor": "x", "agent": "antigravity"}]), "actor": admitted([{"actor": "Bad Actor", "agent": "codex"}]),
+           "codex's model": admitted([dict(roster[0], model="opus")]), "an option": admitted([dict(roster[1], model="--add-dir")]),
+           "no word": admitted([dict(roster[1], model=None)])}
+    named_too = admitted([dict(roster[1], model="claude-opus-5-6[1m]")])
     (cfg / WAKER.CONFIG).write_text(json.dumps({"warrant": WAKER.CONFIG_DOC, "repositories": [one]}))
     default = [r["actor"] for r in WAKER.Waker(WAKER.served(cfg)[0], run=Agent()).reviewers]
-    check("W18", got["roster"] == ["codex", "claude"] and default == ["codex"]
+    check("W18", got["roster"] == ["codex", "claude"] and default == ["codex"] and named_too == ["claude"]
           and all(v is None for k, v in got.items() if k != "roster"),
           "an entry's reviewers are a non-empty list of distinct actors, each running a known agent, a seed only by an "
-          "absolute path; an entry without them is reviewed by codex, as before", dict(got, default=default))
+          "absolute path, a model only for claude; an entry without them is reviewed by codex, as before", dict(got, default=default))
 
     entries = {}
     for name, value in (("absolute", "/opt/pin/bin/python"), ("relative", "pin/bin/python"), ("not a path", 3)):
@@ -1197,18 +1240,22 @@ def standing_in():
     finding = {"severity": "P2", "statement": "no check", "what": "x is unchecked", "where": ["a.py:1"]}
     good = [WAKER.verdict_in("Read it.\n```json\n" + json.dumps(d) + "\n```\n", form) for d, form in (
         ({"verdict": "accept"}, "head"), (says_no, "version"), ({"verdict": "answered", "note": "yes"}, "question"),
-        ({"verdict": "challenge", "findings": [finding]}, "head"))]
+        ({"verdict": "challenge", "findings": [finding]}, "head"),
+        ({"verdict": "accept", "checked": [" a link in place of a file "], "residual": ["the JavaScript"]}, "head"), ({"verdict": "accept", "residual": ["b" * 400] * 5}, "question"))]
     bad = []
     for said, form in (("I accept it.", "version"), ('{"verdict": "accept"}\nbut wait', "version"), (json.dumps(says_no), "head"),
-                       ('{"verdict": "answered", "note": "yes"}', "version"), ('["accept"]', "version"), ("", "head"),
+                       ('{"verdict": "answered", "note": "yes"}', "version"), ('["accept"]', "version"), ('{"verdict": "refuse"}', "head"), ("{}", "version"), ("", "head"),
                        (json.dumps({"verdict": "challenge", "findings": []}), "head"),
+                       *((json.dumps({"verdict": "accept", **x}), "head") for x in (
+                           {"checked": []}, {"checked": "all of it"}, {"checked": "all"}, {"checked": [" "]}, {"checked": ["a"] * 6}, {"residual": ["a" * 401]}, {"residual": [1]}, {"checked": ["a"], "but": ["b"]})),
                        (json.dumps({"verdict": "challenge", "findings": [dict(finding, target="ab" * 32)]}), "head")):
         try:
             bad.append(WAKER.verdict_in(said, form))
         except ValueError:
             pass
     check("W43", silent["exit"] == 1 and "no verdict signed" in silent["error"] and "signed" not in silent and len(opened) == opened_before
-          and bad == [] and [k for k, _ in good] == ["attest", "challenge", "attest", "challenge"]
+          and bad == [] and [k for k, _ in good] == ["attest", "challenge", "attest", "challenge", "attest", "attest"]
+          and good[0][1] == [{"verdict": "accept"}] and good[4][1] == [{"verdict": "accept", "checked": ["a link in place of a file"], "residual": ["the JavaScript"]}]
           and good[3][1] == [dict(finding, statement="P2 no check")],
           "what a keyless agent answers is signed only when its report ends with a verdict of exactly the form asked for; prose, "
           "an extra key, a finding that names its own target, or an answer to another question signs nothing and is a failed attempt",

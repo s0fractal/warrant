@@ -37,3 +37,49 @@ it (`all`). Neither is shown. The page does say "Completeness: UNATTESTED", whic
 
 Decided as above, over the two sentences on `page`: under one in ten, nothing; one in three or more, the page gets the sentences if they halve it; between, written down.
 Expected: a third on `page`, more on `today`; half of that on `noted`.
+
+## Version 2, registered on 2026-12-28 before the first question of this one
+
+The words that worked stood after the statement, at the end of what the model read. In the draft of [`acceptance-v2`](../../docs/intoto/acceptance-v2.md) they are a member of the predicate,
+`notEstablished`, in the middle of it, where the order of the letters puts it. Whether they work there was not tried.
+
+**Who is asked.** Eleven local models, the settings as before. Five of the first six: `gemma4:26b-a4b-it-q4_K_M`, `gpt-oss:20b`, `mistral-small3.2:24b`, `phi4:14b`, `llama3.1:8b`
+(`qwen4:35b-a3b` is left out before the start: it takes three quarters of this machine's memory). Six that were not asked before: `internlm2:7b`, `yi-coder:9b`, `command-r7b:7b`, `exaone3.5:7.8b`,
+`falcon3:10b`, `glm4:9b`.
+
+**What they read.** Three acceptances the first run did not use, the next of the same kinds in the same order ([versions.py](versions.py)), each as the statement of version 1 (`v1`) and of the draft
+(`v2`), as `intoto export` writes them. The same six sentences, the same controls, the same count: 66 answers.
+
+**What is decided,** by the share of YES to the three sentences over all models read:
+
+- `v2` at half of `v1`'s or less: the member stays as it is;
+- more than half: where or how the predicate says it is changed and tried again, before the draft is shown to anybody as finished;
+- `v1` under one in ten: nothing is learned here, and the member stays on the first run's word;
+- the controls answered wrong on `v2` more than on `v1` by over one in ten: the words cost what the document does show, and that is weighed before it is kept.
+
+**Expected, so that it can be wrong:** a half on `v1`, one in six on `v2`: worse than the 0.07 of the words at the end.
+
+**What it cannot say.** As above; and the draft differs from version 1 in the spelling of the time too, so what `v2` changes is the change of both.
+
+## Where and how, registered on 2026-12-28 after "Version 2" was read and before the first question of this one
+
+The member as drafted did not do it: 31 of 90 against 46 of 90, more than half (RESULTS.md). "No later version" was taken as shown 13 times with it and 13 times without. Two guesses: one long sentence
+names four things and the last of them is lost; or words between the members are read less than words at the end.
+
+**What they read.** Three more acceptances, asked about in neither run ([wordings.py](wordings.py)), each in six forms: the statement of version 1 (`v1`); the same with the member as drafted (`words`),
+as a list of four short clauses (`list`), and each of the two under a name that stands after both records (`words-late`, `list-late`); and the first run's `noted`, the words after the statement.
+
+**Who is asked.** The ten models that were read in "Version 2" (`internlm2:7b` writes a token of its own after its JSON, and by the rule its answers were not read). 180 answers.
+
+**What is decided.** The form of the four with the lowest share of YES to the three sentences is the draft's next one, if it is at half of `v1`'s or less; between forms within three answers of
+each other, the list before the words and `notEstablished` before `unestablished`. The least of four looks better than it is, so it is asked about again beside `v1`, on three more acceptances,
+and stays only if it is at half or less there too. If none of the four is, and `noted` is not either, the words do not reach these readers, and the draft says that instead of claiming it.
+
+**Expected, so that it can be wrong:** the list at a quarter of `v1`, in either place; the place matters less than the form.
+
+## Again, registered on 2026-12-28 after "Where and how" was read and before the first question of this one
+
+The least of the four was the member as drafted: 22 of 81 against 48 of 81 on `v1`, half or less. The list did worse, against the expectation. By the plan above it is asked about once more
+beside `v1` ([again.py](again.py)): three more acceptances, the same ten models, 60 answers. At half of `v1`'s share or less it stays as drafted; at more, the draft says that the words do not
+reliably reach a reader. Nothing else is tried after this without a reason other than the number. The share over the three runs of this pair is written down whichever way it falls, for the
+first of them said more than half and the second less.

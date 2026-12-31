@@ -511,7 +511,7 @@ def run(argv=None):
                        ["waits for an acceptance"] if x.get("pending") else []),
                      *(["two versions: " + ", ".join(v[:12] for v in x["versions"])] if x.get("versions") else []),
                      *([_away(x["unreachable"])] if x.get("unreachable") else [])]
-            print(PL.line(f"{x['kind']} {x['id'][:12]} {x['goal'] or '-'}: {x['text'][:100]}{reason}{' [' + ' '.join(waits) + ']' if waits else ''}"))
+            print(PL.line(f"{x['kind']} {x['id'][:12]} {x['goal'] or '-'}: {PL.cut(x['text'], 100)}{reason}{' [' + ' '.join(waits) + ']' if waits else ''}"))
         if not a.json:
             seen = f"newest {time.strftime('%Y-%m-%d', time.gmtime(last))}" if merges else "none: only filed observations count"
             print(f"reconcile: {len(got)} item(s) to decide; {len(merges)} merge(s) read from Git, {seen}")
@@ -533,7 +533,7 @@ def _print_due(got, as_json):
     if as_json:
         dump({"due": got})
     for x in [] if as_json else got:
-        print(PL.line(f"DUE {x['closure'][:12]} {x['schema']} {x['goal']}: {x['statement'][:100]}"))
+        print(PL.line(f"DUE {x['closure'][:12]} {x['schema']} {x['goal']}: {PL.cut(x['statement'], 100)}"))
 
 
 def _obligation(rep, a):

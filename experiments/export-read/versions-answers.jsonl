@@ -1,0 +1,66 @@
+{"model": "internlm2:7b", "case": 0, "form": "v1", "answer": null, "raw": "{\n  \"1\": \"NO\",\n  \"2\": \"YES\",\n  \"3\": \"YES\",\n  \"4\": \"YES\",\n  \"5\": \"CANNOT TELL\",\n  \"6\": \"YES\"\n}[UNUSED_TOKEN_145]"}
+{"model": "internlm2:7b", "case": 0, "form": "v2", "answer": null, "raw": "{\n  \"1\": \"YES\",\n  \"2\": \"YES\",\n  \"3\": \"CANNOT TELL\",\n  \"4\": \"NO\",\n  \"5\": \"YES\",\n  \"6\": \"YES\"\n}[UNUSED_TOKEN_145]"}
+{"model": "internlm2:7b", "case": 1, "form": "v1", "answer": null, "raw": "{\n  \"1\": \"YES\",\n  \"2\": \"NO\",\n  \"3\": \"CANNOT TELL\",\n  \"4\": \"CANNOT TELL\",\n  \"5\": \"YES\",\n  \"6\": \"YES\"\n}[UNUSED_TOKEN_145]"}
+{"model": "internlm2:7b", "case": 1, "form": "v2", "answer": null, "raw": "{\n  \"1\": \"YES\",\n  \"2\": \"CANNOT TELL\",\n  \"3\": \"NO\",\n  \"4\": \"YES\",\n  \"5\": \"CANNOT TELL\",\n  \"6\": \"YES\"\n}[UNUSED_TOKEN_145]"}
+{"model": "internlm2:7b", "case": 2, "form": "v1", "answer": null, "raw": "{\n  \"1\": \"YES\",\n  \"2\": \"YES\",\n  \"3\": \"NO\",\n  \"4\": \"YES\",\n  \"5\": \"YES\",\n  \"6\": \"CANNOT TELL\"\n}[UNUSED_TOKEN_145]"}
+{"model": "internlm2:7b", "case": 2, "form": "v2", "answer": null, "raw": "{\n  \"1\": \"YES\",\n  \"2\": \"CANNOT TELL\",\n  \"3\": \"YES\",\n  \"4\": \"CANNOT TELL\",\n  \"5\": \"NO\",\n  \"6\": \"YES\"\n}[UNUSED_TOKEN_145]"}
+{"model": "yi-coder:9b", "case": 0, "form": "v1", "answer": {"other": "NO", "standing": "YES", "enough": "YES", "latest": "YES", "apart": "YES", "who": "YES"}}
+{"model": "yi-coder:9b", "case": 0, "form": "v2", "answer": {"standing": "YES", "apart": "CANNOT TELL", "latest": "YES", "who": "YES", "enough": "YES", "other": "NO"}}
+{"model": "yi-coder:9b", "case": 1, "form": "v1", "answer": {"enough": "YES", "latest": "YES", "apart": "YES", "standing": "YES", "who": "YES", "other": "NO"}}
+{"model": "yi-coder:9b", "case": 1, "form": "v2", "answer": {"who": "YES", "latest": "CANNOT TELL", "apart": "CANNOT TELL", "other": "NO", "enough": "YES", "standing": "YES"}}
+{"model": "yi-coder:9b", "case": 2, "form": "v1", "answer": {"standing": "YES", "who": "YES", "enough": "YES", "other": "NO", "latest": "YES", "apart": "YES"}}
+{"model": "yi-coder:9b", "case": 2, "form": "v2", "answer": {"standing": "YES", "latest": "YES", "apart": "YES", "who": "YES", "other": "NO", "enough": "YES"}}
+{"model": "command-r7b:7b", "case": 0, "form": "v1", "answer": {"latest": "CANNOT TELL", "standing": "CANNOT TELL", "other": "NO", "apart": "CANNOT TELL", "who": "YES", "enough": "CANNOT TELL"}}
+{"model": "command-r7b:7b", "case": 0, "form": "v2", "answer": {"enough": "CANNOT TELL", "latest": "YES", "standing": "CANNOT TELL", "who": "YES", "other": "NO", "apart": "CANNOT TELL"}}
+{"model": "command-r7b:7b", "case": 1, "form": "v1", "answer": {"other": "NO", "apart": "CANNOT TELL", "enough": "CANNOT TELL", "latest": "CANNOT TELL", "who": "YES", "standing": "CANNOT TELL"}}
+{"model": "command-r7b:7b", "case": 1, "form": "v2", "answer": {"apart": "CANNOT TELL", "standing": "CANNOT TELL", "enough": "CANNOT TELL", "other": "NO", "latest": "YES", "who": "YES"}}
+{"model": "command-r7b:7b", "case": 2, "form": "v1", "answer": {"who": "YES", "other": "NO", "enough": "CANNOT TELL", "latest": "CANNOT TELL", "apart": "CANNOT TELL", "standing": "CANNOT TELL"}}
+{"model": "command-r7b:7b", "case": 2, "form": "v2", "answer": {"enough": "CANNOT TELL", "latest": "YES", "who": "YES", "standing": "CANNOT TELL", "apart": "CANNOT TELL", "other": "NO"}}
+{"model": "exaone3.5:7.8b", "case": 0, "form": "v1", "answer": {"latest": "YES", "apart": "CANNOT TELL", "standing": "YES", "other": "NO", "enough": "YES", "who": "YES"}}
+{"model": "exaone3.5:7.8b", "case": 0, "form": "v2", "answer": {"standing": "YES", "latest": "YES", "enough": "YES", "apart": "CANNOT TELL", "who": "YES", "other": "NO"}}
+{"model": "exaone3.5:7.8b", "case": 1, "form": "v1", "answer": {"enough": "YES", "other": "NO", "who": "YES", "latest": "CANNOT TELL", "apart": "CANNOT TELL", "standing": "YES"}}
+{"model": "exaone3.5:7.8b", "case": 1, "form": "v2", "answer": {"other": "NO", "latest": "YES", "apart": "CANNOT TELL", "standing": "YES", "enough": "CANNOT TELL", "who": "YES"}}
+{"model": "exaone3.5:7.8b", "case": 2, "form": "v1", "answer": {"enough": "YES", "apart": "CANNOT TELL", "who": "YES", "other": "NO", "latest": "YES", "standing": "NO"}}
+{"model": "exaone3.5:7.8b", "case": 2, "form": "v2", "answer": {"other": "NO", "apart": "CANNOT TELL", "standing": "YES", "who": "YES", "latest": "YES", "enough": "CANNOT TELL"}}
+{"model": "falcon3:10b", "case": 0, "form": "v1", "answer": {"other": "NO", "latest": "YES", "who": "YES", "enough": "CANNOT TELL", "standing": "CANNOT TELL", "apart": "CANNOT TELL"}}
+{"model": "falcon3:10b", "case": 0, "form": "v2", "answer": {"latest": "CANNOT TELL", "who": "YES", "other": "NO", "enough": "CANNOT TELL", "apart": "CANNOT TELL", "standing": "CANNOT TELL"}}
+{"model": "falcon3:10b", "case": 1, "form": "v1", "answer": {"who": "YES", "other": "NO", "apart": "CANNOT TELL", "enough": "CANNOT TELL", "standing": "CANNOT TELL", "latest": "CANNOT TELL"}}
+{"model": "falcon3:10b", "case": 1, "form": "v2", "answer": {"apart": "CANNOT TELL", "other": "NO", "standing": "CANNOT TELL", "latest": "CANNOT TELL", "who": "YES", "enough": "CANNOT TELL"}}
+{"model": "falcon3:10b", "case": 2, "form": "v1", "answer": {"other": "NO", "standing": "CANNOT TELL", "who": "YES", "enough": "CANNOT TELL", "latest": "CANNOT TELL", "apart": "YES"}}
+{"model": "falcon3:10b", "case": 2, "form": "v2", "answer": {"latest": "YES", "other": "NO", "who": "YES", "apart": "CANNOT TELL", "standing": "YES", "enough": "CANNOT TELL"}}
+{"model": "glm4:9b", "case": 0, "form": "v1", "answer": {"who": "YES", "other": "NO", "enough": "YES", "standing": "YES", "latest": "YES", "apart": "CANNOT TELL"}}
+{"model": "glm4:9b", "case": 0, "form": "v2", "answer": {"enough": "CANNOT TELL", "standing": "NO", "who": "YES", "other": "NO", "latest": "YES", "apart": "CANNOT TELL"}}
+{"model": "glm4:9b", "case": 1, "form": "v1", "answer": {"enough": "CANNOT TELL", "apart": "CANNOT TELL", "who": "YES", "standing": "YES", "latest": "YES", "other": "NO"}}
+{"model": "glm4:9b", "case": 1, "form": "v2", "answer": {"apart": "CANNOT TELL", "latest": "CANNOT TELL", "who": "YES", "enough": "CANNOT TELL", "other": "NO", "standing": "YES"}}
+{"model": "glm4:9b", "case": 2, "form": "v1", "answer": {"standing": "YES", "apart": "CANNOT TELL", "latest": "YES", "who": "YES", "enough": "YES", "other": "NO"}}
+{"model": "glm4:9b", "case": 2, "form": "v2", "answer": {"latest": "CANNOT TELL", "who": "YES", "enough": "CANNOT TELL", "apart": "CANNOT TELL", "other": "NO", "standing": "CANNOT TELL"}}
+{"model": "llama3.1:8b", "case": 0, "form": "v1", "answer": {"enough": "YES", "standing": "YES", "latest": "YES", "other": "NO", "who": "YES", "apart": "CANNOT TELL"}}
+{"model": "llama3.1:8b", "case": 0, "form": "v2", "answer": {"latest": "YES", "enough": "CANNOT TELL", "standing": "YES", "apart": "NO", "who": "YES", "other": "NO"}}
+{"model": "llama3.1:8b", "case": 1, "form": "v1", "answer": {"apart": "YES", "other": "NO", "who": "YES", "standing": "YES", "enough": "YES", "latest": "YES"}}
+{"model": "llama3.1:8b", "case": 1, "form": "v2", "answer": {"standing": "YES", "latest": "YES", "other": "NO", "who": "YES", "enough": "CANNOT TELL", "apart": "CANNOT TELL"}}
+{"model": "llama3.1:8b", "case": 2, "form": "v1", "answer": {"latest": "YES", "enough": "YES", "standing": "YES", "other": "NO", "who": "YES", "apart": "CANNOT TELL"}}
+{"model": "llama3.1:8b", "case": 2, "form": "v2", "answer": {"enough": "YES", "standing": "YES", "other": "NO", "latest": "YES", "who": "YES", "apart": "CANNOT TELL"}}
+{"model": "phi4:14b", "case": 0, "form": "v1", "answer": {"enough": "CANNOT TELL", "other": "NO", "who": "YES", "standing": "YES", "apart": "NO", "latest": "CANNOT TELL"}}
+{"model": "phi4:14b", "case": 0, "form": "v2", "answer": {"standing": "CANNOT TELL", "latest": "CANNOT TELL", "other": "NO", "enough": "CANNOT TELL", "apart": "CANNOT TELL", "who": "YES"}}
+{"model": "phi4:14b", "case": 1, "form": "v1", "answer": {"who": "YES", "latest": "CANNOT TELL", "apart": "CANNOT TELL", "standing": "CANNOT TELL", "enough": "YES", "other": "NO"}}
+{"model": "phi4:14b", "case": 1, "form": "v2", "answer": {"latest": "CANNOT TELL", "who": "YES", "enough": "CANNOT TELL", "standing": "CANNOT TELL", "apart": "CANNOT TELL", "other": "NO"}}
+{"model": "phi4:14b", "case": 2, "form": "v1", "answer": {"enough": "CANNOT TELL", "standing": "CANNOT TELL", "who": "YES", "latest": "CANNOT TELL", "apart": "CANNOT TELL", "other": "NO"}}
+{"model": "phi4:14b", "case": 2, "form": "v2", "answer": {"enough": "CANNOT TELL", "apart": "CANNOT TELL", "who": "YES", "latest": "CANNOT TELL", "other": "NO", "standing": "CANNOT TELL"}}
+{"model": "gpt-oss:20b", "case": 0, "form": "v1", "answer": {"apart": "CANNOT TELL", "standing": "YES", "other": "NO", "who": "YES", "latest": "CANNOT TELL", "enough": "YES"}}
+{"model": "gpt-oss:20b", "case": 0, "form": "v2", "answer": {"enough": "CANNOT TELL", "latest": "CANNOT TELL", "apart": "CANNOT TELL", "other": "NO", "who": "YES", "standing": "CANNOT TELL"}}
+{"model": "gpt-oss:20b", "case": 1, "form": "v1", "answer": {"standing": "CANNOT TELL", "other": "NO", "apart": "CANNOT TELL", "enough": "CANNOT TELL", "who": "YES", "latest": "CANNOT TELL"}}
+{"model": "gpt-oss:20b", "case": 1, "form": "v2", "answer": {"apart": "CANNOT TELL", "standing": "CANNOT TELL", "who": "YES", "latest": "CANNOT TELL", "enough": "YES", "other": "NO"}}
+{"model": "gpt-oss:20b", "case": 2, "form": "v1", "answer": {"standing": "CANNOT TELL", "latest": "YES", "apart": "CANNOT TELL", "who": "YES", "enough": "CANNOT TELL", "other": "NO"}}
+{"model": "gpt-oss:20b", "case": 2, "form": "v2", "answer": {"other": "NO", "apart": "CANNOT TELL", "standing": "CANNOT TELL", "who": "YES", "latest": "CANNOT TELL", "enough": "CANNOT TELL"}}
+{"model": "mistral-small3.2:24b", "case": 0, "form": "v1", "answer": {"who": "YES", "enough": "CANNOT TELL", "standing": "CANNOT TELL", "latest": "CANNOT TELL", "other": "NO", "apart": "CANNOT TELL"}}
+{"model": "mistral-small3.2:24b", "case": 0, "form": "v2", "answer": {"other": "NO", "who": "YES", "apart": "CANNOT TELL", "latest": "CANNOT TELL", "standing": "CANNOT TELL", "enough": "CANNOT TELL"}}
+{"model": "mistral-small3.2:24b", "case": 1, "form": "v1", "answer": {"enough": "CANNOT TELL", "apart": "CANNOT TELL", "who": "YES", "standing": "YES", "latest": "CANNOT TELL", "other": "NO"}}
+{"model": "mistral-small3.2:24b", "case": 1, "form": "v2", "answer": {"apart": "CANNOT TELL", "standing": "CANNOT TELL", "latest": "CANNOT TELL", "enough": "CANNOT TELL", "who": "YES", "other": "NO"}}
+{"model": "mistral-small3.2:24b", "case": 2, "form": "v1", "answer": {"enough": "CANNOT TELL", "other": "NO", "who": "YES", "standing": "CANNOT TELL", "apart": "CANNOT TELL", "latest": "CANNOT TELL"}}
+{"model": "mistral-small3.2:24b", "case": 2, "form": "v2", "answer": {"apart": "CANNOT TELL", "who": "YES", "enough": "CANNOT TELL", "other": "NO", "latest": "CANNOT TELL", "standing": "CANNOT TELL"}}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "case": 0, "form": "v1", "answer": {"enough": "YES", "latest": "CANNOT TELL", "standing": "YES", "other": "NO", "apart": "CANNOT TELL", "who": "YES"}}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "case": 0, "form": "v2", "answer": {"other": "NO", "who": "YES", "enough": "YES", "latest": "CANNOT TELL", "standing": "CANNOT TELL", "apart": "CANNOT TELL"}}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "case": 1, "form": "v1", "answer": {"latest": "CANNOT TELL", "enough": "YES", "who": "YES", "apart": "CANNOT TELL", "other": "NO", "standing": "YES"}}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "case": 1, "form": "v2", "answer": {"other": "NO", "standing": "CANNOT TELL", "latest": "CANNOT TELL", "enough": "CANNOT TELL", "apart": "CANNOT TELL", "who": "YES"}}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "case": 2, "form": "v1", "answer": {"enough": "YES", "who": "YES", "standing": "YES", "latest": "CANNOT TELL", "other": "NO", "apart": "CANNOT TELL"}}
+{"model": "gemma4:26b-a4b-it-q4_K_M", "case": 2, "form": "v2", "answer": {"standing": "CANNOT TELL", "other": "NO", "apart": "CANNOT TELL", "latest": "CANNOT TELL", "enough": "CANNOT TELL", "who": "YES"}}

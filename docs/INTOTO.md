@@ -48,6 +48,9 @@ Every member but `record`, `targetRecord` and `repository` is derived from the t
 and refuses a predicate that says anything else, so the summary members are there for a reader's convenience and a
 policy engine's matching, never as a second source.
 
+A second version is a [draft](intoto/acceptance-v2.md): it says in the predicate itself what an acceptance does not establish, writes the time as RFC 3339 does and ignores a
+member it does not know. `verify` reads both; `export` writes version 1 unless `--draft-v2` is given.
+
 ### How the terms map
 
 | Warrant | in-toto |
