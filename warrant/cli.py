@@ -280,7 +280,7 @@ def show(a):
         # what who accepted it says they checked and left open: their words, which nothing here checks (ACC-9)
         out["said"] = [{"actor": x["actor"], **_said(x["body"])}
                        for _, x in sorted(view.recs.items(), key=lambda e: (e[1]["at"], e[0]))
-                       if x["kind"] == "attest" and x["body"].get("target") == i and D.counted(rep, x)]
+                       if x["kind"] == "attest" and x["body"].get("target") == i and x["body"].get("verdict") == "accept" and D.counted(rep, x)]
     out["challenges"] = [{"id": c, "actor": view.recs[c]["actor"], "counted": x["counted"],
                           "statement": str((view.recs[c].get("body") or {}).get("statement", ""))[:200]}
                          for c, x in sorted(rep["challenges"].items()) if x["target"] == i and c in view.recs]
@@ -623,7 +623,7 @@ def out_of_reach(rep, trust, profile, recs):
     profile (docs/V3.md §3, §4): the guard a state asks for counts nobody's acceptance of their own version, and a state its schema's `successors`
     names is entered by a holder of those roles alone. `begins`: a new lineage may start there, since `successors` binds the later versions only.
     `waiting`: the lineages whose last version is there and waits, whether or not an earlier one stands; `used`: the lineages of the schema. A closed state whose guard `requires` a lineage that nobody here can close is out of
-    reach too, for a next version and for a first one (_closable); what a single record requires, or its root pins, beyond its schema is not looked at."""
+    reach too, for a next version and for a first one (_closable); what a single record requires, or its root pins, beyond its schema is not looked at, nor whether the store has room."""
     may = {a for a, keys in trust["keys"].items() if any(E.may_sign(trust, a, k) for k in keys)}
 
     def held(roles):
@@ -652,9 +652,19 @@ def out_of_reach(rep, trust, profile, recs):
             return R.guard(1, [])           # the two ask one member for two values
         return g if g["quorum"] and not set(pin) - set(g["match"]) else R.guard(g["quorum"] or 1, g["roles"] if g["quorum"] else profile["roles"], {**g["match"], **pin}, g["requires"])
 
+    def unfileable(b, state, g):
+        """Why no version can enter `state` under guard `g`, or None: the shortest body that the schema's members allow is a record's too."""
+        some = {"str": "", "int": 0, "bool": False, "ref": "0" * 64, "obj": {}}
+        body = {k: some.get(t, []) for k, t in b["fields"].items() if not t.endswith("?")}
+        try:
+            R.record("entity", "a", 0, dict(body, state=state), "a", refs=["0" * 64], guard=g)
+        except (R.Invalid, ValueError) as e:
+            return f"no record can enter it: {str(e)[:120]}"
+        return None
+
     def needs(b, state):                    # the engine asks a `requires` of closed states alone
         return set((b["states"][state] or {}).get("requires", ())) if state in b["closed"] else set()
-    can = _closable(rep, recs, may, held, counted, asked, needs) if any(needs(recs[i]["body"], s) for i in rep["schemas"].values() for s in recs[i]["body"]["states"] or {}) else set()
+    can = _closable(rep, recs, may, held, counted, asked, unfileable, needs) if any(needs(recs[i]["body"], s) for i in rep["schemas"].values() for s in recs[i]["body"]["states"] or {}) else set()
     out = []
     for name, i in sorted(rep["schemas"].items()):
         b = recs[i]["body"]
@@ -664,11 +674,13 @@ def out_of_reach(rep, trust, profile, recs):
             named, need = b["successors"].get(state), g["quorum"] if g else 0
             file, accept = may if named is None else held(named), counted(g)
             shut = sorted(needs(b, state) - can)
-            enters = any(len(accept - {a}) >= need for a in file)
-            if enters and not shut:
+            enters, never = any(len(accept - {a}) >= need for a in file), unfileable(b, state, g)
+            if enters and not shut and not never:
                 continue
-            begins = not shut and any(len(accept - {a}) >= need for a in may)
-            if enters:
+            begins = not shut and not never and any(len(accept - {a}) >= need for a in may)
+            if never:
+                why = never
+            elif enters:
                 why = f"it requires {', '.join(L[:12] for L in shut)} closed, which " + ("no lineage here is" if not any(L in rep["lineages"] for L in shut) else "nobody here can close")
             elif not file:
                 why = "nobody here may sign" if named is None else (f"nobody who may sign holds {' or '.join(named)}, who alone may file it" if named
@@ -687,7 +699,7 @@ def out_of_reach(rep, trust, profile, recs):
     return out
 
 
-def _closable(rep, recs, may, held, counted, asked, needs):
+def _closable(rep, recs, may, held, counted, asked, unfileable, needs):
     """The lineages that are closed or that somebody can close: a version of theirs that waits in a closed state is one that others' acceptances can still meet, or a closed state of their schema is one that who may file it next (the root's own actor, or a holder of the roles
     that `successors` names) enters with acceptances of others, all that it and the versions before it require being closable itself. A least fixpoint, as the engine's (V3 §6): lineages that
     only wait for one another in a circle are none of them; nor is one with two next versions."""
@@ -710,7 +722,7 @@ def _closable(rep, recs, may, held, counted, asked, needs):
             for state in b["closed"]:
                 named, g = b["successors"].get(state), asked(b, state, recs[L]["body"].get(b["pinned"]) if "pinned" in b else None)
                 file, accept = may & {recs[L]["actor"]} if named is None else held(named), counted(g)
-                if any(len(accept - {a}) >= (g["quorum"] if g else 0) for a in file):
+                if any(len(accept - {a}) >= (g["quorum"] if g else 0) for a in file) and not unfileable(b, state, g):
                     ways.setdefault(L, []).append(before | needs(b, state))
     grew = True
     while grew:

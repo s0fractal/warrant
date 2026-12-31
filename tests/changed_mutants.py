@@ -151,7 +151,7 @@ def made(root, lines):
     """[{id, file, line, what, span, new, statement}] of the mutants on `lines` ({file: {line}})."""
     out = []
     for f, on in sorted(lines.items()):
-        for a, b, new, what, (first, _), st in edits((Path(root) / f).read_text(encoding="utf-8"), on):
+        for a, b, new, what, (first, _), st in edits((Path(root) / f).read_bytes().decode(), on):
             out.append({"file": f, "line": first, "what": what, "span": (a, b), "new": new, "statement": st})
     for n, x in enumerate(out, 1):
         x["id"] = f"X{n}"

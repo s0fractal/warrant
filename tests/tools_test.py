@@ -800,6 +800,24 @@ def out_of_reach_cases():
         wrong += [] if got == want else [(v, f, got, want)]
     check("NW8 whether a lineage can be closed is asked with what its root pins: a member no acceptance can have, one the schema wants otherwise, an acceptance where the schema asks for none: what the engine says over every way to give two roles to three",
           not wrong and seen == {(n, x) for n in pins for x in (False, True)} - {("aim", True), ("odd", True), ("long", True)} | {None, True}, (wrong[:3], seen))
+    w, some = Repo(git_init=True), {"s": "str", "n": "int", "b": "bool", "l": "strs", "m": "refs", "o": "obj", "x": "ref?", **{f"r{i}": "ref" for i in range(200)}}
+    ref, seen = w.schemas["goal@1"], []
+    for over in (0, 1):                                   # the shortest body of a state is a record's largest, or one byte more (Codex on #940)
+        body = {k: {"str": "", "int": 0, "bool": False, "ref": ref, "obj": {}}.get(t, []) for k, t in some.items() if t != "ref?"}
+        end = "d" * (R.BODY_MAX + over - len(JCS.canon(dict(body, state=""))))
+        w.put("alice", "schema", {"name": f"big{over}@1", "fields": dict(some, state="str"), "states": {"open": None, end: None}, "closed": [end], "successors": {}})
+        root = w.put("alice", "entity", dict(body, state="open"), f"big{over}@1", refs=[ref])
+        w.put("alice", "schema", {"name": f"on{over}@1", "fields": {"state": "str"}, "states": {"done": R.guard(requires=[root])}, "closed": ["done"], "successors": {}})
+        w.put("alice", "entity", {"state": "done"}, f"on{over}@1", guard=R.guard(requires=[root]))
+        rep = RP.Repo(w.root).report()
+        said = {o["schema"]: (o["begins"], o["waiting"], o["why"].split(":")[0]) for o in CLI.out_of_reach(rep, w.trust, w.profile, rep["_recs"]) if o["schema"].startswith(("big", "on"))}
+        try:
+            w.put("alice", "entity", dict(body, state=end), f"big{over}@1", root, refs=[ref])
+            seen.append((said, w.report()["lineages"][root]["state"] == end))
+        except R.Invalid:
+            seen.append((said, None))
+    check("NW9 a state whose shortest body no record can hold is out of reach, and what requires it closed; one byte less is not", seen == [
+        ({}, True), ({"big1@1": (False, 0, "no record can enter it"), "on1@1": (False, 1, f"it requires {root[:12]} closed, which nobody here can close")}, None)], seen)
     r.profile["roles"].update({"x": ["alice"], "y": ["alice"]})
     r.write_config()
     one = cli(r.root, "status")[1]
@@ -3254,11 +3272,17 @@ def first_contact_cases():
     r.attest("bob", d3, scope="sample", checked=["a sample"], residual=["the rest"])
     r.attest("bob", d3, scope="all", checked=["the whole"])
     whole = json.loads(cli(r.root, "show", d3, "--json")[1] or "{}").get("said")
+    g = R.guard(1, ["roadmap/acceptor"], {"scope": "all"})                     # and of a guard that asks for no verdict: a decline meets it, and is no acceptance
+    r.put("alice", "schema", {"name": "reply@1", "fields": {"state": "str"}, "states": {"told": g}, "closed": ["told"], "successors": {}})
+    d4 = r.put("alice", "entity", {"state": "told"}, "reply@1", guard=g)
+    r.attest("bob", d4, scope="all", verdict="decline", checked=["what is declined"])
+    r.attest("bob", d4, scope="all", checked=["what is accepted"])
+    whole += json.loads(cli(r.root, "show", d4, "--json")[1] or "{}").get("said")
     check("FC4 `show` gives what the one who accepted a version says they checked and left open, as their words, on one line each; "
           "nothing of one whose acceptance does not count, and nothing where no one said it",
           not silent and "  bob says it checked: a link for a file\n" in text and "nobody counts" not in text and "says it left open" not in text and "\nlines" not in text
           and said == [{"actor": "bob", "checked": ["a link for a file", "two\nlines"]}]
-          and whole == [{"actor": "bob", "checked": ["the whole"]}]
+          and whole == [{"actor": "bob", "checked": ["the whole"]}, {"actor": "bob", "checked": ["what is accepted"]}]
           and [x for x in other.splitlines() if " says it " in x] == ["  bob says it left open: the docs"], (text, said, other, whole))
     check("FC3 every subcommand of `warrant --help` has a line of help", all(f"    {n} " in helped for n in CLI.HELP), helped[-400:])
 
@@ -3944,6 +3968,13 @@ def changed_mutants_cases():
           seen == [("NOTICED", "t sharp"), [("t", "blunt"), ("t", "sharp")], "SURVIVED", "NOT_REACHED", ("SURVIVED", "0 of 2 sections run in -1 s")]
           and (r.root / "pkg" / "m.py").read_bytes() == was, seen)
 
+    ends = []
+    for eol in (b"\n", b"\r\n"):                          # where a line ends decides no span (Codex on #940)
+        (r.root / "pkg" / "m.py").write_bytes(eol.join([b"# one", b"V = 1", b""]))
+        m, = CM.made(r.root, {"pkg/m.py": {2}})
+        a, b = m["span"]
+        ends.append(((r.root / "pkg" / "m.py").read_bytes()[a:b], m["new"]))
+    check("CM5 a span is of the file's bytes, whatever ends its lines", ends == [(b"1", "2")] * 2, ends)
     away = Path(tempfile.mkdtemp())
     (away / "sitecustomize.py").write_text(CM.TRACER)
     (away / "prog.py").write_text("import sys\nif len(sys.argv) > 1:\n    print('never')\nprint('ran', [m for m in sys.modules.values() if getattr(m, '__file__', None) and 'sitecustomize' in str(m)])\n")
