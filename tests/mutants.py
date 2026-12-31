@@ -358,6 +358,7 @@ MUTANTS = [
     ('CM4M', 'tests/changed_mutants.py', '    finally:\n        f.write_bytes(src)\n', '    finally:\n        pass\n', TOOLS, ['CM3']),
     ('CM5M', 'tests/changed_mutants.py', '                return "SURVIVED", f"{n} of', '                return "NOTICED", f"{n} of', TOOLS, ['CM3']),
     ('CM6M', 'tests/changed_mutants.py', '                return                                                      # a docstring', '                pass                                                      # a docstring', TOOLS, ['CM1']),
+    ('CM17M', 'tests/changed_mutants.py', 'if os.path.isfile(_p) and not os.path.samefile(_p, __file__):', 'if False:', TOOLS, ['CM7']),
     ('CM7M', 'tests/changed_mutants.py', ' and any((m["file"], n) in h for n in st)]', ']', TOOLS, ['CM3']),
     ('CM8M', 'tests/changed_mutants.py', 'git("merge-base", base, "HEAD").decode()', 'git("rev-parse", "HEAD").decode()', TOOLS, ['CM2']),
     ("CM10M", "tests/changed_mutants.py", "if j not in BUILT and any(", "if any(", TOOLS, ["CM3"]),
