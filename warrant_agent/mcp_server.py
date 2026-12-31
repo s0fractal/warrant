@@ -73,7 +73,26 @@ def build(cfg):
 
     Workspace = Annotated[str, Field(description="The workspace handle the operator configured (warrant_workspace lists them).")]
     Id = Annotated[str, Field(description="A record or blob id: 64 lowercase hex, or a unique prefix of 8 or more.")]
-    server = MCPServer(name="warrant-agent", version=AGENT_API, instructions=INSTRUCTIONS)
+
+    class Exact(MCPServer):
+        """The SDK drops an argument that a tool does not have without a word, and a misspelled `identity`, `under` or `action` is a
+        guard that nobody holds: `rely` answered RELY of a store that was not the one asked for. Here it is refused by its name, and
+        each tool's schema says that it takes no other."""
+
+        async def list_tools(self):
+            tools = await super().list_tools()
+            for t in tools:
+                t.input_schema = {**t.input_schema, "additionalProperties": False}
+            return tools
+
+        async def call_tool(self, name, arguments, context=None):
+            takes = {t.name: sorted(t.input_schema["properties"]) for t in await self.list_tools()}.get(name)
+            if takes is not None and (odd := sorted(set(arguments) - set(takes))):
+                raise ToolError(json.dumps({"error": "BAD_REQUEST", "message": f"{name} has no argument {', '.join(odd)}; it takes {', '.join(takes)}"},
+                                           sort_keys=True))
+            return await super().call_tool(name, arguments, context)
+
+    server = Exact(name="warrant-agent", version=AGENT_API, instructions=INSTRUCTIONS)
     reads = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
     local = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
 

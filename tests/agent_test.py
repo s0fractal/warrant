@@ -3290,6 +3290,9 @@ def mcp_cases():
                 held = [await s.call_tool("warrant_graph", {"workspace": "w", "op": "envelope", "target": obl, "action": a}) for a in ("merge", "fly")]
                 held.append(await s.call_tool("warrant_remote", {"url": "https://example.invalid/", "op": "rely", "text": "x==1", "action": "fly"}))
                 why = await s.call_tool("warrant_blocked", {"workspace": "nowhere", "pr": 7})
+                exact = [t.name for t in (await s.list_tools()).tools if t.input_schema.get("additionalProperties") is not False]
+                slip = [await s.call_tool(t.name, {"workspce": "w"}) for t in (await s.list_tools()).tools]
+                slip.append(await s.call_tool("warrant_context", {"workspace": "w", "targets": [obl], "actr": "bob"}))
                 act = {"workspace": "w", "act": "review-open"}
                 old = await s.call_tool("warrant_act", dict(act, pr=7, title="seven"))
                 act["records"] = (old.structured_content or {}).get("records")
@@ -3300,8 +3303,12 @@ def mcp_cases():
                 odd += [await s.call_tool("warrant_act", {"workspace": "w", "act": "review-open", "pr": x, "title": "t"}) for x in (True, 7.0)]
                 odd.append(await s.call_tool("warrant_graph", {"workspace": "w", "op": "voices", "threshold": True}))
                 strict = [x.is_error for x in odd], repo.store.file.read_bytes() == was, (await s.call_tool("warrant_act", dict(act, rechain=True))).is_error
-                return names, c, bad, pre, filed, box, found, held, strict, why
-    names, c, bad, pre, filed, box, found, held, strict, why = asyncio.run(run())
+                return names, c, bad, pre, filed, box, found, held, strict, why, exact, slip
+    names, c, bad, pre, filed, box, found, held, strict, why, exact, slip = asyncio.run(run())
+    said = ["".join(x.text for x in s.content) for s in slip]
+    check("M06 stdio MCP: an argument that a tool does not have is refused by its name, with those it takes, by every tool: a misspelled guard is not left out in silence",
+          exact == [] and len(slip) == 17 and all(s.is_error for s in slip) and all("BAD_REQUEST" in x and "workspce" in x for x in said[:-1])
+          and "actr" in said[-1] and "actor, targets, workspace" in said[-1], (exact, said))
     check("M05 stdio MCP: warrant_blocked is asked as the Python API is, and refuses with its code", why.is_error and "UNKNOWN_WORKSPACE" in "".join(x.text for x in why.content), why)
     check("M04 stdio MCP: a value of another type is refused, as the Python API refuses it, not turned into one it takes: 1 and \"true\" are not true, true is not a number; "
           "nothing is written, and the same act with true is filed", strict == ([True] * 9, True, False), strict)

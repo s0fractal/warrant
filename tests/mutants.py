@@ -855,6 +855,8 @@ MUTANTS = [
     ("IA3", "warrant_agent/work.py", ' \\\n                or c in G.stood(rep, x["target"], recs):', ':', AGENT, ["WK3b"]),
     ("HA7M", "warrant_agent/work.py", 'need(not rechain or req.get("records") is not None,', 'need(True,', AGENT, ["HA7"]),
     ("HA9M", "warrant_agent/api.py", 'if r["kind"] == "attest" and r["body"].get("verdict") == "accept":      #', 'if False:      #', AGENT, ["HA8"]),
+    ("M6A", "warrant_agent/mcp_server.py", 'if takes is not None and (odd := sorted(set(arguments) - set(takes))):', 'if (odd := []):', AGENT, ["M06"]),
+    ("M6B", "warrant_agent/mcp_server.py", '"additionalProperties": False}', '}', AGENT, ["M06"]),
     ("M4A", "warrant_agent/mcp_server.py", 'rechain: Annotated[StrictBool | None, Field(description="With records:', 'rechain: Annotated[bool | None, Field(description="With records:', AGENT, ["M04"]),
     ("M4B", "warrant_agent/mcp_server.py", 'rechain: Annotated[StrictBool | None, Field(description="Chain it', 'rechain: Annotated[bool | None, Field(description="Chain it', AGENT, ["M04"]),
     ("M4C", "warrant_agent/mcp_server.py", 'pr: Annotated[StrictInt |', 'pr: Annotated[int |', AGENT, ["M04"]),

@@ -9,6 +9,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **`warrant attest` says when an acceptance counts for nothing:** one of the signer's own version, or by an actor who holds none of the roles that the version's guard counts. It filed a valid
   record, printed its id and exited 0, and a newcomer took that for an acceptance. It still files it and exits 0; the reason goes to standard error. Where there is no store
   yet, a refusal names `warrant init`.
+- **The MCP server refuses an argument that a tool does not have.** It dropped one without a word: `warrant_remote op=rely` with a misspelled `identity` answered `RELY` of a store that was not
+  the one asked for. The refusal names the argument and those the tool takes, and each tool's schema says `"additionalProperties": false`.
 - **`warrant status` is faster over a long history:** 3.2 s in place of 5.2 s on this repository's store, with the same answer.
 
 ## 3.0.0a18 — what a stranger can start
