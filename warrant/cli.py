@@ -280,7 +280,7 @@ def show(a):
         # what who accepted it says they checked and left open: their words, which nothing here checks (ACC-9)
         out["said"] = [{"actor": x["actor"], **_said(x["body"])}
                        for _, x in sorted(view.recs.items(), key=lambda e: (e[1]["at"], e[0]))
-                       if x["kind"] == "attest" and x["body"].get("target") == i and x["body"].get("verdict") == "accept" and x["actor"] in v["accepted_by"]]
+                       if x["kind"] == "attest" and x["body"].get("target") == i and D.counted(rep, x)]
     out["challenges"] = [{"id": c, "actor": view.recs[c]["actor"], "counted": x["counted"],
                           "statement": str((view.recs[c].get("body") or {}).get("statement", ""))[:200]}
                          for c, x in sorted(rep["challenges"].items()) if x["target"] == i and c in view.recs]
@@ -629,8 +629,18 @@ def out_of_reach(rep, trust, profile, recs):
     def held(roles):
         return may & {a for r in roles for a in profile["roles"].get(r, [])}
 
-    def counted(g):                         # an acceptance's target is the version it accepts: a version cannot hold its own id, so no guard that names a target is met
-        return set() if g is None or "target" in g["match"] else held(g["roles"])
+    def unsayable(g):
+        """Why no attest can say what guard `g` asks of one, or None: its target is the version it accepts, and it is a record, with a record's bounds."""
+        if "target" in g["match"]:
+            return "its guard names the target of the acceptance it asks for, and no version can hold its own id"
+        try:
+            R.record("attest", "a", 0, {**g["match"], "target": "0" * 64}, refs=["0" * 64])
+        except (R.Invalid, ValueError) as e:
+            return f"no record can say what its guard asks an acceptance to say: {str(e)[:120]}"
+        return None
+
+    def counted(g):
+        return set() if g is None or unsayable(g) else held(g["roles"])
 
     def asked(b, state, pin):
         """The least guard of a version entering `state` in a lineage whose root holds `pin` (None: nothing) in the member that the schema pins (docs/V3.md §4)."""
@@ -665,8 +675,8 @@ def out_of_reach(rep, trust, profile, recs):
                                                                     else "its schema names no role that may file a next version there")
             elif need and not g["roles"]:
                 why = f"it asks for {need} and names no role whose acceptance counts"
-            elif need and "target" in g["match"]:
-                why = "its guard names the target of the acceptance it asks for, and no version can hold its own id"
+            elif need and unsayable(g):
+                why = unsayable(g)
             elif len(accept) < need:
                 why = f"it asks for {need} of {' or '.join(g['roles'])}, and " + (f"{len(accept)} may sign: {', '.join(sorted(accept))}" if accept
                                                                                  else "nobody who may sign holds that")

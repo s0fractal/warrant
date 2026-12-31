@@ -766,7 +766,7 @@ def out_of_reach_cases():
     check("NW6 a closed state that requires a lineage nobody here can close is out of reach too, first versions as well, and so is what waits for that in turn: what the engine says over every way to give two roles to three",
           not wrong and {("ship@1", False), ("far@1", False), ("start@1", False), ("start@1", True), ("wait@1", False), ("check@1", False), ("aimed@1", False), ("past@1", False), ("then@1", False), ("never@1", False)} <= seen, (wrong[:3], seen))
     w, pins = Repo(git_init=True), {"lax": ({}, "obj?", None), "aim": ({"target": dead}, "obj?", verify), "odd": ({"verdict": "no"}, "obj?", verify),
-                                    "same": (accept, "obj?", verify), "more": (accept, "obj?", R.guard(0, ["f"])), "bare": (None, "obj?", None), "must": ({}, "obj", None)}
+                                    "same": (accept, "obj?", verify), "long": ({"note": "x" * (R.BODY_MAX - 80)}, "obj?", None), "fits": ({"note": "x" * (R.BODY_MAX - 88)}, "obj?", None), "more": (accept, "obj?", R.guard(0, ["f"])), "bare": (None, "obj?", None), "must": ({}, "obj", None)}
     way = lambda name, **kw: w.put("alice", "schema", {"name": name, "fields": {"state": "str"}, "states": {"open": None}, "closed": ["done"], "successors": {}, **kw})  # noqa: E731
     closers, begun = {}, []
     for n, (pin, kind, done) in pins.items():             # what a root pins, its closer's guard must ask for (antigravity on #940)
@@ -779,9 +779,14 @@ def out_of_reach_cases():
     unsaid, before = w.store.snapshot(), RP.Repo(w.root).report()["_recs"]
     ends = {n: [w.put(a, "entity", b, f"{n}@1", L, guard=g) for a, b, L, g in x] for n, x in closers.items()}
     begun = [w.put(a, "entity", {"state": "done", "pin": {}}, "must@1", guard=closers["must"][0][3]) for a in acts]
+    asked = RP.Repo(w.root).report()["_recs"]
+    by = {x: m if "note" in (m := ((asked.get(x) or {}).get("guard") or {}).get("match", {})) else accept for x in [*begun, *(v for x in ends.values() for v in x)]}
     for x in [*begun, *(v for x in ends.values() for v in x)]:
         for a in acts:
-            w.attest(a, x)
+            try:
+                w.put(a, "attest", {"target": x, **by[x]}, refs=[x])
+            except R.Invalid:                             # what its guard asks no record can say
+                pass
     kept, wrong, seen = w.store.snapshot(), [], set()
     for bits in itertools.product((0, 1), repeat=6):
         v, f = ([a for a, on in zip(acts, part) if on] for part in (bits[:3], bits[3:]))
@@ -794,7 +799,7 @@ def out_of_reach_cases():
         seen |= {(n, n in shut) for n in pins} | {want[1]}
         wrong += [] if got == want else [(v, f, got, want)]
     check("NW8 whether a lineage can be closed is asked with what its root pins: a member no acceptance can have, one the schema wants otherwise, an acceptance where the schema asks for none: what the engine says over every way to give two roles to three",
-          not wrong and seen == {(n, x) for n in pins for x in (False, True)} - {("aim", True), ("odd", True)} | {None, True}, (wrong[:3], seen))
+          not wrong and seen == {(n, x) for n in pins for x in (False, True)} - {("aim", True), ("odd", True), ("long", True)} | {None, True}, (wrong[:3], seen))
     r.profile["roles"].update({"x": ["alice"], "y": ["alice"]})
     r.write_config()
     one = cli(r.root, "status")[1]
@@ -3244,11 +3249,17 @@ def first_contact_cases():
     r.attest("bob", d2, verdict="noted", checked=["no acceptance"])
     r.attest("bob", d2, residual=["the docs"])
     _, other = cli(r.root, "show", d2)
+    g = R.guard(1, ["roadmap/acceptor"], {"verdict": "accept", "scope": "all"})      # Codex on #940: one actor's word that the guard counts, beside one that it does not
+    d3 = r.entity("alice", "obligation@1", {"state": "done", "statement": "t", "serves": []}, guard=g)
+    r.attest("bob", d3, scope="sample", checked=["a sample"], residual=["the rest"])
+    r.attest("bob", d3, scope="all", checked=["the whole"])
+    whole = json.loads(cli(r.root, "show", d3, "--json")[1] or "{}").get("said")
     check("FC4 `show` gives what the one who accepted a version says they checked and left open, as their words, on one line each; "
           "nothing of one whose acceptance does not count, and nothing where no one said it",
           not silent and "  bob says it checked: a link for a file\n" in text and "nobody counts" not in text and "says it left open" not in text and "\nlines" not in text
           and said == [{"actor": "bob", "checked": ["a link for a file", "two\nlines"]}]
-          and [x for x in other.splitlines() if " says it " in x] == ["  bob says it left open: the docs"], (text, said, other))
+          and whole == [{"actor": "bob", "checked": ["the whole"]}]
+          and [x for x in other.splitlines() if " says it " in x] == ["  bob says it left open: the docs"], (text, said, other, whole))
     check("FC3 every subcommand of `warrant --help` has a line of help", all(f"    {n} " in helped for n in CLI.HELP), helped[-400:])
 
 
