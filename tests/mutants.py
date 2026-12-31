@@ -2448,6 +2448,7 @@ MUTANTS = [
     ('A358', 'warrant_agent/remote.py', '            self.sources_not_read.append(f"{x[\'name\']} ({x[\'why\']})")\n            return set(), None\n        commit', '            return set(), None\n        commit', AGENT, ['RE11']),
     ('JS21', 'site/reader.mjs', '(refs.length ? refs : [null]).map', 'refs.map', IMPL_JS, ['JR5']),
     ('PS20', 'warrant/public_anchor.py', 'with_sources(repo.root, own, doc, trust=trust, profile=profile)', 'with_sources(repo.root, own, doc)', VERIFY, ['PA7b']),
+    ("LNK18M", "warrant/sources.py", '            if link is not None:', '            if link is False:', VERIFY, ["LNK4"]),
     ("SG1M", "warrant/removed.py", 'MOVED if i in there else ARCHIVED', 'GONE if i in there else ARCHIVED', VERIFY, ["PA7"]),
     ("SG2M", "warrant/removed.py", 'out = {i: HELD if i in own else MOVED for i in set(ids) & self.signed()}', 'out = {i: HELD for i in set(ids) & self.signed()}', VERIFY, ["AN11"]),
     ("SG3M", "warrant/removed.py", 'ARCHIVED if i in here else UNSIGNED', 'GONE if i in here else UNSIGNED', VERIFY, ["AN11"]),
