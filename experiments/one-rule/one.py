@@ -1,65 +1,125 @@
-"""Does one table (paths, families, both, alone, brake) decide what the gate's three tiers decide? Real _watched/_solo_window/_solo against `one`."""
-import itertools,json,subprocess,collections,sys
-from warrant import gate as G
-P=sys.argv[1].rstrip('/')+'/'       # the directory that holds the clones
-def policy(r):
-    b=subprocess.run(["git","-C",P+r,"rev-parse","--abbrev-ref","origin/HEAD"],capture_output=True,text=True).stdout.strip()
-    return json.loads(subprocess.run(["git","-C",P+r,"show",b+":.warrant/merge.json"],capture_output=True,text=True).stdout)
-FAM={"a1":"A","a2":"A","b1":"B","c1":"C","x":"X"}; HOLD={"a1","a2","b1","c1"}
-class B:
-    def __init__(s,g): s.gate={**g,"actor_families":FAM,"required":[{"check":"t","workflow":"ci.yml"}]}
-    def holders(s,role): return HOLD if role=="pr/acceptor" else set()
-def old(g,touched,author,by,met,find,h,present):
-    b=B(g); a=G.Assessment({"number":1,"head":"h"},"b"); a.facts["present"]=present
-    rep={"_recs":{"v":{"actor":author,"body":{"commit":"x"}},**({"f":{"actor":"b1","at":0,"body":{}}} if find else {})},"versions":{"v":{"accepted_by":by,"challenged_by":["f"] if find else [],"guard":"MET" if met else "PENDING","waiting":[]}},
-         "challenges":{"f":{"target":"v","counted":True,"stands":True}} if find else {}}
-    lin={"leaf":"v"}; now=1e6
-    G.checks_completed=lambda *_:now-h*3600 if h is not None else None
-    if h is None: a.shared.append(("CHECK_RED","")); a.reasons.append(("CHECK_RED",""))
-    G._verdict(a,b,rep,lin,"x")
-    tiers=[(t,b.gate[t]) for t in G.TIERS if t in b.gate]
-    ready=[G._watched(a,b,rep,lin,w,["p"],{},"h",now,t) for t,w in tiers if t in touched]
-    if ready: ok=all(r for r,_ in ready)
-    else: ok=G._solo_window(a,b,rep,lin,b.gate["solo"],{},"h",now)[0] if "solo" in b.gate else False
-    if ok and any(c in("NO_ACCEPT","WATCHED_FAMILIES") for c,_ in a.reasons): G._solo(a,rep,lin,"x")
-    return (a.eligible, bool(a.eligible and a.facts.get("solo")), a.facts.get("brake_hours",0) if a.eligible else 0)
-def table(g,present):
-    """A policy as rows; `present` is brake "after" or the owner's presence."""
-    after=g.get("brake")=="after"; s=g.get("solo",{}).get("window_hours")
-    rows={None:dict(families=1,both=0,alone=s,bb=0,ba=0)}
-    for t in G.TIERS:
-        if t in g:
-            w=g[t]; r=dict(families=w["families"],both=w["window_hours"],alone=w["solo_window_hours"],bb=0,ba=0)
-            if present: r.update(both=0,bb=w["window_hours"])
-            if present and not(after and t=="constitutional"): r.update(alone=(s or 0) if after else 0,ba=w["solo_window_hours"])
-            rows[t]=r
-    return rows
-def one(rows,touched,author,by,met,find,h):
-    said={FAM[x] for x in set(by)|{author} if x in HOLD}; accepted=met and any(x in HOLD for x in by)
-    if find or h is None or not said: return (False,False,0)
-    ok,solo,brake=True,False,0
-    for t in touched or [None]:
-        r=rows[t]; both=accepted and len(said)>=r["families"]; wait=r["both"] if both else r["alone"]
-        ok=ok and wait is not None and h>=wait; solo=solo or not both; brake=max(brake,r["bb"] if len(said)>=r["families"] else r["ba"])
-    if not touched and solo and author not in HOLD: ok=False
-    return (ok,ok and solo,brake if ok else 0)
-if __name__=="__main__":
-    n=0; bad=collections.Counter(); ex={}
-    for repo in ("warrant","minds","myc","primitives","manifesto","interdict-mesh","sigma-glyph"):
-        g=policy(repo); hs=sorted({None,0,*[x for t in(*G.TIERS,"solo") if t in g for k,v in g[t].items() if k.endswith("window_hours") for x in(v,max(0,v-.01))]},key=lambda x:-1 if x is None else x)
-        T=[t for t in G.TIERS if t in g]
-        for present in ({True} if g.get("brake")=="after" else {False,True} if "presence" in g else {False}):
-            rows=table(g,present)
-            print(repo,"present" if present else "",json.dumps({str(k):v for k,v in rows.items()}))
-            for k in range(len(T)+1):
-              for touched in itertools.combinations(T,k):
-                for author in FAM:
-                  for m in range(4):
-                    for by in itertools.combinations([x for x in FAM if x!=author],m):
-                      for met in (True,False):
-                        for find in (False,True):
-                          for h in hs:
-                            n+=1; o=old(g,touched,author,list(by),met,find,h,present); w=one(rows,touched,author,list(by),met,find,h)
-                            if o!=w: key=(repo,present,touched,met,o,w); bad[key]+=1; ex.setdefault(key,(author,by,h))
-    print(n,"situations; differ:",sum(bad.values()))
-    for k,v in bad.most_common(24): print(v,k,ex[k])
+"""The gate's one waiting rule (`_waits`) beside the three functions it replaced, on every situation of the policies in
+policies.json (.warrant/merge.json of seven repositories, 2026-12-31), each as it is and with a veto role and a fuse.
+
+    python experiments/one-rule/one.py        (from the repository's root, whose history holds OLD)
+
+The old gate is read from Git at OLD. Both get the same stand-ins for a store: this compares the rule and not a whole pull
+request (tests/gate_test.py does that). What is compared: the reasons with their words, and every fact the gate leaves."""
+import collections
+import concurrent.futures
+import copy
+import itertools
+import json
+import subprocess
+import sys
+import types
+from pathlib import Path
+
+from warrant import gate as NEW
+
+OLD = "7d1e9a87b59b"
+FAMILY = {"a1": "anthropic", "a2": "anthropic", "b1": "openai", "c1": "google", "x": "nobody"}
+HOLD, VETO = {"a1", "a2", "b1", "c1"}, {"v"}
+NOW = 1_000_000_000
+
+
+def old_gate():
+    m = types.ModuleType("warrant.gate_before")
+    m.__package__ = "warrant"
+    sys.modules[m.__name__] = m
+    exec(compile(subprocess.run(["git", "show", f"{OLD}:warrant/gate.py"], capture_output=True, check=True).stdout, "gate_before", "exec"), m.__dict__)
+    return m
+
+
+class Base:
+    def __init__(self, gate):
+        self.gate = gate
+
+    def holders(self, role):
+        return {"pr/acceptor": HOLD, "veto": VETO}.get(role, set())
+
+
+def ask(G, gate, touched, author, by, met, said, hours, present):
+    """What gate module `G` says: (reasons, facts, who accepted)."""
+    b, a = Base(gate), G.Assessment({"number": 1, "head": "h"}, "b")
+    a.facts["present"] = present
+    who, age, counted, shown = said or (None, 0, False, False)
+    challenge = {"target": "v", "counted": counted, "stands": True, "replays": [("v", "reproduces", "r")] if shown else []}
+    rep = {"_recs": {"v": {"actor": author, "body": {"commit": "x"}}, "f": {"actor": who, "at": NOW - age * 3600, "body": {}}},
+           "versions": {"v": {"accepted_by": by, "challenged_by": ["f"] if counted else [], "guard": "MET" if met else "PENDING", "waiting": []}},
+           "challenges": {"f": challenge} if said else {}}
+    lin, of = {"leaf": "v"}, lambda t: [t + ".py"]
+    G.checks_completed = lambda *_: None if hours is None else NOW - hours * 3600
+    G._verdict(a, b, rep, lin, "x")
+    if hasattr(G, "_waits"):
+        if touched or "solo" in gate:
+            G._waits(a, b, rep, lin, {t: of(t) for t in touched}, {}, "h", NOW)
+    else:
+        ready = [G._watched(a, b, rep, lin, gate[t], of(t), {}, "h", NOW, t) for t in touched]
+        if ready:
+            a.facts["solo_ready"] = all(r for r, _ in ready)
+            a.facts["solo_from"] = None if any(f is None for _, f in ready) else max(f for _, f in ready)
+        elif "solo" in gate:
+            a.facts["solo_ready"], a.facts["solo_from"] = G._solo_window(a, b, rep, lin, gate["solo"], {}, "h", NOW)
+    if a.facts.get("solo_ready") and any(c in ("NO_ACCEPT", "WATCHED_FAMILIES") for c, _ in a.reasons):
+        if hasattr(G, "_waits"):                 # as _review does
+            a.reasons = [r for r in a.reasons if r[0] not in G.SILENCE_WAIVES]
+            a.facts["solo"], a.accept = True, a.accept or (author, "v", "x")
+        else:
+            G._solo(a, rep, lin, "x")
+    facts = {{"waited": "waited_hours"}.get(k, k): v for k, v in a.facts.items()}
+    return a.reasons, {k: v for k, v in facts.items() if v or k not in ("waited_hours", "brake_hours")}, a.accept
+
+
+def situations(gate):
+    tiers = [t for t in NEW.TIERS if t in gate]
+    limits = {gate[t][k] for t in (*tiers, "solo") if t in gate for k in ("window_hours", "solo_window_hours") if k in gate[t]}
+    hours = [None, 0, *sorted({x for n in limits for x in (n, max(0, n - 0.01))} - {0})]
+    says = [None, ("b1", 0, True, False), ("x", 0, False, False)]
+    if any("veto_role" in gate.get(t, {}) and "fuse_hours" in gate[t] for t in (*tiers, "solo")):
+        says += [("v", 0, False, False), ("v", 23.9, False, False), ("v", 24, False, False), ("v", 99, False, True)]
+    people = [c for n in range(3) for c in itertools.combinations(sorted(FAMILY), n)]
+    for n in range(len(tiers) + 1):
+        for touched in itertools.combinations(tiers, n):
+            for author, by, met, said, h in itertools.product(FAMILY, people, (True, False), says, hours):
+                if author not in by:
+                    yield touched, author, list(by), met, said, h
+
+
+def compare(job):
+    name, gate, present = job
+    before, count, differ = old_gate(), 0, collections.Counter()
+    for s in situations(gate):
+        count += 1
+        old, new = ask(before, gate, *s, present), ask(NEW, gate, *s, present)
+        if old != new:
+            touched, author, by, met, _, h = s
+            fam = {FAMILY[p] for p in {author, *by} & HOLD}
+            stricter = touched and len(fam) >= 2 and not met and gate.get("brake") == "after"   # E132: more was asked than was there
+            differ["the guard asks for more, two families stand behind it, under the brake `after`" if stricter else f"OTHER {s}: {old} -> {new}"] += 1
+    return name, present, count, differ
+
+
+def jobs():
+    for name, doc in sorted(json.loads((Path(__file__).parent / "policies.json").read_text()).items()):
+        gate = dict(doc["merge"], actor_families=FAMILY)
+        fused = copy.deepcopy(gate)
+        for t in (*NEW.TIERS, "solo"):
+            if t in fused:
+                fused[t].update(veto_role="veto", fuse_hours=24)
+        for label, g in ((name, gate), (name + ", a veto and a fuse", fused)):
+            for present in (True,) if g.get("brake") == "after" else (False, True) if "presence" in g else (False,):
+                yield label, g, present
+
+
+if __name__ == "__main__":
+    total, kinds = 0, collections.Counter()
+    with concurrent.futures.ProcessPoolExecutor(6) as pool:
+        for name, present, count, differ in pool.map(compare, jobs()):
+            total += count
+            kinds += differ
+            print(f"{name}{', no window before' if present else ''}: {count} situations, {sum(differ.values())} differ")
+    print(f"{total} situations; {sum(kinds.values())} differ")
+    for kind, n in kinds.most_common(6):
+        print(f"  {n}  {kind}"[:900])
+    sys.exit(any(k.startswith("OTHER") for k in kinds))

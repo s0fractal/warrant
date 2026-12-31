@@ -71,7 +71,7 @@ class PR:
         self.root_v = self.r.entity("alice", "pr-head@1", {"state": "open", "repository": REPO, "pr": 7, "title": "t"})
         self.head_v = self.r.entity("alice", "pr-head@1", {"state": "head", "commit": self.x,
                                                            "tree": git(self.r.root, "rev-parse", f"{self.x}^{{tree}}")}, lineage=self.root_v,
-                                    requires=getattr(self, "head_requires", ()))
+                                    requires=getattr(self, "head_requires", ()), **getattr(self, "head_guard", {}))
         self.h1 = self.r.commit("head version")
         if accept:
             self.r.attest("bob", self.head_v)
@@ -2838,6 +2838,15 @@ def witness_cases():
           and both.facts.get("solo_from") == int(NOW)
           and asked.eligible and read(unset, h=0).eligible,
           (early.reasons, early.facts.get("solo_from"), ready.reasons, both.reasons, asked.reasons, read(unset, h=0).reasons))
+
+    def asks_two(s):                             # the head's author asks for two acceptances; bob gives one, and with alice that is two families
+        core(s)
+        s.head_guard = {"guard": R.guard(quorum=2, roles=["pr/acceptor"], match={"verdict": "accept"})}
+    strict = PR(merge=HOUR, before_x=asks_two, before_base=setup)
+    soon, later = read(strict, h=0), read(strict, h=1)
+    check("E132 the brake `after`: a head whose guard asks for more acceptances than it has is not merged at once because two "
+          "families stand behind it; it waits as a lone one does", not soon.eligible and codes(soon) == {"NO_ACCEPT"} and later.eligible
+          and later.facts.get("solo"), (soon.reasons, soon.facts.get("solo"), later.reasons))
 
     def told(p, a):
         """(the merge commit's message, the gate's comment) of merging `a`."""

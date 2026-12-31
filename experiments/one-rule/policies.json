@@ -1,0 +1,391 @@
+{
+ "interdict-mesh": {
+  "commit": "a8c6eba6785438fa91beb092f8714b929b5e621a",
+  "merge": {
+   "actor_families": {
+    "antigravity": "google",
+    "claude": "anthropic",
+    "codex": "openai"
+   },
+   "base": "main",
+   "constitutional": {
+    "families": 2,
+    "notify": [
+     "s0fractal"
+    ],
+    "paths": [
+     ".warrant/gate-requirements.txt",
+     ".warrant/v3.json",
+     "AGENTS.md",
+     "docs/witness-manifest.json",
+     "docs/witness-manifest.json.sig",
+     "scripts/contract-store.py",
+     "scripts/witness-pin.py"
+    ],
+    "solo_window_hours": 72,
+    "veto_role": "pr/acceptor",
+    "window_hours": 24
+   },
+   "gate": "warrant-review/gate@1",
+   "hold_label": "no-label-holds",
+   "owner_paths": [
+    ".github/",
+    ".warrant/merge.json"
+   ],
+   "presence": {
+    "days": 90,
+    "login": "s0fractal",
+    "since": 1797268485
+   },
+   "required": [
+    {
+     "check": "build-test-smoke",
+     "workflow": ".github/workflows/ci.yml"
+    },
+    {
+     "check": "witness-gate (base)",
+     "workflow": ".github/workflows/witness-gate.yml"
+    }
+   ],
+   "solo": {
+    "veto_role": "pr/acceptor",
+    "window_hours": 0
+   },
+   "watched": {
+    "families": 2,
+    "paths": [
+     "docs/adr/"
+    ],
+    "solo_window_hours": 24,
+    "veto_role": "pr/acceptor",
+    "window_hours": 6
+   }
+  }
+ },
+ "manifesto": {
+  "commit": "8d7ba630cb5badbfc889a7d614acad48a288bb1c",
+  "merge": {
+   "actor_families": {
+    "antigravity": "google",
+    "claude": "anthropic",
+    "codex": "openai"
+   },
+   "base": "main",
+   "constitutional": {
+    "families": 2,
+    "notify": [
+     "s0fractal"
+    ],
+    "paths": [
+     ".warrant/gate-requirements.txt",
+     ".warrant/v3.json",
+     "AGENTS.md"
+    ],
+    "solo_window_hours": 1,
+    "veto_role": "pr/acceptor",
+    "window_hours": 1
+   },
+   "gate": "warrant-review/gate@1",
+   "hold_label": "no-label-holds",
+   "owner_paths": [
+    ".github/",
+    ".warrant/merge.json"
+   ],
+   "required": [
+    {
+     "check": "warrant-verify",
+     "workflow": ".github/workflows/warrant-check.yml"
+    },
+    {
+     "check": "hygiene",
+     "workflow": ".github/workflows/repository-hygiene.yml"
+    }
+   ],
+   "solo": {
+    "veto_role": "pr/acceptor",
+    "window_hours": 1
+   },
+   "watched": {
+    "families": 2,
+    "paths": [
+     "CONTROLLED-FORGETTING-0.1.md"
+    ],
+    "solo_window_hours": 1,
+    "veto_role": "pr/acceptor",
+    "window_hours": 1
+   }
+  }
+ },
+ "minds": {
+  "commit": "7bbf854ba96409944728b241b48eaa5a65dd1ceb",
+  "merge": {
+   "actor_families": {
+    "antigravity": "google",
+    "claude": "anthropic",
+    "codex": "openai"
+   },
+   "base": "main",
+   "constitutional": {
+    "families": 2,
+    "notify": [
+     "s0fractal"
+    ],
+    "paths": [
+     ".warrant/gate-requirements.txt",
+     ".warrant/v3.json",
+     ".warrant/v3/",
+     "AGENTS.md",
+     "REVIEWING.md"
+    ],
+    "solo_window_hours": 72,
+    "veto_role": "pr/acceptor",
+    "window_hours": 24
+   },
+   "gate": "warrant-review/gate@1",
+   "owner_paths": [
+    ".github/",
+    ".warrant/merge.json"
+   ],
+   "presence": {
+    "days": 90,
+    "login": "s0fractal",
+    "since": 1794613669
+   },
+   "required": [
+    {
+     "check": "check",
+     "workflow": ".github/workflows/check.yml"
+    },
+    {
+     "check": "mutants",
+     "workflow": ".github/workflows/check.yml"
+    }
+   ],
+   "solo": {
+    "veto_role": "pr/acceptor",
+    "window_hours": 0
+   },
+   "watched": {
+    "families": 2,
+    "paths": [
+     "VARS-1-SPEC.md",
+     "claims.json",
+     "experiments/witness/",
+     "kernel/",
+     "kernel2/",
+     "meter.py",
+     "mutants.json",
+     "proofs/",
+     "requirements.txt",
+     "spec.json",
+     "test_vars1.py",
+     "test_vars1_props.py",
+     "tools/minds_chain.py",
+     "vars1.py",
+     "verify/"
+    ],
+    "solo_window_hours": 24,
+    "veto_role": "pr/acceptor",
+    "window_hours": 6
+   }
+  }
+ },
+ "myc": {
+  "commit": "fa8fc0bcf322b80f9b57a81f3fb69ce54e67f3dc",
+  "merge": {
+   "actor_families": {
+    "antigravity": "google",
+    "claude": "anthropic",
+    "codex": "openai"
+   },
+   "base": "main",
+   "constitutional": {
+    "families": 2,
+    "notify": [
+     "s0fractal"
+    ],
+    "paths": [
+     ".warrant/gate-requirements.txt",
+     ".warrant/requirements.txt",
+     ".warrant/v3.json",
+     "AGENTS.md"
+    ],
+    "solo_window_hours": 1,
+    "veto_role": "pr/acceptor",
+    "window_hours": 1
+   },
+   "gate": "warrant-review/gate@1",
+   "hold_label": "no-label-holds",
+   "owner_paths": [
+    ".github/",
+    ".warrant/merge.json"
+   ],
+   "required": [
+    {
+     "check": "deno-check",
+     "workflow": ".github/workflows/check.yml"
+    }
+   ],
+   "solo": {
+    "veto_role": "pr/acceptor",
+    "window_hours": 1
+   },
+   "watched": {
+    "families": 2,
+    "paths": [
+     "protocols/fed/SPEC.md"
+    ],
+    "solo_window_hours": 1,
+    "veto_role": "pr/acceptor",
+    "window_hours": 1
+   }
+  }
+ },
+ "primitives": {
+  "commit": "06202195e70333258c07b42e28e55fb3dd25bf57",
+  "merge": {
+   "actor_families": {
+    "antigravity": "google",
+    "claude": "anthropic",
+    "codex": "openai"
+   },
+   "base": "main",
+   "constitutional": {
+    "families": 2,
+    "notify": [
+     "s0fractal"
+    ],
+    "paths": [
+     ".warrant/gate-requirements.txt",
+     ".warrant/v3.json",
+     "tools/check.py"
+    ],
+    "solo_window_hours": 1,
+    "veto_role": "pr/acceptor",
+    "window_hours": 1
+   },
+   "gate": "warrant-review/gate@1",
+   "hold_label": "no-label-holds",
+   "owner_paths": [
+    ".github/",
+    ".warrant/merge.json"
+   ],
+   "required": [
+    {
+     "check": "check",
+     "workflow": ".github/workflows/ci.yml"
+    }
+   ],
+   "solo": {
+    "veto_role": "pr/acceptor",
+    "window_hours": 1
+   },
+   "watched": {
+    "families": 2,
+    "paths": [
+     "patterns.json"
+    ],
+    "solo_window_hours": 1,
+    "veto_role": "pr/acceptor",
+    "window_hours": 1
+   }
+  }
+ },
+ "sigma-glyph": {
+  "commit": "0eec3036805d01053541cf94fed1e37f6bebfdef",
+  "merge": {
+   "base": "master",
+   "gate": "warrant-review/gate@1",
+   "hold_label": "hold",
+   "owner_paths": [
+    ".github/",
+    ".warrant/merge.json",
+    ".warrant/v3.json",
+    "AGENTS.md"
+   ],
+   "required": [
+    {
+     "check": "test",
+     "workflow": ".github/workflows/ci.yml"
+    },
+    {
+     "check": "lean",
+     "workflow": ".github/workflows/proofs.yml"
+    }
+   ]
+  }
+ },
+ "warrant": {
+  "commit": "8cb56930a775d3df083915324cbd2ac554d80bf1",
+  "merge": {
+   "actor_families": {
+    "antigravity": "google",
+    "claude": "anthropic",
+    "codex": "openai"
+   },
+   "after_merge": [
+    {
+     "paths": [
+      "site/"
+     ],
+     "workflow": ".github/workflows/pages.yml"
+    },
+    {
+     "workflow": ".github/workflows/claims-replay.yml"
+    }
+   ],
+   "base": "master",
+   "brake": "after",
+   "constitutional": {
+    "families": 2,
+    "notify": [
+     "s0fractal"
+    ],
+    "paths": [
+     "AGENTS.md",
+     ".warrant/v3.json",
+     ".warrant/v3/",
+     "tools/gate.py",
+     "warrant/gate.py"
+    ],
+    "solo_window_hours": 1,
+    "window_hours": 1
+   },
+   "gate": "warrant-review/gate@1",
+   "owner_paths": [
+    ".github/",
+    ".warrant/merge.json"
+   ],
+   "required": [
+    {
+     "check": "test",
+     "workflow": ".github/workflows/ci.yml"
+    }
+   ],
+   "solo": {
+    "window_hours": 1
+   },
+   "watched": {
+    "families": 2,
+    "paths": [
+     "docs/V3.md",
+     "warrant/__init__.py",
+     "warrant/engine.py",
+     "warrant/graph.py",
+     "warrant/jcs.py",
+     "warrant/keys.py",
+     "warrant/merkle.py",
+     "warrant/pins.py",
+     "warrant/records.py",
+     "warrant/shapes.py",
+     "warrant/snapshot.py",
+     "warrant/store.py",
+     "warrant/verify.py",
+     "warrant_verify.py"
+    ],
+    "solo_window_hours": 1,
+    "window_hours": 1
+   }
+  }
+ }
+}

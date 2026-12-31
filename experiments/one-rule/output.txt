@@ -1,13 +1,20 @@
-warrant present {"None": {"families": 1, "both": 0, "alone": 1, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 0, "alone": 1, "bb": 1, "ba": 1}, "constitutional": {"families": 2, "both": 0, "alone": 1, "bb": 1, "ba": 0}}
-minds  {"None": {"families": 1, "both": 0, "alone": 0, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 6, "alone": 24, "bb": 0, "ba": 0}, "constitutional": {"families": 2, "both": 24, "alone": 72, "bb": 0, "ba": 0}}
-minds present {"None": {"families": 1, "both": 0, "alone": 0, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 0, "alone": 0, "bb": 6, "ba": 24}, "constitutional": {"families": 2, "both": 0, "alone": 0, "bb": 24, "ba": 72}}
-myc  {"None": {"families": 1, "both": 0, "alone": 1, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 1, "alone": 1, "bb": 0, "ba": 0}, "constitutional": {"families": 2, "both": 1, "alone": 1, "bb": 0, "ba": 0}}
-primitives  {"None": {"families": 1, "both": 0, "alone": 1, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 1, "alone": 1, "bb": 0, "ba": 0}, "constitutional": {"families": 2, "both": 1, "alone": 1, "bb": 0, "ba": 0}}
-manifesto  {"None": {"families": 1, "both": 0, "alone": 1, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 1, "alone": 1, "bb": 0, "ba": 0}, "constitutional": {"families": 2, "both": 1, "alone": 1, "bb": 0, "ba": 0}}
-interdict-mesh  {"None": {"families": 1, "both": 0, "alone": 0, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 6, "alone": 24, "bb": 0, "ba": 0}, "constitutional": {"families": 2, "both": 24, "alone": 72, "bb": 0, "ba": 0}}
-interdict-mesh present {"None": {"families": 1, "both": 0, "alone": 0, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 0, "alone": 0, "bb": 6, "ba": 24}, "constitutional": {"families": 2, "both": 0, "alone": 0, "bb": 24, "ba": 72}}
-sigma-glyph  {"None": {"families": 1, "both": 0, "alone": null, "bb": 0, "ba": 0}}
-58200 situations; differ: 342
-114 ('warrant', True, ('watched',), False, (True, True, 1), (False, False, 0)) ('a1', ('b1',), 0)
-114 ('warrant', True, ('constitutional',), False, (True, True, 1), (False, False, 0)) ('a1', ('b1',), 0)
-114 ('warrant', True, ('watched', 'constitutional'), False, (True, True, 1), (False, False, 0)) ('a1', ('b1',), 0)
+interdict-mesh: 10560 situations, 0 differ
+interdict-mesh, no window before: 10560 situations, 0 differ
+interdict-mesh, a veto and a fuse: 24640 situations, 0 differ
+interdict-mesh, a veto and a fuse, no window before: 24640 situations, 0 differ
+manifesto: 5280 situations, 0 differ
+manifesto, a veto and a fuse: 12320 situations, 0 differ
+minds: 10560 situations, 0 differ
+minds, no window before: 10560 situations, 0 differ
+minds, a veto and a fuse: 24640 situations, 0 differ
+minds, a veto and a fuse, no window before: 24640 situations, 0 differ
+myc: 5280 situations, 0 differ
+myc, a veto and a fuse: 12320 situations, 0 differ
+primitives: 5280 situations, 0 differ
+primitives, a veto and a fuse: 12320 situations, 0 differ
+sigma-glyph: 660 situations, 0 differ
+sigma-glyph, a veto and a fuse: 660 situations, 0 differ
+warrant, no window before: 5280 situations, 1332 differ
+warrant, a veto and a fuse, no window before: 12320 situations, 3108 differ
+212520 situations; 4440 differ
+  4440  the guard asks for more, two families stand behind it, under the brake `after`

@@ -787,6 +787,9 @@ def checks_completed(required, checks, head):
 
 # ---------------------------------------------------------------- the predicate
 
+SILENCE_WAIVES = {"NO_ACCEPT", "WATCHED_FAMILIES", "WATCHED_WINDOW"}   # what a passed solo window makes up for, and nothing else
+
+
 class Assessment:
     def __init__(self, pr, base):
         self.pr, self.base = pr, base
@@ -1114,21 +1117,20 @@ def _review(a, root, b, pr, head, rep, checks=None, now=None):
                           + (", ".join(owned[:8]) if owned else f"{x[:12]} has no merge base with the base")))
     _tail(sh, root, b, rep, lin, x, head, n)
     _verdict(a, b, rep, lin, x)
-    ready = [_watched(a, b, rep, lin, w, touched[t], checks or {}, head, now, t) for t, w in tiers if touched[t]]
-    if ready:
-        a.facts["solo_ready"] = all(r for r, _ in ready)
-        a.facts["solo_from"] = None if any(f is None for _, f in ready) else max(f for _, f in ready)
-    elif owned == [] and SOLO in b.gate:
-        a.facts["solo_ready"], a.facts["solo_from"] = _solo_window(a, b, rep, lin, b.gate[SOLO], checks or {}, head, now)
+    touched = {t: ps for t, ps in touched.items() if ps}
+    if touched or (owned == [] and SOLO in b.gate):
+        _waits(a, b, rep, lin, touched, checks or {}, head, now)
     # solo only when something a second family would give is missing: an accepted change is merged as accepted
     # (Codex F1 on #350: a merge accepted by codex was recorded as solo)
-    if a.facts.get("solo_ready") and any(c in ("NO_ACCEPT", "WATCHED_FAMILIES") for c, _ in a.reasons):
+    if a.facts.get("solo_ready") and any(c in SILENCE_WAIVES for c, _ in a.reasons):
         passed_over = _passed_over(root, b, rep, lin, head)
         if passed_over:
             a.reasons += passed_over
             a.facts["solo_ready"], a.facts["solo_from"] = False, None
-        else:
-            _solo(a, rep, lin, x)
+        else:                               # the waiting for an acceptance or a second family ends
+            a.reasons = [r for r in a.reasons if r[0] not in SILENCE_WAIVES]
+            a.facts["solo"] = True
+            a.accept = a.accept or (rep["_recs"][lin["leaf"]]["actor"], lin["leaf"], x)
 
 
 def _family_awaited(gate, rep, lin, holders):
@@ -1186,15 +1188,6 @@ def _filed(root, commit):
     return out
 
 
-def _solo(a, rep, lin, x):
-    """The gate merges a change one model family stands behind once its solo window has passed with nothing else
-    refusing (no veto, no hold, no finding, the checks green): the waiting for an acceptance or a second family ends."""
-    a.reasons = [r for r in a.reasons if r[0] not in ("NO_ACCEPT", "WATCHED_FAMILIES", "WATCHED_WINDOW")]
-    a.facts["solo"] = True
-    if a.accept is None:
-        a.accept = (rep["_recs"][lin["leaf"]]["actor"], lin["leaf"], x)
-
-
 def _veto_challenges(a, rep, leaf, vetoers, fuse_hours, now):
     """Partition the challenges of the veto role's holders on `leaf` into active vs expired fuses; confirmed
     (replayer-reproduced) vetoes never expire. No veto role, no holders: a challenge that counts is OPEN_FINDING's."""
@@ -1218,24 +1211,6 @@ def _veto_challenges(a, rep, leaf, vetoers, fuse_hours, now):
     return active, expired, confirmed
 
 
-def _solo_window(a, b, rep, lin, solo, checks, head, now):
-    """(solo_ready, solo_from) of a change to no listed path: its head's filer holds pr/acceptor, no active challenge by a
-    holder of the veto role stands against the head version, nothing but the missing acceptance refuses it, and
-    `window_hours` have passed since the required checks completed at the head."""
-    author = rep["_recs"][lin["leaf"]]["actor"]
-    vetoers = b.holders(solo.get(VETO_ROLE))
-    now = time.time() if now is None else now
-    fuse_hours = solo.get(FUSE_HOURS)
-    veto, _, _ = _veto_challenges(a, rep, lin["leaf"], vetoers, fuse_hours, now)
-    if veto:
-        a.reasons.append(("OWNER_VETO", f"a {solo['veto_role']} challenged the head version: " + ", ".join(c[:12] for c in sorted(veto))))
-    done = checks_completed(b.gate["required"], checks, head)
-    others = [c for c, _ in a.reasons + a.shared if c != "NO_ACCEPT"]
-    ready = bool(author in b.holders(ACCEPTOR) and not others and done is not None
-                 and now - done >= solo["window_hours"] * 3600)
-    return ready, None if done is None else int(done + solo["window_hours"] * 3600)
-
-
 def changed_paths(root, base, head):
     """The paths the pull request changes against its merge base with the base, or None when Git cannot say."""
     try:
@@ -1249,55 +1224,63 @@ def _listed(paths, p):
     return any(p == e or (e.endswith("/") and p.startswith(e)) for e in paths)
 
 
-def _watched(a, b, rep, lin, w, touched, checks, head, now, tier=WATCHED):
-    """A change to a path of a tier (`watched`, `constitutional`) is merged by the gate, the owner watching, only when
-    the head version is accepted by `families` distinct pr/acceptors, its own actor counted when it holds pr/acceptor
-    (WATCHED_FAMILIES); no challenge by a holder of `veto_role` is filed against it, counted or not (OWNER_VETO); and
-    `window_hours` have passed since the required checks completed at the head, by GitHub's clock (WATCHED_WINDOW).
-    With fewer families (one model family, the others out of budget) the gate merges it once the longer
-    `solo_window_hours` has passed with one pr/acceptor family, no veto, no hold and nothing else refusing
-    (`solo_ready`, then `_solo`). Returns (solo_ready, solo_from) of this tier; a constitutional change also leaves
-    `notice`, what the gate's one comment says when its window opens."""
-    a.facts[tier] = touched
-    v = rep["versions"][lin["leaf"]]
-    acceptors = b.holders(ACCEPTOR)
-    raw_actors = (set(v["accepted_by"]) & acceptors) | ({rep["_recs"][lin["leaf"]]["actor"]} & acceptors)
-    families = {actor_family(b.gate, act) for act in raw_actors}
-    a.facts["families"] = sorted(families)
-    if len(families) < w["families"]:
-        a.reasons.append(("WATCHED_FAMILIES", f"a change to {tier} paths ({', '.join(touched[:4])}) needs {w['families']} "
-                          f"distinct pr/acceptors, its author counted: {', '.join(sorted(families)) or 'none'}"))
-    vetoers = b.holders(w.get(VETO_ROLE))
-    now = time.time() if now is None else now
-    fuse_hours = w.get(FUSE_HOURS)
-    veto, _, _ = _veto_challenges(a, rep, lin["leaf"], vetoers, fuse_hours, now)
-    if veto and not any(r[0] == "OWNER_VETO" for r in a.reasons):
-        a.reasons.append(("OWNER_VETO", f"a {w['veto_role']} challenged the head version: " + ", ".join(c[:12] for c in veto)))
-    done = checks_completed(b.gate["required"], checks, head)
-    lone = b.gate.get(BRAKE_WHEN) == AFTER_MERGE and len(families) < w["families"]
-    if a.facts.get("present") and not (lone and tier == CONSTITUTIONAL):
-        # no window of the tier before the merge; the brake holds after it for as long as the window would have. Under
-        # `brake` a change one family stands behind waits the solo rule's window first, as a change to no listed path does
-        blocking = [c for c, _ in a.reasons + a.shared if c not in ("NO_ACCEPT", "WATCHED_FAMILIES")]
-        hours = w["window_hours"] if len(families) >= w["families"] else w["solo_window_hours"]
-        a.facts["brake_hours"] = max(a.facts.get("brake_hours", 0), hours)
-        wait = b.gate.get(SOLO, {}).get("window_hours", 0) * 3600 if lone else 0
-        a.facts["waited"] = max(a.facts.get("waited", 0), wait // 3600)
-        return bool(families and not blocking and done is not None and now - done >= wait), None if done is None else int(done + wait)
-    if done is None or now - done < w["window_hours"] * 3600:
-        left = "the required checks have not completed" if done is None else \
-            f"{(w['window_hours'] * 3600 - (now - done)) / 3600:.1f} h of {w['window_hours']} h remain"
-        a.reasons.append(("WATCHED_WINDOW", f"the owner's window on {tier} paths ({', '.join(touched[:4])}): {left}"))
-    solo_left = None if done is None else w["solo_window_hours"] * 3600 - (now - done)
-    blocking = [c for c, _ in a.reasons + a.shared if c not in ("NO_ACCEPT", "WATCHED_FAMILIES", "WATCHED_WINDOW")]
-    solo_from = None if done is None else int(done + w["solo_window_hours"] * 3600)
-    if lone:
-        a.facts["waited"] = max(a.facts.get("waited", 0), w["solo_window_hours"])
-    if tier == CONSTITUTIONAL and done is not None and not any(r[0] == "OWNER_PATHS" for r in a.reasons):
-        a.facts["notice"] = {"x": lin_commit(rep, lin), "version": lin["leaf"], "paths": touched, "notify": w.get("notify", []),
-                             "window_until": int(done + w["window_hours"] * 3600), "solo_until": solo_from, "families": w["families"],
-                             "hours": w["window_hours"]}
-    return bool(families and not blocking and solo_left is not None and solo_left <= 0), solo_from
+def _terms(gate, tier, enough, families, present):
+    """What a change to `tier`'s paths (None: to no listed path, the solo rule) waits for, in one row: `both`, the hours
+    before a merge that has all it asks (`enough`: the tier's families and the guard met), `alone`, those before the gate
+    merges what one family stands behind, `brake`, how long after a merge it can be taken back, and `waited`, what the merge
+    says it waited (None: it says nothing). With the owner present, or under `brake`, the brake acts after the merge in place
+    of a window before it; under `brake` a change without enough still waits, a constitutional one the tier's solo window,
+    any other the solo rule's, as a change to no listed path does. `families`: the tier's number stands behind it."""
+    solo = gate.get(SOLO, {}).get("window_hours", 0)
+    if tier is None:
+        return {"both": 0, "alone": solo, "brake": 0, "waited": None}
+    w, short = gate[tier], gate.get(BRAKE_WHEN) == AFTER_MERGE and not enough
+    if present and not (short and tier == CONSTITUTIONAL):
+        wait = solo if short else 0
+        return {"both": 0, "alone": wait, "brake": w["window_hours"] if families else w["solo_window_hours"], "waited": wait}
+    return {"both": w["window_hours"], "alone": w["solo_window_hours"], "brake": 0, "waited": w["solo_window_hours"] if short else None}
+
+
+def _waits(a, b, rep, lin, touched, checks, head, now):
+    """What a change waits for beside its verdict, one rule for every path: `touched` maps the tiers whose paths it changes
+    to those paths; none is the solo rule. A tier's change needs `families` distinct pr/acceptor families, its own actor
+    counted when it holds pr/acceptor (WATCHED_FAMILIES), and `both` hours since the required checks completed at the head,
+    by GitHub's clock (WATCHED_WINDOW); no change is merged over an active challenge by a holder of `veto_role`, counted or
+    not (OWNER_VETO). Sets `solo_ready`: with one pr/acceptor family behind it (to no listed path: its filer's) and nothing
+    else refusing, the longest `alone` of its rows has passed; `solo_from`, when it will have. A constitutional change that
+    waits leaves `notice`, what the gate's one comment says when its window opens."""
+    v, author, acceptors = rep["versions"][lin["leaf"]], rep["_recs"][lin["leaf"]]["actor"], b.holders(ACCEPTOR)
+    families = {actor_family(b.gate, x) for x in (set(v["accepted_by"]) | {author}) & acceptors}
+    accepted = not any(c == "NO_ACCEPT" for c, _ in a.reasons)
+    done, now, alone = checks_completed(b.gate["required"], checks, head), time.time() if now is None else now, 0
+    for tier, paths in touched.items() or [(None, [])]:
+        w = b.gate[tier or SOLO]
+        met = len(families) >= w.get("families", 1)
+        row = _terms(b.gate, tier, met and accepted, met, a.facts.get("present"))
+        if tier:
+            a.facts[tier], a.facts["families"] = paths, sorted(families)
+            if not met:
+                a.reasons.append(("WATCHED_FAMILIES", f"a change to {tier} paths ({', '.join(paths[:4])}) needs {w['families']} "
+                                  f"distinct pr/acceptors, its author counted: {', '.join(sorted(families)) or 'none'}"))
+        veto, _, _ = _veto_challenges(a, rep, lin["leaf"], b.holders(w.get(VETO_ROLE)), w.get(FUSE_HOURS), now)
+        if veto and not any(c == "OWNER_VETO" for c, _ in a.reasons):
+            a.reasons.append(("OWNER_VETO", f"a {w['veto_role']} challenged the head version: " + ", ".join(c[:12] for c in veto)))
+        if row["both"] and (done is None or now - done < row["both"] * 3600):
+            left = "the required checks have not completed" if done is None else \
+                f"{(row['both'] * 3600 - (now - done)) / 3600:.1f} h of {row['both']} h remain"
+            a.reasons.append(("WATCHED_WINDOW", f"the owner's window on {tier} paths ({', '.join(paths[:4])}): {left}"))
+        for fact in ("brake", "waited"):
+            if row[fact] is not None:
+                a.facts[fact + "_hours"] = max(a.facts.get(fact + "_hours", 0), row[fact])
+        if tier == CONSTITUTIONAL and row["both"] and done is not None and not any(c == "OWNER_PATHS" for c, _ in a.reasons):
+            a.facts["notice"] = {"x": lin_commit(rep, lin), "version": lin["leaf"], "paths": paths, "notify": w.get("notify", []),
+                                 "window_until": int(done + row["both"] * 3600), "solo_until": int(done + row["alone"] * 3600),
+                                 "families": w["families"], "hours": row["both"]}
+        alone = max(alone, row["alone"])
+    others = {c for c, _ in a.reasons + a.shared} - SILENCE_WAIVES
+    a.facts["solo_ready"] = bool((families if touched else author in acceptors) and not others and done is not None
+                                 and now - done >= alone * 3600)
+    a.facts["solo_from"] = None if done is None else int(done + alone * 3600)
 
 
 def lin_commit(rep, lin):
@@ -2351,7 +2334,7 @@ def _stops(b, merged=True):
 
 def _waited(a):
     """What stood before a merge whose brake acts after it, in words: the longest window its paths had to wait, or none."""
-    h = a.facts.get("waited")
+    h = a.facts.get("waited_hours")
     return f"after a window of {h} h" if h else "with no window before it"
 
 
