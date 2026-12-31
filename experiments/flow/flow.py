@@ -85,7 +85,7 @@ def flow(rep, cycle, outside=None):
         if lin["forks"] and basis.get(L) == "SIGNED":       # it gives nothing, and what was taken on it, or by it, is not forgotten
             why = "it has two next versions"
             if lin["schema"] == "spend@1":
-                spent += [(L, x, why) for x in _split(recs, lin, optional["spend@1"])]
+                spent += [(L, x, why) for x in _split(recs, lin, optional["spend@1"], root_of)]
             else:
                 now.setdefault(lin["schema"], {})[L] = (dict(recs[L], body={**optional.get(lin["schema"], {}), **recs[L]["body"]}), why)
         elif v is None or basis.get(v) != "SIGNED":
@@ -242,13 +242,13 @@ def _took(b):
     return amount if amount is None or amount >= 0 else None, limit if limit is None or limit >= 0 else None
 
 
-def _split(recs, lin, optional):
+def _split(recs, lin, optional, root_of):
     """What a spend whose lineage has two next versions holds, [record]: not measured, and on each grant that one of its last versions names, in the currency and the cycle it
     names, the most that those versions say. Which of them is right nobody here knows, so none of the grants is given back what the other may have borne."""
     by = {}
     for v in sorted(set(lin["versions"]) - {recs[x]["lineage"] for x in lin["versions"]}):
         b = {**optional, **recs[v]["body"]}
-        by.setdefault((b["grant"] or "", b["currency"], b["cycle"]), []).append((v, b))
+        by.setdefault((root_of.get(b["grant"], b["grant"]) or "", b["currency"], b["cycle"]), []).append((v, b))
     out = []
     for _, last in sorted(by.items()):
         most = [limit if amount is None else amount for amount, limit in (_took(b) for _, b in last)]

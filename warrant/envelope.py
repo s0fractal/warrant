@@ -388,6 +388,8 @@ def hold(card, rep, v, recs, operators, keys, action, rule, profile=None, histor
     card["behind"] = G.behind(rep, v, operators, keys)
 
     def again(b):
+        if v not in rep["versions"]:                       # an attest, say: nothing it is accepted as, and its card says what it is worth already
+            return check_action(card, b, action, rule)
         fewer = dict(rep, versions=dict(rep["versions"], **{v: dict(rep["versions"][v], accepted_by=b["accepted"]["actors"])}))
         lin = rep["lineages"].get(G.lineage_of(rep, v))
         return check_action(dict(card, reliance=dict(card["reliance"], provenance_tier=provenance_tier(fewer, lin, recs, v, profile))), b, action, rule)

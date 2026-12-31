@@ -667,7 +667,7 @@ def out_of_reach(rep, trust, profile, recs):
 
 
 def _closable(rep, recs, may, held, counted, needs):
-    """The lineages that are closed or that somebody can close: a closed state of their schema is one that who may file it next (the root's own actor, or a holder of the roles
+    """The lineages that are closed or that somebody can close: a version of theirs that waits in a closed state is one that others' acceptances can still meet, or a closed state of their schema is one that who may file it next (the root's own actor, or a holder of the roles
     that `successors` names) enters with acceptances of others, all that it and the versions before it require being closable itself. A least fixpoint, as the engine's (V3 §6): lineages that
     only wait for one another in a circle are none of them; nor is one with two next versions."""
     body = lambda name: recs[rep["schemas"][name]]["body"]  # noqa: E731
@@ -680,6 +680,12 @@ def _closable(rep, recs, may, held, counted, needs):
             can.add(L)
         elif not lin["forks"]:
             before = {x for v in lin["versions"] for x in (recs[v]["guard"] or {}).get("requires", ())}
+            v, later = lin["leaf"], set(lin["versions"])
+            while v and v != lin["effective"]:             # what waits already may still be accepted, though nobody could file it now
+                g, said = recs[v]["guard"], rep["versions"][v]
+                if recs[v]["body"].get("state") in b["closed"] and (g is None or len(set(said["accepted_by"]) | counted(g) - {recs[v]["actor"]}) >= g["quorum"]):
+                    ways.setdefault(L, []).append({x for y in later for x in (recs[y]["guard"] or {}).get("requires", ())})
+                later, v = later - {v}, recs[v]["lineage"]
             for state in b["closed"]:
                 named, g = b["successors"].get(state), b["states"][state]
                 file, accept = may & {recs[L]["actor"]} if named is None else held(named), counted(g)

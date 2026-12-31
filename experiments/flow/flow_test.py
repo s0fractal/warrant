@@ -321,6 +321,18 @@ def meaning_cases():
             seen[unit, sides_[0][0]] = [F.room(f, g) for g in ab], f["apart"], len(f["doubted"])
     check("FL36 (rules 5 and 9) of a run with two next versions each grant that one of them names holds the most they say of it, in that grant's own currency; one that neither names any more holds nothing",
           seen == {(u, 1): ([100, 25], [], 1) for u in ("s", "tok")} | {(u, 0): ([40, 25], [], 2) for u in ("s", "tok")}, seen)
+    v = Flow()
+    source = v.source(100)
+    g = v.grant(source, 10_000)
+    again = v.grant(source, 10_000, lineage=g)
+    runs = v.spend(g, None, limit=80)
+    base, both = Repo(v.root).store.lines(), []
+    for on, took in ((g, 60), (again, 75)):
+        Repo(v.root).store.write_lines(base)
+        v.put("carol", "spend@1", {"state": "measured", "grant": on, "cycle": W1, "currency": "s", "amount": took, "limit": 80, "what": "work", "by": "alice", "unplanned": None}, runs)
+        both += Repo(v.root).store.lines()
+    Repo(v.root).store.write_lines(sorted(set(both)))
+    check("FL38 (rule 9) two versions of one grant are one grant: the two last versions of a run that name one each hold the greater on it, and not both (Codex on #940)", F.room(v.figure(), g) == 25, F.room(v.figure(), g))
     seen = {}
     for name, says in {"one": [(-5, 30)], "a limit too": [(-5, -1)], "its limit alone": [(12, -1)], "both of two": [(-5, 30), (-9, 25)], "one of two": [(-5, 30), (12, 30)]}.items():
         v = Flow()                            # antigravity's challenge on WAR-21: two versions below zero gave the grant all of it back

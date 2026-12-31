@@ -2855,6 +2855,9 @@ def persuasion_cases():
                  card("borrowed names", action="read"), card("borrowed checker", action="install"),
                  *(ranged(op, **kw) for op in ("impact", "delta") for kw in ({"action": "read"}, {"min_provenance": "retold"}, {"min_families": 1}))]
 
+        said = next(i for i, x in RP.Repo(base / "retold").report()["_recs"].items() if x["kind"] == "attest")
+        no_version = [card("retold", target=said, action="read"), card("retold", target=said)]
+
         def lens():
             x = api.call(own3, "graph", {"workspace": "retold", "op": "envelope", "target": ids["retold"], "action": "read"})["ok"]
             return x["root"], x["lens"]
@@ -2915,6 +2918,7 @@ def persuasion_cases():
           "op=envelope takes an action, and never with a minimum of the request's", cards == [
               "ALLOWED", "RETOLD_ONLY", "UNACCEPTED", "UNACCEPTED", "UNACCEPTED", "UNACCEPTED", "NOT_PERMITTED", "BAD_REQUEST", None, "BAD_REQUEST",
               "UNACCEPTED", "UNACCEPTED", *["action goes with op=envelope", *["min_provenance and min_families go with op=envelope"] * 2] * 2], cards)
+    check("PP14 an action on an attest, which no acceptance is of, is refused in a code, and the card alone is given without one", no_version == ["NOT_ELIGIBLE", None], no_version)
     check("PP13 the same lens over the same root is the same answer: the action's rule and the operators file are in the lens of a card that a policy was held to, and a change of another action's rule is not",
           len({r for r, _ in lenses}) == 1 and lenses[0] == lenses[1] == lenses[2] and len({x for _, x in lenses}) == 3, lenses)
     check("PP11 the server takes the two files on its command line, both or neither, and does not start on one it cannot read",

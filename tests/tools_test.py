@@ -730,6 +730,12 @@ def out_of_reach_cases():
     way("aimed@1", asks["aimed@1"])
     asks["past@1"] = R.guard(requires=[begun("alice", "aimed@1")])
     way("past@1", asks["past@1"])
+    way("once@1", verify, {"done": []})                    # Codex on #940: nobody may file its next version, and the first, which waits, may still be accepted
+    asks["then@1"] = R.guard(requires=[w.put("alice", "entity", {"state": "done"}, "once@1", guard=verify)])
+    way("then@1", asks["then@1"])
+    first = w.put("alice", "entity", {"state": "done"}, "check@1", guard=R.guard(1, ["v"], accept, requires=[begun("bob", "wait@1")]))
+    asks["never@1"] = R.guard(requires=[first])            # one that waits, and requires what nobody can close
+    way("never@1", asks["never@1"])
     filed = [("check@1", "later", w.put("alice", "entity", {"state": "done"}, "check@1", alices, guard=verify)), ("ship@1", "later", w.put("bob", "entity", {"state": "done"}, "ship@1", ship, guard=asks["ship@1"]))]
     for x in (1, 2):                                      # two next versions: nobody closes that one any more
         w.put("bob", "entity", {"state": "done"}, "check@1", split, guard=R.guard(1, ["v"], accept, requires=[done] * (x - 1)))
@@ -738,7 +744,8 @@ def out_of_reach_cases():
             filed.append((n, "first", w.put(a, "entity", {"state": "done"}, n, guard=g)))
             filed += [(n, "later", w.put(b, "entity", {"state": "done"}, n, w.put(a, "entity", {"state": "open"}, n), guard=g)) for b in acts]
     filed += [("check@1", h, w.put(a, "entity", {"state": "done"}, "check@1", begun(a, "check@1") if h == "later" else None, guard=verify)) for a in acts for h in ("first", "later")]
-    for _, _, x in filed:
+    unsaid, before = w.store.snapshot(), RP.Repo(w.root).report()["_recs"]
+    for x in [i for i, x in before.items() if x["guard"] and x["kind"] == "entity"]:
         for a in acts:
             w.attest(a, x)
     w.commit("what waits for another")
@@ -750,13 +757,14 @@ def out_of_reach_cases():
         stand = {lin["effective"] for lin in rep["lineages"].values()}
         entered = {how: {s for s, h, x in filed if h == how and x in stand} for how in ("first", "later")}
         found = [o for o in CLI.out_of_reach(rep, w.trust, profile, known) if o["schema"] in {*asks, "check@1"}]
+        early = {o["schema"]: o["begins"] for o in CLI.out_of_reach(E.assess(unsaid, w.trust, profile), w.trust, profile, before) if o["schema"] in {*asks, "check@1"}}
         got, want = {o["schema"]: o["begins"] for o in found}, {n: n in entered["first"] for n in {*asks, "check@1"} if n not in entered["later"]}
         seen |= set(want.items())
-        wrong += [] if got == want else [(v, f, got, want)]
+        wrong += [] if got == want == early else [(v, f, got, early, want)]       # `early`: asked before anyone accepted anything, it says what their acceptances then do
         wrong += [o for o in found if o["schema"] == "aimed@1" and "names the target" not in o["why"]]
         wrong += [o for o in found if o["schema"] == "dead@1" and o["why"] != f"it requires {dead[:12]} closed, which no lineage here is"]
     check("NW6 a closed state that requires a lineage nobody here can close is out of reach too, first versions as well, and so is what waits for that in turn: what the engine says over every way to give two roles to three",
-          not wrong and {("ship@1", False), ("far@1", False), ("start@1", False), ("start@1", True), ("wait@1", False), ("check@1", False), ("aimed@1", False), ("past@1", False)} <= seen, (wrong[:3], seen))
+          not wrong and {("ship@1", False), ("far@1", False), ("start@1", False), ("start@1", True), ("wait@1", False), ("check@1", False), ("aimed@1", False), ("past@1", False), ("then@1", False), ("never@1", False)} <= seen, (wrong[:3], seen))
     r.profile["roles"].update({"x": ["alice"], "y": ["alice"]})
     r.write_config()
     one = cli(r.root, "status")[1]
