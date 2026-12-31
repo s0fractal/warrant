@@ -1,0 +1,79 @@
+SIG-6 review by codex, 2026-12-31 (Europe/Kyiv)
+M dc2fd9350a2226f0479c5ef108e44f3af05c1b3a
+D be4b6c7660d9329756340ac77475925602cfdf2b60ab3e6df2c478ce48e82dc6
+T d7b7356e09f7bfbdfba503f7e835014ee9bcfbbc6751fb61f4a2af237ee17eea
+
+Both formats passed. The gap is in the manual run record. D says "until it is merged the runs are recorded with their versions and output." At M there is no interop job in .github/workflows. T reports a macOS rerun on 2026-12-30 with no failure. It supplies neither that run's version line nor its case output. This matters because tests/intoto_interop.py can skip a missing tool and still exit zero.
+
+I checked T's evidence f2adcc953efa5259df9235f80d8d6ba1e597c968a1feacd480e339f9b53aefe8. It identifies the opening record for #906, whose merged tree includes the existing tests. The diff from the first parent of 07a9696b changes only the CLI reporting sentence in docs/INTOTO.md among the cited files. The interop reader and registry tests came through #886 (e178b52f) and the native record vector through #888 (419abc9c). Those PRs and docs/INTOTO.md summarize earlier results. The manual run reported by T has no corresponding versioned output in its references. The closure PR #914 also gives no such output.
+
+A successor can cite the two complete runs below and identify this revision, or supply the earlier run's versioned output. These runs exercise both vectors at M. They do not repeat the historical export of 214 acceptances. Witness verification here uses go-witness. IO15 checks the CLI's collection restriction. The Go adapters compare the requested digest with the decoded subjects. No transparency log was used.
+
+The two sections intoto_cases and native_envelope_cases of tests/tools_test.py passed, including byte-for-byte regeneration (IT1 and IT28). The 14 selected mutants IR1-IR6, IX1-IX4, IX6 and IX8-IX10 were killed. In tests/interop_go, go mod verify reported all modules verified. The Go reader built with go build -mod=readonly uses in-toto-golang v0.11.0's DSSE verifier (go-securesystemslib v0.11.0), attestation v1.2.0 and go-witness v0.12.0.
+
+python tests/intoto_interop.py docs/intoto/vectors/acceptance-v1.json  (exit 0)
+with python 3.15.3; GitVersion: v3.1.7; crane 0.22.1; go go1.27.5 darwin/arm64; witness 0.12.0; securesystemslib 1.6.0; in-toto 3.1.0; in-toto-attestation 0.9.3
+ok   IO1 securesystemslib's DSSE verifies the envelope under the exporter's Ed25519 key
+ok   IO2 ... and refuses it under another key
+ok   IO3 ... and refuses a payload changed after signing
+ok   IO16 the bound: securesystemslib passes over a signature whose keyid is not the id the right key was given under
+ok   IO4 in-toto's Envelope reads it as an in-toto Statement v1 of its predicate type
+ok   IO8 in-toto-attestation's Statement v1 validates the payload, its subjects' digests included
+ok   IO5 cosign verify-blob-attestation verifies it, offline, with the exporter's key and the target record's canonical bytes as the blob
+ok   IO6 ... and refuses it for a blob that is not the target record
+ok   IO7 ... and refuses a payload changed after signing
+ok   IO9 cosign verify-attestation verifies it on the image whose manifest is the target record, in a registry on this machine
+ok   IO10 ... and refuses it, each for its own reason, under another key, as another type, with a changed payload and on another image
+ok   IO11 in-toto-golang's verifier with in-toto's Go statement, and go-witness, each verify the envelope and find its subject
+ok   IO12 ... and each refuses it under another key, with a changed payload and for another subject
+ok   IO13 the bound: in-toto-golang passes over a signature whose keyid is not the key's own, so the key is given under Warrant's id
+ok   IO14 the bound: in-toto-golang's LoadMetadata takes a link or a layout and no other statement
+ok   IO15 the bound: the command `witness verify` takes collections of witness's own type alone, and says so of an acceptance
+
+python tests/intoto_interop.py docs/intoto/vectors/record-v1.json  (exit 0)
+with python 3.15.3; GitVersion: v3.1.7; crane 0.22.1; go go1.27.5 darwin/arm64; witness 0.12.0; securesystemslib 1.6.0; in-toto 3.1.0; in-toto-attestation 0.9.3
+ok   IO1 securesystemslib's DSSE verifies the envelope under the exporter's Ed25519 key
+ok   IO2 ... and refuses it under another key
+ok   IO3 ... and refuses a payload changed after signing
+ok   IO16 the bound: securesystemslib passes over a signature whose keyid is not the id the right key was given under
+ok   IO4 in-toto's Envelope reads it as an in-toto Statement v1 of its predicate type
+ok   IO8 in-toto-attestation's Statement v1 validates the payload, its subjects' digests included
+ok   IO5 cosign verify-blob-attestation verifies it, offline, with the exporter's key and the target record's canonical bytes as the blob
+ok   IO6 ... and refuses it for a blob that is not the target record
+ok   IO7 ... and refuses a payload changed after signing
+ok   IO9 cosign verify-attestation verifies it on the image whose manifest is the target record, in a registry on this machine
+ok   IO10 ... and refuses it, each for its own reason, under another key, as another type, with a changed payload and on another image
+ok   IO11 in-toto-golang's verifier with in-toto's Go statement, and go-witness, each verify the envelope and find its subject
+ok   IO12 ... and each refuses it under another key, with a changed payload and for another subject
+ok   IO13 the bound: in-toto-golang passes over a signature whose keyid is not the key's own, so the key is given under Warrant's id
+ok   IO14 the bound: in-toto-golang's LoadMetadata takes a link or a layout and no other statement
+ok   IO15 the bound: the command `witness verify` takes collections of witness's own type alone, and says so of an acceptance
+
+Additional checks with the Go reader, retaining the original key ID and using T as the different subject. Both vectors carry an attest with verdict accept. The digest of the decoded target bytes matches target_id. The changed payload keeps the original signature.
+
+acceptance-v1 5f79db004533ff605349c62b3f0a51447080d7e8d7a19dea882809e80026a1bc
+original
+in-toto-golang: verified
+go-witness: verified
+different key
+in-toto-golang: refused: accepted signatures do not match threshold, Found: 0, Expected 1
+go-witness: refused: no valid signatures for the provided verifiers found for keyids:
+changed payload
+in-toto-golang: refused: accepted signatures do not match threshold, Found: 0, Expected 1
+go-witness: refused: no valid signatures for the provided verifiers found for keyids:
+different subject
+in-toto-golang: refused: no subject has the digest asked for
+go-witness: refused: no subject has the digest asked for
+record-v1 5f79db004533ff605349c62b3f0a51447080d7e8d7a19dea882809e80026a1bc
+original
+in-toto-golang: verified
+go-witness: verified
+different key
+in-toto-golang: refused: accepted signatures do not match threshold, Found: 0, Expected 1
+go-witness: refused: no valid signatures for the provided verifiers found for keyids:
+changed payload
+in-toto-golang: refused: accepted signatures do not match threshold, Found: 0, Expected 1
+go-witness: refused: no valid signatures for the provided verifiers found for keyids:
+different subject
+in-toto-golang: refused: no subject has the digest asked for
+go-witness: refused: no subject has the digest asked for
