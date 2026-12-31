@@ -36,7 +36,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from warrant import graph as G
 from warrant import rules as RU
 from warrant import jcs as C
 from warrant import shapes as S
@@ -44,7 +43,6 @@ from warrant.records import MIGRATION
 from warrant import sources as SRC
 from warrant.store import Snapshot, _line_id
 
-from .config import bounds
 from .errors import AgentError, need
 
 OPS = ("status", "find", "context", "rely")
@@ -451,61 +449,6 @@ class Remote:
 
     def snapshot(self, known=None):         # as Store.snapshot; what was fetched is read once already
         return self.snap
-
-
-def remote(api, cfg, req):
-    api._closed(req, ("url", "op"), ("under", "identity", "schema", "kind", "actor", "where", "text", "state", "leaves", "limit",
-                                     "targets", "action"))
-    from . import rely as RL                     # rely reads through this module
-    need(req["op"] in OPS, "BAD_REQUEST", f"op is one of {list(OPS)}")
-    need(req.get("identity") is None or S.hex64(req["identity"]), "BAD_REQUEST", "identity is the store's, 64 hex (op=status gives it)")
-    allow = set(getattr(cfg, "remote", {}).get("allow_hosts", []))
-    if req["op"] == "rely":
-        return _rely(api, cfg, req, allow)
-    need("action" not in req, "BAD_REQUEST", "action goes with op=rely")
-    url = _checked(RL.address(req["url"]) if isinstance(req["url"], str) else "", allow)
-    under = cfg.workspace(req["under"]) if req.get("under") is not None else None
-    limits = under.limits if under else bounds(cfg)
-    ws = Remote(url, limits, under, allow)
-    rules = ws.rules(req.get("identity"))
-    # what the publisher's rules decide is not told under rules the publisher did not sign; `status` says what is wrong
-    need(req["op"] == "status" or not rules["why"] or (under is not None and rules["state"] != "ANOTHER"), "REFUSED", str(rules["why"]))
-    rest = {k: v for k, v in req.items() if k not in ("url", "op", "under", "identity")}
-    if req["op"] == "find":
-        return dict(api.W.find(api, _Cfg(ws), dict(rest, workspace="remote")), url=url, under=req.get("under"))
-    if req["op"] == "context":
-        api._closed(rest, (), ("targets",))
-        return dict(api.context(_Cfg(ws), dict(rest, workspace="remote")), url=url, under=req.get("under"))
-    api._closed(rest, (), ())
-    snap, view, _, _ = api._assess(ws)
-    rep = api._report(ws, view)
-    counts, challenges = {}, sum(1 for x in rep["challenges"].values() if x["counted"] and x.get("stands", True))
-    for lin in rep["lineages"].values():
-        key = f"{lin['schema']} {lin['state']}"
-        counts[key] = counts.get(key, 0) + 1
-    reliance = {}
-    for lin in rep["lineages"].values():
-        reliance[lin["reliance"]] = reliance.get(lin["reliance"], 0) + 1
-    return api._budget({**api._header(rep), "url": url, "under": req.get("under"), "repository": ws.doc.get("repository"),
-            "identity": G.identity(rep, snap), "rules": rules, "records": len(snap.lines), "lineages": dict(sorted(counts.items())),
-            "reliance": dict(sorted(reliance.items())), "challenges_standing": challenges,
-            "trusted": sorted(ws.receiver()[0].get("keys", {})),
-            # the sources it declares, each read at the commit its ref names, by its actors only; and those this
-            # read could not take in, whose records do not count here
-            "sources": ws.sources, "sources_not_read": ws.sources_not_read}, ws.limits["context_bytes"])
-
-
-def _rely(api, cfg, req, allow):
-    from . import gate as GT                     # rely reads through this module
-    from . import rely as RL
-    api._closed(req, ("url", "op", "text"), ("action", "identity"))
-    need(all(isinstance(req[k], str) and req[k].strip() for k in ("url", "text")), "BAD_REQUEST",
-         "url is the store's address, text what you would rely on: a record id, or a name such as pkg==1.0")
-    rule, operators = GT.rule_for(cfg, req["action"]) if "action" in req else (None, None)
-    limits = bounds(cfg)
-    res = RL.answer(_checked(RL.address(req["url"]), allow), req["text"], limits, allow=allow, operators=operators, rule=rule,
-                    history=api.own_history(cfg, rule), identity=req.get("identity"))
-    return api._budget(RL.told(res, req.get("action"), GT.rules(cfg.gate)[0] if getattr(cfg, "gate", None) else ()), limits["context_bytes"])
 
 
 class _Cfg:

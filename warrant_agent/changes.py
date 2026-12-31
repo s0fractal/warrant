@@ -47,7 +47,7 @@ def report_of(root, snap):
 
 
 # What changed is the general comparison of two views (view.py) with time varied: the marked past, and now.
-from warrant_agent.view import candidates, delta  # noqa: E402,F401  (changes.delta stays this module's name)
+from warrant_agent.view import candidates, delta, digest  # noqa: E402,F401  (changes.delta stays this module's name)
 
 
 class Marks:
@@ -87,3 +87,14 @@ class Marks:
 
 def since_text(mark_at):
     return "останньої позначки" if mark_at else f"останньої доби (за датами записів, до {time.strftime('%Y-%m-%d %H:%M', time.localtime(time.time() - DAY))})"
+
+
+def what_if(serve, root, snap, drop, card_of_schema, now=None):
+    """What would follow if the store held none of the records `drop` names: that state, assessed by the same engine
+    on a candidate (nothing filed, nothing moved), compared with the store as it is. {"rows": every lineage whose view
+    differs, from the hypothesis to now; "digest"; "dropped": how many records the hypothesis removes}."""
+    keep = set(snap.lines) - set(drop)
+    hyp = report_of(root, subset(snap, keep))
+    now = report_of(root, snap) if now is None else now
+    rows, _ = delta(serve, hyp, now, card_of_schema)
+    return {"rows": rows, "digest": digest(rows), "dropped": len(set(snap.lines) & set(drop))}

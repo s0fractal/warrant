@@ -28,6 +28,7 @@ from . import graph as G
 from . import merkle as M
 from . import plain as PL
 from . import records as R
+from . import removed as RV
 from . import shapes as S
 from .pins import git, linked
 from .repo import Failed, Repo, dump, env_root, load_key, main
@@ -66,6 +67,14 @@ def at_commit(root, commit):
     return Snapshot([ln + b"\n" for ln in data.split(b"\n") if ln], {})
 
 
+def seen_at(of, commit):
+    """The store of the clone at `of` as it was at `commit`, or None where this clone cannot say."""
+    try:
+        return at_commit(of, commit)
+    except Failed:
+        return None
+
+
 def leaves(rep, actor):
     """[version] of the leaf of each snapshot@1 lineage `actor` began; every version no other succeeds, when forked."""
     out = []
@@ -78,13 +87,14 @@ def leaves(rep, actor):
 
 
 def holds(old, new):
-    """[(code, detail)] of what keeps `new` from holding `old`: a line of `old` (its record and its signature) that `new`
-    lacks. Compared as lines, not as ids: a record whose signature was spoiled in `new` has the same id and is no
-    longer the record that was witnessed (the analysis session on #393)."""
-    from . import jcs as C
-    lines = lambda snap: {C.canon(e) for envs in snap.lines.values() for e in envs}
-    gone = sorted({R.rid(C.loads(x)["record"]) for x in lines(old) - lines(new)})
-    return [("SNAPSHOT_SHRANK", f"{len(gone)} line(s) of the store witnessed last are not in this one: "
+    """[(code, detail)] of what keeps `new` (removed.Now) from holding the snapshot `old`: a record that is gone, or was signed
+    in `old` and is not now (the analysis session on #393). One that moved to a source or to the store's archive is not lost, and
+    is refused all the same: the index a witness signs is of the store's own records, so what stands against an id would go out of it
+    unsaid."""
+    told = new.told(old.lines, lambda: old)
+    gone = sorted({*told["missing"], *told["moved"], *told["archived"]})
+    return [("SNAPSHOT_SHRANK", f"{len(gone)} record(s) of the store witnessed last are not signed among its own in this one"
+             f"{RV.beside(told)}: "
              + ", ".join(g[:12] for g in gone[:8]))] if gone else []
 
 
@@ -92,7 +102,7 @@ def witness(repo, actor, key, commit=None):
     """File the next version of `actor`'s snapshot lineage for the store at `commit` (HEAD by default), after checking
     that it holds the store its last version witnessed (read at that version's commit) and that its last version's
     roots are that store's. Returns the id filed."""
-    trust, _, name = repo.config()
+    trust, profile, name = repo.config()
     commit = commit or git(repo.root, "rev-parse", "HEAD").strip()
     now = at_commit(repo.root, commit)
     rep = repo.report()
@@ -108,7 +118,7 @@ def witness(repo, actor, key, commit=None):
         r = M.roots(old)
         if (r["records"], r["index"]) != (b["records"], b["index"]):
             raise Failed("SNAPSHOT_ROOTS", f"the store at {b['commit'][:12]} does not have the roots {prev[:12]} names")
-        bad = holds(old, now)
+        bad = holds(old, RV.at(repo.root, commit, now, {"trust": trust, "profile": profile}))
         if bad:
             raise Failed(*bad[0])
     rec = R.record("entity", actor, 0, body(now, trust, name, commit), NAME, lineage=prev, refs=[])

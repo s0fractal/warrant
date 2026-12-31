@@ -26,6 +26,7 @@ from types import SimpleNamespace
 from world import KEYS, ROLES, Repo, check, git, run_sections
 
 from warrant import gate as GT
+from warrant import graph as G
 from warrant import jcs as C
 from warrant.store import _line_id
 from warrant import imports as IM
@@ -71,7 +72,7 @@ class PR:
         self.root_v = self.r.entity("alice", "pr-head@1", {"state": "open", "repository": REPO, "pr": 7, "title": "t"})
         self.head_v = self.r.entity("alice", "pr-head@1", {"state": "head", "commit": self.x,
                                                            "tree": git(self.r.root, "rev-parse", f"{self.x}^{{tree}}")}, lineage=self.root_v,
-                                    requires=getattr(self, "head_requires", ()))
+                                    requires=getattr(self, "head_requires", ()), **getattr(self, "head_guard", {}))
         self.h1 = self.r.commit("head version")
         if accept:
             self.r.attest("bob", self.head_v)
@@ -409,7 +410,7 @@ def verdict_cases():
     d2 = r.entity("alice", "obligation@1", {"state": "done", "statement": "second", "serves": []}, lineage=o2, requires=[o1])
     rep = GT.assess_snapshot(type("B", (), {"trust": r.trust, "profile": r.profile})(), r.store.snapshot())
     check("E24 a version whose required lineage is open is not due for a verdict",
-          d2 not in {x["version"] for x in GT.due_for(rep, r.profile, "bob", ("obligation@1",))})
+          d2 not in {x["version"] for x in G.due(rep, r.profile, "bob", ("obligation@1",))})
 
 
 def check_cases():
@@ -2838,6 +2839,15 @@ def witness_cases():
           and both.facts.get("solo_from") == int(NOW)
           and asked.eligible and read(unset, h=0).eligible,
           (early.reasons, early.facts.get("solo_from"), ready.reasons, both.reasons, asked.reasons, read(unset, h=0).reasons))
+
+    def asks_two(s):                             # the head's author asks for two acceptances; bob gives one, and with alice that is two families
+        core(s)
+        s.head_guard = {"guard": R.guard(quorum=2, roles=["pr/acceptor"], match={"verdict": "accept"})}
+    strict = PR(merge=HOUR, before_x=asks_two, before_base=setup)
+    soon, later = read(strict, h=0), read(strict, h=1)
+    check("E132 the brake `after`: a head whose guard asks for more acceptances than it has is not merged at once because two "
+          "families stand behind it; it waits as a lone one does", not soon.eligible and codes(soon) == {"NO_ACCEPT"} and later.eligible
+          and later.facts.get("solo"), (soon.reasons, soon.facts.get("solo"), later.reasons))
 
     def told(p, a):
         """(the merge commit's message, the gate's comment) of merging `a`."""

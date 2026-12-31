@@ -11,7 +11,7 @@ from warrant import jcs as C
 from warrant import shapes as S
 
 from . import records as R
-from .store import LIMITS
+from .records import LIMITS
 
 NONE, MET, PENDING = "NONE", "MET", "PENDING"
 # Every word a report answers with, for the agent's glossary (warrant_agent/glossary.py is held to these).

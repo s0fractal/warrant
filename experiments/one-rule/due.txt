@@ -1,0 +1,8 @@
+1200 random stores, no answer differs: {'asked': 110, 'attest': 1046, 'forks': 52, 'questions': 18000, 'schema': 24942}
+warrant-simpler-2 no answer differs: {'asked': 6, 'attest': 571, 'questions': 30}
+minds no answer differs: {'attest': 130, 'questions': 9}
+myc no answer differs: {'asked': 2, 'attest': 47, 'questions': 15}
+primitives no answer differs: {'attest': 10, 'questions': 12}
+manifesto no answer differs: {'attest': 22, 'questions': 12}
+interdict-mesh no answer differs: {'attest': 39, 'questions': 18}
+sigma-glyph no answer differs: {'attest': 6, 'questions': 15}

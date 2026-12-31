@@ -22,6 +22,7 @@ from . import graph as G
 from . import merkle as M
 from . import ots as _ots
 from . import records as R
+from . import removed as RV
 from . import shapes as S
 from . import sources as SRC
 from .ots import (
@@ -73,7 +74,7 @@ __all__ = [
 ]
 from .pins import git, linked, mended
 from .repo import Failed, Repo, dump, env_root, load_key, main
-from .snapshot import RECORDS, at_commit
+from .snapshot import RECORDS, at_commit, seen_at
 from .store import Args, Snapshot, read_inside
 
 _Reader = _ots._Reader
@@ -169,17 +170,21 @@ def _states(root):
 
 
 def stamped(root, wanted):
-    """{records root: (commit, {record id})} of each root in `wanted` ({root: size, or None when it is not known}) that
-    some commit of HEAD's history held: the newest such commit. A root in no commit is left out, and a commit whose store
+    """{records root: (commit, {record id}, first)} of each root in `wanted` ({root: size, or None when it is not known}) that
+    some commit of HEAD's history held: the newest such commit, and the first of the run of commits before it that held the same
+    ids, for a root names no signature: a later commit may hold the ids with one of them spoiled. A root in no commit is left out, and a commit whose store
     is refused (a link in it, V3 §8) holds none."""
-    out, left = {}, dict(wanted)
+    out, left, run = {}, dict(wanted), set()
     for commit, ids in _states(root):
-        if not left:
+        run = {r for r in run if out[r][1] == ids}
+        out.update({r: (*out[r][:2], commit) for r in run})
+        if not left and not run:
             break
         if any(size in (None, len(ids)) for size in left.values()):
             got = M.root([bytes.fromhex(i) for i in sorted(ids)])
             if got in left and linked(root, commit) is None:
-                out[got] = (commit, ids)
+                out[got] = (commit, ids, commit)
+                run.add(got)
                 del left[got]
     return out
 
@@ -188,35 +193,27 @@ NO_COMMIT = ("no commit of this clone's history holds the stamped records: the h
              "shallow, or another store was stamped")
 
 
-def in_sources(repo, ids):
-    """{source: [id]} of the records in `ids` the sources this repository names hold, served or on their shelves
-    (`.warrant/archive/`, claims.shelve): a record moved to the store of the actor that files it is not a lost one."""
-    root, out, left = repo.root, {}, set(ids)
-    for s in SRC.of(repo):
-        commit = SRC._commit(root, s["ref"]) if left else None
-        if commit is None or linked(root, commit) or SRC._other(root, s, commit):
-            continue
-        for path in git(root, "ls-tree", "-r", "--name-only", "--full-tree", commit, "--", ".warrant/").splitlines():
-            if path == RECORDS or (path.startswith(".warrant/archive/") and path.endswith("/records.jsonl")):
-                got = left & {_id_of(ln) for ln in git(root, "cat-file", "blob", f"{commit}:{path}", raw=True).split(b"\n") if ln}
-                left -= got
-                out[s["name"]] = sorted({*out.get(s["name"], ()), *got})
-    return {name: got for name, got in out.items() if got}
+def here(repo):
+    """removed.Now for this repository's store as it lies in the checkout, its sources and their shelves with it."""
+    trust, profile, _ = repo.config()
+    own, doc = repo.store.snapshot(), SRC.config_doc(repo.root)
+    whole, rows = SRC.with_sources(repo.root, own, doc, trust=trust, profile=profile)
+    return RV.Now(whole, trust, repo.root, SRC.places(own, doc, rows, trust, profile), lambda: RV.own_archive(repo.root))
 
 
-def against_history(repo, wanted, now):
+def against_history(repo, wanted):
     """{records root: {commit, moved, missing, problem}}: the commit whose records each root in `wanted` is the root of,
-    and of them the ids the store (`now`) holds no longer: `moved` counts those a declared source holds, `missing` names
-    the rest. A proof alone says some digest is old; this says what it is of."""
+    and of them the ids the store holds signed no longer (removed.Now): `moved` counts those a declared source holds, `missing`
+    names what is gone, or stands here without the signature it had at that commit. A proof alone says some digest is old; this says what it is of."""
     try:
         found = stamped(repo.root, wanted)
     except subprocess.CalledProcessError:
         found = {}
-    out = {}
+    out, now = {}, here(repo) if found else None
     for w in wanted:
-        commit, ids = found.get(w, (None, set()))
-        moved = in_sources(repo, ids - now) if ids - now else {}
-        gone = sorted((ids - now).difference(*moved.values()))
+        commit, ids, first = found.get(w, (None, set(), None))
+        told = now.told(ids, lambda c=first: seen_at(repo.root, c)) if commit else {"moved": [], "missing": []}
+        moved, gone = now.names(told["moved"]) if commit else {}, told["missing"]
         problem = None
         if commit is None:
             problem = NO_COMMIT
@@ -285,7 +282,7 @@ def check_proof(repo, ots_bytes, headers=()):
         verified = verify_ots_proof(digest, ots_bytes)
     except ProofError as e:
         raise Failed("PUBLIC_ANCHOR_INVALID", str(e)) from None
-    got = against_history(repo, {digest: None}, set(repo.store.snapshot().lines))[digest]
+    got = against_history(repo, {digest: None})[digest]
     block, why = in_block(verified, headers)
     got["problem"] = why or got["problem"]
     return {"repository": repo.config()[2], "records": digest, **got, "block": block, "holds": got["problem"] is None,
@@ -331,7 +328,7 @@ def check(repo, headers=()):
     current = M.roots(snap)["records"]
     rows, lins = [], _lineages(rep)
     leaves = [rep["_recs"][lin["leaf"]]["body"] for lin in lins.values() if lin["leaf"]]
-    told = against_history(repo, {b["records"]: b["size"] for b in leaves}, set(snap.lines)) if leaves else {}
+    told = against_history(repo, {b["records"]: b["size"] for b in leaves}) if leaves else {}
     for L, lin in lins.items():
         leaf = lin["leaf"]
         if not leaf:

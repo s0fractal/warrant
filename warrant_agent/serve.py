@@ -17,9 +17,7 @@ its own, and a POST without the token of this run (another page in the browser c
 import hashlib
 import html
 import json
-import os
 import secrets
-import stat
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,15 +26,13 @@ from urllib.parse import parse_qs, quote, urlparse
 
 from warrant import jcs as C
 from warrant import graph as G
-from warrant import home as H
 from warrant import records as R
 from warrant import drift as D
-from warrant import sources as SRC
 from warrant.repo import Failed, Repo, load_key
 from warrant.store import Args
 from warrant_agent import glossary as GL
 from warrant_agent import changes as CH
-from warrant_agent import contract as CT
+from warrant_agent import promises as CT
 from warrant_agent import fragile as FR
 from warrant_agent import lens as LZ
 from warrant_agent import observe as OB
@@ -46,18 +42,15 @@ from warrant_agent import questions as QU
 from warrant_agent import view as VW
 from warrant_agent import voices as VC
 from warrant_agent.observe import DIMENSIONS, NOTE_MAX
+from warrant_agent.space import Space, is_machine
 from warrant_agent import scene as SC
 
-MACHINES = ("claims-checker", "review-replayer")        # actors that sign by program; hidden from the feed by default
+
 # The interpreter's identity: every module of this package, by name and bytes (a page depends on lens.py, view.py,
 # scene.py and the rest as much as on this file; Codex's observer pack OBS-P02 found the adapter named this file alone).
 ADAPTER_FILES = sorted(Path(__file__).parent.glob("*.py"))
 ADAPTER = "warrant-serve/0:" + hashlib.sha256(b"".join(
     p.name.encode() + b"\0" + hashlib.sha256(p.read_bytes()).digest() for p in ADAPTER_FILES)).hexdigest()
-
-
-def is_machine(actor):
-    return actor in MACHINES or actor.startswith("checker ")
 
 
 # ---------------------------------------------------------------- projections: pure over a report
@@ -240,71 +233,6 @@ def lens(rep, query):
 
 
 # ---------------------------------------------------------------- stores
-
-class Space:
-    """The stores read, by name: each a repository root; its report is kept while its store files are unchanged."""
-
-    def __init__(self, roots):
-        self.roots = dict(roots)
-        self.cache = {}
-        self.named = {}                 # root: (the store's files as stamped, the sources they name)
-
-    @classmethod
-    def from_home(cls):
-        doc = H.load()
-        return cls({n: os.path.expanduser(r["path"]) for n, r in sorted(doc["repositories"].items())})
-
-    @classmethod
-    def of(cls, roots):
-        """The repositories `roots` names, each called by its directory; every one Home registers when none is named. Two
-        of one name are refused: one would stand for both, and nothing would say the other was not read."""
-        if not roots:
-            return cls.from_home()
-        named = {}
-        for p in dict.fromkeys(Path(r).resolve() for r in roots):
-            if p.name in named:
-                raise Failed("ROOT", f"{named[p.name]} and {p} are both called {p.name}: read them one at a time")
-            named[p.name] = str(p)
-        return cls(named)
-
-    def _stamp(self, root):
-        """What the report depends on: the store's files, its blobs among them (an acceptance may pin its files by one,
-        and a blob not named by its hash refuses the store), and the commit the ref of each source names now (a source's
-        ref advancing changes no local file: Codex c6be9748, the receipts read stale until a restart). Which sources
-        those are, its signed store@1 records among them, is read once per state of the files."""
-        dot = Path(root) / ".warrant"
-        files = []
-        for p in (*sorted(x for x in dot.glob("*") if x.suffix in (".jsonl", ".json")), *sorted(dot.glob("blobs/*"))):
-            try:
-                st = p.stat()
-            except FileNotFoundError:        # gone since it was listed: as if listed a moment later
-                continue
-            if stat.S_ISREG(st.st_mode):
-                files.append((p.name, st.st_size, st.st_mtime_ns))
-        files = tuple(files)
-        try:
-            if self.named.get(root, (None,))[0] != files:
-                self.named[root] = (files, SRC.of(Repo(root)))
-            tips = tuple((x["name"], SRC._commit(root, x["ref"])) for x in self.named[root][1])
-        except (Failed, ValueError, OSError) as e:
-            tips = (("refused", str(e)[:200]),)
-        return files, tips, D.checkout(root)["tree"]     # the gate compares HEAD's tree: a new commit is a new report
-
-    def report(self, name):
-        root = self.roots[name]
-        stamp = self._stamp(root)
-        hit = self.cache.get(name)
-        if hit and hit[0] == stamp:
-            return hit[1]
-        try:
-            repo = Repo(root)
-            rep = repo.report()
-            D.reading(rep, root)  # reliance as status reads it: the gate beside a checkout, else PINS_NOT_CHECKED (Codex e91f50f1)
-            rep["_trust"], rep["_profile"] = repo.config()[:2]   # named by digest in the report; the frontier and voices read them
-        except (Failed, OSError, ValueError) as e:
-            rep = {"_error": f"{type(e).__name__}: {e}"}
-        self.cache[name] = (stamp, rep)
-        return rep
 
 
 # ---------------------------------------------------------------- pages
@@ -913,7 +841,7 @@ class App:
         if q.get("vs") and d["schema"] != LZ.LENS:
             other = LZ.find(self.reports(), q["vs"])
             if other is not None and LZ.problem(other[1]) is None:
-                h += diff_html(rep, d, (body["name"], other[1]["name"]), *LZ.diff(d, body, other[1]),
+                h += diff_html(rep, d, (body["name"], other[1]["name"]), *VW.diff(d, body, other[1]),
                                LZ.presentation(body, other[1]))
         if d["schema"] != LZ.LENS:
             alts = [(v, n) for v, n in self.others(d["schema"]) if v != lens_id]
@@ -1055,7 +983,7 @@ class App:
         if drop is None:
             return None
         card = lambda schema: LZ.card_of(self.pick(schema, None)[1])
-        return VW.what_if(sys.modules[__name__], self.space.roots[store], Repo(self.space.roots[store]).read(),
+        return CH.what_if(sys.modules[__name__], self.space.roots[store], Repo(self.space.roots[store]).read(),
                           drop, card, now=rep)
 
     def page_whatif(self, q):

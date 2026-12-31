@@ -13,10 +13,13 @@ from pathlib import Path
 from warrant import jcs as C
 from warrant import shapes as S
 
+from . import engine as E
 from . import keys as K
 from . import records as R
+from .engine import head, may_sign, profile_problem, readable, trust_problem
+from .records import LIMITS
 
-LIMITS = {"records": 200_000, "bytes": 256 << 20, "refs": 4096, "depth": 4096, "requires": 128}
+
 # A line that cannot be read as a record is listed under `rejected` and never aborts the read (§8), whatever
 # the reader raised on it (jcs refuses deep nesting itself; the tuple keeps a reader change from aborting).
 UNREADABLE = (R.Invalid, ValueError, TypeError, KeyError, RecursionError)
@@ -152,7 +155,6 @@ class Reading:
         same bytes under the same rules, whoever asks, and under the writers' lock too. Which records are the store's own
         and which a source's (`own`) decides nothing in an assessment: a view of the same bytes read otherwise shares it
         and names the snapshot it was asked for."""
-        from . import engine as E
         asked = snap.digest, snap.canonical, C.canon([trust, profile])
         if asked not in self.views:
             self.views[asked] = E.View(snap, trust, profile)
@@ -277,7 +279,6 @@ def shelved(dot):
 
 def _own_terms(dot):
     """(trust, profile) as the store's own v3.json has them, or None where it has none a reader could go by."""
-    from .engine import profile_problem, trust_problem
     if not os.path.lexists(dot / "v3.json"):
         return None
     try:
@@ -294,7 +295,6 @@ ENDED = "KEY_ENDED: the trust has ended this key, and nothing it signs now count
 def _terms(dot, trust, profile, stand_in=None):
     """[(trust, profile)] of those who read the store at `dot`: the writer's and, where they are others, the store's own. `stand_in` (actor, key, the keys it stands for):
     a key that signs only to try what a write would say counts in the store's own rules where one it stands for does (Codex on #906)."""
-    from .engine import may_sign
     own = None if dot is None else _own_terms(dot)
     if own is not None and stand_in is not None:
         (actor, key, real), t = stand_in, own[0]
@@ -409,7 +409,6 @@ def _all_counted(snap, beside, records, data, trust, profile, joined=None):
 
 def _read_back(snap, data, trust, profile, joined=None, beside=None):
     """Refused where a reader would not read the store `snap` with the lines `data` in it: a line it rejects, or a limit that refuses the whole."""
-    from .engine import readable
     after = _after(snap, beside, data)
     refused = [after.rejected[h] for h in (hashlib.sha256(x).hexdigest() for x in data) if h in after.rejected]
     if refused:
@@ -511,7 +510,6 @@ class Store:
         the head is dated as the head is, not refused. `profile`: the store's own, for the limit only an assessment can
         weigh (engine.readable). `joined(snapshot, trust, profile)`: what a reader of the repository reads for this store, the sources it names
         beside it (sources.joined): the limits are weighed on that (Codex 7e0ee9c85251)."""
-        from .engine import head
         out, data, chained = [], [], []
         with self.locked():
             own = _own_terms(self.root)                         # as they are now: the key may have ended since the caller read them

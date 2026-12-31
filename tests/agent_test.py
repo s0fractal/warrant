@@ -43,6 +43,9 @@ from warrant import repo as RP
 from warrant import roadmap as RM
 from warrant.store import LIMITS, Snapshot
 from warrant_agent import api
+from warrant_agent import promises as PR
+from warrant_agent import space as SPC
+from warrant_agent import view as VW
 from warrant_agent import cli as CLI
 from warrant_agent import errors as ER
 from warrant_agent import glossary as GL
@@ -4535,7 +4538,7 @@ def lens_cases():
     dave.adopt({"token": dave.token, "store": "w", "target": star})
     check("LN8 a lens that applies to `*` draws any schema once adopted", "лінза «every schema»" in view(look), star)
     cmp_ = view(look, {"lens": nested, "vs": bare})
-    only_nested, only_bare = LZ.diff(SV.lineage(space.report("w"), o), LZ.lenses(space.report("w"))[nested],
+    only_nested, only_bare = VW.diff(SV.lineage(space.report("w"), o), LZ.lenses(space.report("w"))[nested],
                                      LZ.lenses(space.report("w"))[bare])
     check("LN9 the comparison of two lenses names what one shows of the page and the other does not: the nested card "
           "shows the statements, the established and the challenge that the bare lens hides; the bare shows nothing more",
@@ -4627,7 +4630,7 @@ def contract_cases():
     space = SV.Space({"w": str(r.root)})
     app = SV.App(space, reader="dave")
     rep = space.report("w")
-    want = CT.promise(SV.lineage(rep, o), LZ.card_of(LZ.lenses(rep)[nested]), SV.standing(rep, SV.lineage(rep, o)))
+    want = PR.promise(SV.lineage(rep, o), LZ.card_of(LZ.lenses(rep)[nested]), SV.standing(rep, SV.lineage(rep, o)))
     kept = {}
     for name, lid in (("builtin", "builtin"), ("nested", nested), ("flat", flat)):
         page = app.page_lineage("w", o, {"lens": lid})[1]
@@ -4636,7 +4639,7 @@ def contract_cases():
           "root's statement cut in the heading (so drawn in its card), the activity and the floor, under the built-in, "
           "a nested and a flat lens", all(v == ([], False) for v in kept.values())
           and {(o, "statement"), (d, "statement"), (d, "established"), (d, "residual"), (c, "")} <= want[0]
-          and want[1] == set(CT.FLOOR) and want[2] == {c}, kept)
+          and want[1] == set(PR.FLOOR) and want[2] == {c}, kept)
     real = SV.on_html
     SV.on_html = lambda rep_, x: "" if x["id"] == c else real(rep_, x)      # a renderer that drops one challenge
     try:
@@ -4684,12 +4687,12 @@ def page_contract_cases():
     gone.mkdir()
     space = SV.Space({"w": str(r.root), "gone": str(gone)})
     app = SV.App(space, reader="dave")
-    keep, real, fsth, realn = (SV.MACHINES, SV.App.FEED_LIMIT), SV.item, SV.feed_scope_html, SC._node
-    SV.MACHINES, SV.App.FEED_LIMIT = ("carol",), 3        # carol signs by program; the feed keeps three records
+    keep, real, fsth, realn = (SPC.MACHINES, SV.App.FEED_LIMIT), SV.item, SV.feed_scope_html, SC._node
+    SPC.MACHINES, SV.App.FEED_LIMIT = ("carol",), 3        # carol signs by program; the feed keeps three records
     try:
         h = app.page_feed({})
         kept = app.last_feed_contract
-        want = CT.feed_promise(app.reports(), limit=3)
+        want = PR.feed_promise(app.reports(), limit=3)
         total = len(space.report("w")["_recs"])
         SV.item = lambda store, x, show_store=True: "" if x["id"] == c else real(store, x, show_store)
         dropped = (app.page_feed({}), app.last_feed_contract)
@@ -4709,7 +4712,7 @@ def page_contract_cases():
         out = io.StringIO()
     finally:
         SV.item, SV.feed_scope_html = real, fsth
-        SV.MACHINES, SV.App.FEED_LIMIT = keep
+        SPC.MACHINES, SV.App.FEED_LIMIT = keep
     check("FC1 the feed keeps its contract and names what it leaves out, with how many: the automatic actor's record, "
           "those past the limit, the store it could not read; one actor's feed names its scope",
           kept == [] and 'data-omit="machines 1"' in h and f'data-omit="limit {total - 1 - 3}"' in h
@@ -4977,7 +4980,7 @@ def changes_cases():
     check("CH7 two lenses that show the same members can still draw them differently: the comparison names the layout, "
           "the order of versions and of members, and each changed label and form",
           moves == {"layout", "order", "порядок полів", "residual.label", "residual.as"}
-          and LZ.diff(SV.lineage(two.report("w"), o), a, b)[0] == [] and LZ.presentation(a, a) == [], sorted(moves))
+          and VW.diff(SV.lineage(two.report("w"), o), a, b)[0] == [] and LZ.presentation(a, a) == [], sorted(moves))
 
 def scene_cases():
     """Scenes (warrant_agent/scene.py): a lineage drawn as a map whose every channel is bound to a named field; the

@@ -1,0 +1,20 @@
+interdict-mesh: 10560 situations, 0 differ
+interdict-mesh, no window before: 10560 situations, 0 differ
+interdict-mesh, a veto and a fuse: 24640 situations, 0 differ
+interdict-mesh, a veto and a fuse, no window before: 24640 situations, 0 differ
+manifesto: 5280 situations, 0 differ
+manifesto, a veto and a fuse: 12320 situations, 0 differ
+minds: 10560 situations, 0 differ
+minds, no window before: 10560 situations, 0 differ
+minds, a veto and a fuse: 24640 situations, 0 differ
+minds, a veto and a fuse, no window before: 24640 situations, 0 differ
+myc: 5280 situations, 0 differ
+myc, a veto and a fuse: 12320 situations, 0 differ
+primitives: 5280 situations, 0 differ
+primitives, a veto and a fuse: 12320 situations, 0 differ
+sigma-glyph: 660 situations, 0 differ
+sigma-glyph, a veto and a fuse: 660 situations, 0 differ
+warrant, no window before: 5280 situations, 1332 differ
+warrant, a veto and a fuse, no window before: 12320 situations, 3108 differ
+212520 situations; 4440 differ
+  4440  the guard asks for more, two families stand behind it, under the brake `after`

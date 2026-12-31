@@ -13,6 +13,8 @@ import tempfile
 from pathlib import Path
 
 from . import graph as G
+from .drift import checked
+from .repo import code_tree
 
 
 def code_id(root, tool=None):
@@ -46,10 +48,23 @@ def code_id(root, tool=None):
     return {"tree": tree, "claims": digest(claims), "tool": digest(tool)}
 
 
+def trees_read(rep, root):
+    """{commit: digest of its code tree, or None when this clone cannot read it} of every commit a checker's signed
+    acceptance names: what `view` compares with HEAD, so a lens over it binds which of them the clone holds (Codex
+    7f4a36c5 on G11: a depth-1 clone rendered "not this tree" under the full clone's root and lens)."""
+    out = {}
+    for c in sorted({x for xs in checked(rep).values() for x in xs if isinstance(x, str)}):
+        try:
+            t = code_tree(root, c)
+        except (subprocess.CalledProcessError, TypeError):
+            t = None
+        out[c] = None if t is None else hashlib.sha256(json.dumps(t, sort_keys=True).encode()).hexdigest()
+    return out
+
+
 def bound(rep, root, views, tool=None):
     """{name: text} with each view's root and lens under its title; `rep` the report the views were rendered from."""
-    from . import claims as CL
-    code = json.dumps(dict(code_id(root, tool), trees=CL.trees_read(rep, root)), sort_keys=True)
+    code = json.dumps(dict(code_id(root, tool), trees=trees_read(rep, root)), sort_keys=True)
     out = {}
     for n, text in views.items():
         a = G.answer(rep, {"op": "view", "name": n}, None, code)

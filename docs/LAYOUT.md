@@ -12,7 +12,9 @@ that imports anything outside the package, and a wheel or sdist that carries it.
 | `warrant_agent/` | the interface for agents over the core: one backend (`api.py`) behind a Python API, the `warrant-agent` command and a stdio MCP server; reader pages, lenses and observations ([GLOSSARY.md](GLOSSARY.md)) |
 | `warrant_verify.py` | one file, the standard library only, that verifies a handed-over package with no install ([VERIFY.md](VERIFY.md)). It is generated from `warrant/` by `tools/build_verify.py`; CI holds the two equal, so it is the same code, not a second implementation |
 
-The package imports nothing but the Python standard library and `cryptography`.
+The package imports nothing but the Python standard library and `cryptography`. Its modules stand in layers: the kernel
+(`jcs`, `keys`, `shapes`, `records`, `engine`, `store`) imports nothing above it, the core nothing of the agent's side,
+and no modules import each other in a circle, also not inside a function (`tests/tools_test.py`, LY1).
 
 ## 2. This repository governing itself with Warrant
 

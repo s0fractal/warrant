@@ -76,11 +76,11 @@ import sys
 import time
 
 from warrant import jcs as C
-from . import api
 from . import gate as GT
 from . import remote as RM
 from .config import DEFAULT_LIMITS
 from warrant import anchor as AN
+from warrant import removed as RV
 from warrant import drift as D
 from warrant import envelope as EV
 from warrant import graph as G
@@ -90,6 +90,7 @@ from warrant import shapes as S
 from warrant.store import Args
 
 from .errors import AgentError
+from .reading import _assess, _report, context
 
 # OWNER/NAME alone is GitHub's too: an owner there has no dot, as a host has one.
 GITHUB = re.compile(r"(?:(?:https?://)?(?:www\.)?github\.com/|(?=[A-Za-z0-9-]+/))([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?"
@@ -329,7 +330,7 @@ def sensitivity_text(rows):
 
 
 def is_id(text):
-    """8 to 64 lowercase hex digits: a record's id or a prefix of one (the agent API's rule, api._resolve)."""
+    """8 to 64 lowercase hex digits: a record's id or a prefix of one (the agent API's rule, reading._resolve)."""
     return 8 <= len(text) <= 64 and S.HEX.match(text) is not None
 WORDS = {"ELIGIBLE": "RELY", "PINS_NOT_CHECKED": "RELY ON RECORDS", "PENDING": "WAITING"}
 FIELDS = ("refs", "key", "id", "name", "ref", "title")      # where a record names a thing exactly
@@ -467,7 +468,7 @@ def _pins(x, ws):
 
 def _compare(o, targets):
     """Fetch, from the address, the files that the acceptances of `targets`, and of what they rest on, pin, when their
-    reliance waits for that comparison: the next assessment of this store reads them (api._report)."""
+    reliance waits for that comparison: the next assessment of this store reads them (reading._report)."""
     rep, recs, snap = o["rep"], o["view"].recs, o["snap"]
     versions = {v for t in targets if t in rep["versions"] for v, why in G.grounded(rep, t, recs)["failing"]
                 if why == f"RELIANCE {D.PINS_NOT_CHECKED}"}
@@ -513,10 +514,10 @@ def anchored(ws, rep, snap, addresses, limits=None, allow=frozenset()):
             continue
         try:
             b = RM.Remote(RM._checked(address(addr), allow), dict(limits or DEFAULT_LIMITS), allow=allow)
-            _, vb, _, _ = api._assess(b)
+            _, vb, _, _ = _assess(b)
             rb = vb.report()
             rb["_recs"] = vb.recs
-            res = AN.against(rb, b.blob, b.doc["trust"], ident, ws.own, ws.doc["trust"])
+            res = AN.against(rb, b.blob, b.doc["trust"], ident, RV.Now(ws.snap, ws.doc["trust"]))
         except AgentError as e:
             out.append(dict(row, not_read=f"{e.code}: {e}"))
             continue
@@ -544,8 +545,8 @@ def _open(url, limits=None, anchors=(), allow=frozenset(), identity=None):
     """The store at `url` read and assessed once, with the anchor rows of every store anchoring it (`anchors`: the
     receiver's addresses): what `_ask` answers each question from."""
     ws = RM.Remote(url, dict(limits or DEFAULT_LIMITS), allow=allow)
-    snap, view, _, _ = api._assess(ws)
-    rep = api._report(ws, view)
+    snap, view, _, _ = _assess(ws)
+    rep = _report(ws, view)
     # the states each COUNTED schema closes: a schema short of its quorum (a proposal) decides nothing here, as in the
     # engine (Codex fbbca8cc on #595: eve's pending obligation@1 closing `open` made an open duty read RELY)
     closed = {name: EV.closes(view.recs[sid].get("body") or {}) for name, sid in rep["schemas"].items()
@@ -584,7 +585,7 @@ def _ask(o, what, as_actor=None, pick=None):
     _compare(o, targets)
     caps, each = {}, sorted(set(targets))[:None if pick else 64]
     for n in range(0, len(each), MAX):                 # a few at a time: an answer of context is bounded in targets and in bytes
-        caps |= api.context(RM._Cfg(ws), {"workspace": "remote", "targets": each[n:n + MAX]})["targets"]
+        caps |= context(RM._Cfg(ws), {"workspace": "remote", "targets": each[n:n + MAX]})["targets"]
     answered = [_pins(_row(t, caps.get(t) or {}, o["closed"], as_actor=as_actor), ws) for t in targets]
     if o.get("operators") is not None:
         answered = [dict(x, behind=G.behind(rep, x["version"], o["operators"], ws.doc["trust"]["keys"], by_key=True)
@@ -752,7 +753,7 @@ def _anchor_lines(rows):
             out.append(f"anchors in {r['address']} ({r['by']}): none of this store")
         for a in r["anchors"]:
             state = (a["problem"] or (f"{len(a['missing'])} record(s) gone" if a["missing"] else
-                     f"all {a['held']} anchored records held, last at {(a['at'] or '?')[:12]}"))
+                     f"all {a['held']} anchored records held, last at {(a['at'] or '?')[:12]}{RV.beside(a)}"))
             out.append(f"anchor in {r['address']} ({r['by']}) by {a['actor']}: {state}"
                        + ("; one account: the witness holds a key of this store's trust" if a["actor"] in r["one_account"] else ""))
     return out

@@ -470,7 +470,7 @@ away by the budget (300) are named with their count. `?vs=` sets a second lens's
 nodes moved and which bindings differ; the lens comparison names scene bindings too. agent_test SC1–SC7; mutants
 A128–A133.
 
-### A page's contract (`warrant_agent/contract.py`)
+### A page's contract (`warrant_agent/promises.py`)
 
 Each page names what it promises and is checked against it as it is drawn; a broken promise is named on the page
 and replayed by `python -m warrant_agent.contract` (exit 1). The promise is computed from the records, not from the

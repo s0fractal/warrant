@@ -204,7 +204,7 @@ and `codex`, 2 of 2: without Codex no new schema is admitted.
 What stays his is what no record can carry: the GitHub account and its settings, secrets and keys, money, the license, DOI
 deposits and legal responsibility. With the account he can still stop everything (the repository variable
 `WARRANT_MERGE_GATE=hold`, or the workflow disabled): an emergency stop for the whole gate, not a veto on one change. A schema short of its quorum is due for each schema/author
-who may back it (`gate.schemas_due`, in `roadmap due`), so the review waker wakes Codex on it as on a question asked
+who may back it (`graph.schemas_waiting`, in `roadmap due`), so the review waker wakes Codex on it as on a question asked
 of him, and the gate merges his acceptance as verdicts only (rules@1 `e8aacad8` had waited with no duty naming him).
 
 `.warrant/merge.json` splits what decides merging in tiers (docs/V3.md §14, AGENTS.md rule 1). Every merge is the

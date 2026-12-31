@@ -12,6 +12,7 @@ import argparse
 import sys
 
 from warrant import anchor as AN
+from warrant import removed as RV
 from warrant.repo import Failed, Repo, dump, env_root, load_key, main
 from warrant import shapes as S
 from warrant.store import Args, Snapshot, _line_id
@@ -23,7 +24,8 @@ from .rely import address
 
 
 def reader(allow=frozenset()):
-    """A `read` for warrant.anchor's witness and check: (commit, snapshot, identity, repository, trust) by address."""
+    """A `read` for warrant.anchor's witness and check: (commit, snapshot, identity, repository, now, then) by address. No archive is
+    listed there and no older commit read: what an anchor names is told of the records served now."""
     def read(of, commit=None):
         try:
             url = RM._checked(address(of), set(allow))
@@ -43,7 +45,7 @@ def reader(allow=frozenset()):
         if why:
             raise Failed("ANCHOR_RULES", f"{of}: {why}")
         snap = Snapshot([ln for ln in ws.snap.raw if _line_id(ln)[0] in ws.own], {})
-        return (commit or "", snap, *AN.identity_of(snap, ws.doc), ws.doc["trust"])
+        return (commit or "", snap, *AN.identity_of(snap, ws.doc), RV.Now(ws.snap, ws.doc["trust"]), lambda _: None)
     return read
 
 

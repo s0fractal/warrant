@@ -3536,7 +3536,7 @@ def browser_frontier_cases():
             x.shutdown()
     py_g = {a: _frontier_py(g.root, a) for a in js_g}
     check("J15 a schema short of its quorum waits in the frontier of a schema/author who may back it, the reader's as "
-          "Python's (graph.schemas_waiting, the gate's schemas_due): bob's, not its filer's",
+          "Python's (graph.schemas_waiting): bob's, not its filer's",
           all(js_g[a] == py_g[a] for a in js_g) and sch in [x["version"] for x in py_g["bob"]["schemas"]]
           and sch not in [x["version"] for x in py_g["alice"]["schemas"]], {a: (js_g[a], py_g[a]) for a in js_g if js_g[a] != py_g[a]})
 

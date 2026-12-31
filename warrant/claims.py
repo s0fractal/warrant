@@ -60,15 +60,16 @@ from . import imports as IM
 from . import jcs as C
 from . import plain as PL
 from . import records as R
+from . import views as VW
 from . import pins as P
 from .pins import blobs
+from .drift import CHECKER, CLAIM, CLOSURE, acceptances, checked, gate
 from .store import Args, Snapshot, Store, _line_id
 from .repo import Failed, Repo, checker_code, checker_problem, code_tree, dump, emit, enters, env_root, git, identity, inside, least_guard, load_key, main, tree_id
 
 CONFIG = "claims/1"
-CLAIM = "claim@1"
-CHECKER = "claims-checker"            # the claims checker's actor: one key, bound once; its code is in each attest
-CLOSURE = "imports/1"                # an acceptance's `files` are the import closure of each file that ran (files_of)
+
+
 ALONE = "alone/1"                    # or what a declared runner's witnesses ran alone with (alone); warrant.pins RULES
 HERE = "{}"                          # the witness file's place in a runner's command
 KEEP = 3                             # how many acceptances of one version the checker's own store serves (shelve)
@@ -276,25 +277,6 @@ def test_path(name, root):
     return witness_files(root).get(name, Path(root) / "tests" / f"{name}.py")
 
 
-def checked(rep):
-    """{version: [commits]} of the claims checker's signed acceptances."""
-    return {v: [commit for commit, _, _ in rows] for v, rows in acceptances(rep).items()}
-
-
-def acceptances(rep):
-    """{version: [(commit, files, closure)]} of the claims checker's signed acceptances, `files` as each names them
-    (None in one signed before they were named; inline {path: blob} or resolved from `_blobs`), `closure` the rule
-    they were named by: CLOSURE when they are the import closure of what ran (warrant.imports), None in one signed before
-    (its files are the test and mutated files only, so a shared module it ran is not among them)."""
-    out, _blobs = {}, rep.get("_blobs")
-    for i, r in sorted(rep["_recs"].items()):
-        if r["kind"] == "attest" and r["actor"] == CHECKER and rep["_basis"].get(i) == "SIGNED" and r["body"].get("verdict") == "accept":
-            out.setdefault(r["body"]["target"], []).append((r["body"].get("commit"),
-                                                            P.resolve_files(r["body"].get("files"), _blobs),
-                                                            r["body"].get("closure")))
-    return out
-
-
 def files_of(b, root, known, tree, memo=None):
     """What an acceptance of claim body `b` runs on, {path: blob} of `tree`: each witness's test file, each mutant's
     mutated file and test file, as `known` (this checkout's harness) and this checkout's witness patterns place them,
@@ -411,20 +393,6 @@ def _link_chain(root, path):
     return chain
 
 
-def trees_read(rep, root):
-    """{commit: digest of its code tree, or None when this clone cannot read it} of every commit a checker's signed
-    acceptance names: what `view` compares with HEAD, so a lens over it binds which of them the clone holds (Codex
-    7f4a36c5 on G11: a depth-1 clone rendered "not this tree" under the full clone's root and lens)."""
-    out = {}
-    for c in sorted({x for xs in checked(rep).values() for x in xs if isinstance(x, str)}):
-        try:
-            t = code_tree(root, c)
-        except (subprocess.CalledProcessError, TypeError):
-            t = None
-        out[c] = None if t is None else hashlib.sha256(json.dumps(t, sort_keys=True).encode()).hexdigest()
-    return out
-
-
 def at_tree(root, commits, here):
     """Whether one of `commits` has the code `here` (a tree outside .warrant/); a commit not in this clone has not."""
     for x in commits:
@@ -437,8 +405,7 @@ def at_tree(root, commits, here):
 
 
 def view(rep, root):
-    from . import drift
-    drift.gate(rep, root)          # a claim whose acceptances name other bytes than HEAD's reads STALE (G14)
+    gate(rep, root)          # a claim whose acceptances name other bytes than HEAD's reads STALE (G14)
     recs, cfg = rep["_recs"], config(root)
     done, here = checked(rep), code_tree(root, "HEAD")
     srcs = sources(cfg)
@@ -844,7 +811,7 @@ def run(argv=None):
     if a.cmd == "check":
         return _check_cmd(repo, root)
     if a.cmd == "view":
-        from . import views as VW         # the view's full root and lens under its title (Codex e283140f)
+        # the view's full root and lens under its title (Codex e283140f)
         rep = repo.report()
         emit(VW.bound(rep, repo.root, {"CLAIMS.md": view(rep, repo.root)})["CLAIMS.md"], a.out, root)
         return 0
