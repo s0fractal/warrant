@@ -6016,7 +6016,8 @@ def layer_cases():
                 if (m.startswith("warrant.") and x.startswith("warrant_agent"))
                 or (m in {f"warrant.{k}" for k in KERNEL} and x not in {f"warrant.{k}" for k in KERNEL}))
     late = {"a": {"b": 1}, "b": {"c": 2}, "c": {"a": 3}}
-    check("LY1 no modules import each other in a circle, also inside a function; the kernel imports nothing above it, nor the core the agent's side", len(graph) > 60 and circle(graph) == [] and up == [] and circle(late) == ["a:1", "b:2", "c:3", "a"],
+    check("LY1 no modules import each other in a circle, also inside a function; the kernel imports nothing above it, nor the core the agent's side",
+          len(graph) > 60 and circle(graph) == [] and up == [] and circle(late) == ["a:1", "b:2", "c:3", "a"],
           {"circle": circle(graph), "up": up})
 
 

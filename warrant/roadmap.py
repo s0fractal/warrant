@@ -361,6 +361,7 @@ def _goal_order(key):
     m = _NUMBERED.fullmatch(key) if isinstance(key, str) else None
     return (0, int(m.group(1)), "") if m else (1, 0, str(key))
 
+
 def view(rep, away=None):
     """The roadmap in Markdown; `away`, what `unreachable` read, marks what waits for a silent actor."""
     recs, goal_of = rep["_recs"], {v: L for L, lin in rep["lineages"].items() if lin["schema"] == GOAL for v in lin["versions"]}
