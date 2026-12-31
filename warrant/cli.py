@@ -91,7 +91,7 @@ def receiver(a, store):
     if getattr(a, "trust", None) is None or getattr(a, "profile", None) is None:
         f = Path(store) / RECEIVER
         if not os.path.lexists(f):
-            raise Refused(f"no --trust/--profile and no {RECEIVER} in the store {store}")
+            raise Refused(f"no --trust/--profile and no {RECEIVER} in the store {store}: `warrant init` makes a store here")
         doc = rules_file(store)
     trust = C.parse(Path(here(a.trust)).read_text()) if getattr(a, "trust", None) is not None else doc["trust"]
     profile = C.parse(Path(here(a.profile)).read_text()) if getattr(a, "profile", None) is not None else doc["profile"]
@@ -143,6 +143,34 @@ def seen_body(a, body):
     except Refused:                  # no rules to read the store by (--trust alone): it names no horizon
         return body
     return G.with_seen(E.View(_sourced(store, Store(store).snapshot(), trust, profile)[0], trust, profile).report(), body)
+
+
+def unheard(a, body):
+    """Why the acceptance `body`, now filed by a.actor, moves nothing, or None: the guard of its target counts nobody's acceptance
+    of their own version, nor one by an actor that holds none of its roles (docs/V3.md §4). Said, not refused: the record is as
+    valid as any, and another reader's profile may count it."""
+    if body.get("verdict") != "accept":
+        return None
+    store = store_dir(a)
+    snap, view = Store(store).snapshot(), None
+    try:
+        trust, profile = receiver(a, store)[:2]
+        snap = _sourced(store, snap, trust, profile)[0]
+        view = E.View(snap, trust, profile)
+    except Refused:                  # no rules to read the store by (--trust alone): who holds a role is not known
+        pass
+    held = snap.lines.get(body.get("target"))
+    r = held[0]["record"] if held else None
+    if r is None or r["kind"] != "entity" or not (r["guard"] and r["guard"]["quorum"]):
+        return None
+    roles = r["guard"]["roles"]
+    if r["actor"] == a.actor:
+        why = "nobody's acceptance of their own version does"
+    elif view is not None and not view.holds(a.actor, *roles):
+        why = f"{a.actor} holds none of its roles here"
+    else:
+        return None
+    return f"filed, and it counts for nothing: {why}. {r['schema']} waits for {r['guard']['quorum']} attest(s) by {', '.join(roles) or 'another actor'}"
 
 
 def schema_of(a, name):
@@ -969,7 +997,10 @@ def main(argv=None):
         elif a.cmd == "join":
             out = {"joined": join(a)}
         elif a.cmd == "attest":
-            out = {"record": put(a, "attest", seen_body(a, dict(a.body, target=a.target)), refs=[a.target])}
+            body = seen_body(a, dict(a.body, target=a.target))
+            out = {"record": put(a, "attest", body, refs=[a.target])}
+            if why := unheard(a, body):
+                print(why, file=sys.stderr)
         elif a.cmd == "blob":
             out = {"blob": Store(store_dir(a)).put_blob(Path(here(a.file)).read_bytes())}
         elif a.cmd == "show":

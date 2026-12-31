@@ -8206,6 +8206,34 @@ def _refusal(f, *a):
         return e.code
 
 
+def unheard_acceptance_cases():
+    """An acceptance that moves nothing is filed as any other, and `warrant attest` says so: a newcomer who accepted their own work
+    saw an id and exit code 0, and nothing more."""
+    r = Repo(git_init=True)
+    doc = JCS.parse((r.dot / "v3.json").read_bytes())
+    doc["profile"]["roles"]["roadmap/acceptor"] = ["bob"]
+    (r.dot / "v3.json").write_text(json.dumps(doc))
+    done = r.entity("alice", "obligation@1", {"state": "done", "statement": "s", "serves": []})
+    goal = r.entity("alice", "goal@1", {"state": "open", "text": "t", "key": "G1"}, guard=None)
+
+    def told(who, target, *more):
+        with mock.patch.dict(os.environ, {"HOME": str(r.home)}):          # a seed is read from under the home alone
+            code, out = cli(r.root, "attest", "--actor", who, "--key", str(r.seed(who)), *more, target)
+        return code, len(json.loads(out)["record"]) if out else out, cli.err
+    (r.root / "trust.json").write_text(json.dumps(doc["trust"]))
+    own, other, no = told("alice", done), told("carol", done), told("carol", done, "--body", '{"verdict": "refuse"}')
+    bare = told("alice", done, "--trust", "trust.json")
+    free, heard = told("alice", goal), told("bob", done)
+    check("UH1 an acceptance of one's own version, or by an actor with no role in its guard, is filed and said to count for nothing",
+          all(x[:2] == (0, 64) for x in (own, other, bare)) and "their own version" in own[2] and "their own version" in bare[2]
+          and "carol holds none of its roles" in other[2] and "waits for 1 attest(s) by roadmap/acceptor" in own[2], (own, other, bare))
+    check("UH2 nothing is said of an acceptance that counts, of another verdict, or of a version that waits for nobody",
+          heard == free == no == (0, 64, ""), (heard, free, no))
+    empty = Path(tempfile.mkdtemp())
+    code, _ = cli(empty, "status", "--store", ".warrant")
+    check("UH3 where there is no store yet, status names the command that makes one", code == 2 and "`warrant init`" in cli.err, cli.err)
+
+
 def named_by_bytes_cases():
     """removed._named reads a record's id from its line's bytes, so that a source's archives are not parsed line by line."""
     r = Repo(git_init=True)
@@ -9823,7 +9851,7 @@ if __name__ == "__main__":
         status_brakes_cases,
         shown_store_cases,
         end_key_cases,
-        named_by_bytes_cases, removed_records_cases,
+        unheard_acceptance_cases, named_by_bytes_cases, removed_records_cases,
         removed_records_review_cases,
         odd_names_cases,
         random_history_cases,

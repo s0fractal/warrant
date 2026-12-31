@@ -155,11 +155,12 @@ Three more things a stranger should know:
 - **Its own record format.** Only Warrant reads a store. An acceptance goes out as an in-toto attestation in a DSSE envelope,
   which cosign, go-witness and the in-toto libraries verify; what it counts for is still for a reader of Warrant to say
   ([docs/INTOTO.md](https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md)).
-- **A store cannot prove it is complete**, and every report says so (`completeness: UNATTESTED`). Removing a record from
-  the middle of an actor's chain shows today only in the JSON report (`chains.unanchored`): `warrant status` still prints
-  `problems none`. Removing an actor's last record cannot be seen at all.
-- **Two rough edges for newcomers.** `warrant attest` on your own version exits 0 and prints an id although nothing was
-  counted; `warrant show` tells the truth. GitHub does not union-merge `records.jsonl`, so two pull requests that both add
+- **A store cannot prove it is complete**, and every report says so (`completeness: UNATTESTED`). In a Git
+  checkout `warrant status` names the signed records that this branch's commits held and the store no longer does. Of a store
+  read without its history, a record cut from the middle of an actor's chain shows only in the JSON report
+  (`chains.unanchored`), and an actor's last record that was removed cannot be seen at all.
+- **Two rough edges for newcomers.** `warrant attest` on your own version files a valid record that counts for nothing: it says
+  so on standard error and exits 0. GitHub does not union-merge `records.jsonl`, so two pull requests that both add
   records conflict (docs/V3.md §12).
 - **An alpha.** Record formats and interfaces may still change between `3.0.0a*` releases. An assessment has admission
   limits (records, bytes, references, lineage depth): beyond one it is refused, never answered in part. Not in this

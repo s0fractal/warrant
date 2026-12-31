@@ -6,6 +6,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant attest` says when an acceptance counts for nothing:** one of the signer's own version, or by an actor who holds none of the roles that the version's guard counts. It filed a valid
+  record, printed its id and exited 0, and a newcomer took that for an acceptance. It still files it and exits 0; the reason goes to standard error. Where there is no store
+  yet, a refusal names `warrant init`.
+- **`warrant status` is faster over a long history:** 3.2 s in place of 5.2 s on this repository's store, with the same answer.
+
 ## 3.0.0a18 — what a stranger can start
 
 Read first. Upgrade if several sessions of one actor write to one store: under 3.0.0a17 and earlier two of them could each file the next version of one obligation, which then had two heads
