@@ -6,6 +6,12 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+## 3.0.0a18 — what a stranger can start
+
+Read first. Upgrade if several sessions of one actor write to one store: under 3.0.0a17 and earlier two of them could each file the next version of one obligation, which then had two heads
+and no way back. `rely` and `verify` answer as before for every store the last release could read; a trust that ends a key, and a line signed as an in-toto statement, are read by this
+version and refused by earlier ones.
+
 - **An MCP client can start Warrant with nothing configured.** `uvx --with "mcp>=2.3,<3" warrant-graph@VERSION` runs the server, and so does the entry `io.github.s0fractal/warrant` of the MCP
   registry (`server.json`), which has named the retired `warrant-verify` 0.9.0 since August. The server refused to start for whoever had no Home; now it starts, says so, and reads public stores.
   `warrant_remote` takes `github.com/OWNER/NAME` in every operation, as the command line does.

@@ -93,12 +93,12 @@ The full walk, where CI runs every command and compares the output byte for byte
 ## Ask a published repository
 
 ```bash
-warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a16"
+warrant-agent rely github.com/s0fractal/warrant "warrant-graph==3.0.0a17"
 ```
 
 This reads the repository's store over HTTPS (no clone, nothing written), under the publisher's own rules, and answers
 `RELY`, `RELY ON RECORDS`, `WAITING`, `NOT DONE`, `SUPERSEDED` or `DO NOT RELY`, with who accepted it and what stands
-against it. The question can be a release (`warrant-graph==3.0.0a16`), a goal's key, a claim's id, or 8 or more hex
+against it. The question can be a release (`warrant-graph==3.0.0a17`), a goal's key, a claim's id, or 8 or more hex
 digits of a record's id. Any repository that keeps `.warrant/` answers the same way. `RELY` on a release means it was
 admitted under the rules it was published with; it does not mean stable.
 
@@ -219,7 +219,7 @@ As an MCP server, with nothing installed first and nothing configured, it reads 
 (`warrant_remote`); this is also what the entry `io.github.s0fractal/warrant` of the MCP registry runs:
 
 ```bash
-uvx --with "mcp>=2.3,<3" warrant-graph@3.0.0a17
+uvx --with "mcp>=2.3,<3" warrant-graph@3.0.0a18
 ```
 
 <!-- mcp-name: io.github.s0fractal/warrant -->
@@ -243,9 +243,9 @@ acceptance. In a clone, with
 `n` the newest version on PyPI and `n+1` the version in the checkout's `pyproject.toml`:
 
 ```bash
-python3 -m venv /tmp/n && /tmp/n/bin/pip install --pre "warrant-graph==3.0.0a16"      # n: the published release
+python3 -m venv /tmp/n && /tmp/n/bin/pip install --pre "warrant-graph==3.0.0a17"      # n: the published release
 python3 -m venv /tmp/h && /tmp/h/bin/pip install cryptography                       # the checkout's interpreter
-PYTHONPATH=. /tmp/h/bin/python -P -m warrant.differential --python /tmp/n/bin/python --root . --release 3.0.0a17
+PYTHONPATH=. /tmp/h/bin/python -P -m warrant.differential --python /tmp/n/bin/python --root . --release 3.0.0a18
 ```
 
 The verdict is `SAME` with `accepted: [ID]` once the release duty is accepted, or with `accepted: []` and the closure
