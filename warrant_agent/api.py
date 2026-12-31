@@ -66,7 +66,7 @@ from . import remote as RM_
 from . import voices as VO
 from . import whatif as WI
 from . import work as W
-from .config import OPERATIONS, STORE_DIR, repository_config
+from .config import OPERATIONS, STORE_DIR, bounds, repository_config
 from .errors import CODES, AgentError, need
 
 PACKAGE = V.PACKAGE
@@ -195,7 +195,9 @@ def workspace(cfg, req):
                     "schemas": rep["schemas"], "lineages": dict(sorted(counts.items())),
                     "sources_not_read": view.sources_not_read, **_header(rep)})
     gate = getattr(cfg, "gate", None)
-    return {"workspaces": out, "actions": GT.rules(gate)[0] if gate else None}
+    return {"workspaces": out, "actions": GT.rules(gate)[0] if gate else None,
+            **({} if cfg.workspaces else {"note": "No workspace is configured: warrant_remote reads any public store by its address (op=status, then find, context or rely). "
+                                                  "To keep records of your own, the operator runs `warrant init` in a repository and `warrant home add`, or `warrant-agent-mcp init`."})}
 
 
 def context(cfg, req):
@@ -363,7 +365,7 @@ def _reading(ws):
 
 
 def across(cfg, req):
-    budget = min(ws.limits["context_bytes"] for ws in cfg.workspaces.values())
+    budget = bounds(cfg)["context_bytes"]
     readings = [_reading(ws) for _, ws in sorted(cfg.workspaces.items())]
     try:
         if isinstance(req, dict) and req.get("query") == "leans":            # an agent's word, so read here and not in the core

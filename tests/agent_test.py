@@ -23,6 +23,7 @@ import threading
 from unittest import mock
 import tempfile
 import time
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -2997,10 +2998,19 @@ def remote_cases():
             seen = api.call(cfg, "remote", {"url": url, "op": "find", "actor": "carol", "where": {"verdict": "seen"}}).get("ok", {})
         finally:
             RMT.source_commit, RMT.source_base = was
+        cold = Config.from_home(H.empty())                # what the MCP registry's entry starts for a stranger: no workspace at all
+        cold.remote = cfg.remote
+        try:
+            told = [api.call(cold, "remote", q) for q in ({"url": url[:-1], "op": "status"}, {"url": url, "op": "find", "text": "OWED BY"}, {"url": url, "op": "rely", "text": o})]
+            told = [(told[0].get("ok") or {}).get("identity") == st["identity"], len((told[1].get("ok") or {}).get("rows", told[1].get("ok") or [])) > 0, "ok" in told[2],
+                    "ok" in api.call(cold, "across", {"query": "stores"})]
+        except Exception as e:
+            told = repr(e)
+        check("A45c a server started cold reads a public store by its address, with a last `/` or without, and answers for the stores of its workspaces, of which there are none", told == [True] * 4, told)
         refused = [api.call(closed, "remote", {"url": "https://127.0.0.1:1/", "op": "status"}).get("error"),
                    api.call(closed, "remote", {"url": url, "op": "status"}).get("error"),
                    api.call(cfg, "remote", {"url": url + "moved/", "op": "status"}).get("error"),
-                   api.call(cfg, "remote", {"url": url[:-1], "op": "status"}).get("error"),
+                   api.call(cfg, "remote", {"url": url + "?at=1", "op": "status"}).get("error"),
                    api.call(cfg, "remote", {"url": "http://example.com/", "op": "status"}).get("error"),
                    api.call(cfg, "remote", {"url": url, "op": "delete"}).get("error")]
         size = len((r.dot / "v3.json").read_bytes()) + len((r.dot / "records.jsonl").read_bytes())
@@ -3318,6 +3328,29 @@ def home_cases():
         else:
             os.environ["WARRANT_HOME"] = env
     check("A27 with no configuration named, the agent reads the operator's Home", loaded == ["one", "two"], loaded)
+    try:
+        bare = Config.from_home(H.empty())
+        first = ok(api.call(bare, "workspace", {}))
+    except (ER.AgentError, AssertionError) as e:
+        bare, first = cfg, {"workspaces": repr(e)}
+    try:
+        Config({"agent_api": "warrant-agent/1", "workspaces": {}})
+        named = "taken"
+    except ER.AgentError as e:
+        named = e.code
+    top = Path(__file__).resolve().parent.parent
+    entry, project, readme = json.loads((top / "server.json").read_text()), tomllib.loads((top / "pyproject.toml").read_text())["project"], (top / "README.md").read_text()
+    pack = entry["packages"][0]
+    sdk = project["optional-dependencies"]["mcp"]
+    check("A45d the MCP registry's entry is of this version, starts this server by the package's own name with the SDK the package names, and the README holds the word the registry asks PyPI for",
+          entry["version"] == pack["version"] == project["version"] and pack["identifier"] == project["name"]
+          and project["scripts"].get(pack["identifier"]) == project["scripts"]["warrant-agent-mcp"]
+          and [x["value"] for x in pack["runtimeArguments"]] == sdk and f'uvx --with "{sdk[0]}" {project["name"]}@{project["version"]}' in readme
+          and f"<!-- mcp-name: {entry['name']} -->" in readme, (entry, sdk))
+    check("A45b one that starts with no Home at all is no fault: it holds no workspace, says so and names what it can still do; a configuration that is named and lists none is refused",
+          first["workspaces"] == [] and "warrant_remote" in first.get("note", "") and named == "BAD_REQUEST"
+          and api.call(bare, "context", {"workspace": "one"}).get("error") == "UNKNOWN_WORKSPACE"
+          and "note" not in ok(api.call(cfg, "workspace", {})), (first, named))
     cfg = Config.from_home(home)                       # Codex finding 1c3f12bcf1a9 on #238: `.warrant` swapped for a link out
     target = r.entity("alice", "obligation@1", {"state": "open", "statement": "s", "serves": []})
     before = other.store.lines()

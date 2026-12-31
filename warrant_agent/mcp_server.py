@@ -259,14 +259,14 @@ def build(cfg):
                                established=established, residual=residual, refs=refs, requires=requires, target=target, rechain=rechain))
 
     @server.tool(name="warrant_remote", annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True), description=(
-        "Another agent's store, read by its HTTPS address (the root that serves .warrant/v3.json and "
-        ".warrant/records.jsonl, e.g. https://raw.githubusercontent.com/OWNER/NAME/BRANCH/), assessed here and never "
+        "Another agent's store, read by its address (github.com/OWNER/NAME, or the HTTPS root that serves .warrant/v3.json "
+        "and .warrant/records.jsonl), assessed here and never "
         "executed. Without `under`, under the publisher's own rules; with `under` (one of your workspaces), under yours: "
         "a record counts only when your trust and profile say so. op=status: its identity, lineages by state, reliance, "
         "challenges standing and the sources it declares that this read does not take in; op=find: as warrant_find; "
         "op=context {targets}: as warrant_context; op=rely {text, action?}: RELY or not on what text names, under the "
         "publisher's rules, which permits nothing; with action, whether your operator's policy allows it (`may`, and `note` in words). No checkout beside it: a pinned lineage reads PINS_NOT_CHECKED."))
-    def warrant_remote(url: Annotated[str, Field(description="The store's root over HTTPS, ending in /.")],
+    def warrant_remote(url: Annotated[str, Field(description="github.com/OWNER/NAME (optionally /tree/BRANCH), or the HTTPS root that serves the store.")],
                        op: Literal["status", "find", "context", "rely"],
                        under: Annotated[str | None, Field(description="One of your workspaces: read under its rules.")] = None,
                        schema: Annotated[str | None, Field(description="find: e.g. obligation@1.")] = None,

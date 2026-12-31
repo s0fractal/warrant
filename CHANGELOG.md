@@ -6,6 +6,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **An MCP client can start Warrant with nothing configured.** `uvx --with "mcp>=2.3,<3" warrant-graph@VERSION` runs the server, and so does the entry `io.github.s0fractal/warrant` of the MCP
+  registry (`server.json`), which has named the retired `warrant-verify` 0.9.0 since August. The server refused to start for whoever had no Home; now it starts, says so, and reads public stores.
+  `warrant_remote` takes `github.com/OWNER/NAME` in every operation, as the command line does.
 - **`warrant status` names a state that waits for another lineage which nobody here can close,** a first version there as well, and what waits for that in turn. It looked at who may file and accept, and not at what a
   schema's guard `requires`. And `warrant-agent rely --releases` says beside each older release too how often its acceptor misses a fault, or that nobody measured it.
 - **An action over one's own store counts only acceptors that the operators file names.** `warrant_graph op=envelope` with an `action`, and `warrant envelope --policy`, met a rule's `min_provenance`

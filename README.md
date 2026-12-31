@@ -215,7 +215,16 @@ pip install --pre warrant-graph           # Warrant 3, the newest alpha; Python 
 pip install --pre "warrant-graph[mcp]"    # adds `warrant-agent-mcp` on the official MCP SDK (2.x, from 2.3)
 ```
 
-This installs the commands `warrant`, `warrant-agent` and `warrant-agent-mcp` (`pip install .` does the same from a
+As an MCP server, with nothing installed first and nothing configured, it reads any public store by its address
+(`warrant_remote`); this is also what the entry `io.github.s0fractal/warrant` of the MCP registry runs:
+
+```bash
+uvx --with "mcp>=2.3,<3" warrant-graph@3.0.0a17
+```
+
+<!-- mcp-name: io.github.s0fractal/warrant -->
+
+`pip` installs the commands `warrant`, `warrant-agent` and `warrant-agent-mcp` (`pip install .` does the same from a
 checkout). `pip index versions warrant-graph` shows nothing without `--pre`. `warrant-graph` 2.0.0a1 is Warrant 2 and
 does not read Warrant 3 stores; `warrant-verify` (up to 0.12.0) and this repository's GitHub Releases are the retired 0.x
 generation. Warrant 3's releases are the tags `v3.*` and the PyPI package; what changed is in

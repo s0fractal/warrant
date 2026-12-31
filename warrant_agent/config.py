@@ -134,11 +134,16 @@ def held(st, lines=None):
     return records + (sum(p.stat().st_size for p in st.blobs.iterdir()) if st.blobs.is_dir() else 0)
 
 
+def bounds(cfg):
+    """What a read that belongs to no one workspace may take: the narrowest of the configured ones' limits, and the default where none is configured."""
+    return {k: min([ws.limits[k] for ws in cfg.workspaces.values()] or [n]) for k, n in DEFAULT_LIMITS.items()}
+
+
 class Config:
-    def __init__(self, doc):
+    def __init__(self, doc, bare=False):
         api = doc.get("agent_api") if isinstance(doc, dict) else None
         need(api in (AGENT_API, V2_API), "UNSUPPORTED_VERSION", f"configuration must declare agent_api {AGENT_API!r}")
-        need(isinstance(doc.get("workspaces"), dict) and doc["workspaces"], "BAD_REQUEST", "workspaces is a non-empty object")
+        need(isinstance(doc.get("workspaces"), dict) and (doc["workspaces"] or bare), "BAD_REQUEST", "workspaces is a non-empty object")
         rem = doc.get("remote", {})
         need(isinstance(rem, dict) and set(rem) <= {"allow_hosts"} and isinstance(rem.get("allow_hosts", []), list)
              and all(isinstance(h, str) and h for h in rem.get("allow_hosts", [])), "BAD_REQUEST",
@@ -160,14 +165,15 @@ class Config:
     @classmethod
     def from_home(cls, home):
         """The workspaces of a Home: each registered repository under its name, with its operations, and its signer's
-        seed when it has one. A Home lists no repository: refused, as an empty configuration is."""
+        seed when it has one. A Home that lists none, or none there at all, is no fault: whoever
+        starts the server cold (the MCP registry's entry) reads public stores by address (`remote`) and files nothing."""
         ws = {}
         for name, r in sorted(home["repositories"].items()):
             w = {"repo": os.path.expanduser(r["path"]), "operations": r.get("operations", list(OPERATIONS))}
             if r.get("signer"):
                 w["signer"] = {"actor": r["signer"], "key": home["identities"][r["signer"]]["seed"]}
             ws[name] = w
-        return cls({"agent_api": AGENT_API, "workspaces": ws})
+        return cls({"agent_api": AGENT_API, "workspaces": ws}, bare=True)
 
     def workspace(self, name):
         if not (isinstance(name, str) and name in self.workspaces):

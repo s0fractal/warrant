@@ -27,6 +27,8 @@ Specification = "https://github.com/s0fractal/warrant/blob/master/docs/V3.md"
 warrant = "warrant.cli:main"
 warrant-agent = "warrant_agent.cli:main"
 warrant-agent-mcp = "warrant_agent.mcp_server:main"
+# The same server by the package's own name: what an MCP client runs from the registry's entry (server.json), `uvx --with mcp… warrant-graph@VERSION`.
+warrant-graph = "warrant_agent.mcp_server:main"
 # The review loop, on the repository around the current directory (docs/REPOSITORY.md): python -m warrant.<name> too.
 warrant-review = "warrant.review:entry"
 warrant-gate = "warrant.gate:main"
