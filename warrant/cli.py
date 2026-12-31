@@ -623,7 +623,7 @@ def out_of_reach(rep, trust, profile, recs):
     profile (docs/V3.md §3, §4): the guard a state asks for counts nobody's acceptance of their own version, and a state its schema's `successors`
     names is entered by a holder of those roles alone. `begins`: a new lineage may start there, since `successors` binds the later versions only.
     `waiting`: the lineages whose last version is there and waits, whether or not an earlier one stands; `used`: the lineages of the schema. A closed state whose guard `requires` a lineage that nobody here can close is out of
-    reach too, for a next version and for a first one (_closable); what a single record requires beyond its schema is not looked at."""
+    reach too, for a next version and for a first one (_closable); what a single record requires, or its root pins, beyond its schema is not looked at."""
     may = {a for a, keys in trust["keys"].items() if any(E.may_sign(trust, a, k) for k in keys)}
 
     def held(roles):
@@ -632,14 +632,25 @@ def out_of_reach(rep, trust, profile, recs):
     def counted(g):                         # an acceptance's target is the version it accepts: a version cannot hold its own id, so no guard that names a target is met
         return set() if g is None or "target" in g["match"] else held(g["roles"])
 
+    def asked(b, state, pin):
+        """The least guard of a version entering `state` in a lineage whose root holds `pin` (None: nothing) in the member that the schema pins (docs/V3.md §4)."""
+        g = b["states"][state]
+        if pin is None or state not in b["closed"]:
+            return g
+        g = g or R.guard()
+        if any(g["match"].get(k, x) != x for k, x in pin.items()):
+            return R.guard(1, [])           # the two ask one member for two values
+        return g if g["quorum"] and not set(pin) - set(g["match"]) else R.guard(g["quorum"] or 1, g["roles"] if g["quorum"] else profile["roles"], {**g["match"], **pin}, g["requires"])
+
     def needs(b, state):                    # the engine asks a `requires` of closed states alone
         return set((b["states"][state] or {}).get("requires", ())) if state in b["closed"] else set()
-    can = _closable(rep, recs, may, held, counted, needs) if any(needs(recs[i]["body"], s) for i in rep["schemas"].values() for s in recs[i]["body"]["states"] or {}) else set()
+    can = _closable(rep, recs, may, held, counted, asked, needs) if any(needs(recs[i]["body"], s) for i in rep["schemas"].values() for s in recs[i]["body"]["states"] or {}) else set()
     out = []
     for name, i in sorted(rep["schemas"].items()):
         b = recs[i]["body"]
         mine = [x for x in rep["lineages"].values() if x["schema"] == name]
         for state, g in sorted((b["states"] or {}).items()):
+            g = asked(b, state, {} if b["fields"].get(b.get("pinned")) == "obj" else None)        # a root must hold one there: an acceptance at least
             named, need = b["successors"].get(state), g["quorum"] if g else 0
             file, accept = may if named is None else held(named), counted(g)
             shut = sorted(needs(b, state) - can)
@@ -666,7 +677,7 @@ def out_of_reach(rep, trust, profile, recs):
     return out
 
 
-def _closable(rep, recs, may, held, counted, needs):
+def _closable(rep, recs, may, held, counted, asked, needs):
     """The lineages that are closed or that somebody can close: a version of theirs that waits in a closed state is one that others' acceptances can still meet, or a closed state of their schema is one that who may file it next (the root's own actor, or a holder of the roles
     that `successors` names) enters with acceptances of others, all that it and the versions before it require being closable itself. A least fixpoint, as the engine's (V3 §6): lineages that
     only wait for one another in a circle are none of them; nor is one with two next versions."""
@@ -687,7 +698,7 @@ def _closable(rep, recs, may, held, counted, needs):
                     ways.setdefault(L, []).append({x for y in later for x in (recs[y]["guard"] or {}).get("requires", ())})
                 later, v = later - {v}, recs[v]["lineage"]
             for state in b["closed"]:
-                named, g = b["successors"].get(state), b["states"][state]
+                named, g = b["successors"].get(state), asked(b, state, recs[L]["body"].get(b["pinned"]) if "pinned" in b else None)
                 file, accept = may & {recs[L]["actor"]} if named is None else held(named), counted(g)
                 if any(len(accept - {a}) >= (g["quorum"] if g else 0) for a in file):
                     ways.setdefault(L, []).append(before | needs(b, state))

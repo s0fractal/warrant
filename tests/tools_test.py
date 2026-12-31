@@ -765,6 +765,36 @@ def out_of_reach_cases():
         wrong += [o for o in found if o["schema"] == "dead@1" and o["why"] != f"it requires {dead[:12]} closed, which no lineage here is"]
     check("NW6 a closed state that requires a lineage nobody here can close is out of reach too, first versions as well, and so is what waits for that in turn: what the engine says over every way to give two roles to three",
           not wrong and {("ship@1", False), ("far@1", False), ("start@1", False), ("start@1", True), ("wait@1", False), ("check@1", False), ("aimed@1", False), ("past@1", False), ("then@1", False), ("never@1", False)} <= seen, (wrong[:3], seen))
+    w, pins = Repo(git_init=True), {"lax": ({}, "obj?", None), "aim": ({"target": dead}, "obj?", verify), "odd": ({"verdict": "no"}, "obj?", verify),
+                                    "same": (accept, "obj?", verify), "more": (accept, "obj?", R.guard(0, ["f"])), "bare": (None, "obj?", None), "must": ({}, "obj", None)}
+    way = lambda name, **kw: w.put("alice", "schema", {"name": name, "fields": {"state": "str"}, "states": {"open": None}, "closed": ["done"], "successors": {}, **kw})  # noqa: E731
+    closers, begun = {}, []
+    for n, (pin, kind, done) in pins.items():             # what a root pins, its closer's guard must ask for (antigravity on #940)
+        way(f"{n}@1", fields={"state": "str", "pin": kind}, states={"open": None, "done": done}, successors={"done": ["f"]}, pinned="pin")
+        roots = [w.put("alice", "entity", {"state": "open", "pin": pin}, f"{n}@1") for _ in range(4)]
+        needs = R.guard(requires=roots[:1])
+        way(f"after-{n}@1", states={"open": None, "done": needs})
+        g = done if pin is None else R.guard(1, done["roles"] if done and done["quorum"] else ["f", "schema/author", "v"], {**(done or {"match": {}})["match"], **pin})
+        closers[n] = [(a, {"state": "done", "pin": pin}, L, g) for a, L in zip(acts, roots[1:])]      # one to a lineage: three beside the one asked about, pinned as it is
+    unsaid, before = w.store.snapshot(), RP.Repo(w.root).report()["_recs"]
+    ends = {n: [w.put(a, "entity", b, f"{n}@1", L, guard=g) for a, b, L, g in x] for n, x in closers.items()}
+    begun = [w.put(a, "entity", {"state": "done", "pin": {}}, "must@1", guard=closers["must"][0][3]) for a in acts]
+    for x in [*begun, *(v for x in ends.values() for v in x)]:
+        for a in acts:
+            w.attest(a, x)
+    kept, wrong, seen = w.store.snapshot(), [], set()
+    for bits in itertools.product((0, 1), repeat=6):
+        v, f = ([a for a, on in zip(acts, part) if on] for part in (bits[:3], bits[3:]))
+        profile = {"warrant": "profile/3", "roles": {"schema/author": ["alice"], "v": v, "f": f}}
+        stand = {lin["effective"] for lin in E.assess(kept, w.trust, profile)["lineages"].values()}
+        shut = {n for n, x in ends.items() if stand & set(x)}
+        said = {o["schema"]: o["begins"] for o in CLI.out_of_reach(E.assess(unsaid, w.trust, profile), w.trust, profile, before)}
+        got = {n for n in pins if f"after-{n}@1" not in said}, said.get("must@1")
+        want = shut, None if "must" in shut else bool(stand & set(begun))
+        seen |= {(n, n in shut) for n in pins} | {want[1]}
+        wrong += [] if got == want else [(v, f, got, want)]
+    check("NW8 whether a lineage can be closed is asked with what its root pins: a member no acceptance can have, one the schema wants otherwise, an acceptance where the schema asks for none: what the engine says over every way to give two roles to three",
+          not wrong and seen == {(n, x) for n in pins for x in (False, True)} - {("aim", True), ("odd", True)} | {None, True}, (wrong[:3], seen))
     r.profile["roles"].update({"x": ["alice"], "y": ["alice"]})
     r.write_config()
     one = cli(r.root, "status")[1]

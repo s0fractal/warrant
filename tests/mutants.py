@@ -950,6 +950,11 @@ MUTANTS = [
     ("NW19M", "warrant/cli.py", "            while v and v != lin[\"effective\"]:", "            while False:", TOOLS, ["NW6"]),
     ("NW20M", "warrant/cli.py", "| counted(g) - {recs[v][\"actor\"]}) >=", "| counted(g)) >=", TOOLS, ["NW6"]),
     ("NW21M", "warrant/cli.py", "append({x for y in later for x in (recs[y][\"guard\"] or {}).get(\"requires\", ())})", "append(set())", TOOLS, ["NW6"]),
+    ("NW22M", "warrant/cli.py", "asked(b, state, recs[L][\"body\"].get(b[\"pinned\"]) if \"pinned\" in b else None)\n", "b[\"states\"][state]\n", TOOLS, ["NW8"]),
+    ("NW23M", "warrant/cli.py", "if any(g[\"match\"].get(k, x) != x for k, x in pin.items()):", "if False:", TOOLS, ["NW8"]),
+    ("NW24M", "warrant/cli.py", "asked(b, state, {} if b[\"fields\"].get(b.get(\"pinned\")) == \"obj\" else None)", "b[\"states\"][state]", TOOLS, ["NW8"]),
+    ("NW25M", "warrant/cli.py", "g[\"roles\"] if g[\"quorum\"] else profile[\"roles\"]", "g[\"roles\"]", TOOLS, ["NW8"]),
+    ("PG18", "warrant/envelope.py", "least <= n <= J.MAX_INT", "least <= n", AGENT, ["PP4"]),
     ("NW8M", "warrant/cli.py", 'used = [x for x in found if x["used"]]', "used = found", TOOLS, ["NW1"]),
     # the figure of a flow and its launcher (experiments/flow, WAR-21 and WAR-22): a rule of its README turned off, one at a time
     ("FL1M", "experiments/flow/flow.py", 'amount = given * kb["share_bp"] // WHOLE', 'amount = -(-given * kb["share_bp"] // WHOLE)', FLOW, ['FL1']),

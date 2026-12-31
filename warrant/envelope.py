@@ -312,7 +312,7 @@ def policy_problem(doc):
     """None when `doc` is an action-policy/1: the receiver's own rule of what an action may rest on, {"warrant":
     "action-policy/1", "actions": {NAME: {"min_provenance": retold|replayed, "min_operators"?: N, "min_families"?: N,
     "max_refuted"?: N from 0}}}; else why not. An unknown member is refused: a misspelt one would silently be a weaker rule."""
-    count = lambda n, least=1: type(n) is int and n >= least  # noqa: E731
+    count = lambda n, least=1: type(n) is int and least <= n <= J.MAX_INT  # noqa: E731
     ok = isinstance(doc, dict) and set(doc) == {"warrant", "actions"} and doc["warrant"] == POLICY \
         and isinstance(doc["actions"], dict) and bool(doc["actions"]) and all(
             S.is_actor(n) and isinstance(r, dict) and "min_provenance" in r and set(r) <= _RULE

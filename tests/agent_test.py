@@ -2935,6 +2935,7 @@ def persuasion_cases():
     bad = [{"warrant": "action-policy/1", "actions": {}}, {"warrant": "action-policy/1", "actions": {"x": {}}},
            {"warrant": "action-policy/1", "actions": {"x": {"min_provenance": "observed_here"}}},
            {"warrant": "action-policy/1", "actions": {"x": {"min_provenance": "retold", "min_operators": True}}},
+           {"warrant": "action-policy/1", "actions": {"x": {"min_provenance": "retold", "min_operators": 2 ** 53}}},      # a number no canonical text holds: the lens is a hash of the rule
            {"warrant": "action-policy/1", "actions": {"x": {"min_provenance": "retold", "min_operator": 2}}}, [], None]
     why = [getattr(EV, "policy_problem", lambda _d: None)(x) for x in bad]
     check("PP4 a policy of another shape (a misspelt member among them) is no policy: never read as a weaker one", all(why), why)

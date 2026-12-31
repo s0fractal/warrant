@@ -424,6 +424,8 @@ def carried(env):
     under the exporter's one signature, or a number that is lost when it is written again: those cases are about what stands before the predicate."""
     try:
         payload = base64.b64decode(env["payload"], validate=True)
+        if C._depth(payload) > I.DEPTH + 1:     # one past the limit is a case of it, a deeper one is about a reader's stack: by its depth, not by whether this Python takes it (3.15 does)
+            return None
         stmt = I._json(payload.decode("utf-8"))
         p = stmt["predicate"]
         at = p.pop("at")
