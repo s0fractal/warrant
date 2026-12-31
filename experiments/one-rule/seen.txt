@@ -1,0 +1,7 @@
+                      anchor    public    status    snapshot
+nothing               held      held      held      held
+deleted               GONE      GONE      GONE      GONE
+signature spoiled     held      held      GONE      GONE
+signature taken off   held      held      GONE      GONE
+laid in its archive   GONE      GONE      held      GONE
+moved to a source     GONE      held      held      GONE
