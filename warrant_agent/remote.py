@@ -44,6 +44,7 @@ from warrant.records import MIGRATION
 from warrant import sources as SRC
 from warrant.store import Snapshot, _line_id
 
+from .config import bounds
 from .errors import AgentError, need
 
 OPS = ("status", "find", "context", "rely")
@@ -205,8 +206,9 @@ def _checked(url, allow):
     """`url` refused unless it is an HTTPS address of a public host, or of a host the operator allows."""
     try:
         u = urllib.parse.urlsplit(url)
+        port = u.port                                # read here: a port that is no number, or past 65535, raises only when it is asked for (Codex on #943)
     except ValueError:
-        u = None
+        u = port = None
     need(u is not None and u.scheme in ("https", "http") and u.hostname and not u.username and not u.password
          and not u.query and not u.fragment and url.endswith("/"),
          "BAD_REQUEST", "url is the HTTPS address of a store's root, ending in /, with no credentials, query or fragment")
@@ -214,7 +216,7 @@ def _checked(url, allow):
     if host in allow:
         return url
     need(u.scheme == "https", "BAD_REQUEST", "a store is read over HTTPS")
-    _public(host, u.port or 443)
+    _public(host, port or 443)
     return url
 
 
@@ -454,15 +456,16 @@ class Remote:
 def remote(api, cfg, req):
     api._closed(req, ("url", "op"), ("under", "identity", "schema", "kind", "actor", "where", "text", "state", "leaves", "limit",
                                      "targets", "action"))
+    from . import rely as RL                     # rely reads through this module
     need(req["op"] in OPS, "BAD_REQUEST", f"op is one of {list(OPS)}")
     need(req.get("identity") is None or S.hex64(req["identity"]), "BAD_REQUEST", "identity is the store's, 64 hex (op=status gives it)")
     allow = set(getattr(cfg, "remote", {}).get("allow_hosts", []))
     if req["op"] == "rely":
         return _rely(api, cfg, req, allow)
     need("action" not in req, "BAD_REQUEST", "action goes with op=rely")
-    url = _checked(req["url"] if isinstance(req["url"], str) else "", allow)
+    url = _checked(RL.address(req["url"]) if isinstance(req["url"], str) else "", allow)
     under = cfg.workspace(req["under"]) if req.get("under") is not None else None
-    limits = (under or next(iter(cfg.workspaces.values()))).limits
+    limits = under.limits if under else bounds(cfg)
     ws = Remote(url, limits, under, allow)
     rules = ws.rules(req.get("identity"))
     # what the publisher's rules decide is not told under rules the publisher did not sign; `status` says what is wrong
@@ -499,7 +502,7 @@ def _rely(api, cfg, req, allow):
     need(all(isinstance(req[k], str) and req[k].strip() for k in ("url", "text")), "BAD_REQUEST",
          "url is the store's address, text what you would rely on: a record id, or a name such as pkg==1.0")
     rule, operators = GT.rule_for(cfg, req["action"]) if "action" in req else (None, None)
-    limits = next(iter(cfg.workspaces.values())).limits
+    limits = bounds(cfg)
     res = RL.answer(_checked(RL.address(req["url"]), allow), req["text"], limits, allow=allow, operators=operators, rule=rule,
                     history=api.own_history(cfg, rule), identity=req.get("identity"))
     return api._budget(RL.told(res, req.get("action"), GT.rules(cfg.gate)[0] if getattr(cfg, "gate", None) else ()), limits["context_bytes"])

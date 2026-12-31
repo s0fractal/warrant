@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.s0fractal/warrant",
+  "title": "Warrant",
+  "description": "Who accepted a piece of agent work, who objected: signed records any reader can recompute.",
+  "version": "3.0.0a18",
+  "repository": {
+    "url": "https://github.com/s0fractal/warrant",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/s0fractal/warrant",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "warrant-graph",
+      "version": "3.0.0a18",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--with",
+          "value": "mcp>=2.3,<3",
+          "description": "The MCP SDK, which the package itself does not depend on."
+        }
+      ]
+    }
+  ]
+}

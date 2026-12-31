@@ -34,6 +34,7 @@ from . import jcs as C
 from . import plain as PL
 from . import records as R
 from . import rules as RU
+from . import shapes as S
 from . import tlog as T
 from .store import Args, Refused, Store, confined, dot_of, read_inside, rules_file, shelved, views
 
@@ -650,7 +651,7 @@ def out_of_reach(rep, trust, profile, recs):
         g = g or R.guard()
         if any(g["match"].get(k, x) != x for k, x in pin.items()):
             return R.guard(1, [])           # the two ask one member for two values
-        return g if g["quorum"] and not set(pin) - set(g["match"]) else R.guard(g["quorum"] or 1, g["roles"] if g["quorum"] else profile["roles"], {**g["match"], **pin}, g["requires"])
+        return g if g["quorum"] and not set(pin) - set(g["match"]) else R.guard(g["quorum"] or 1, g["roles"] if g["quorum"] else [r for r in profile["roles"] if S.is_actor(r)], {**g["match"], **pin}, g["requires"])
 
     def unfileable(b, state, g, pin=0):
         """Why no version can enter `state` under guard `g` with `pin` in the member that the schema pins, or None: the shortest body that the schema's

@@ -33,6 +33,12 @@ BUILT = {(M.VERIFY, "single_cases")}                # it holds a built file to i
 EVERY = [M.CORE, M.AGENT, M.GATE, M.TOOLS, M.VERIFY]                                             # for a file no row of tests/mutants.py names
 SWAP = {ast.Lt: "<=", ast.LtE: "<", ast.Gt: ">=", ast.GtE: ">", ast.Eq: "!=", ast.NotEq: "==", ast.In: "not in", ast.NotIn: "in", ast.Is: "is not", ast.IsNot: "is"}
 TRACER = '''import atexit, os, sys
+for _d in sys.path:             # the interpreter's own sitecustomize, which this one hides: Homebrew's is what adds its site-packages
+    _p = os.path.join(_d, "sitecustomize.py")
+    if os.path.isfile(_p) and not os.path.samefile(_p, __file__):
+        with open(_p, "rb") as _f:
+            exec(compile(_f.read(), _p, "exec"), {"__name__": "sitecustomize", "__file__": _p})
+        break
 __file__ = None                 # what measures is none of the code a run names itself by (warrant.repo.identity refuses a module it does not hash)
 if os.environ.get("WARRANT_LINES") and hasattr(sys, "monitoring"):
     _seen, _root, _m = set(), os.environ["WARRANT_LINES_OF"] + os.sep, sys.monitoring

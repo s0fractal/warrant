@@ -823,7 +823,7 @@ def out_of_reach_cases():
         w.put("alice", "schema", {"name": name, "fields": dict(some, state="str"), "states": {"open": None, end: None}, "closed": [end], "successors": {end: []}, **pinned})
         rep = RP.Repo(w.root).report()
         seen += [o["begins"] for o in CLI.out_of_reach(rep, w.trust, w.profile, rep["_recs"]) if o["schema"] == name]
-    pair, got = {**w.profile, "roles": {k: ["alice", "bob"] for k in w.profile["roles"]}}, []
+    pair, got = {**w.profile, "roles": {k: ["alice", "bob"] for k in [*w.profile["roles"], "a role no guard can name "]}}, []       # a profile may hold such a key (antigravity on f1f661be2b16)
     lone = {"keys": {"alice": w.trust["keys"]["alice"]}}
     for less in (0, 1, 2, 3):                             # one state alone, so every lineage begins there: what is left for a root's member is a digit, a digit more, {} or null
         end = "d" * (R.BODY_MAX - less - len(JCS.canon(dict(body, state=""))))
@@ -4018,6 +4018,11 @@ def changed_mutants_cases():
     env = dict(os.environ, PYTHONPATH=str(away), WARRANT_LINES=str(away / "out"), WARRANT_LINES_OF=str(away))
     out = subprocess.run([sys.executable, "-B", str(away / "prog.py")], capture_output=True, text=True, env=env).stdout
     got = sorted({tuple(x.split("\t")) for p in (away / "out").iterdir() for x in p.read_text().splitlines()})
+    under = Path(tempfile.mkdtemp())
+    (under / "sitecustomize.py").write_text("import sys\nsys.path.append('/brewed')\n")
+    both = subprocess.run([sys.executable, "-B", "-c", "import sys; print('/brewed' in sys.path)"], capture_output=True, text=True,
+                          env=dict(env, PYTHONPATH=os.pathsep.join([str(away), str(under)])))
+    check("CM7 what measures runs the sitecustomize it hides: Homebrew's Python finds its packages by one", both.stdout.strip() == "True", (both.stdout, both.stderr[-300:]))
     check("CM4 the lines a process ran are written down, by a module that shows no file of its own", out.strip() == "ran []"
           and (not hasattr(sys, "monitoring") or [int(b) for a, b in got if a == "prog.py"] == [1, 2, 4]), (got, out))      # no lines before Python 3.12
 
