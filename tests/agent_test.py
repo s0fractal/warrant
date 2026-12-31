@@ -2333,6 +2333,18 @@ def rely_cases():
     rc_j, as_json = told(o2, "--json", until=day(-9))
     sees = as_json["answered"][0]["sensitivity"]
     by_checker, waits = (by_address(served, w, "--json")[1]["answered"][0]["sensitivity"] for w in (c1_s, ph_open))
+    rel = Repo()
+    rel.profile["roles"]["roadmap/acceptor"] = ["bob", "carol"]
+    rel.write_config()
+    for n, by in (("1", "carol"), ("2", "bob")):
+        rel.attest(by, rel.entity("alice", "obligation@1", {"state": "done", "statement": n, "serves": [], "refs": [f"pkg=={n}.0"]}))
+    shutil.copytree(rel.dot, rs.root / "rel" / ".warrant")
+    held_ = {"warrant": "measured/1", "actors": {"carol": {"keys": rel.trust["keys"]["carol"], "model": "m-2", "at": day(3), "faulty": 20, "caught": 9, "sound": 0, "refused": 0}}}
+    with mock.patch.object(RL.RM, "_get", served), mock.patch.object(RL.RM, "_checked", lambda url, allow: url):
+        pages = [RL.releases_text(RL.releases("https://store.example/rel/", "pkg", **kw), "x").split("every release, newest first:")[1].splitlines()[1:] for kw in ({}, {"measured": held_})]
+    check("A60c of the releases each older one has beside it too how often its acceptor misses a fault, the latest above", [[x.strip() for x in p if "fault" in x] for p in pages]
+          == [["how often carol misses a fault is not measured"], [f"carol (m-2, measured {day(3)}) found the fault in 9 of 20 changes that held one; no sound change was shown to it"]]
+          and all("fault" in p[2] for p in pages), pages)
     wrong = [told(o2, "--json", **c)[0] for c in ({"caught": 21}, {"faulty": 0, "caught": 0}, {"at": "2026-02-30"}, {"keys": []}, {"refused": True},
                                                   {"note": "x"}, {"until": "soon"}, {"at": day(3) + "\n"})]
     mine.unlink()

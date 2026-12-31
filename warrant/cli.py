@@ -622,11 +622,16 @@ def out_of_reach(rep, trust, profile, recs):
     """[{schema, state, why, begins, waiting, used}] of the states of the schemas in force into which no lineage can move under this trust and
     profile (docs/V3.md §3, §4): the guard a state asks for counts nobody's acceptance of their own version, and a state its schema's `successors`
     names is entered by a holder of those roles alone. `begins`: a new lineage may start there, since `successors` binds the later versions only.
-    `waiting`: the lineages whose last version is there and waits, whether or not an earlier one stands; `used`: the lineages of the schema. What a guard `requires` is not looked at."""
+    `waiting`: the lineages whose last version is there and waits, whether or not an earlier one stands; `used`: the lineages of the schema. A closed state whose guard `requires` a lineage that nobody here can close is out of
+    reach too, for a next version and for a first one (_closable); what a single record requires beyond its schema is not looked at."""
     may = {a for a, keys in trust["keys"].items() if any(E.may_sign(trust, a, k) for k in keys)}
 
     def held(roles):
         return may & {a for r in roles for a in profile["roles"].get(r, [])}
+
+    def needs(b, state):                    # the engine asks a `requires` of closed states alone
+        return set((b["states"][state] or {}).get("requires", ())) if state in b["closed"] else set()
+    can = _closable(rep, recs, may, held, needs) if any(needs(recs[i]["body"], s) for i in rep["schemas"].values() for s in recs[i]["body"]["states"] or {}) else set()
     out = []
     for name, i in sorted(rep["schemas"].items()):
         b = recs[i]["body"]
@@ -634,10 +639,14 @@ def out_of_reach(rep, trust, profile, recs):
         for state, g in sorted((b["states"] or {}).items()):
             named, need = b["successors"].get(state), g["quorum"] if g else 0
             file, accept = may if named is None else held(named), held(g["roles"]) if g else set()
-            if any(len(accept - {a}) >= need for a in file):
+            shut = sorted(needs(b, state) - can)
+            enters = any(len(accept - {a}) >= need for a in file)
+            if enters and not shut:
                 continue
-            begins = any(len(accept - {a}) >= need for a in may)
-            if not file:
+            begins = not shut and any(len(accept - {a}) >= need for a in may)
+            if enters:
+                why = f"it requires {', '.join(L[:12] for L in shut)} closed, which " + ("no lineage here is" if not any(L in rep["lineages"] for L in shut) else "nobody here can close")
+            elif not file:
                 why = "nobody here may sign" if named is None else (f"nobody who may sign holds {' or '.join(named)}, who alone may file it" if named
                                                                     else "its schema names no role that may file a next version there")
             elif need and not g["roles"]:
@@ -650,6 +659,33 @@ def out_of_reach(rep, trust, profile, recs):
             waiting = sum(bool(x["leaf"]) and rep["versions"][x["leaf"]]["guard"] == "PENDING" and recs[x["leaf"]]["body"].get("state") == state for x in mine)
             out.append({"schema": name, "state": state, "why": why, "begins": begins, "waiting": waiting, "used": len(mine)})
     return out
+
+
+def _closable(rep, recs, may, held, needs):
+    """The lineages that are closed or that somebody can close: a closed state of their schema is one that who may file it next (the root's own actor, or a holder of the roles
+    that `successors` names) enters with acceptances of others, all that it and the versions before it require being closable itself. A least fixpoint, as the engine's (V3 §6): lineages that
+    only wait for one another in a circle are none of them; nor is one with two next versions."""
+    body = lambda name: recs[rep["schemas"][name]]["body"]  # noqa: E731
+    can, ways = set(), {}
+    for L, lin in rep["lineages"].items():
+        if lin["schema"] not in rep["schemas"]:
+            continue
+        b = body(lin["schema"])
+        if lin["effective"] and recs[lin["effective"]]["body"].get("state") in b["closed"]:
+            can.add(L)
+        elif not lin["forks"]:
+            before = {x for v in lin["versions"] for x in (recs[v]["guard"] or {}).get("requires", ())}
+            for state in b["closed"]:
+                named, g = b["successors"].get(state), b["states"][state]
+                file, accept = may & {recs[L]["actor"]} if named is None else held(named), held(g["roles"]) if g else set()
+                if any(len(accept - {a}) >= (g["quorum"] if g else 0) for a in file):
+                    ways.setdefault(L, []).append(before | needs(b, state))
+    grew = True
+    while grew:
+        more = {L for L, each in ways.items() if L not in can and any(w <= can for w in each)}
+        can |= more
+        grew = bool(more)
+    return can
 
 
 def _out_of_reach_rows(found):

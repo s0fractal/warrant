@@ -303,6 +303,24 @@ def meaning_cases():
     check("FL29 to object to what was taken, or runs, gives none of it back: it is counted and said to be in doubt; its meter's next version settles it, and of two the most is held",
           seen == [(40, 30, 30), (52, 0, 48), (65, 0, 35), (40, 25, 35)] and [x["why"] for x in f["doubted"]] == ["it is CHALLENGED"] * 2 and f["ignored"] == split["waiting"] == []
           and F.text(f).count("in doubt") == 2 and [x["spend"] for x in split["doubted"] if "two next" in x["why"]] == [runs], (seen, f["doubted"], split["doubted"]))
+    seen = {}
+    for unit in ("s", "tok"):                 # a run whose meter said that it is on another grant, and then two things of what it took (Codex 8f38efd7 on WAR-21)
+        for sides_ in (((1, 60), (1, 75)), ((0, 60), (1, 75))):
+            v = Flow()
+            ab = v.grant(v.source(100), 10_000), v.grant(v.source(100, currency=unit), 10_000)
+            body = {"state": "running", "cycle": W1, "currency": "s", "amount": None, "limit": 80, "what": "work", "by": "alice", "unplanned": None, "grant": ab[0]}
+            runs = v.put("carol", "spend@1", body)
+            moved = v.put("carol", "spend@1", dict(body, grant=ab[1], currency=unit), runs)
+            base, both = Repo(v.root).store.lines(), []
+            for on, took in sides_:
+                Repo(v.root).store.write_lines(base)
+                v.put("carol", "spend@1", dict(body, state="measured", amount=took, grant=ab[on], currency=("s", unit)[on]), moved)
+                both += Repo(v.root).store.lines()
+            Repo(v.root).store.write_lines(sorted(set(both)))
+            f = v.figure()
+            seen[unit, sides_[0][0]] = [F.room(f, g) for g in ab], f["apart"], len(f["doubted"])
+    check("FL36 (rules 5 and 9) of a run with two next versions each grant that one of them names holds the most they say of it, in that grant's own currency; one that neither names any more holds nothing",
+          seen == {(u, 1): ([100, 25], [], 1) for u in ("s", "tok")} | {(u, 0): ([40, 25], [], 2) for u in ("s", "tok")}, seen)
     seen = []
     for said_ in ({"amount": 40, "limit": 80}, {"amount": None, "limit": 80}, {"limit": 80}, {"amount": None}, {}):       # what a record leaves out, it says nothing of
         v = Flow()

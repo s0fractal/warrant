@@ -79,24 +79,31 @@ def flow(rep, cycle, outside=None):
     recs, basis, roles = rep["_recs"], rep["_basis"], rep["_profile"]["roles"]
     root_of = {v: L for L, lin in rep["lineages"].items() for v in lin["versions"]}
     optional = {s["name"]: {k: None for k, t in s["fields"].items() if t.endswith("?")} for s in SCHEMAS}      # a record may leave these out (docs/V3.md §4)
-    now, waiting = {}, {}                   # {lineage: (record, why it does not hold or None)} by schema; what has no version in force
+    now, waiting, spent = {}, {}, []        # {lineage: (record, why it does not hold or None)} by schema; what has no version in force; [(lineage, record, why)] of what was taken
     for L, lin in rep["lineages"].items():
         v = lin["effective"]
         if lin["forks"] and basis.get(L) == "SIGNED":       # it gives nothing, and what was taken on it, or by it, is not forgotten
-            r = dict(recs[L], body={**optional.get(lin["schema"], {}), **recs[L]["body"]})
-            now.setdefault(lin["schema"], {})[L] = (_split(recs, r, lin) if lin["schema"] == "spend@1" else r, "it has two next versions")
+            why = "it has two next versions"
+            if lin["schema"] == "spend@1":
+                spent += [(L, x, why) for x in _split(recs, lin, optional["spend@1"])]
+            else:
+                now.setdefault(lin["schema"], {})[L] = (dict(recs[L], body={**optional.get(lin["schema"], {}), **recs[L]["body"]}), why)
         elif v is None or basis.get(v) != "SIGNED":
             waiting[L] = "no version of it is in force"
         else:
             r = dict(recs[v], body={**optional.get(lin["schema"], {}), **recs[v]["body"]})
-            now.setdefault(lin["schema"], {})[L] = (r, None if lin["reliance"] == "ELIGIBLE" else f"it is {lin['reliance']}")
-    for r, _ in list(now.get("spend@1", {}).values()):       # a grant that work ran on, or under, stays where it was, though what made it one no longer counts
+            why = None if lin["reliance"] == "ELIGIBLE" else f"it is {lin['reliance']}"
+            if lin["schema"] == "spend@1":
+                spent.append((L, r, why))
+            else:
+                now.setdefault(lin["schema"], {})[L] = (r, why)
+    for _, r, _ in spent:       # a grant that work ran on, or under, stays where it was, though what made it one no longer counts
         G = root_of.get(r["body"]["grant"])
         while G is not None and recs[G]["schema"] == "grant@1" and basis.get(G) == "SIGNED":
             if G in waiting:
                 now.setdefault("grant@1", {})[G] = (dict(recs[G], body={**optional["grant@1"], **recs[G]["body"]}), waiting[G])
             G = root_of.get(recs[G]["body"]["from"])         # what it was first taken from: no circle
-    purposes, sources, grants, spends = (now.get(s["name"], {}) for s in SCHEMAS)
+    purposes, sources, grants = (now.get(n, {}) for n in ("purpose@1", "source@1", "grant@1"))
     living = _living(purposes, root_of, outside or {})
 
     under, idle, taken = {}, {}, {G: root_of.get(recs[G]["body"]["from"]) for G in grants}        # `taken`: what each was taken from first, and for good
@@ -143,7 +150,7 @@ def flow(rep, cycle, outside=None):
     for G in grants:
         if G not in currency:
             idle.setdefault(G, "no source reaches it, or it lies too deep")
-    for X, (r, why) in sorted(spends.items()):
+    for X, r, why in sorted(spent, key=lambda x: x[0]):
         b = r["body"]
         if b["cycle"] != cycle:
             continue
@@ -228,11 +235,18 @@ def _unsound(b):
     return None
 
 
-def _split(recs, r, lin):
-    """The spend `r` whose lineage has two next versions: not measured, and what it holds is the most that one of its last versions says."""
-    last = [recs[v]["body"] for v in lin["versions"] if v not in {recs[x]["lineage"] for x in lin["versions"]}]
-    most = [b["amount"] if b["state"] == "measured" and b.get("amount") is not None else b.get("limit") for b in last]
-    return dict(r, body=dict(r["body"], state="running", limit=None if None in most else max(most)))
+def _split(recs, lin, optional):
+    """What a spend whose lineage has two next versions holds, [record]: not measured, and on each grant that one of its last versions names, in the currency and the cycle it
+    names, the most that those versions say. Which of them is right nobody here knows, so none of the grants is given back what the other may have borne."""
+    by = {}
+    for v in sorted(set(lin["versions"]) - {recs[x]["lineage"] for x in lin["versions"]}):
+        b = {**optional, **recs[v]["body"]}
+        by.setdefault((b["grant"] or "", b["currency"], b["cycle"]), []).append((v, b))
+    out = []
+    for _, last in sorted(by.items()):
+        most = [b["amount"] if b["state"] == "measured" and b["amount"] is not None else b["limit"] for _, b in last]
+        out.append(dict(recs[last[0][0]], body=dict(last[0][1], state="running", limit=None if None in most else max(most))))
+    return out
 
 
 _ZERO = {"in": 0, "spent": 0, "reserve": 0, "apart": 0, "back": 0, "not_measured": 0}

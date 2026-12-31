@@ -6,6 +6,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 
 ## Unreleased
 
+- **`warrant status` names a state that waits for another lineage which nobody here can close,** a first version there as well, and what waits for that in turn. It looked at who may file and accept, and not at what a
+  schema's guard `requires`. And `warrant-agent rely --releases` says beside each older release too how often its acceptor misses a fault, or that nobody measured it.
 - **An action over one's own store counts only acceptors that the operators file names.** `warrant_graph op=envelope` with an `action`, and `warrant envelope --policy`, met a rule's `min_provenance`
   with the acceptance of an account nobody had named, where `rely` over another's store did not; such an action is refused now (`UNACCEPTED`). The lens of the answer holds the
   rule and the operators file, `action`, `min_provenance` and `min_families` are refused with any other `op`, and `prepare` and `commit` refuse an attest of `migration@1`

@@ -713,6 +713,45 @@ def out_of_reach_cases():
     check("NW2 over every way to give two roles to three actors, it names exactly the states no version of theirs enters though all the others accept it, "
           "and says where a new lineage may still begin: what the engine itself says of each",
           not wrong and {("one", False), ("two", False), ("held", True), ("both", True), ("both", False)} <= seen, (wrong[:3], seen))
+    w, verify = Repo(git_init=True), R.guard(1, ["v"], accept)
+    way = lambda name, done, enters=None: w.put("alice", "schema", {"name": name, "fields": {"state": "str"}, "states": {"open": None, "done": done}, "closed": ["done"], "successors": enters or {}})  # noqa: E731
+    begun = lambda who, name: w.put(who, "entity", {"state": "open"}, name)  # noqa: E731
+    way("check@1", verify)
+    alices, done = begun("alice", "check@1"), begun("alice", "check@1")
+    split, dead = begun("bob", "check@1"), "ab" * 32
+    asks = {"ship@1": [alices], "start@1": [alices], "wait@1": [alices, split], "dead@1": [dead]}
+    asks = {n: R.guard(requires=x) for n, x in asks.items()}
+    for n, g in asks.items():
+        way(n, g, {"done": ["f"]} if n == "start@1" else None)
+    ship = begun("bob", "ship@1")
+    asks["far@1"] = R.guard(requires=[ship])              # what it waits for waits itself
+    way("far@1", asks["far@1"])
+    filed = [("check@1", "later", w.put("alice", "entity", {"state": "done"}, "check@1", alices, guard=verify)), ("ship@1", "later", w.put("bob", "entity", {"state": "done"}, "ship@1", ship, guard=asks["ship@1"]))]
+    for x in (1, 2):                                      # two next versions: nobody closes that one any more
+        w.put("bob", "entity", {"state": "done"}, "check@1", split, guard=R.guard(1, ["v"], accept, requires=[done] * (x - 1)))
+    for n, g in asks.items():
+        for a in acts:
+            filed.append((n, "first", w.put(a, "entity", {"state": "done"}, n, guard=g)))
+            filed += [(n, "later", w.put(b, "entity", {"state": "done"}, n, w.put(a, "entity", {"state": "open"}, n), guard=g)) for b in acts]
+    filed += [("check@1", h, w.put(a, "entity", {"state": "done"}, "check@1", begun(a, "check@1") if h == "later" else None, guard=verify)) for a in acts for h in ("first", "later")]
+    for _, _, x in filed:
+        for a in acts:
+            w.attest(a, x)
+    w.commit("what waits for another")
+    kept, known, wrong, seen = w.store.snapshot(), RP.Repo(w.root).report()["_recs"], [], set()
+    for bits in itertools.product((0, 1), repeat=6):
+        v, f = ([a for a, on in zip(acts, part) if on] for part in (bits[:3], bits[3:]))
+        profile = {"warrant": "profile/3", "roles": {"schema/author": ["alice"], "v": v, "f": f}}
+        rep = E.assess(kept, w.trust, profile)
+        stand = {lin["effective"] for lin in rep["lineages"].values()}
+        entered = {how: {s for s, h, x in filed if h == how and x in stand} for how in ("first", "later")}
+        found = [o for o in CLI.out_of_reach(rep, w.trust, profile, known) if o["schema"] in {*asks, "check@1"}]
+        got, want = {o["schema"]: o["begins"] for o in found}, {n: n in entered["first"] for n in {*asks, "check@1"} if n not in entered["later"]}
+        seen |= set(want.items())
+        wrong += [] if got == want else [(v, f, got, want)]
+        wrong += [o for o in found if o["schema"] == "dead@1" and o["why"] != f"it requires {dead[:12]} closed, which no lineage here is"]
+    check("NW6 a closed state that requires a lineage nobody here can close is out of reach too, first versions as well, and so is what waits for that in turn: what the engine says over every way to give two roles to three",
+          not wrong and {("ship@1", False), ("far@1", False), ("start@1", False), ("start@1", True), ("wait@1", False), ("check@1", False)} <= seen, (wrong[:3], seen))
     r.profile["roles"].update({"x": ["alice"], "y": ["alice"]})
     r.write_config()
     one = cli(r.root, "status")[1]
