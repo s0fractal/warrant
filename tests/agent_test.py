@@ -3007,6 +3007,15 @@ def remote_cases():
         except Exception as e:
             told = repr(e)
         check("A45c a server started cold reads a public store by its address, with a last `/` or without, and answers for the stores of its workspaces, of which there are none", told == [True] * 4, told)
+        size = len((r.dot / "v3.json").read_bytes()) + len((r.dot / "records.jsonl").read_bytes())
+        two = Config(dict(doc, workspaces={"me": {"repo": str(me.root)}, "small": {"repo": str(me.root), "limits": {"store_bytes": 1000}}}))
+        by = [api.call(two, "remote", {"url": url, "op": "status", **x}).get("error") for x in ({"under": "me"}, {"under": "small"}, {})]
+        try:
+            odd = api.call(cfg, "remote", {"url": 7, "op": "status"}).get("error")
+        except Exception as e:
+            odd = repr(e)
+        check("A45e a remote read takes the limits of the workspace it is read under, and with none named the narrowest; an address that is no string is refused by its name",
+              by == [None, "RESOURCE_LIMIT", "RESOURCE_LIMIT"] and size > 1000 and odd == "BAD_REQUEST", (by, odd))
         refused = [api.call(closed, "remote", {"url": "https://127.0.0.1:1/", "op": "status"}).get("error"),
                    api.call(closed, "remote", {"url": url, "op": "status"}).get("error"),
                    api.call(cfg, "remote", {"url": url + "moved/", "op": "status"}).get("error"),
@@ -3333,11 +3342,13 @@ def home_cases():
         first = ok(api.call(bare, "workspace", {}))
     except (ER.AgentError, AssertionError) as e:
         bare, first = cfg, {"workspaces": repr(e)}
-    try:
-        Config({"agent_api": "warrant-agent/1", "workspaces": {}})
-        named = "taken"
-    except ER.AgentError as e:
-        named = e.code
+    named = []
+    for none in ({}, ["one"], None):
+        try:
+            Config({"agent_api": "warrant-agent/1", "workspaces": none})
+            named.append("taken")
+        except Exception as e:
+            named.append(getattr(e, "code", repr(e)))
     top = Path(__file__).resolve().parent.parent
     entry, project, readme = json.loads((top / "server.json").read_text()), tomllib.loads((top / "pyproject.toml").read_text())["project"], (top / "README.md").read_text()
     pack = entry["packages"][0]
@@ -3348,7 +3359,7 @@ def home_cases():
           and [x["value"] for x in pack["runtimeArguments"]] == sdk and f'uvx --with "{sdk[0]}" {project["name"]}@{project["version"]}' in readme
           and f"<!-- mcp-name: {entry['name']} -->" in readme, (entry, sdk))
     check("A45b one that starts with no Home at all is no fault: it holds no workspace, says so and names what it can still do; a configuration that is named and lists none is refused",
-          first["workspaces"] == [] and "warrant_remote" in first.get("note", "") and named == "BAD_REQUEST"
+          first["workspaces"] == [] and "warrant_remote" in first.get("note", "") and named == ["BAD_REQUEST"] * 3
           and api.call(bare, "context", {"workspace": "one"}).get("error") == "UNKNOWN_WORKSPACE"
           and "note" not in ok(api.call(cfg, "workspace", {})), (first, named))
     cfg = Config.from_home(home)                       # Codex finding 1c3f12bcf1a9 on #238: `.warrant` swapped for a link out
