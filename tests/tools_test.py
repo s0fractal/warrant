@@ -823,7 +823,7 @@ def out_of_reach_cases():
         w.put("alice", "schema", {"name": name, "fields": dict(some, state="str"), "states": {"open": None, end: None}, "closed": [end], "successors": {end: []}, **pinned})
         rep = RP.Repo(w.root).report()
         seen += [o["begins"] for o in CLI.out_of_reach(rep, w.trust, w.profile, rep["_recs"]) if o["schema"] == name]
-    pair, got = {**w.profile, "roles": {k: ["alice", "bob"] for k in w.profile["roles"]}}, []
+    pair, got = {**w.profile, "roles": {k: ["alice", "bob"] for k in [*w.profile["roles"], "a role no guard can name "]}}, []       # a profile may hold such a key (antigravity on f1f661be2b16)
     lone = {"keys": {"alice": w.trust["keys"]["alice"]}}
     for less in (0, 1, 2, 3):                             # one state alone, so every lineage begins there: what is left for a root's member is a digit, a digit more, {} or null
         end = "d" * (R.BODY_MAX - less - len(JCS.canon(dict(body, state=""))))

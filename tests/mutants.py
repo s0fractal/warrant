@@ -966,6 +966,8 @@ MUTANTS = [
     ("NW28M", "warrant/cli.py", " for a in file) and not unfileable(b, state, g):", " for a in file):", TOOLS, ["NW9"]),
     ("NW29M", "warrant/cli.py", "begins = not shut and not unfileable(b, state, g, pin)", "begins = not shut and not unfileable(b, state, g)", TOOLS, ["NW9"]),
     ("NW32M", "warrant/cli.py", "if not all(unfileable(b, s, asked(b, s, pin), pin) for s in b[\"states\"] or {})]", "]", TOOLS, ["NW10"]),
+    ("NW34M", "warrant/cli.py", 'else [r for r in profile["roles"] if S.is_actor(r)], {**g', 'else profile["roles"], {**g', TOOLS, ["NW10"]),
+    ("A45Y", "warrant_agent/remote.py", 'return dict(api.W.find(api, _Cfg(ws), dict(rest, workspace="remote")), url=url', 'return dict(api.W.find(api, _Cfg(ws), dict(rest, workspace="remote", text="nothing is called this")), url=url', AGENT, ["A45c"]),
     ("NW33M", "warrant/cli.py", "for pin in ((None, {}) if", "for pin in ((None,) if", TOOLS, ["NW10"]),
     ("CM15M", "tests/changed_mutants.py", 'out.setdefault(os.path.normpath(', 'out.setdefault(str(', TOOLS, ["CM6"]),
     ("CM16M", "tests/changed_mutants.py", "rc, _ = M.run(t, copy, tmp, around(copy, s))", 'rc, _ = M.run(t, copy, tmp, {"WARRANT_SECTION": s} if s else {})', TOOLS, ["CM6"]),

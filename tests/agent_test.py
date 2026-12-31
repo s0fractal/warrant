@@ -3002,7 +3002,7 @@ def remote_cases():
         cold.remote = cfg.remote
         try:
             told = [api.call(cold, "remote", q) for q in ({"url": url[:-1], "op": "status"}, {"url": url, "op": "find", "text": "OWED BY"}, {"url": url, "op": "rely", "text": o})]
-            told = [(told[0].get("ok") or {}).get("identity") == st["identity"], len((told[1].get("ok") or {}).get("rows", told[1].get("ok") or [])) > 0, "ok" in told[2],
+            told = [(told[0].get("ok") or {}).get("identity") == st["identity"], len((told[1].get("ok") or {}).get("records", [])) > 0, len((told[2].get("ok") or {}).get("answered", [])) > 0,
                     "ok" in api.call(cold, "across", {"query": "stores"})]
         except Exception as e:
             told = repr(e)
