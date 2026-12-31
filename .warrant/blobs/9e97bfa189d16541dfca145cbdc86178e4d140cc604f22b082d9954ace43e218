@@ -1,0 +1,62 @@
+"""WAR-23 on d78117acc67d6855f0e0df70458bedf84d2c3b65.
+Run from the repository root with PYTHONPATH=tests:. python3 <this file>.
+
+In both schemas the minimal guard of the only closing state requires L.
+This applies even to a first version. L itself can close only with a verifier.
+With no verifier, no choice of filer or additional attest can satisfy it.
+See docs/V3.md sections 3 and 6, warrant/engine.py:_attested and _resolve.
+warrant/cli.py:612-626 ignores this schema-level requirement. NW2 has no
+closed states. The control changes only who holds the verifier role.
+"""
+import json
+from tools_test import Repo, R, cli
+
+r = Repo(git_init=True)
+
+def schema(name, guard, successors=None):
+    r.put("alice", "schema", {
+        "name": name, "fields": {"state": "str"},
+        "states": {"open": None, "done": guard},
+        "closed": ["done"], "successors": successors or {},
+    })
+
+def version(name, guard=None, root=None):
+    state = "done" if guard else "open"
+    return r.put("alice", "entity", {"state": state}, name, root, guard=guard)
+
+verify = R.guard(1, ["verifier"], {"verdict": "accept"})
+schema("check@1", verify)
+L = version("check@1")
+check = version("check@1", verify, L)
+r.attest("bob", check)
+needs = R.guard(requires=[L])
+schema("ship@1", needs)
+later = version("ship@1", needs, version("ship@1"))
+first = version("ship@1", needs)
+schema("start@1", needs, {"done": ["filer"]})
+start = version("start@1", needs)
+
+def observe(label, expected_guard):
+    r.write_config()
+    r.commit(label)
+    rep = r.report()
+    rc, answer = cli(r.root, "status", "--json")
+    assert rc == 0, cli.err
+    data = json.loads(answer)
+    assert not rep["problems"] and not data["rejected"]
+    for v in (check, later, first, start):
+        assert rep["versions"][v]["guard"] == expected_guard
+    for v in (later, first, start):
+        assert rep["versions"][v]["open"] == ([L] if expected_guard == "PENDING" else [])
+    rows = {x["schema"]: (x["begins"], x["waiting"]) for x in data["out_of_reach"]
+            if x["schema"] in ("check@1", "ship@1", "start@1") and x["state"] == "done"}
+    print(label, expected_guard, "for all four guards, status (begins, waiting)", rows)
+    return rows
+
+blocked = observe("no verifier", "PENDING")
+r.profile["roles"]["verifier"] = ["bob"]
+control = observe("bob verifies", "MET")
+assert control == {"start@1": (True, 0)}
+expected = {"check@1": (False, 1), "ship@1": (False, 2), "start@1": (False, 1)}
+print("expected without verifier", expected)
+print("WAR-23 mismatch reproduced" if blocked != expected else "WAR-23 agrees with engine")
