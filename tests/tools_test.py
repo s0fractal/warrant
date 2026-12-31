@@ -3902,8 +3902,10 @@ def changed_mutants_cases():
     env = dict(os.environ, PYTHONPATH=str(away), WARRANT_LINES=str(away / "out"), WARRANT_LINES_OF=str(away))
     out = subprocess.run([sys.executable, "-B", str(away / "prog.py")], capture_output=True, text=True, env=env).stdout
     got = sorted({tuple(x.split("\t")) for p in (away / "out").iterdir() for x in p.read_text().splitlines()})
-    check("CM4 the lines a process ran are written down, by a module that shows no file of its own", not hasattr(sys, "monitoring")
-          or [int(b) for a, b in got if a == "prog.py"] == [1, 2, 4] and out.strip() == "ran []", (got, out))
+    check("CM4 the lines a process ran are written down, by a module that shows no file of its own", out.strip() == "ran []"
+          and (not hasattr(sys, "monitoring") or [int(b) for a, b in got if a == "prog.py"] == [1, 2, 4]), (got, out))      # no lines before Python 3.12
+
+
 def another_store_cases():
     """A source is the store it is named as: one that n read by its identity is n's history though the ref is read now without it (antigravity on #914)."""
     from warrant import subscriptions as SUB
