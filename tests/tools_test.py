@@ -36,6 +36,7 @@ from warrant import drift as D
 from warrant import engine as E
 from warrant import gate as GT
 from warrant import jcs as JCS
+from warrant import plain as PL
 from warrant import home as H
 from warrant import keys as K
 from warrant import pins as P
@@ -778,7 +779,8 @@ def out_of_reach_cases():
         closers[n] = [(a, {"state": "done", "pin": pin}, L, g) for a, L in zip(acts, roots[1:])]      # one to a lineage: three beside the one asked about, pinned as it is
     unsaid, before = w.store.snapshot(), RP.Repo(w.root).report()["_recs"]
     ends = {n: [w.put(a, "entity", b, f"{n}@1", L, guard=g) for a, b, L, g in x] for n, x in closers.items()}
-    begun = [w.put(a, "entity", {"state": "done", "pin": {}}, "must@1", guard=closers["must"][0][3]) for a in acts]
+    begun = [w.put(a, "entity", {"state": "done", "pin": None}, "must@1") for a in acts]       # a null pins nothing, where the schema asks for the member too (Codex on #940)
+    moved = [w.put(a, "entity", {"state": "done", "pin": None}, "must@1", w.put("alice", "entity", {"state": "open", "pin": None}, "must@1")) for a in acts]
     asked = RP.Repo(w.root).report()["_recs"]
     by = {x: m if "note" in (m := ((asked.get(x) or {}).get("guard") or {}).get("match", {})) else accept for x in [*begun, *(v for x in ends.values() for v in x)]}
     for x in [*begun, *(v for x in ends.values() for v in x)]:
@@ -795,7 +797,7 @@ def out_of_reach_cases():
         shut = {n for n, x in ends.items() if stand & set(x)}
         said = {o["schema"]: o["begins"] for o in CLI.out_of_reach(E.assess(unsaid, w.trust, profile), w.trust, profile, before)}
         got = {n for n in pins if f"after-{n}@1" not in said}, said.get("must@1")
-        want = shut, None if "must" in shut else bool(stand & set(begun))
+        want = shut, None if stand & set(moved) else bool(stand & set(begun))
         seen |= {(n, n in shut) for n in pins} | {want[1]}
         wrong += [] if got == want else [(v, f, got, want)]
     check("NW8 whether a lineage can be closed is asked with what its root pins: a member no acceptance can have, one the schema wants otherwise, an acceptance where the schema asks for none: what the engine says over every way to give two roles to three",
@@ -821,6 +823,15 @@ def out_of_reach_cases():
         w.put("alice", "schema", {"name": name, "fields": dict(some, state="str"), "states": {"open": None, end: None}, "closed": [end], "successors": {end: []}, **pinned})
         rep = RP.Repo(w.root).report()
         seen += [o["begins"] for o in CLI.out_of_reach(rep, w.trust, w.profile, rep["_recs"]) if o["schema"] == name]
+    pair, got = {**w.profile, "roles": {k: ["alice", "bob"] for k in w.profile["roles"]}}, []
+    lone = {"keys": {"alice": w.trust["keys"]["alice"]}}
+    for less in (0, 1, 2, 3):                             # one state alone, so every lineage begins there: what is left for a root's member is a digit, a digit more, {} or null
+        end = "d" * (R.BODY_MAX - less - len(JCS.canon(dict(body, state=""))))
+        w.put("alice", "schema", {"name": f"one{less}@1", "fields": dict(some, state="str"), "pinned": "o", "states": {end: None}, "closed": [end], "successors": {}})
+        rep = RP.Repo(w.root).report()
+        got.append([[(o["begins"], o["why"][:15]) for o in CLI.out_of_reach(rep, {**w.trust, **t}, pair, rep["_recs"]) if o["schema"] == f"one{less}@1"] for t in ({}, lone)])
+    check("NW10 no state is entered in a lineage no record can begin; where the shortest root is an object it pins, and one more must accept; where a null fits nothing is pinned",
+          got == [[[(False, "no record can b")]] * 2, [[], [(False, "alice alone may")]], [[], [(False, "alice alone may")]], [[], []]], got)
     check("NW9 a state whose shortest body no record can hold is out of reach, and what requires it closed; one byte less is not", seen == [
         ({}, True), ({"big1@1": (False, 0, "no record can enter it"), "on1@1": (False, 1, f"it requires {root[:12]} closed, which nobody here can close")}, None), True, False], seen)
     r.profile["roles"].update({"x": ["alice"], "y": ["alice"]})
@@ -3277,6 +3288,14 @@ def first_contact_cases():
     r.attest("bob", d3, scope="sample", checked=["a sample"], residual=["the rest"])
     r.attest("bob", d3, scope="all", checked=["the whole"])
     whole = json.loads(cli(r.root, "show", d3, "--json")[1] or "{}").get("said")
+    long = "all of it " + "." * 400 + " but the last"
+    d5 = r.entity("alice", "obligation@1", {"state": "done", "statement": long, "serves": []})
+    r.attest("bob", d5, checked=[long])
+    r.put("bob", "challenge", {"target": d5, "statement": long}, refs=[d5])
+    told = cli(r.root, "show", d5)[1]
+    check("FC6 `show` gives a statement, what an acceptance says and what a challenge says whole: an exception may stand last (Codex on #940); a list cuts, and says so",
+          [x.strip().split(": ")[0] for x in told.splitlines() if x.endswith(" but the last")] == ["statement", "bob says it checked", "challenged by bob (counted)"]
+          and PL.cut("abcd", 4) == "abcd" and PL.cut("abcde", 4) == "abc…", told)
     g = R.guard(1, ["roadmap/acceptor"], {"scope": "all"})                     # and of a guard that asks for no verdict: a decline meets it, and is no acceptance
     r.put("alice", "schema", {"name": "reply@1", "fields": {"state": "str"}, "states": {"told": g}, "closed": ["told"], "successors": {}})
     d4 = r.put("alice", "entity", {"state": "told"}, "reply@1", guard=g)
@@ -3979,6 +3998,12 @@ def changed_mutants_cases():
           seen == [("NOTICED", "t sharp"), [("t", "blunt"), ("t", "sharp")], "SURVIVED", "NOT_REACHED", ("SURVIVED", "0 of 2 sections run in -1 s")]
           and (r.root / "pkg" / "m.py").read_bytes() == was, seen)
 
+    (r.root / "tests" / "n_test.py").write_text("from pkg.m import V\nassert V > 0\n")      # it finds what it imports only as the traced run did (Codex on #940)
+    (r.root / "pkg" / "m.py").write_text("V = 1\n")
+    names = CM.named(["./pkg/m.py:1", "pkg/../pkg/m.py:1", "pkg/m.py:2-3", f"{CM.M.ROOT}/pkg/m.py:4"])
+    m, = CM.made(r.root, {"pkg/m.py": {1}})
+    out = CM.judge(m, {("tests/n_test.py", None): {("pkg/m.py", 1)}}, {("tests/n_test.py", None): 0}, r.root, r.root / "tmp")
+    check("CM6 a file goes by one name however it is spelled, and a mutant is judged in the surroundings its lines were read in", names == {"pkg/m.py": {1, 2, 3, 4}} and out[0] == "SURVIVED", (names, out))
     ends = []
     for eol in (b"\n", b"\r\n"):                          # where a line ends decides no span (Codex on #940)
         (r.root / "pkg" / "m.py").write_bytes(eol.join([b"# one", b"V = 1", b""]))

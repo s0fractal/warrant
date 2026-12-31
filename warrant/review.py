@@ -270,7 +270,7 @@ def _finding_view(recs, c, x):
     fb = recs[c]["body"]
     reps = "; ".join(f"{z[1]} on {str(z[0])[:12]}" for z in x["replays"])
     return (f"  - finding `{c[:12]}` by {recs[c]['actor']} ({'counted' if x['counted'] else 'thesis'}"
-            f"{', stands' if x['stands'] else ''}): {str(fb.get('statement'))[:200]}" + (f" [{reps}]" if reps else ""))
+            f"{', stands' if x['stands'] else ''}): {PL.cut(str(fb.get('statement')), 200)}" + (f" [{reps}]" if reps else ""))
 
 
 def _resolve_base(root, base):

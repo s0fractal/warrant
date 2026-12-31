@@ -137,12 +137,13 @@ def changed(root, base):
 
 
 def named(specs):
+    """{file: {line}} of what `--lines` names, each file by the one name that the lines a run reached go by: from the tree's root, with no `./` in it."""
     out = {}
     for s in specs:
         m = re.fullmatch(r"(.+):(\d+)(?:-(\d+))?", s)
         if not m:
             raise SystemExit(f"--lines takes FILE:A or FILE:A-B, not {s!r}")
-        out.setdefault(m[1], set()).update(range(int(m[2]), int(m[3] or m[2]) + 1))
+        out.setdefault(os.path.normpath(os.path.relpath(m[1], M.ROOT) if os.path.isabs(m[1]) else m[1]), set()).update(range(int(m[2]), int(m[3] or m[2]) + 1))
     return out
 
 
@@ -162,6 +163,11 @@ def tests_of(f):
     return sorted({r[4] for r in M.MUTANTS if r[1] == f and r[4].endswith(".py")}) or EVERY
 
 
+def around(copy, section):
+    """What a run of `section` in `copy` is given, traced or judged: one environment, or a test that cannot import would read as one that noticed."""
+    return {"PYTHONPATH": str(copy), **({"WARRANT_SECTION": section} if section else {})}
+
+
 def reached(tests, places):
     """({(test, section): {(file, line)}}, {(test, section): seconds}, [refusal]) of one clean run of each section."""
     runs = [(t, s) for t in sorted(tests) for s in (M.sections_of(t, *places[0]) or [None])]
@@ -176,7 +182,7 @@ def reached(tests, places):
             d = tmp / f"lines-{threading.get_ident()}-{time.monotonic_ns()}"
             d.mkdir(parents=True)
             t0 = time.monotonic()
-            rc, text = M.run(job[0], copy, tmp, {"PYTHONPATH": str(copy), "WARRANT_LINES": str(d), "WARRANT_LINES_OF": str(copy), **({"WARRANT_SECTION": job[1]} if job[1] else {})})
+            rc, text = M.run(job[0], copy, tmp, {**around(copy, job[1]), "WARRANT_LINES": str(d), "WARRANT_LINES_OF": str(copy)})
             took[job] = time.monotonic() - t0
             hits[job] = {(a, int(b)) for p in d.iterdir() for a, b in (x.split("\t") for x in p.read_text(encoding="utf-8").splitlines())}
             shutil.rmtree(d, ignore_errors=True)
@@ -207,7 +213,7 @@ def judge(m, hits, took, copy, tmp, seconds=600):
         for n, (t, s) in enumerate(sorted(jobs, key=lambda j: took[j])):          # the quickest first: most are noticed at once
             if time.monotonic() > until:
                 return "SURVIVED", f"{n} of {len(jobs)} sections run in {seconds} s"
-            rc, _ = M.run(t, copy, tmp, {"WARRANT_SECTION": s} if s else {})
+            rc, _ = M.run(t, copy, tmp, around(copy, s))
             if rc != 0:
                 return "NOTICED", f"{t} {s or '(whole)'}"
     finally:
@@ -263,7 +269,11 @@ def main(argv):
     a = ap.parse_args(argv)
     if bool(a.base) == bool(a.lines):
         ap.error("either BASE or --lines")
-    ms = made(M.ROOT, named(a.lines) if a.lines else changed(M.ROOT, a.base))
+    lines = named(a.lines) if a.lines else changed(M.ROOT, a.base)
+    kept = subprocess.run(["git", "-C", str(M.ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"], capture_output=True, check=True).stdout
+    if strange := sorted(set(lines) - set(os.fsdecode(kept).split("\0"))):
+        raise SystemExit(f"no file of this tree is named {', '.join(strange)}")
+    ms = made(M.ROOT, lines)
     if a.list or not ms:
         print("\n".join(told(m) for m in ms) or "no mutant on these lines")
         return 0
