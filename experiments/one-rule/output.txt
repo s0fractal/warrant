@@ -1,0 +1,13 @@
+warrant present {"None": {"families": 1, "both": 0, "alone": 1, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 0, "alone": 1, "bb": 1, "ba": 1}, "constitutional": {"families": 2, "both": 0, "alone": 1, "bb": 1, "ba": 0}}
+minds  {"None": {"families": 1, "both": 0, "alone": 0, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 6, "alone": 24, "bb": 0, "ba": 0}, "constitutional": {"families": 2, "both": 24, "alone": 72, "bb": 0, "ba": 0}}
+minds present {"None": {"families": 1, "both": 0, "alone": 0, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 0, "alone": 0, "bb": 6, "ba": 24}, "constitutional": {"families": 2, "both": 0, "alone": 0, "bb": 24, "ba": 72}}
+myc  {"None": {"families": 1, "both": 0, "alone": 1, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 1, "alone": 1, "bb": 0, "ba": 0}, "constitutional": {"families": 2, "both": 1, "alone": 1, "bb": 0, "ba": 0}}
+primitives  {"None": {"families": 1, "both": 0, "alone": 1, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 1, "alone": 1, "bb": 0, "ba": 0}, "constitutional": {"families": 2, "both": 1, "alone": 1, "bb": 0, "ba": 0}}
+manifesto  {"None": {"families": 1, "both": 0, "alone": 1, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 1, "alone": 1, "bb": 0, "ba": 0}, "constitutional": {"families": 2, "both": 1, "alone": 1, "bb": 0, "ba": 0}}
+interdict-mesh  {"None": {"families": 1, "both": 0, "alone": 0, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 6, "alone": 24, "bb": 0, "ba": 0}, "constitutional": {"families": 2, "both": 24, "alone": 72, "bb": 0, "ba": 0}}
+interdict-mesh present {"None": {"families": 1, "both": 0, "alone": 0, "bb": 0, "ba": 0}, "watched": {"families": 2, "both": 0, "alone": 0, "bb": 6, "ba": 24}, "constitutional": {"families": 2, "both": 0, "alone": 0, "bb": 24, "ba": 72}}
+sigma-glyph  {"None": {"families": 1, "both": 0, "alone": null, "bb": 0, "ba": 0}}
+58200 situations; differ: 342
+114 ('warrant', True, ('watched',), False, (True, True, 1), (False, False, 0)) ('a1', ('b1',), 0)
+114 ('warrant', True, ('constitutional',), False, (True, True, 1), (False, False, 0)) ('a1', ('b1',), 0)
+114 ('warrant', True, ('watched', 'constitutional'), False, (True, True, 1), (False, False, 0)) ('a1', ('b1',), 0)
