@@ -1,0 +1,48 @@
+"""WAR-21, rules 5 and 9. Run from the repository root with python3 -B <this file>.
+Reproduced at #906 merge 07a9696bf5969b71998edcaf1772b2c0db55f716
+and master adb32c8d1e4951154f69908816de81f9d992e95f.
+
+A meter corrects a running spend from A to B. The two copies then disagree
+only on the measurement. Both say B. As in FL29 the larger figure must be
+held on that grant. Instead flow.py:85-87,231-235 takes the maximum from
+the tips and the grant and currency from the root. B gets all 100 back.
+If B is in tokens the figure even reports the 75 tokens as 75 seconds on A.
+The control starts on B and keeps B throughout. All stores use test keys.
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path.cwd() / "experiments/flow"))
+from flow_test import F, Flow, Repo, W1
+
+
+def check(move, unit):
+    w = Flow()
+    a = w.grant(w.source(100), 10000)
+    b = w.grant(w.source(100, currency=unit), 10000)
+    repo = Repo(w.root)
+    x = w.spend(a if move else b, None, limit=80)
+    body = dict(repo.report()["_recs"][x]["body"], grant=b, currency=unit)
+    y = w.put("carol", "spend@1", body, lineage=x)
+
+    def rooms():
+        rep, missed = F.read(w.root)
+        assert not missed and not rep["rejected"]
+        figure = F.flow(rep, W1)
+        return F.room(figure, a), F.room(figure, b)
+
+    assert rooms() == (100, 20)
+    base, sides = repo.store.lines(), []
+    for amount in (60, 75):
+        repo.store.write_lines(base)
+        w.put("carol", "spend@1", dict(body, state="measured", amount=amount), lineage=y)
+        assert rooms() == (100, 100 - amount)
+        sides.extend(repo.store.lines())
+    repo.store.write_lines(sorted(set(sides)))
+    actual = rooms()
+    print("A to B" if move else "B throughout", unit, "room (A, B)", actual, "expected (100, 25)")
+    return actual == (100, 25)
+
+
+results = [check(False, "s"), check(True, "s"), check(True, "tok")]
+sys.exit(0 if all(results) else 1)
