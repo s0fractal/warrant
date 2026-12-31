@@ -209,6 +209,11 @@ def seen_bounds():
     check("A55 act's filing answer reads the filed records' lineage as context does: a replacement closure waiting, the "
           "pinned version effective, both read PINS_NOT_CHECKED with no checkout compared (Codex 9b2f3e1f: act said ELIGIBLE)",
           acted[0].get("lineage", {}).get("reliance") == "PINS_NOT_CHECKED" == ctx.get("reliance"), (acted[0].get("lineage"), ctx))
+    place = {k: v for k, v in req.items() if k != "evidence"}
+    said = [api.call(pc, "act", dict(place, **x)) for x in ({"refs": ["commit 1a2b3c4"]}, {}, {"refs": [" "]}, {"evidence": []})]
+    check("A55b a closure may name a place in words alone, as `warrant roadmap close --ref` does; one that names nowhere to look is refused, and told what would do",
+          [r["body"]["refs"] for r in ok(said[0]).get("records", [])] == [["commit 1a2b3c4"]]
+          and all(x.get("error") == "BAD_REQUEST" and "refs (a place in words" in x["message"] for x in said[1:]), said)
 
 
 def operations():

@@ -225,13 +225,14 @@ def _built(api, ws, repo, rep, view, snap, actor, req):
                 L = RV.lineage_of(rep, name, pr)
                 need(L is not None, "NOT_FOUND", f"#{pr} has no review lineage here: act review-open first")
                 evidence.append(L)
-            need(evidence, "BAD_REQUEST", "a closure names its evidence: evidence ids, or pr")
             est = req.get("established")
             need(isinstance(est, list) and est and all(isinstance(x, str) and x.strip() for x in est), "BAD_REQUEST",
                  "established is a list of what the closure establishes")
             for k in ("residual", "refs"):
                 need(req.get(k) is None or (isinstance(req[k], list) and all(isinstance(x, str) for x in req[k])),
                      "BAD_REQUEST", f"{k} is a list of strings")
+            need(evidence or any(x.strip() for x in req.get("refs") or []), "BAD_REQUEST",
+                 "a closure says where to look: evidence (ids of records or blobs here), pr (a pull request with a review here), or refs (a place in words: a commit, a file, an address)")
             a = SimpleNamespace(actor=actor, obligation=ob, evidence=sorted(set(evidence)), ref=req.get("refs") or [],
                                 established=est, residual=req.get("residual"),
                                 requires=[api._resolve(snap, x) for x in req.get("requires") or []])

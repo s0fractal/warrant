@@ -254,7 +254,7 @@ def build(cfg):
         "chained on your head and checked as this receiver would read them (nothing is written). With `records` (that "
         "list, unchanged): all signed as your signer and appended under one lock, all or none; rechain=true when several sessions sign as you: they then go on from your present head, as commit's do. act=review-open {pr, title, "
         "serves?}; review-head {pr, commit?, answers?, awaits?, awaits_family?} (default commit: the checkout's HEAD); close {obligation, "
-        "established, evidence? or pr (its review lineage as evidence), residual?, refs?, requires?}; accept {target}."))
+        "established, and one of evidence, pr (its review lineage as evidence) or refs, residual?, requires?}; accept {target}."))
     def warrant_act(workspace: Workspace, act: Literal["review-open", "review-head", "close", "accept"],
                     records: Annotated[list[dict[str, Any]] | None, Field(description="To file: the records a preview returned.")] = None,
                     pr: Annotated[StrictInt | None, Field(description="review-*: the pull request; close: its review lineage is the evidence.")] = None,

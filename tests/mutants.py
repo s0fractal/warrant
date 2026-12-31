@@ -2383,6 +2383,8 @@ MUTANTS = [
     ('A205', 'warrant_agent/work.py', '(leaves and (lin is None or not lin["leaf"]))', '(False)', AGENT, ['WK2']),
     ('A206', 'warrant_agent/work.py', 'or not x.get("stands", True) or c in answered ', 'or not x.get("stands", True) ', AGENT, ['WK3']),
     ('A207', 'warrant_agent/work.py', '        if nodes.get(v, {}).get("schema") == RV.PR_HEAD:\n            continue\n', '', AGENT, ['WK3']),
+    ("A55M", "warrant_agent/work.py", 'need(evidence or any(x.strip() for x in req.get("refs") or []), "BAD', 'need(evidence, "BAD', AGENT, ["A55b"]),
+    ("A55N", "warrant_agent/work.py", 'need(evidence or any(x.strip() for x in req.get("refs") or []), "BAD', 'need(evidence or req.get("refs"), "BAD', AGENT, ["A55b"]),
     ('A208', 'warrant_agent/work.py', '                evidence.append(L)\n', '', AGENT, ['WK2']),
     ('A209', 'warrant_agent/work.py', '        need(b["prev"] == R.rid(a), "INVALID_RECORD"', '        need(True, "INVALID_RECORD"', AGENT, ['WK4']),
     ('A210', 'warrant_agent/work.py', '        need(r["actor"] == actor, "NOT_PERMITTED"', '        need(True, "NOT_PERMITTED"', AGENT, ['WK4']),
