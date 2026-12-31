@@ -1,7 +1,7 @@
-                      anchor    public    status    snapshot
-nothing               held      held      held      held
-deleted               GONE      GONE      GONE      GONE
-signature spoiled     held      held      GONE      GONE
-signature taken off   held      held      GONE      GONE
-laid in its archive   GONE      GONE      held      GONE
-moved to a source     GONE      held      held      GONE
+                      anchor    public    status    snapshot@1's witness
+nothing               held      held      held      signs
+deleted               GONE      GONE      GONE      refuses
+signature spoiled     GONE      GONE      GONE      refuses
+signature taken off   GONE      GONE      GONE      refuses
+laid in its archive   held      held      held      refuses
+moved to a source     held      held      held      refuses

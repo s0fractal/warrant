@@ -81,6 +81,7 @@ from . import gate as GT
 from . import remote as RM
 from .config import DEFAULT_LIMITS
 from warrant import anchor as AN
+from warrant import removed as RV
 from warrant import drift as D
 from warrant import envelope as EV
 from warrant import graph as G
@@ -516,7 +517,7 @@ def anchored(ws, rep, snap, addresses, limits=None, allow=frozenset()):
             _, vb, _, _ = api._assess(b)
             rb = vb.report()
             rb["_recs"] = vb.recs
-            res = AN.against(rb, b.blob, b.doc["trust"], ident, ws.own, ws.doc["trust"])
+            res = AN.against(rb, b.blob, b.doc["trust"], ident, RV.Now(ws.snap, ws.doc["trust"]))
         except AgentError as e:
             out.append(dict(row, not_read=f"{e.code}: {e}"))
             continue
@@ -752,7 +753,7 @@ def _anchor_lines(rows):
             out.append(f"anchors in {r['address']} ({r['by']}): none of this store")
         for a in r["anchors"]:
             state = (a["problem"] or (f"{len(a['missing'])} record(s) gone" if a["missing"] else
-                     f"all {a['held']} anchored records held, last at {(a['at'] or '?')[:12]}"))
+                     f"all {a['held']} anchored records held, last at {(a['at'] or '?')[:12]}{RV.beside(a)}"))
             out.append(f"anchor in {r['address']} ({r['by']}) by {a['actor']}: {state}"
                        + ("; one account: the witness holds a key of this store's trust" if a["actor"] in r["one_account"] else ""))
     return out

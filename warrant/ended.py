@@ -95,7 +95,7 @@ def _on_shelves(root, sources):
     try:
         committed, held = RV.own_lines(root), RV.own_archive(root).union(shelved(dot_of(root)))
         whose = "a source's archive"
-        return sorted(held.union(*(RV.archive_at(root, commit, actors) for commit, actors in sources))), committed
+        return sorted(held.union(*(RV.archive_at(root, commit, actors) for commit, actors, *_ in sources))), committed
     except (OSError, subprocess.CalledProcessError) as e:
         raise Refused(f"cannot read {whose} ({RV.why(e)}). The records there would stop counting, so nothing was written. "
                       "Repair the repository and run this again") from None

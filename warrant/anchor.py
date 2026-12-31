@@ -12,8 +12,10 @@ A store is a set of lines sorted by id, merged by union (§8), not a log: a new 
 tree, so no Merkle proof of the tree alone says that a later store holds an earlier one. The ids are the proof
 instead, held where A cannot reach them. A witness checks two things before it signs: that its own blobs make the root
 its leaf named (the anchors are honest), and that A now holds every id they name (`ANCHOR_REWRITTEN` names what is
-gone). An id covers a record's content, not its signature: a line held with its signature spoiled still counts as held
-here (`snapshot@1` compares lines).
+gone). An id covers a record's content, not its signature. `check` answers where each anchored record is by
+the one comparison warrant.removed makes (Now): one a source holds, or the store's own archive, is not gone, and one whose
+signature was spoiled or taken off since the anchored commit is. Where that commit cannot be read (a store read by its
+address, a history written anew) it names how many stand without a signature that counts, and claims no more of them.
 
 What an anchor establishes: that A, read at that commit, held those records, by the witness's word, kept in B. Not
 that A holds nothing else, nor that B was not rewritten as well: B's defence is its own anchors elsewhere. While the
@@ -37,10 +39,11 @@ from . import jcs as C
 from . import merkle as M
 from . import plain as PL
 from . import records as R
+from . import removed as RV
 from . import shapes as S
 from .pins import git
 from .repo import Failed, Repo, dump, env_root, load_key, main
-from .snapshot import at_commit
+from .snapshot import at_commit, seen_at
 from .store import Args, _line_id
 
 ANCHOR_BUNDLE = "anchor/1"
@@ -53,7 +56,7 @@ NAME = SCHEMA["name"]
 
 
 def read(of, commit=None):
-    """(commit, snapshot, identity, repository, trust) of the store of the clone at `of`, at `commit` (HEAD by default),
+    """(commit, snapshot, identity, repository, now, then) of the store of the clone at `of`, at `commit` (HEAD by default),
     under the receiver its v3.json gives at that commit. A store read by its address instead is warrant_agent.anchor's
     (the core reads no network): `witness` and `check` take its reader as `read`."""
     commit = commit or git(of, "rev-parse", "HEAD").strip()
@@ -62,7 +65,7 @@ def read(of, commit=None):
         doc = C.parse(git(of, "show", f"{commit}:.warrant/v3.json"))
     except Exception:
         raise Failed("ANCHOR_CONFIG", f".warrant/v3.json cannot be read at {commit[:12]}") from None
-    return (commit, snap, *identity_of(snap, doc), doc["trust"])
+    return (commit, snap, *identity_of(snap, doc), RV.at(of, commit, snap, doc), lambda c: seen_at(of, c))
 
 
 def identity_of(snap, doc):
@@ -135,13 +138,13 @@ def init(root, actor, key, repository):
 
 def witness(repo, of, actor, key, commit=None, read=read):
     """File the next version of `actor`'s anchor lineage for the store at `of` (a clone, or what `read` reads); its id."""
-    commit, snap, store, name, _ = read(of, commit)
+    commit, snap, store, name, there, then = read(of, commit)
     rep = repo.report()
     own = G.identity(rep, repo.store.snapshot())["identity"]
     if own == store:
         raise Failed("ANCHOR_SELF", "an anchor lies in another store than the one it witnesses (that is snapshot@1)")
     mine = {L: lin for L, lin in lineages(rep, store).items() if rep["_recs"][L]["actor"] == actor}
-    prev, have = None, set()
+    prev, have, last = None, set(), None
     if len(mine) > 1:
         raise Failed("ANCHOR_LINEAGES", f"{actor} keeps {len(mine)} anchor lineages of {store[:12]}")
     if mine:
@@ -150,11 +153,13 @@ def witness(repo, of, actor, key, commit=None, read=read):
         if why:
             raise Failed("ANCHOR_BROKEN", why)
         prev = lin["leaf"]
+        last = rep["_recs"][prev]["body"]["commit"]
     now = set(snap.lines)
-    gone = sorted(have - now)
+    told = there.told(have, lambda: then(last))
+    gone = sorted({*(have - now), *told["missing"]})
     if gone:
         raise Failed("ANCHOR_REWRITTEN", f"{len(gone)} record(s) the store held when anchored last are gone at "
-                     f"{commit[:12]}: " + ", ".join(g[:12] for g in gone[:8]))
+                     f"{commit[:12]}: " + ", ".join(g[:12] for g in gone[:8]) + RV.beside(told))
     added = repo.store.put_blob(b"".join(bytes.fromhex(i) for i in sorted(now - have)))
     r = M.roots(snap)
     body = {"state": "witnessed", "store": store, "repository": name, "commit": commit, "format": r["format"],
@@ -164,27 +169,29 @@ def witness(repo, of, actor, key, commit=None, read=read):
 
 def check(repo, of, commit=None, read=read):
     """Every anchor lineage this store keeps of the store at `of`, against that store at `commit`: {store, commit,
-    holds, anchors: [{lineage, actor, leaf, at, held, missing, problem}], one_account}. `holds`: at least one anchor and
-    none whose ids are gone or whose blobs are broken."""
-    commit, snap, store, _, theirs = read(of, commit)
-    out = against(repo.report(), repo.read().blob, repo.config()[0], store, set(snap.lines), theirs)
+    holds, anchors: [{lineage, actor, leaf, at, held, missing, moved, archived, unsigned, problem}], one_account}. `holds`: at
+    least one anchor and none whose ids are gone or whose blobs are broken."""
+    commit, _, store, _, now, then = read(of, commit)
+    out = against(repo.report(), repo.read().blob, repo.config()[0], store, now, then)
     return {"store": store, "commit": commit, **out}
 
 
-def against(rep, blob, trust, store, now, theirs):
-    """Every anchor lineage of `store` (an identity) in the anchoring store's report `rep`, against the ids the store
-    holds `now`: {holds, anchors: [{lineage, actor, leaf, at, held, missing, problem}], one_account}. `blob` reads the
-    anchoring store's blobs, `trust` is its trust, `theirs` the witnessed store's. `holds`: at least one anchor and none
+def against(rep, blob, trust, store, now, then=None):
+    """Every anchor lineage of `store` (an identity) in the anchoring store's report `rep`, against the store as it
+    is `now` (removed.Now): {holds, anchors: [{lineage, actor, leaf, at, held, missing, moved, archived, unsigned, problem}],
+    one_account}. `missing` lists ids, the three after it count those told of apart. `blob` reads the anchoring store's blobs,
+    `trust` is its trust, `then(commit)` the store as it was at a commit, where one can say. `holds`: at least one anchor and none
     whose ids are gone or whose blobs are broken. One reader for a clone (check) and an address (warrant-agent rely)."""
     rows = []
     for L, lin in sorted(lineages(rep, store).items()):
         have, why = held(blob, rep, lin)
         leaf = lin["leaf"]
-        rows.append({"lineage": L, "actor": rep["_recs"][L]["actor"], "leaf": leaf,
-                     "at": rep["_recs"][leaf]["body"]["commit"] if leaf else None, "held": len(have or ()),
-                     "missing": sorted((have or set()) - now), "problem": why})
+        at = rep["_recs"][leaf]["body"]["commit"] if leaf else None
+        told = now.told(have or (), None if then is None else lambda c=at: then(c))
+        rows.append({"lineage": L, "actor": rep["_recs"][L]["actor"], "leaf": leaf, "at": at, "held": len(have or ()),
+                     "missing": told["missing"], **{k: len(told[k]) for k in RV.APART}, "problem": why})
     # the witness's keys among the witnessed store's own writers: then the anchor is one account's word
-    keys = {k for ks in (theirs.get("keys") or {}).values() for k in ks}
+    keys = {k for ks in (now.trust.get("keys") or {}).values() for k in ks}
     one = sorted({r["actor"] for r in rows if set(trust.get("keys", {}).get(r["actor"], [])) & keys})
     ok = bool(rows) and not any(r["missing"] or r["problem"] for r in rows)
     return {"holds": ok, "anchors": rows, "one_account": one}
@@ -313,8 +320,8 @@ def _state(r):
     if r["problem"]:
         return r["problem"]
     if r["missing"]:
-        return f"{len(r['missing'])} record(s) gone: " + ", ".join(m[:12] for m in r["missing"][:8])
-    return f"all {r['held']} anchored records held"
+        return f"{len(r['missing'])} record(s) gone: " + ", ".join(m[:12] for m in r["missing"][:8]) + RV.beside(r)
+    return f"all {r['held']} anchored records held" + RV.beside(r)
 
 
 def show(out, of, as_json):

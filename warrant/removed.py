@@ -22,6 +22,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import engine as E
+from . import jcs as C
+from . import sources as SRC
 from . import tlog as T
 from .pins import absent, git, whole_path
 from .store import actor_of
@@ -29,6 +31,7 @@ from .store import actor_of
 RECORDS = ".warrant/records.jsonl"
 ARCHIVE = ".warrant/archive"
 SOURCES = ".warrant/sources.json"
+HELD, MOVED, ARCHIVED, UNSIGNED, GONE = "held", "moved", "archived", "unsigned", "gone"
 JOBS = 4                    # git processes at once: 615 commits of a 4 MB file take one of them 3.7 s, four about 1 s
 
 
@@ -141,6 +144,80 @@ def is_top(root):
     return _place(root) == ""
 
 
+class Now:
+    """A store as it is read now, asked where a record that somebody saw in it is. The history of a checkout, a log's proofs, an
+    anchor in another store, a stamp and a witness's snapshot each saw a set of records; what became of them is said here alone.
+
+    `snap`: the store with its sources; `trust`: whose signatures count; `sources`: what sources.places names, read at `root`;
+    `shelf`: gives the raw lines of the store's own archives, or None where nobody can look (a store read by its address)."""
+
+    def __init__(self, snap, trust, root=None, sources=(), shelf=None):
+        self.snap, self.trust, self.root, self.sources, self.shelf, self._signed = snap, trust, root, sources, shelf, None
+
+    def signed(self):
+        """The ids of the records held signed, sources' among them."""
+        if self._signed is None:
+            self._signed = {i for i, b in E._authentic(self.snap, self.trust, None)[1].items() if b == "SIGNED"}
+        return self._signed
+
+    def among(self, raws, ids):
+        """Those of `ids` that one of the lines `raws` holds signed."""
+        return {_signed(self.snap, self.trust, raw) for raw in raws if self.snap.reading.line(raw)[1][0] in ids} - {None}
+
+    def where(self, ids):
+        """{id: HELD, signed among its own; MOVED, signed in a source or a source's archive; ARCHIVED, signed in its own archive, which
+        no reader assesses; UNSIGNED, a line here holds it and no signature on it counts; GONE}."""
+        own = self.snap.lines if self.snap.own is None else self.snap.own
+        out = {i: HELD if i in own else MOVED for i in set(ids) & self.signed()}
+        left = set(ids) - set(out)
+        if left:
+            there = set().union(*(self.among(archive_at(self.root, commit, actors), left) for commit, actors, *_ in self.sources))
+            here = self.among(self.shelf(), left - there) if self.shelf is not None else ()
+            out.update({i: MOVED if i in there else ARCHIVED if i in here else UNSIGNED if i in self.snap.lines else GONE for i in left})
+        return out
+
+    def told(self, ids, then=None):
+        """{"missing": [id], "moved": [id], "archived": [id], "unsigned": [id]} of the ids somebody saw. Missing: gone, and what was
+        signed when it was seen and is not now, for held means held signed. `then()`: the store as it was seen, or None where nobody
+        can say; then an unsigned record is named so, and no more is claimed of it."""
+        at = {}
+        for i, place in sorted(self.where(ids).items()):
+            at.setdefault(place, []).append(i)
+        bare = at.get(UNSIGNED, [])
+        was = then() if bare and then is not None else None
+        lost = set() if was is None else self.among(was.raw, set(bare))
+        return {"missing": sorted({*at.get(GONE, ()), *lost}), "moved": at.get(MOVED, []), "archived": at.get(ARCHIVED, []),
+                "unsigned": [i for i in bare if i not in lost]}
+
+    def names(self, ids):
+        """{source: [id]} of the moved records `ids`: the first source that holds each."""
+        out, left = {}, set(ids)
+        for commit, actors, name in self.sources if left else ():
+            got = self.among({raw for raw in _lines(self.root, commit) if actor_of(raw) in actors} | archive_at(self.root, commit, actors), left)
+            left -= got
+            if got:
+                out[name] = sorted(got)
+        return out
+
+
+APART = {"moved": "moved to a source", "archived": "in the store's own archive", "unsigned": "here with no signature that counts"}
+
+
+def beside(r):
+    """What Now.told, or a count of it, tells apart from the missing, in words; "" when all the rest lie signed among the store's own."""
+    n = {k: r[k] if isinstance(r[k], int) else len(r[k]) for k in APART}
+    said = [f"{n[k]} {text}" for k, text in APART.items() if n[k]]
+    return f" ({', '.join(said)})" if said else ""
+
+
+def at(root, commit, snap, doc):
+    """Now for the store of the clone at `root` whose own records at `commit` are `snap`, under `doc`, its v3.json there."""
+    named = b"".join(_held(root, commit, SOURCES, lambda p: p == SOURCES.encode()))
+    named = C.parse(named) if named else {}
+    whole, rows = SRC.with_sources(root, snap, named, trust=doc["trust"], profile=doc["profile"])
+    return Now(whole, doc["trust"], root, SRC.places(snap, named, rows, doc["trust"], doc["profile"]), lambda: archive_at(root, commit))
+
+
 def losses(root):
     """{"hits": [(commit, parent)], "shallow": bool}: the steps along HEAD's first parents that took lines out of the records
     file, each merge held against every parent it has (a merge made from the side that lacks them drops the other's in
@@ -174,7 +251,7 @@ def why(e):
 def removed(root, found, snap, lines, trust, sources=()):
     """{"records": [{id, kind, actor, at, commit, schema?, verdict?, target?}], "archived": n, "shallow": bool}; {"unread": why}
     where Git could not say, None where there is no history to read. `found`: what losses(root) answered. `snap`: the store with
-    its sources; `lines`: the store's own, as they lie in the checkout; `sources`: [(commit, actors)]. `commit` is the one that
+    its sources; `lines`: the store's own, as they lie in the checkout; `sources`: [(commit, actors, name)]. `commit` is the one that
     took the signed record out last, None for an uncommitted change; `archived` counts what lies in HEAD's own archive.
 
     Held means held signed: a line whose signature was spoiled or taken off is the record gone (antigravity on #883). Signatures
@@ -185,26 +262,20 @@ def removed(root, found, snap, lines, trust, sources=()):
         gone = [(raw, None) for raw in sorted(_lines(root, "HEAD") - set(lines))]
         for commit, parent in found["hits"]:
             gone += [(raw, commit) for raw in sorted(_lines(root, parent) - _lines(root, commit))]
-        if gone:
-            shelved = archive_at(root, "HEAD")
-            elsewhere = set().union(*(archive_at(root, c, actors) for c, actors in sources))
+        now = Now(snap, trust, root, sources, lambda: archive_at(root, "HEAD"))
+        at = now.where({snap.reading.line(raw)[1][0] for raw, _ in gone}) if gone else {}
     except (OSError, subprocess.CalledProcessError) as e:
         return {"unread": why(e)}
     out, archived = {}, set()
-    if gone:
-        held = {i for i, b in E._authentic(snap, trust, None)[1].items() if b == "SIGNED"}
-        ids = {snap.reading.line(raw)[1][0] for raw, _ in gone} - held          # whose signature in an archive is worth reading
-        shelved, elsewhere = ({_signed(snap, trust, raw) for raw in raws if snap.reading.line(raw)[1][0] in ids} for raws in (shelved, elsewhere))
-        for raw, commit in gone:                                    # newest first: the first to name a record is its last loss
-            env, key, _ = snap.reading.line(raw)
-            i = key[0]
-            if i in held or i in out or i in elsewhere or not _signed(snap, trust, raw):
-                continue
-            if i in shelved:                                        # by its id: another key of its actor may have signed the copy there
-                archived.add(i)
-                continue
-            r = env["record"]
-            out[i] = _brief(i, r, commit=commit)
+    for raw, commit in gone:                                        # newest first: the first to name a record is its last loss
+        env, key, _ = snap.reading.line(raw)
+        i = key[0]
+        if at[i] in (HELD, MOVED) or i in out or not _signed(snap, trust, raw):
+            continue
+        if at[i] == ARCHIVED:                                       # by its id: another key of its actor may have signed the copy there
+            archived.add(i)
+            continue
+        out[i] = _brief(i, env["record"], commit=commit)
     return {"records": sorted(out.values(), key=lambda x: (x["at"], x["id"])), "archived": len(archived - set(out)), "shallow": found["shallow"]}
 
 
@@ -220,23 +291,19 @@ def lost(root, rows, snap, trust, sources=(), shelf=()):
     archive holds signed: a record cut at the head of its chain, and one a rewritten history hides, are seen here and nowhere else. `shelf`:
     the raw lines of the store's own archives as they lie; what HEAD holds of them counts beside, wherever in its checkout the store lies,
     unless it is no repository's store (`root` None)."""
-    held = {i for i, b in E._authentic(snap, trust, None)[1].items() if b == "SIGNED"}
+    now = Now(snap, trust, root, sources, lambda: {*shelf, *(() if root is None else own_archive(root))})
     for g in rows:
         if g["problem"] is None and not T.signed(g, trust):
             g["problem"] = "no key the trust binds to its actor signed the line"
     good = [g for g in rows if g["problem"] is None]
-    away = {g["record"]: g for g in good if g["record"] not in held}
-    out = {"held": len({g["record"] for g in good} & held), "archived": 0, "lost": [],
+    seen = {g["record"]: g for g in good}
+    try:
+        at = now.where(seen)
+    except (OSError, subprocess.CalledProcessError) as e:
+        return {"unread": why(e)}
+    away = {i: seen[i] for i, place in at.items() if place in (UNSIGNED, GONE)}           # each line shown was signed
+    out = {"held": len(now.signed() & set(seen)), "archived": sum(place == ARCHIVED for place in at.values()), "lost": [],
            "refused": [{"line": g["at"], "record": g["record"], "problem": g["problem"]} for g in rows if g["problem"]]}
-    if away:
-        try:
-            own = {_signed(snap, trust, x) for x in {*shelf, *(() if root is None else own_archive(root))}}
-            for commit, actors in sources:
-                away = {i: g for i, g in away.items() if i not in {_signed(snap, trust, x) for x in archive_at(root, commit, actors)}}
-            out["archived"] = len(set(away) & own)
-            away = {i: g for i, g in away.items() if i not in own}
-        except (OSError, subprocess.CalledProcessError) as e:
-            return {"unread": why(e)}
     for i in sorted(away):
         r = away[i]["env"]["record"]
         out["lost"].append(_brief(i, r, log=away[i]["log"], index=away[i]["index"]))

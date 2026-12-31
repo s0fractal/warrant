@@ -4,7 +4,8 @@ the store's own archive, moved to a source.
     python experiments/one-rule/seen.py        (from the repository's root)
 
 An anchor (warrant.anchor.check), a public anchor's history (public_anchor.against_history, no proof needed), `warrant
-status` on the checkout's history (removed), and a snapshot@1 witness (snapshot.holds)."""
+status` on the checkout's history (removed), and whether a snapshot@1 witness that saw it would sign the store as it
+is (snapshot.holds): it signs the store's own records alone, so it refuses one whose record moved."""
 import json
 import os
 import subprocess
@@ -16,6 +17,7 @@ from world import moved_to_source  # noqa: E402
 
 from warrant import jcs as C  # noqa: E402
 from warrant import public_anchor as PA  # noqa: E402
+from warrant import removed as RV  # noqa: E402
 
 
 def spoiled(sig):
@@ -47,16 +49,17 @@ def ask(what):
             (a.dot / "archive" / "2026-12" / "records.jsonl").write_bytes(mine[0])
     now = a.commit(what)
     repo = RP.Repo(a.root)
-    public = PA.against_history(repo, {roots["records"]: roots["size"]["records"]}, set(repo.store.snapshot().lines))[roots["records"]]
+    public = PA.against_history(repo, {roots["records"]: roots["size"]["records"]})[roots["records"]]
     run = subprocess.run([sys.executable, "-m", "warrant", "status", "--json"], cwd=a.root, capture_output=True, text=True,
                          env=dict(os.environ, PYTHONPATH=os.getcwd()))
+    doc = json.loads((a.dot / "v3.json").read_text())
     status = json.loads(run.stdout)["removed"]
     say = lambda gone: "GONE" if gone else "held"      # noqa: E731
     return (say(x in AN.check(RP.Repo(b.root), a.root)["anchors"][0]["missing"]), say(x in public["missing"]),
-            say(x in [g["id"] for g in status["records"]]), say(SN.holds(SN.at_commit(a.root, seen), SN.at_commit(a.root, now))))
+            say(x in [g["id"] for g in status["records"]]), "refuses" if SN.holds(SN.at_commit(a.root, seen), RV.at(a.root, now, SN.at_commit(a.root, now), doc)) else "signs")
 
 
 if __name__ == "__main__":
-    print(f"{'':22}{'anchor':10}{'public':10}{'status':10}snapshot")
+    print(f"{'':22}{'anchor':10}{'public':10}{'status':10}snapshot@1's witness")
     for w in ("nothing", "deleted", "signature spoiled", "signature taken off", "laid in its archive", "moved to a source"):
         print(f"{w:22}" + "".join(f"{x:10}" for x in ask(w)).rstrip())

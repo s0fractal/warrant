@@ -41,7 +41,7 @@ DIGESTS = {
     "warrant/store.py": "a94528e27f2bc0a4905f5d01920fef199033f887a5d2246a636ce63f0b28b1be",
     "warrant/engine.py": "2bdddb2add34c27916b8144cae07339cd4d1e7e8a3df8a90db5da54427ed2841",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
-    "warrant/verify.py": "72f6c370e0b5149e0370b4dd07449b668c57aba21b5f3804efbeb76529b0e964",
+    "warrant/verify.py": "78dc29f78af1935fae0b35651ccbf1fa4f1c4ca7409c4721ec91f9a642282f6c",
 }
 ORDER = ('jcs', 'shapes', 'keys', 'merkle', 'ots', 'pins', 'records', 'graph', 'store', 'engine', 'tlog', 'verify')
 SOURCES = {}
@@ -3943,9 +3943,10 @@ def _check_anchors(anchors, snap, view, rep, trust, profile, limit):
     """Assess external `anchor/1` or `package/3` anchor bundles strictly under receiver `trust` and `profile`."""
     ident = G.identity(rep, snap)["identity"]
     now_ids = set(snap.lines)
+    signed = {i for i, b in view.basis.items() if b == "SIGNED"}
     pkg_actors = {r["actor"] for r in view.recs.values()}
     pkg_keys = {k for a in pkg_actors for k in trust.get("keys", {}).get(a, [])}
-    bundles = [_assess_one_anchor(doc, ident, now_ids, pkg_keys, trust, profile, limit) for doc in anchors]
+    bundles = [_assess_one_anchor(doc, ident, now_ids, signed, pkg_keys, trust, profile, limit) for doc in anchors]
     return {
         "holds": bool(bundles) and all(b["holds"] for b in bundles),
         "store": ident,
@@ -3958,7 +3959,7 @@ def _check_anchors(anchors, snap, view, rep, trust, profile, limit):
     }
 
 
-def _collect_anchor_rows(anc_snap, anc_view, anc_rep, ident, now_ids, pkg_keys, trust):
+def _collect_anchor_rows(anc_snap, anc_view, anc_rep, ident, now_ids, signed, pkg_keys, trust):
     rows, one_account = [], set()
     for lineage_id, lin in sorted(anc_rep["lineages"].items()):
         if lin["schema"] != ANCHOR or anc_view.recs[lineage_id]["body"].get("store") != ident:
@@ -3971,12 +3972,13 @@ def _collect_anchor_rows(anc_snap, anc_view, anc_rep, ident, now_ids, pkg_keys, 
         rows.append({
             "lineage": lineage_id, "actor": actor, "leaf": leaf,
             "at": anc_view.recs[leaf]["body"].get("commit") if leaf else None,
-            "held": len(have or ()), "missing": sorted((have or set()) - now_ids), "problem": why,
+            "held": len(have or ()), "missing": sorted((have or set()) - now_ids),
+            "unsigned": len(((have or set()) & now_ids) - signed), "problem": why,
         })
     return rows, sorted(one_account)
 
 
-def _assess_one_anchor(doc, ident, now_ids, pkg_keys, trust, profile, limit):
+def _assess_one_anchor(doc, ident, now_ids, signed, pkg_keys, trust, profile, limit):
     if not ident:
         return {"holds": False, "anchors": [], "one_account": [], "problem": "package holds no rules@1 identity"}
     try:
@@ -3986,7 +3988,7 @@ def _assess_one_anchor(doc, ident, now_ids, pkg_keys, trust, profile, limit):
     except (Refusal, Refused, R.Invalid) as e:
         return {"holds": False, "anchors": [], "one_account": [], "problem": f"invalid anchor bundle: {e}"}
     anc_rep = anc_view.report()
-    rows, one_account = _collect_anchor_rows(anc_snap, anc_view, anc_rep, ident, now_ids, pkg_keys, trust)
+    rows, one_account = _collect_anchor_rows(anc_snap, anc_view, anc_rep, ident, now_ids, signed, pkg_keys, trust)
     if not rows:
         extra = f" ({len(anc_rep['rejected'])} rejected under receiver trust)" if anc_rep["rejected"] else ""
         return {"holds": False, "anchors": [], "one_account": [],

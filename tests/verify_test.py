@@ -1079,6 +1079,95 @@ def anchor_in_source_cases():
           (held, [x["problem"] for x in stamps["anchors"]], on, asked))
 
 
+def seen_and_gone_cases():
+    """What became of a record that somebody saw, asked of each who may have seen it: an anchor in another store, a stamp, the checkout's
+    history, a witness's snapshot. They gave different answers until 2026-12-31 (experiments/one-rule/seen.py)."""
+    from warrant import public_anchor as PA
+    from warrant import removed as RV
+    from warrant import sources as SRC
+    from warrant_agent import rely as RL
+    from world import moved_to_source
+    b = anchored_store("s0fractal/seen-b")
+    b.put("alice", "schema", AN.SCHEMA)
+    rb = RP.Repo(b.root)
+
+    def spoiled(sig):
+        return dict(sig, ed25519=("0" if sig["ed25519"][0] != "0" else "1") + sig["ed25519"][1:])
+
+    def world(what):
+        a = anchored_store("s0fractal/seen-" + what.replace(" ", "-"), carol=False)
+        a.put("alice", "schema", SN.SCHEMA)
+        base = a.store.lines()
+        x = a.entity("bob", "obligation@1", {"state": "open", "statement": "x", "serves": []})
+        a.commit("x is seen")
+        seen = git(a.root, "rev-parse", "HEAD")
+        AN.witness(rb, a.root, "carol", KEYS["carol"])
+        file, lines = a.dot / "records.jsonl", a.store.lines()
+        mine = [ln for ln in lines if R.rid(json.loads(ln)["record"]) == x]
+        rest = [ln for ln in lines if ln not in mine]
+        env = json.loads(mine[0])
+        if what in ("spoiled", "taken off"):
+            env["sig"] = spoiled(env["sig"]) if what == "spoiled" else None
+            file.write_bytes(b"".join(C.canon(env) + b"\n" if ln in mine else ln for ln in lines))
+        elif what == "source":
+            moved_to_source(a, base, "bob")
+        elif what != "nothing":
+            file.write_bytes(b"".join(rest))
+        if what == "archive":
+            (a.dot / "archive" / "2026-12").mkdir(parents=True)
+            (a.dot / "archive" / "2026-12" / "records.jsonl").write_bytes(mine[0])
+        a.commit("what became of x")
+        return a, x, seen
+
+    def answers(a, x, seen):
+        repo, now = RP.Repo(a.root), git(a.root, "rev-parse", "HEAD")
+        doc, own, root = json.loads((a.dot / "v3.json").read_text()), repo.store.snapshot(), M.roots(SN.at_commit(a.root, seen))
+        named = SRC.config_doc(a.root)
+        whole, rows = SRC.with_sources(a.root, own, named, trust=doc["trust"], profile=doc["profile"])
+        history = RV.removed(a.root, RV.losses(a.root), whole, own.raw, doc["trust"], SRC.places(own, named, rows, doc["trust"], doc["profile"]))
+        there = RV.at(a.root, now, SN.at_commit(a.root, now), doc)
+        return [x in AN.check(rb, a.root)["anchors"][0]["missing"], x in PA.against_history(repo, {root["records"]: None})[root["records"]]["missing"],
+                x in [g["id"] for g in history["records"]], x in there.told([x], lambda: SN.at_commit(a.root, seen))["missing"]], there.where([x])[x]
+    worlds = {w: world(w) for w in ("nothing", "deleted", "spoiled", "taken off", "archive", "source")}
+    got = {w: answers(*of) for w, of in worlds.items()}
+    check("AN11 an anchor, a stamp, the checkout's history and a witness's snapshot say the same of a record they saw: lost when it was deleted, or its "
+          "signature spoiled or taken off since; held when it lies in the store's own archive or moved to a source",
+          got == {"nothing": ([False] * 4, RV.HELD), "deleted": ([True] * 4, RV.GONE), "spoiled": ([True] * 4, RV.UNSIGNED),
+                  "taken off": ([True] * 4, RV.UNSIGNED), "archive": ([False] * 4, RV.ARCHIVED), "source": ([False] * 4, RV.MOVED)}, got)
+
+    rep, blob, trust = rb.report(), rb.read().blob, rb.config()[0]
+    told = {}
+    for w in ("taken off", "source"):
+        a, x, _ = worlds[w]
+        doc = json.loads((a.dot / "v3.json").read_text())
+        whole = SRC.with_sources(a.root, a.store.snapshot(), SRC.config_doc(a.root))[0]
+        out = AN.against(rep, blob, trust, AN.identity_of(a.store.snapshot(), doc)[0], RV.Now(whole, doc["trust"]))
+        row = out["anchors"][0]
+        told[w] = (out["holds"], row["missing"], row["moved"], row["unsigned"], AN._state(row), RL._anchor_lines([dict(out, address="b", by="receiver")])[0])
+    check("AN12 a store read by its address, where no older commit is asked: a record that stands without its signature is counted so, and is "
+          "not called gone, since an id names no signature; one a source serves is held, and the line says where",
+          told["taken off"][:4] == (True, [], 0, 1) and "1 here with no signature that counts" in told["taken off"][4] and "1 here with no" in told["taken off"][5]
+          and told["source"][:4] == (True, [], 1, 0) and "1 moved to a source" in told["source"][4] and "1 moved to a source" in told["source"][5], told)
+
+    signs = {w: "".join(d for _, d in SN.holds(SN.at_commit(a.root, seen), RV.at(a.root, git(a.root, "rev-parse", "HEAD"), SN.at_commit(
+        a.root, git(a.root, "rev-parse", "HEAD")), json.loads((a.dot / "v3.json").read_text())))) for w, (a, _x, seen) in worlds.items()}
+    check("AN14 a witness of snapshots signs only a store that still holds, signed among its own, all it held before: a challenge laid in the "
+          "archive or moved to a source would leave its index unsaid; the refusal says where the record went",
+          signs["nothing"] == "" and all(signs[w] for w in signs if w != "nothing") and "in the store's own archive" in signs["archive"]
+          and "moved to a source" in signs["source"], signs)
+    codes = {}
+    for w, (a, _x, _seen) in worlds.items():
+        try:
+            AN.witness(rb, a.root, "carol", KEYS["carol"])
+            codes[w] = "filed"
+        except RP.Failed as e:
+            codes[w] = e.code + (" moved" if "moved to a source" in str(e) else "")
+    check("AN13 a witness signs no store that lacks what its anchors hold, a signature spoiled or taken off among it; one whose record "
+          "moved is refused too, for its lineage makes the root of the store's own records, and is told where the record went",
+          codes == {"nothing": "filed", "archive": "ANCHOR_REWRITTEN", "source": "ANCHOR_REWRITTEN moved",
+                    **dict.fromkeys(("deleted", "spoiled", "taken off"), "ANCHOR_REWRITTEN")}, codes)
+
+
 def anchor_rely_cases():
     """`warrant-agent rely` reads anchors: the store asked about is checked in each store anchoring it, named by the
     receiver (--anchor) or by the publisher (v3.json `anchors`), each read over HTTP(S) under its own rules."""
@@ -2526,6 +2615,12 @@ def verify_anchor_cases():
           and done_a in ans_drop["anchors"]["bundles"][0]["anchors"][0]["missing"],
           (c_held, ans_held.get("anchors"), c_drop, ans_drop.get("anchors")))
 
+    bare = [json.dumps(dict(json.loads(x), sig=None), separators=(",", ":")) if R.rid(json.loads(x)["record"]) == duty_a else x for x in pkg_a["lines"]]
+    _, ans_bare = run([put("va21-pkg.json", dict(pkg_a, lines=bare)), "--config", cfg_va2, "--anchor", anc_path], keep=False)
+    counted = [x["anchors"]["bundles"][0]["anchors"][0].get("unsigned") for x in (ans_held, ans_bare)]
+    check("VA21 an anchor names ids and no signatures: of the anchored records a package holds, the answer counts those that stand without one that counts",
+          counted == [0, 1], counted)
+
     # VA3: untrusted anchor signer (not in receiver's trust) cannot vouch via embedded bundle trust
     anc_embedded = put("va3-embedded.json", {**anc_bundle, "trust": b.trust, "profile": b.profile})
     untrusted_cfg = put("va3-untrusted.json", {"trust": a.trust, "profile": a.profile})
@@ -3365,6 +3460,7 @@ def main():
             witness_walk_cases,
             anchor_cases,
             anchor_in_source_cases,
+            seen_and_gone_cases,
             public_anchor_cases,
             no_http_cases,
             public_anchor_history_cases,
