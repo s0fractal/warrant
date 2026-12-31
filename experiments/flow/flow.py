@@ -155,11 +155,12 @@ def flow(rep, cycle, outside=None):
         if b["cycle"] != cycle:
             continue
         G = root_of.get(b["grant"], b["grant"])
-        item = {"spend": X, "what": b["what"], "by": b["by"], "currency": b["currency"], "amount": b["amount"] if b["state"] == "measured" else None,
-                "limit": b["limit"], "grant": G, "unplanned": b["unplanned"]}
-        if r["actor"] not in roles.get(METER, []) or (item["amount"] or 0) < 0 or (b["limit"] or 0) < 0:
-            ignored.append(dict(item, why="no meter signed it" if r["actor"] not in roles.get(METER, []) else "it is below zero"))
+        amount, limit = _took(b)
+        item = {"spend": X, "what": b["what"], "by": b["by"], "currency": b["currency"], "amount": amount, "limit": limit, "grant": G, "unplanned": b["unplanned"]}
+        if r["actor"] not in roles.get(METER, []):
+            ignored.append(dict(item, why="no meter signed it"))
             continue
+        why = why or ("it says less than nothing was taken, which measures nothing" if (amount, limit) != (b["amount"] if b["state"] == "measured" else None, b["limit"]) else None)
         if why:                             # it is counted all the same: to doubt what was taken gives none of it back (Codex on #906)
             doubted.append(dict(item, why=why))
         if G is None:
@@ -235,6 +236,12 @@ def _unsound(b):
     return None
 
 
+def _took(b):
+    """(what a spend that says `b` took, or None: not measured; the most it may take, or None: no limit). A number below zero is neither: it gives nothing back."""
+    amount, limit = b["amount"] if b["state"] == "measured" else None, b["limit"]
+    return amount if amount is None or amount >= 0 else None, limit if limit is None or limit >= 0 else None
+
+
 def _split(recs, lin, optional):
     """What a spend whose lineage has two next versions holds, [record]: not measured, and on each grant that one of its last versions names, in the currency and the cycle it
     names, the most that those versions say. Which of them is right nobody here knows, so none of the grants is given back what the other may have borne."""
@@ -244,7 +251,7 @@ def _split(recs, lin, optional):
         by.setdefault((b["grant"] or "", b["currency"], b["cycle"]), []).append((v, b))
     out = []
     for _, last in sorted(by.items()):
-        most = [b["amount"] if b["state"] == "measured" and b["amount"] is not None else b["limit"] for _, b in last]
+        most = [limit if amount is None else amount for amount, limit in (_took(b) for _, b in last)]
         out.append(dict(recs[last[0][0]], body=dict(last[0][1], state="running", limit=None if None in most else max(most))))
     return out
 

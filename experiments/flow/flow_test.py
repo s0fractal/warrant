@@ -321,6 +321,21 @@ def meaning_cases():
             seen[unit, sides_[0][0]] = [F.room(f, g) for g in ab], f["apart"], len(f["doubted"])
     check("FL36 (rules 5 and 9) of a run with two next versions each grant that one of them names holds the most they say of it, in that grant's own currency; one that neither names any more holds nothing",
           seen == {(u, 1): ([100, 25], [], 1) for u in ("s", "tok")} | {(u, 0): ([40, 25], [], 2) for u in ("s", "tok")}, seen)
+    seen = {}
+    for name, says in {"one": [(-5, 30)], "a limit too": [(-5, -1)], "its limit alone": [(12, -1)], "both of two": [(-5, 30), (-9, 25)], "one of two": [(-5, 30), (12, 30)]}.items():
+        v = Flow()                            # antigravity's challenge on WAR-21: two versions below zero gave the grant all of it back
+        g = v.grant(v.source(100), 10_000)
+        runs = v.spend(g, None, limit=30)
+        base, both = Repo(v.root).store.lines(), []
+        for took, most in says:
+            Repo(v.root).store.write_lines(base)
+            v.put("carol", "spend@1", {"state": "measured", "grant": g, "cycle": W1, "currency": "s", "amount": took, "limit": most, "what": "work", "by": "alice", "unplanned": None}, runs)
+            both += Repo(v.root).store.lines()
+        Repo(v.root).store.write_lines(sorted(set(both)))
+        f = v.figure()
+        seen[name] = F.find(f, g)["spent"], F.room(f, g), len(f["doubted"]), len(f["ignored"])
+    check("FL37 (rule 9) a meter's number below zero measures nothing and gives nothing back: the run's limit is held, or, where that is below zero too, no other run is promised anything",
+          seen == {"one": (0, 70, 1, 0), "a limit too": (0, None, 1, 0), "its limit alone": (12, 88, 1, 0), "both of two": (0, 70, 1, 0), "one of two": (0, 70, 1, 0)}, seen)
     seen = []
     for said_ in ({"amount": 40, "limit": 80}, {"amount": None, "limit": 80}, {"limit": 80}, {"amount": None}, {}):       # what a record leaves out, it says nothing of
         v = Flow()
