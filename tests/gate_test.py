@@ -1211,6 +1211,13 @@ def silence_cases():
     odd.r.commit("a line that is no record")
     odd.r.store.file.write_bytes(whole_file)
     odd = late(odd)
+    unsigned = PR(merge=solo, accept=False, before_base=two)
+    whole_file = unsigned.r.store.file.read_bytes()
+    first, *others = whole_file.splitlines(keepends=True)
+    unsigned.r.store.file.write_bytes(b"".join([C.canon(dict(json.loads(first), sig=None)) + b"\n", *others]))
+    unsigned.r.commit("a record without its signature")
+    unsigned.r.store.file.write_bytes(whole_file)
+    unsigned = late(unsigned)
 
     def kin(p):                             # carol is of alice's family, and accepts what passes over bob's finding
         p.r.profile["roles"]["pr/acceptor"] = ["alice", "bob", "carol"]
@@ -1230,6 +1237,8 @@ def silence_cases():
           all("RECORDS_REMOVED" in codes(x) and not x.eligible for x in (swap, mine, blobless, odd))
           and "FINDING_UNANSWERED" in codes(same) and not same.eligible and other.eligible,
           [x.reasons for x in (swap, mine, blobless, odd, same, other)])
+    check("SI4b a record is itself under any line that holds it: one that the branch held for a while without its signature is no loss",
+          unsigned.eligible and "RECORDS_REMOVED" not in codes(unsigned), unsigned.reasons)
 
     # the base takes a record out by itself (accepted there): no loss of the pull request's, which merges that in or did the same
     def moved(**how):

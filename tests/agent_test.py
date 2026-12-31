@@ -495,9 +495,9 @@ def refusal_cases():
     older = two.put("alice", "schema", note, at=ahead)
     two.put("bob", "attest", {"target": older, "verdict": "accept"}, refs=[older], at=ahead)
     hand = R.record("schema", "alice", ahead - 1, dict(note, fields={"text": "str", "tag": "str?"}), lineage=older, prev=E.head(two.store.snapshot(), two.trust, "alice")["id"])
-    c = api.call(cfg_of(two, "alice"), "commit", {"workspace": "w", "record": hand})
+    c, then = (api.call(cfg_of(two, "alice"), "commit", {"workspace": "w", "record": dict(hand, at=at)}) for at in (ahead - 1, ahead))
     check("A21b a schema's successor too, while it waits for its quorum and the engine lists nothing of it", "note@1" in two.report()["schemas"]
-          and err(c) == "INVALID_RECORD" and "LINEAGE_BACKDATED" in c.get("message", ""), c)
+          and err(c) == "INVALID_RECORD" and "LINEAGE_BACKDATED" in c.get("message", "") and "ok" in then, (c, then))
     deep = Repo()
     prev = None
     for n in range(LIMITS["requires"]):
@@ -2642,6 +2642,10 @@ def scar_cases():
         homes["scarred"].attest("bob", later)
         card = {a: api.call(mine, "graph", {"workspace": "w", "op": "envelope", "target": later, "action": a})["ok"]["data"]["policy_gate"]["reason"]
                 for a in ("plain", "one")}
+        lens = []
+        for more in ({}, {"other": {"repo": str(homes["elsewhere"].root)}}):          # another store of the reader's, which saw another version refuted
+            cfg = Config({"agent_api": "warrant-agent/3", "gate": mine.gate, "workspaces": {"w": {"repo": str(homes["scarred"].root)}, **more}})
+            lens.append({a: api.call(cfg, "graph", {"workspace": "w", "op": "envelope", "target": later, "action": a})["ok"]["lens"] for a in ("plain", "one")})
     finally:
         srv.shutdown()
         shutil.rmtree(base, ignore_errors=True)
@@ -2661,6 +2665,8 @@ def scar_cases():
           "rule asks for, it is the reader's mistake (exit 2)", [c for c, _ in cli] == [0, 1] and cli[1][1]["reason"] == "REFUTED_BEFORE"
           and list(cli[1][1]["refuted"]) == ["ben"] and cli[0][1]["refuted"] == {} and usage == [2, 2], (cli, usage))
     check("RH6 warrant_graph op=envelope holds a version of one's own store to the same history", card == {"plain": "ALLOWED", "one": "REFUTED_BEFORE"}, card)
+    check("RH9 and its lens holds that history where the rule asks for one, for what another store of the reader's saw changes the answer",
+          lens[0]["one"] != lens[1]["one"] and lens[0]["plain"] == lens[1]["plain"], lens)
     rep = {"graph": {"nodes": [["v", "entity", None, "ann", "SIGNED"]]}}
     with mock.patch.object(G, "ledger", lambda *_a: {"bob": {"refuted": [], "missed": [["v", "c"]]}}):
         missed = GT.history(("one", {"max_refuted": 0}), [(rep, {"bob": ["K1", "K2"], "ann": ["K3"]}, {}, {})] * 2)
@@ -2835,7 +2841,7 @@ def persuasion_cases():
         cards = [card("retold", action="merge"), card("retold", action="install"), card("rejected", action="merge"), card("both words", action="merge"), card("accepted and refused", action="merge"), card("borrowed names", action="merge"),
                  card("retold", action="fly"), card("retold", action="install", min_provenance="retold"), card("retold"), card("retold", op="why", action="read"),
                  card("borrowed names", action="read"), card("borrowed checker", action="install"),
-                 *(ranged(op, **kw) for op in ("impact", "delta") for kw in ({"action": "read"}, {"min_provenance": "retold"}))]
+                 *(ranged(op, **kw) for op in ("impact", "delta") for kw in ({"action": "read"}, {"min_provenance": "retold"}, {"min_families": 1}))]
 
         def lens():
             x = api.call(own3, "graph", {"workspace": "retold", "op": "envelope", "target": ids["retold"], "action": "read"})["ok"]
@@ -2896,7 +2902,7 @@ def persuasion_cases():
     check("PP10 warrant_graph op=envelope holds a version of a workspace to the same policy, refusals in the same codes; only "
           "op=envelope takes an action, and never with a minimum of the request's", cards == [
               "ALLOWED", "RETOLD_ONLY", "UNACCEPTED", "UNACCEPTED", "UNACCEPTED", "UNACCEPTED", "NOT_PERMITTED", "BAD_REQUEST", None, "BAD_REQUEST",
-              "UNACCEPTED", "UNACCEPTED", *["action goes with op=envelope", "min_provenance and min_families go with op=envelope"] * 2], cards)
+              "UNACCEPTED", "UNACCEPTED", *["action goes with op=envelope", *["min_provenance and min_families go with op=envelope"] * 2] * 2], cards)
     check("PP13 the same lens over the same root is the same answer: the action's rule and the operators file are in the lens of a card that a policy was held to, and a change of another action's rule is not",
           len({r for r, _ in lenses}) == 1 and lenses[0] == lenses[1] == lenses[2] and len({x for _, x in lenses}) == 3, lenses)
     check("PP11 the server takes the two files on its command line, both or neither, and does not start on one it cannot read",
