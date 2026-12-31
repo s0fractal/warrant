@@ -15,6 +15,7 @@ section reaches is NOT_REACHED and is a survivor. Python only."""
 import argparse
 import ast
 import json
+import os
 import queue
 import re
 import shutil
@@ -125,15 +126,13 @@ def edits(src, on=None):
 
 def changed(root, base):
     """{file: {line}} of the working tree against its merge base with `base`: the lines a change added or rewrote, Python files that are no tests."""
-    git = lambda *a: subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True, check=True).stdout          # noqa: E731
-    out, f = {}, None
-    for line in git("diff", "--no-ext-diff", "--no-renames", "-U0", git("merge-base", base, "HEAD").strip(), "--", "*.py").splitlines():
-        if line.startswith("+++ "):
-            f = line[6:].split("\t")[0] if line.startswith("+++ b/") else None
-        m = re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", line)
-        if m and f and not SKIP.search(f):
-            first, n = int(m[1]), int(m[2] or 1)
-            out.setdefault(f, set()).update(range(first, first + n))
+    git = lambda *a: subprocess.run(["git", "-C", str(root), *a], capture_output=True, check=True).stdout                    # noqa: E731
+    at, out = git("merge-base", base, "HEAD").decode().strip(), {}
+    diff = lambda *a: git("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", *a)                        # noqa: E731
+    for f in filter(None, os.fsdecode(diff("--name-only", "-z", at, "--", "*.py")).split("\0")):       # a name from Git's own list, not from a header, where it may stand quoted
+        if not SKIP.search(f):
+            for m in re.finditer(rb"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", diff("-U0", at, "--", f":(top,literal){f}"), re.M):
+                out.setdefault(f, set()).update(range(int(m[1]), int(m[1]) + int(m[2] or 1)))
     return {k: v for k, v in out.items() if v}
 
 

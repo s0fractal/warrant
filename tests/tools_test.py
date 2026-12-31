@@ -803,7 +803,7 @@ def out_of_reach_cases():
     w, some = Repo(git_init=True), {"s": "str", "n": "int", "b": "bool", "l": "strs", "m": "refs", "o": "obj", "x": "ref?", **{f"r{i}": "ref" for i in range(200)}}
     ref, seen = w.schemas["goal@1"], []
     for over in (0, 1):                                   # the shortest body of a state is a record's largest, or one byte more (Codex on #940)
-        body = {k: {"str": "", "int": 0, "bool": False, "ref": ref, "obj": {}}.get(t, []) for k, t in some.items() if t != "ref?"}
+        body = {k: {"str": "", "int": 0, "bool": True, "ref": ref, "obj": 0}.get(t, []) for k, t in some.items() if t != "ref?"}
         end = "d" * (R.BODY_MAX + over - len(JCS.canon(dict(body, state=""))))
         w.put("alice", "schema", {"name": f"big{over}@1", "fields": dict(some, state="str"), "states": {"open": None, end: None}, "closed": [end], "successors": {}})
         root = w.put("alice", "entity", dict(body, state="open"), f"big{over}@1", refs=[ref])
@@ -816,8 +816,13 @@ def out_of_reach_cases():
             seen.append((said, w.report()["lineages"][root]["state"] == end))
         except R.Invalid:
             seen.append((said, None))
+    for name, pinned in (("big2@1", {}), ("big3@1", {"pinned": "o"})):                  # a root holds an object in the member its schema pins, a byte more than the digit any other version may hold there
+        end = "d" * (R.BODY_MAX - len(JCS.canon(dict(body, state=""))))
+        w.put("alice", "schema", {"name": name, "fields": dict(some, state="str"), "states": {"open": None, end: None}, "closed": [end], "successors": {end: []}, **pinned})
+        rep = RP.Repo(w.root).report()
+        seen += [o["begins"] for o in CLI.out_of_reach(rep, w.trust, w.profile, rep["_recs"]) if o["schema"] == name]
     check("NW9 a state whose shortest body no record can hold is out of reach, and what requires it closed; one byte less is not", seen == [
-        ({}, True), ({"big1@1": (False, 0, "no record can enter it"), "on1@1": (False, 1, f"it requires {root[:12]} closed, which nobody here can close")}, None)], seen)
+        ({}, True), ({"big1@1": (False, 0, "no record can enter it"), "on1@1": (False, 1, f"it requires {root[:12]} closed, which nobody here can close")}, None), True, False], seen)
     r.profile["roles"].update({"x": ["alice"], "y": ["alice"]})
     r.write_config()
     one = cli(r.root, "status")[1]
@@ -3945,8 +3950,14 @@ def changed_mutants_cases():
     (r.root / "tests" / "m_test.py").write_text("X = 2\n")
     r.commit("a change")
     (r.root / "pkg" / "m.py").write_text((r.root / "pkg" / "m.py").read_text().replace("x > 3", "x > 6"))
+    for name, text in (("сума.py", "X = 1\n"), ("a*.py", "X = 1\n"), ("a b.py", "X = 1\nY = 2\n")):            # names Git quotes, reads as a pattern or ends with a tab (Codex on #940)
+        (r.root / "pkg" / name).write_text(text)
+    git(r.root, "add", "-N", "pkg")
+    for k, v in (("core.quotePath", "true"), ("diff.noprefix", "true"), ("color.ui", "always")):          # nor does the reader's own Git decide what is read
+        git(r.root, "config", k, v)
     lines = CM.changed(r.root, "master")
-    check("CM2 the lines are those a change added since it left its base, what is not committed yet too, of Python files that are no tests", lines == {"pkg/m.py": {6, 10}}, lines)
+    check("CM2 the lines are those a change added since it left its base, what is not committed yet too, of Python files that are no tests, whatever their names and the reader's settings of Git",
+          lines == {"pkg/m.py": {6, 10}, "pkg/сума.py": {1}, "pkg/a*.py": {1}, "pkg/a b.py": {1, 2}}, lines)
 
     ms = {m["what"]: m for m in CM.made(r.root, {"pkg/m.py": {6}})}
     ran = []

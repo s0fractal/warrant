@@ -652,10 +652,11 @@ def out_of_reach(rep, trust, profile, recs):
             return R.guard(1, [])           # the two ask one member for two values
         return g if g["quorum"] and not set(pin) - set(g["match"]) else R.guard(g["quorum"] or 1, g["roles"] if g["quorum"] else profile["roles"], {**g["match"], **pin}, g["requires"])
 
-    def unfileable(b, state, g):
-        """Why no version can enter `state` under guard `g`, or None: the shortest body that the schema's members allow is a record's too."""
-        some = {"str": "", "int": 0, "bool": False, "ref": "0" * 64, "obj": {}}
-        body = {k: some.get(t, []) for k, t in b["fields"].items() if not t.endswith("?")}
+    def unfileable(b, state, g, root=False):
+        """Why no version, or with `root` no first one, can enter `state` under guard `g`, or None: the shortest body that the schema's members allow
+        is a record's too. An `obj` may be any value (docs/V3.md §4), a digit the shortest; what a root holds in the pinned member is an object."""
+        some = {"str": "", "int": 0, "bool": True, "ref": "0" * 64, "obj": 0}
+        body = {k: {} if root and k == b.get("pinned") else some.get(t, []) for k, t in b["fields"].items() if not t.endswith("?")}
         try:
             R.record("entity", "a", 0, dict(body, state=state), "a", refs=["0" * 64], guard=g)
         except (R.Invalid, ValueError) as e:
@@ -677,7 +678,7 @@ def out_of_reach(rep, trust, profile, recs):
             enters, never = any(len(accept - {a}) >= need for a in file), unfileable(b, state, g)
             if enters and not shut and not never:
                 continue
-            begins = not shut and not never and any(len(accept - {a}) >= need for a in may)
+            begins = not shut and not unfileable(b, state, g, root=True) and any(len(accept - {a}) >= need for a in may)
             if never:
                 why = never
             elif enters:
