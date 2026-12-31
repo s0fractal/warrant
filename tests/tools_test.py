@@ -8206,6 +8206,60 @@ def _refusal(f, *a):
         return e.code
 
 
+def first_signer_cases():
+    """How the first signers of a repository's store come in: `warrant init` leaves a v3.json that trusts nobody, and no command changed it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(os.path.realpath(tmp))
+        root, seeds = home / "repo", home / "keys"
+        root.mkdir(), seeds.mkdir()
+        git(root, "init", "-q")
+        for who in ("alice", "bob", "carol"):
+            (seeds / who).write_text(KEYS[who].seed_hex())
+        (root / "inside").write_text(KEYS["bob"].seed_hex())
+        rules = root / ".warrant" / "v3.json"
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            def run(*argv):
+                try:
+                    return cli(root, *argv)[0], cli.err
+                except subprocess.CalledProcessError as e:          # a traceback, to who ran it
+                    return 1, str(e)
+            try:                                        # asked by the store's own path: the command would look for one in the directories above
+                early = CLI._enrol(str(root / ".warrant"), {"alice": {KEYS["alice"].public}}, {})
+            except (Refused, OSError) as e:
+                early = str(e)
+            early = early, (root / ".warrant").exists()
+            run("init")
+            nothing_merged = run("unread")
+            sign = ("--actor", "alice", "--key", str(seeds / "alice"))
+            unbound = run("bootstrap", *sign)
+            made = [run("trust", "--bind", f"alice={seeds / 'alice'}", "--role", "schema/author=alice"), run("bootstrap", *sign),
+                    run("trust", "--bind", f"bob={seeds / 'bob'}", "--role", "schema/author=bob", "--role", "roadmap/acceptor=bob"),
+                    run("trust", "--bind", f"bob={seeds / 'carol'}")]          # a second key of bob's
+            doc = json.loads(rules.read_bytes())
+            before = rules.read_bytes()
+            bad = {"no key": run("trust", "--role", "roadmap/acceptor=ghost"), "in the repository": run("trust", "--bind", f"bob={root / 'inside'}"),
+                   "nothing": run("trust"), "no actor": run("trust", "--role", "roadmap/acceptor"),
+                   "a role in a trust file": run("trust", "--trust", "t.json", "--bind", f"bob={seeds / 'bob'}", "--role", "r=bob"),
+                   "no keys in a trust file": run("trust", "--trust", "t.json")}
+            kept = rules.read_bytes() == before and not (root / "t.json").exists()
+        r = Repo()
+        doc3 = json.loads((r.dot / "v3.json").read_text())
+        r.put("bob", "entity", dict(doc3, state="in force"), GT.RULES)
+        with mock.patch.dict(os.environ, {"HOME": str(r.home)}):
+            signed = cli(r.root, "trust", "--bind", f"bob={r.seed('alice')}")[0], cli.err
+        same = json.loads((r.dot / "v3.json").read_text()) == doc3
+    check("FS1 `warrant trust` without --trust adds a key and a role to this repository's v3.json, and takes out none that is there; the store it says is ready takes the schemas",
+          [c for c, _ in made] == [0] * 4 and doc["trust"]["keys"] == {"alice": [KEYS["alice"].public], "bob": sorted(KEYS[w].public for w in ("bob", "carol"))}
+          and doc["profile"]["roles"] == {"roadmap/acceptor": ["bob"], "schema/author": ["alice", "bob"]}, (made, doc))
+    check("FS2 a role for whom no key is bound, a seed kept in the repository, half an option and an empty call are refused, and nothing is written",
+          {k: c for k, (c, _) in bad.items()} == dict.fromkeys(bad, 2) and kept and "ghost" in bad["no key"][1] and "outside the repository" in bad["in the repository"][1]
+          and "nothing to write" in bad["nothing"][1], (bad, kept))
+    check("FS3 a store whose rules are signed records takes no key this way, nor does a directory with no store, where none is made",
+          signed[0] == 2 and "rules@1" in signed[1] and same and "`warrant init`" in early[0] and not early[1], (signed, early))
+    check("FS4 a signer whom the store does not know is told how they come in; `unread` of a repository with no commit says so",
+          unbound[0] == 2 and "warrant trust --bind" in unbound[1] and nothing_merged[0] == 2 and "NO_COMMIT" in nothing_merged[1], (unbound, nothing_merged))
+
+
 def unheard_acceptance_cases():
     """An acceptance that moves nothing is filed as any other, and `warrant attest` says so: a newcomer who accepted their own work
     saw an id and exit code 0, and nothing more."""
@@ -9851,7 +9905,7 @@ if __name__ == "__main__":
         status_brakes_cases,
         shown_store_cases,
         end_key_cases,
-        unheard_acceptance_cases, named_by_bytes_cases, removed_records_cases,
+        first_signer_cases, unheard_acceptance_cases, named_by_bytes_cases, removed_records_cases,
         removed_records_review_cases,
         odd_names_cases,
         random_history_cases,

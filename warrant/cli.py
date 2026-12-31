@@ -36,7 +36,7 @@ from . import records as R
 from . import rules as RU
 from . import shapes as S
 from . import tlog as T
-from .store import Args, Refused, Store, confined, dot_of, read_inside, rules_file, shelved, views
+from .store import Args, Refused, Store, confined, dot_of, read_inside, replace_file, rules_file, shelved, views
 
 LOOP = ("review", "gate", "claims", "roadmap", "drift", "snapshot", "anchor", "unread")       # the review loop's commands, each its own module's parser
 RECEIVER = "v3.json"                                 # a repository's trust and profile, in its store directory
@@ -108,7 +108,7 @@ def signer(a, kind=None):
     key = K.Key.from_seed_hex(seed)
     trust = C.parse(Path(here(a.trust)).read_text()) if a.trust is not None else receiver(a, store_dir(a))[0]
     if not E.may_sign(trust, a.actor, key.public) and not (kind == "challenge" and a.actor == f"key:{key.public}"):
-        raise Refused(f"the trust does not bind this key to {a.actor!r}")
+        raise Refused(f"the trust does not bind this key to {a.actor!r}" + ("" if a.trust is not None else ": whoever owns this store adds it with `warrant trust --bind ACTOR=SEED`"))
     return key, trust
 
 
@@ -246,7 +246,7 @@ LOOP_HELP = {
 HELP = {
     "init": "make a store here (.warrant/, with AGENTS.md and the MCP server for agents), or --store DIR",
     "key": "make a signing key (an Ed25519 seed) at --out",
-    "trust": "write a trust file binding each key to its actor (--bind ACTOR=SEED)",
+    "trust": "say whose key is whose, and who holds a role, in this repository's .warrant/v3.json (--bind ACTOR=SEED --role ROLE=ACTOR), or in a trust file (--trust FILE)",
     "end": "end a key in the store's v3.json: what it signed until now still counts, but --except ID and what followed it; nothing it signs later",
     "bootstrap": "file the five schemas (claim, goal, obligation, pull request head, finding) as --actor",
     "put": "file one record (--kind entity|schema|attest|challenge); the schema's guard for its state by default",
@@ -456,8 +456,12 @@ def _parser():
         if n != "join":                 # join swaps on the head it read the tips under
             c.add_argument("--expect-head").empty = True     # "": the actor has no signed record yet
     cmds["key"].add_argument("--out", required=True)
-    cmds["trust"].add_argument("--trust", required=True)
-    cmds["trust"].add_argument("--bind", action="append", required=True, metavar="ACTOR=SEED")
+    cmds["trust"].add_argument("--trust", help="write a trust file of this name here; without it, add to this repository's .warrant/v3.json")
+    cmds["trust"].add_argument("--bind", action="append", default=[], metavar="ACTOR=SEED", help="the actor and the file of their seed (repeatable)")
+    cmds["trust"].add_argument("--role", action="append", default=[], metavar="ROLE=ACTOR",
+                               help="a role in this repository's v3.json (repeatable): schema/author files schemas; roadmap/acceptor, pr/acceptor and claim/verifier accept "
+                                    "others' work, never their own")
+    cmds["trust"].set_defaults(store=None)
     cmds["end"].add_argument("key", metavar="PUBLIC", help="the public key, as v3.json names it")
     cmds["end"].add_argument("--except", action="append", default=[], dest="but", metavar="ID",
                              help="a record its owner did not sign (repeatable): neither it nor what the key signed after it in the chain counts")
@@ -513,12 +517,53 @@ def _parser():
     return p
 
 
+def _enrol(store, binds, roles):
+    """Add keys and roles to the v3.json of the repository's store at `store`: how its first signers come in. Nothing is taken out, and
+    a store whose rules are signed (rules@1) is refused: there the next rules are a record that others accept, not one more line."""
+    if SRC.checkout_of(store) is None or not (Path(store) / RECEIVER).is_file():
+        raise Refused("keys are added to a repository's .warrant/v3.json; `warrant init` makes one here; for a store alone, name a trust file: --trust FILE")
+    held = Store(store)
+    with held.locked():
+        doc = rules_file(store)
+        if any(e["record"]["schema"] == RU.RULES for es in held.snapshot().lines.values() for e in es):
+            raise Refused("this store's rules are signed records (rules@1): a new key or role is their next version, filed and accepted, not an edit of v3.json")
+        trust, profile = doc["trust"], doc["profile"]
+        for why in (E.trust_problem(trust), E.profile_problem(profile)):
+            if why:
+                raise Refused(why)
+        for actor, keys in binds.items():
+            trust["keys"][actor] = sorted({*trust["keys"].get(actor, ()), *keys})
+        for role, actors in roles.items():
+            if unknown := sorted(set(actors) - set(trust["keys"])):
+                raise Refused(f"--role {role}: no key is bound to {', '.join(unknown)}")
+            profile["roles"][role] = sorted({*profile["roles"].get(role, ()), *actors})
+        for why in (E.trust_problem(trust), E.profile_problem(profile)):
+            if why:
+                raise Refused(why)
+        replace_file(Path(store) / RECEIVER, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode(), store, ".v3.")
+    return {"trust": trust, "profile": profile}
+
+
 def _trust(a):
-    """A trust/3 file binding each seed's public key to its actor, written whole in the current directory."""
-    keys = {}
+    """Each seed's public key bound to its actor: in a trust/3 file written whole in the current directory (--trust), else in this repository's v3.json."""
+    keys, roles, store = {}, {}, None if a.trust is not None else store_dir(a)
     for b in a.bind:
         actor, _, seed = b.partition("=")
-        keys.setdefault(actor, set()).add(K.Key.from_seed_hex(Path(home(seed)).read_text()).public)
+        path = Path(home(seed))
+        if store is not None and path.is_relative_to(os.path.realpath(Path(store).parent)):
+            raise Refused(f"{seed}: a seed lives outside the repository")
+        keys.setdefault(actor, set()).add(K.Key.from_seed_hex(path.read_text()).public)
+    for x in a.role:
+        role, _, actor = x.partition("=")
+        if not role or not actor:
+            raise Refused(f"--role {x}: ROLE=ACTOR")
+        roles.setdefault(role, set()).add(actor)
+    if not keys and (store is None or not roles):
+        raise Refused("nothing to write: --bind ACTOR=SEED" + ("" if store is None else ", --role ROLE=ACTOR"))
+    if store is not None:
+        return _enrol(store, keys, roles)
+    if roles:
+        raise Refused("--role goes into a repository's v3.json; a trust file holds keys alone")
     doc = {"warrant": "trust/3", "keys": {x: sorted(v) for x, v in sorted(keys.items())}}
     why = E.trust_problem(doc)
     if why:
@@ -802,7 +847,7 @@ def render(st):
             ("receiver", (f"{len(st['trusted'])} trusted actor(s) · roles: " + "; ".join(f"{r} {', '.join(a)}" for r, a in st["roles"].items()))
                          if any(st["roles"].values()) else
                          f"{len(st['trusted'])} trusted actor(s) · no actor holds a role: no acceptance counts here yet "
-                         "(.warrant/v3.json: trust binds keys, the profile gives roles)"),
+                         "(`warrant trust --bind ACTOR=SEED --role ROLE=ACTOR` adds both to .warrant/v3.json)"),
             ("schemas", (", ".join(st["schemas"]) or "none: `warrant bootstrap` files them")
                         + (f" (pending: {', '.join(st['schemas_pending'])})" if st["schemas_pending"] else ""))]
     w = max([len(k) for k in st["lineages"]] or [0])

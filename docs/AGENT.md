@@ -39,7 +39,9 @@ a store of your own and a seed (32 random bytes as hex, outside any checkout).
 ```sh
 pip install 'warrant-graph[mcp]'
 cd my-repo && warrant init                     # your store: .warrant/, an AGENTS.md block, the MCP server in .mcp.json
-python3 -c 'import secrets; print(secrets.token_hex(32))' > ~/.warrant/me.seed    # your signer's seed, never committed
+warrant key --out ~/.warrant/me.seed           # your signer's seed, never committed
+warrant trust --bind me=~/.warrant/me.seed --role schema/author=me    # your key and role in .warrant/v3.json
+warrant bootstrap --actor me --key ~/.warrant/me.seed                # the five schemas
 warrant-agent-mcp --repo . --actor me --seed ~/.warrant/me.seed                 # the MCP server, one checkout
 ```
 
