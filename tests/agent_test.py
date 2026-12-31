@@ -3010,6 +3010,14 @@ def remote_cases():
         size = len((r.dot / "v3.json").read_bytes()) + len((r.dot / "records.jsonl").read_bytes())
         two = Config(dict(doc, workspaces={"me": {"repo": str(me.root)}, "small": {"repo": str(me.root), "limits": {"store_bytes": 1000}}}))
         by = [api.call(two, "remote", {"url": url, "op": "status", **x}).get("error") for x in ({"under": "me"}, {"under": "small"}, {})]
+        shut = []
+        for bad in ("https://example.org:65536", "https://example.org:abc/folder", "https://example.org:65536/", "https://127.0.0.1:99999", "https://[::1"):
+            for op, more in (("status", {}), ("find", {"text": "x"}), ("context", {"targets": []}), ("rely", {"text": "x"})):
+                try:
+                    shut.append(api.call(cfg, "remote", {"url": bad, "op": op, **more}).get("error"))
+                except Exception as e:
+                    shut.append(repr(e))
+        check("A45f an address whose port is none is refused as one, of an allowed host too, in every operation", shut == ["BAD_REQUEST"] * 20, shut)
         try:
             odd = api.call(cfg, "remote", {"url": 7, "op": "status"}).get("error")
         except Exception as e:

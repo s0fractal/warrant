@@ -206,8 +206,9 @@ def _checked(url, allow):
     """`url` refused unless it is an HTTPS address of a public host, or of a host the operator allows."""
     try:
         u = urllib.parse.urlsplit(url)
+        port = u.port                                # read here: a port that is no number, or past 65535, raises only when it is asked for (Codex on #943)
     except ValueError:
-        u = None
+        u = port = None
     need(u is not None and u.scheme in ("https", "http") and u.hostname and not u.username and not u.password
          and not u.query and not u.fragment and url.endswith("/"),
          "BAD_REQUEST", "url is the HTTPS address of a store's root, ending in /, with no credentials, query or fragment")
@@ -215,7 +216,7 @@ def _checked(url, allow):
     if host in allow:
         return url
     need(u.scheme == "https", "BAD_REQUEST", "a store is read over HTTPS")
-    _public(host, u.port or 443)
+    _public(host, port or 443)
     return url
 
 
