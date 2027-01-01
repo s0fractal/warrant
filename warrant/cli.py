@@ -816,8 +816,8 @@ def out_of_reach(rep, trust, profile, recs):
 
     def needs(b, state):                    # the engine asks a `requires` of closed states alone
         return set((b["states"][state] or {}).get("requires", ())) if state in b["closed"] else set()
-    def entry(b, state, pin, shut):
-        """(why no lineage whose root pins `pin` can move into `state`, or None; whether one may begin there)."""
+    def entry(b, state, pin, shut, owed):
+        """(why no lineage whose root pins `pin` can move into `state`, or None; whether one may begin there). `owed`: what every such root requires, and so each version after it (docs/V3.md §4), of what nobody can close."""
         g = asked(b, state, pin)
         named, need = b["successors"].get(state), g["quorum"] if g else 0
         file, accept = may if named is None else held(named), counted(g)
@@ -825,6 +825,7 @@ def out_of_reach(rep, trust, profile, recs):
         begins = not shut and not unfileable(b, state, g, pin) and any(len(accept - {a}) >= need for a in may)
         if never:
             return never, begins
+        shut = shut or owed
         if enters and not shut:
             return None, begins
         if enters:
@@ -846,9 +847,10 @@ def out_of_reach(rep, trust, profile, recs):
         mine = [x for x in rep["lineages"].values() if x["schema"] == name]
         pins = [pin for pin in ((None, {}) if b["fields"].get(b.get("pinned")) == "obj" else (None,))       # what a root may hold there: null, which pins nothing, or an object, two bytes less
                 if not all(unfileable(b, s, asked(b, s, pin), pin) for s in b["states"] or {})]
+        owed = [min((sorted(needs(b, s) - can) for s in b["states"] or {} if not unfileable(b, s, asked(b, s, pin), pin)), key=len, default=[]) for pin in pins]
         for state in sorted(b["states"] or {}):
             shut = sorted(needs(b, state) - can)
-            entries = [entry(b, state, pin, shut) for pin in pins] or [("no record can begin a lineage of its schema", False)]
+            entries = [entry(b, state, pin, shut, due) for pin, due in zip(pins, owed)] or [("no record can begin a lineage of its schema", False)]
             if not all(why for why, _ in entries):
                 continue
             why, begins = entries[0][0], any(x for _, x in entries)

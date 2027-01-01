@@ -4,6 +4,18 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 2.0.0a1 was Warrant 2. **[protocol]** marks a change of the record format or of the assessment rules
 (docs/V3.md).
 
+## 3.0.0a20 — a person is asked one question
+
+- **An obligation filed by hand that belongs to no goal says so.** Two newcomers gave the goal in `serves`; the record was filed and the roadmap listed it under no goal. `warrant put` and `warrant_prepare` now name the
+  member that holds it. `warrant envelope` says what bounds an acceptance and until when, in words and a date, in place of `expired=1 earliest_until=1798816777`.
+- **The flow experiment asks a person one question.** A second outsider set it up for a small team: the person signed ids that did not say what they were, and one yes, given as it was offered, stopped everybody.
+  `show` now tells what waits in words, with who asks, why, and what everybody would have; `flow.py yes CODE` agrees to all of it or to none, `flow.py no ID --why` declines one thing, and what does not add up is not
+  offered. A week says what was changed in it and why, a Monday opens on the week before, and a start that is refused says what may be done.
+  Two fresh readers then read the page as the person it is for: each worked out by themselves what a yes leaves of this week, and neither could go on where it did not add up. It now tells both, and keeps the
+  table of ids for `show --all`.
+- **`warrant status` counts what the first version of a lineage requires.** It names the states no lineage can move into. Where a null in the member a schema pins fits one state only, and that state requires a
+  lineage nobody here can close, every later version owes the same, and the state was not named (Codex). Case NW11, mutants NW35M and NW36M.
+
 ## 3.0.0a19 — what a newcomer meets
 
 Read first. **3.0.0a18 was not published:** before its tag a reviewer found that its merge gate took back less than 3.0.0a17's (the first entry here). Whoever comes from 3.0.0a17 gets
@@ -24,13 +36,6 @@ both entries, this one and the next; `rely` and `verify` answer as that entry sa
 - **Four findings of Codex on the first part of this release.** `attest --file` compares the bytes that lie there, not what Git's status says of them: a file the index is told not to look at could be accepted
   as HEAD's. An empty `signer` in a configuration is refused. A merge by silence names who wrote the version and the families behind it. The flow experiment gives new grants and changes one order.
 - `warrant init --as NAME` at a terminal no longer ends by advising itself.
-- **An obligation filed by hand that belongs to no goal says so.** Two newcomers gave the goal in `serves`; the record was filed and the roadmap listed it under no goal. `warrant put` and `warrant_prepare` now name the
-  member that holds it. `warrant envelope` says what bounds an acceptance and until when, in words and a date, in place of `expired=1 earliest_until=1798816777`.
-- **The flow experiment asks a person one question.** A second outsider set it up for a small team: the person signed ids that did not say what they were, and one yes, given as it was offered, stopped everybody.
-  `show` now tells what waits in words, with who asks, why, and what everybody would have; `flow.py yes CODE` agrees to all of it or to none, `flow.py no ID --why` declines one thing, and what does not add up is not
-  offered. A week says what was changed in it and why, a Monday opens on the week before, and a start that is refused says what may be done.
-  Two fresh readers then read the page as the person it is for: each worked out by themselves what a yes leaves of this week, and neither could go on where it did not add up. It now tells both, and keeps the
-  table of ids for `show --all`.
 - **How many objections wait for a reply, and how many for an acceptance.** A second agent read `challenges_standing: 250` in this repository's store and could not tell the live ones: 5 had no reply,
   the others a reply no acceptance had put in force. `warrant_find` and `warrant_remote` say of each what it `waits_for` and who replied (`answered_by`), filter by it, and page with `offset`;
   `op=status` counts both. A row names its lineage's latest version and a challenge's severity. `rely` of a release names the later ones the same store stands behind, and says that an objection

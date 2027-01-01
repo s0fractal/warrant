@@ -1018,6 +1018,8 @@ MUTANTS = [
     ("NW28M", "warrant/cli.py", " for a in file) and not unfileable(b, state, g):", " for a in file):", TOOLS, ["NW9"]),
     ("NW29M", "warrant/cli.py", "begins = not shut and not unfileable(b, state, g, pin)", "begins = not shut and not unfileable(b, state, g)", TOOLS, ["NW9"]),
     ("NW32M", "warrant/cli.py", "if not all(unfileable(b, s, asked(b, s, pin), pin) for s in b[\"states\"] or {})]", "]", TOOLS, ["NW10"]),
+    ("NW35M", "warrant/cli.py", "        shut = shut or owed\n", "", TOOLS, ["NW11"]),
+    ("NW36M", "warrant/cli.py", " for s in b[\"states\"] or {} if not unfileable(b, s, asked(b, s, pin), pin)), key=len", " for s in b[\"states\"] or {}), key=len", TOOLS, ["NW11"]),
     ("NW34M", "warrant/cli.py", 'else [r for r in profile["roles"] if S.is_actor(r)], {**g', 'else profile["roles"], {**g', TOOLS, ["NW10"]),
     ("A45Y", "warrant_agent/api.py", 'return dict(W.find(_this, RM._Cfg(ws), dict(rest, workspace="remote")), url=url', 'return dict(W.find(_this, RM._Cfg(ws), dict(rest, workspace="remote", text="nothing is called this")), url=url', AGENT, ["A45c"]),
     ("NW33M", "warrant/cli.py", "for pin in ((None, {}) if", "for pin in ((None,) if", TOOLS, ["NW10"]),
