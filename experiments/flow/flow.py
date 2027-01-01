@@ -280,7 +280,7 @@ def _says(rep, v, old, at):
     what, new = _told(rep, v, at)
     if old is None:
         kind = rep["_recs"][v]["schema"].split("@")[0]
-        head = {"purpose": f"add {what!r} to what work is for", "source": f"put in {what!r}", "grant": f"give {what!r}"}[kind]
+        head = {"purpose": f"add {what!r} to the things you want done", "source": f"put in {what!r}", "grant": f"give {what!r}"}[kind]
         rest = [x if k == "share" else f"{k} {x}" for k, x in new.items() if x is not None and k not in ("state", "text") and not (k == "for" and kind == "grant")]
         return head + (": " + ", ".join(rest) if rest else "")
     what, was = _told(rep, old, at)
@@ -381,7 +381,7 @@ def _short(f, asked, running):
         for k in sorted(kids, key=lambda k: (-k["share_bp"], k["id"])):
             if k["share_bp"] > over and k["id"] not in asked:
                 to = k["share_bp"] - over
-                ways.append(f"ask {k['to']} to file {k['text']!r} at {amount(n['in'] * to // WHOLE, c)} a week ({to / 100:g}%), not {amount(n['in'] * k['share_bp'] // WHOLE, c)}"
+                ways.append(f"tell {k['to']}: \"ask for {amount(n['in'] * to // WHOLE, c)} a week ({to / 100:g}%) for {k['text']!r}, not {amount(n['in'] * k['share_bp'] // WHOLE, c)}\""
                             + (f"; {amount(took, c)} of it is spent this week" if running and (took := _any(k, "spent")) else ""))
             elif k["id"] in asked and k["share_bp"] - asked[k["id"]][1] >= over:
                 ways.append(f"say no to {asked[k['id']][0][:12]} ({k['text']!r})")
@@ -546,14 +546,14 @@ def words(f, root="DIR"):
             rest = g["in"] - went
             if g["live"] or went:
                 rows.append(f"{g['text']}: {amount(went, c)} of {amount(g['in'], c)}" + ((f", {amount(rest, c)} left" if rest >= 0 else f", {amount(-rest, c)} more than it had") if g["live"] and went else "")
-                            + (f" (worked on: {', '.join(PL.cut(x, 60) for x in did)}{' ...' if len(g['did']) > 3 else ''})" if did else "") + ("" if g["live"] else f". It gets no more: {g['why']}")
+                            + (f" ({g['to']}: {', '.join(PL.cut(x, 60) for x in did)}{' ...' if len(g['did']) > 3 else ''})" if did else "") + ("" if g["live"] else f". It gets no more: {g['why']}")
                             + (f". Up to {amount(g['held'], c)} more is held by what runs" if g["held"] else ""))
         if src["reserve"] > 0:
             rows.append(f"Given to nothing: {amount(src['reserve'], c)} of {amount(src['in'], c)}")
     for c in sorted({x["currency"] for x in f["apart"]}):
         mine = [x for x in f["apart"] if x["currency"] == c]
         names = sorted({x["what"] for x in mine})
-        rows.append(f"Outside all you agreed to: {amount(sum(x['amount'] or 0 for x in mine), c)} ({', '.join(PL.cut(x, 60) for x in names[:3])}{' ...' if len(names) > 3 else ''})")
+        rows.append(f"Beside all of that, on what you had not agreed to: {amount(sum(x['amount'] or 0 for x in mine), c)} ({', '.join(PL.cut(x, 60) for x in names[:3])}{' ...' if len(names) > 3 else ''})")
     if not f["sources"]:
         rows.append("Nothing was put in for this week")
     blind = sum(t["not_measured"] for t in f["totals"].values())
@@ -564,12 +564,12 @@ def words(f, root="DIR"):
     rows += [f"Declined: {x['by']} asked to {x['says']}" + (f" ({x['why']})" if x["why"] else "") for x in asks["declined"]]
     if not asks["items"]:
         return [*rows, "Nothing waits for you"]
-    rows.append("Waits for your yes, as one:" if len(asks["items"]) > 1 else "Waits for your yes:")
+    rows.append("Asked for:" if asks["trouble"] else "Waits for your yes, all of it as one:" if len(asks["items"]) > 1 else "Waits for your yes:")
     rows += [f"  {x['version'][:12]}  {x['by']} asks to {x['says']}" + (f", because {x['because']}" if x["because"] else "" if x["says"].startswith("add ") else ". Why is not said") for x in asks["items"]]
     if asks["short"]:
         for x in asks["short"]:
             rows += [f"There is no yes to give yet: all this takes {x['over']} a week more than the {x['has']} of {x['text']!r}. Somebody has to get less, and " + ("any one of these is enough:" if x["ways"] else "no one of them alone is enough."), *(f"  {w}" for w in x["ways"]),
-                     "  (this page tells nobody: who is to file something hears it from you)"]
+                     "  You have to tell them yourself. Once they have asked, this page offers the yes to all of it"]
         rows += [f"  And {x}" for x in asks["trouble"] if "more is given out than there is" not in x]
     elif asks["trouble"]:
         rows += ["There is no yes to give yet, for this is what it would do:", *(f"  {x}" for x in asks["trouble"]), "  An agent files what is missing, or you say no to one of them"]

@@ -550,8 +550,8 @@ def person_cases():
     w.spend(a, 300), w.spend(b, 300), w.spend(None, 600, unplanned="asked in passing"), w.spend(a, None, limit=60)
     said = F.words(w.figure())
     check("FL39 the figure says first, in sentences, what each thing took of what it was meant to have, and what is left; what nobody named, what was given to nothing, and what still runs",
-          said == ["the newsletter: 0h05m of 7h00m, 6h55m left (worked on: work). Up to 0h01m more is held by what runs", "the invoices: 0h05m of 2h00m, 1h55m left (worked on: work)",
-                   "Given to nothing: 1h00m of 10h00m", "Outside all you agreed to: 0h10m (work)", "Still running, or never came back: 1. What that takes is not in these numbers",
+          said == ["the newsletter: 0h05m of 7h00m, 6h55m left (alice: work). Up to 0h01m more is held by what runs", "the invoices: 0h05m of 2h00m, 1h55m left (bob: work)",
+                   "Given to nothing: 1h00m of 10h00m", "Beside all of that, on what you had not agreed to: 0h10m (work)", "Still running, or never came back: 1. What that takes is not in these numbers",
                    "Nothing waits for you"] and F.text(w.figure()).startswith(said[0]), said)
     wide, thin = w.grant(src, 6000, "bob", bills, lineage=b, yes=False), w.grant(src, 4000, "alice", news, lineage=a, yes=False)
     f = w.figure()
@@ -624,7 +624,7 @@ def one_question_cases():
         agreed = run("dave", "yes", first["code"], "--why", "as we said")
         start, after = has(a, b), run("dave", "show")[1]
         met.append(("FQ1 what waits is one question: each thing in words, with who asks, why, how much a week, through whom and until when, and what everybody has if it is agreed to",
-              all(x in page for x in ("alice asks to add 'the newsletter' to what work is for\n", "alice asks to put in \"agents' hours\": every week 10h00m, from ", f"until {F.day(end)}",
+              all(x in page for x in ("alice asks to add 'the newsletter' to the things you want done\n", "alice asks to put in \"agents' hours\": every week 10h00m, from ", f"until {F.day(end)}",
                                       "alice asks to give 'the newsletter': 7h00m a week, 70% of \"agents' hours\", worked on by alice", "because it goes out on Friday", "bob asks to give 'the invoices'", f"until {F.day(end)}. Why is not said\n",
                                       "With your yes, a week:\n  the newsletter: nothing -> 7h00m (7h00m of it left this week)\n  the invoices: nothing -> 3h00m (3h00m of it left this week)\n", f"flow.py yes {first['code']} --root {w.root} ")) and len(first["items"]) == 5 and first["trouble"] == [], page))
         met.append(("FQ2 one yes, by the code of what was shown, puts all of it in force; who is no person here gives none, nor does another code, and neither writes anything",
@@ -642,7 +642,7 @@ def one_question_cases():
         declined = run("dave", "no", more[:12], "--why", "the invoices need it")
         rest, page = asks(), run("dave", "show")[1]
         met.append(("FQ3 what would stop somebody, or give nothing, is not offered: it says who would get no more, or nothing, and why; a yes to it is refused all the same, and nothing is written",
-              greedy["trouble"] != [] and f"all this takes 2h00m a week more than the 10h00m of \"agents' hours\". Somebody has to get less, and any one of these is enough:\n  say no to {more[:12]} ('the newsletter')\n  ask bob to file 'the invoices' at 1h00m a week (10%), not 3h00m\n" in told and "flow.py yes" not in told and forced[0] == 2 and "does not add up" in forced[2] and kept
+              greedy["trouble"] != [] and f"all this takes 2h00m a week more than the 10h00m of \"agents' hours\". Somebody has to get less, and any one of these is enough:\n  say no to {more[:12]} ('the newsletter')\n  tell bob: \"ask for 1h00m a week (10%) for 'the invoices', not 3h00m\"\n" in told and "flow.py yes" not in told and forced[0] == 2 and "does not add up" in forced[2] and kept
               and has(a, b) == start and any("'the auditor' would get nothing" in x for x in rest["trouble"]), (greedy, told, forced, rest)))
         met.append(("FQ4 a no, with why, takes one thing out of the question, and who asked reads it; a person's alone, by 8 digits or more of what waits", declined[0] == 0 and [x[0] for x in refused] == [2, 2, 2]
               and f"Declined: alice asked to change 'the newsletter': 7h00m a week, 70% of \"agents' hours\" -> 9h00m a week, 90% of \"agents' hours\"; until {F.day(end)}, as before (the invoices need it)" in page
@@ -707,7 +707,7 @@ def one_question_edges_cases():
     full.append(w.grant(full[1], 2500, "bob", full[0], floor=600, ceiling=900, until=later, yes=False))
     told = says(w, *full)
     check("FQ10 what is asked names every member a person would agree to: what it serves, what it stands for elsewhere, the week it came back from, the floor and the ceiling",
-          told == [f"add 'a part' to what work is for: for 'the aim', stands for {'ab' * 6}", f"put in 'an example': every week 2h00m, from {F.day(now, False)}, until {F.day(end)}, back from {past}",
+          told == [f"add 'a part' to the things you want done: for 'the aim', stands for {'ab' * 6}", f"put in 'an example': every week 2h00m, from {F.day(now, False)}, until {F.day(end)}, back from {past}",
                    f"give 'a part': 0h30m a week, 25% of 'an example', worked on by bob, until {F.day(later)}, at most 0h15m, nothing when under 0h10m"]
           and F.day(now) == datetime.date.fromisocalendar(*map(int, now.split("-W")), 7).isoformat() and F.day(now, False) == datetime.date.fromisocalendar(*map(int, now.split("-W")), 1).isoformat()
           and F.day("soon") == "soon", told)
@@ -806,12 +806,13 @@ def one_question_edges_cases():
     c, d = w.grant(src, 2000, "bob", until=end, yes=False), w.grant(src, 1000, "bob", until=end, yes=False)
     two, both = w.figure(now)["asks"]["short"], F.words(w.figure(now))
     big = w.grant(src, 3500, "bob", until=end, lineage=b, yes=False)
+    raised = w.figure(now)["asks"]["short"][0]["ways"]
     word(w, "dave", c, "decline", ""), word(w, "dave", d, "decline", "")
     wider = w.figure(now)["asks"]["short"]
     check("FQ24 what is given out twice is told as how much and who could make room by themselves: who holds more than that files it at less, with what is spent of it; a no where the one asked for takes that much more than it has",
-          [(x["text"], x["has"], x["over"], x["ways"]) for x in two] == [("an example", "10h00m", "3h00m", ["ask alice to file 'the aim' at 4h00m a week (40%), not 7h00m; 0h10m of it is spent this week"])]
+          [(x["text"], x["has"], x["over"], x["ways"]) for x in two] == [("an example", "10h00m", "3h00m", ["tell alice: \"ask for 4h00m a week (40%) for 'the aim', not 7h00m\"; 0h10m of it is spent this week"])]
           and any("all this takes 3h00m a week more" in x for x in both) and not any("flow.py yes" in x for x in both)
-          and [(x["over"], x["ways"]) for x in wider] == [("0h30m", ["ask alice to file 'the aim' at 6h30m a week (65%), not 7h00m; 0h10m of it is spent this week", f"say no to {big[:12]} ('the aim')"])], (two, wider))
+          and [(x["over"], x["ways"]) for x in wider] == [("0h30m", ["tell alice: \"ask for 6h30m a week (65%) for 'the aim', not 7h00m\"; 0h10m of it is spent this week", f"say no to {big[:12]} ('the aim')"])] and len(raised) == 1 and raised[0].startswith("tell alice"), (two, wider, raised))
     less = w.grant(src, 6000, until=end, lineage=a, yes=False)
     word(w, "dave", big, "decline", "")
     after = w.figure(now)["asks"]["after"]
@@ -881,7 +882,7 @@ def sentence_cases():
     beside("a", 60), beside("b", None), beside("c", 5, "tok")
     bare = F.words(w.figure())
     check("FL44 a week for which nothing was put in says so, and what was spent in it is told in each currency by itself",
-          none == ["Nothing was put in for this week", "Nothing waits for you"] and bare[:2] == ["Outside all you agreed to: 0h01m (a, b)", "Outside all you agreed to: 5 tok (c)"]
+          none == ["Nothing was put in for this week", "Nothing waits for you"] and bare[:2] == ["Beside all of that, on what you had not agreed to: 0h01m (a, b)", "Beside all of that, on what you had not agreed to: 5 tok (c)"]
           and "Nothing was put in for this week" in bare and any("never came back: 1." in x for x in bare), (none, bare))
     w = Flow()
     zero = w.source(0)
@@ -894,7 +895,7 @@ def sentence_cases():
     said = F.words(w.figure())
     said[:2] = sorted(said[:2], reverse=True)           # two that were given as much stand by their ids, which differ from run to run
     check("FL45 a source of nothing breaks no sentence and has nothing to give; the first three things done are named, of a grant and beside one, and that there were more is said",
-          said[0].startswith("the aim: 0h04m of 0h00m, 0h04m more than it had (worked on: ") and said[0].endswith(" ...)") and said[0].count(", ") == 3
+          said[0].startswith("the aim: 0h04m of 0h00m, 0h04m more than it had (alice: ") and said[0].endswith(" ...)") and said[0].count(", ") == 3
           and said[1] == "idle: 0h00m of 0h00m" and not any("Given to nothing" in x for x in said) and any(x.endswith("(w, x, y ...)") for x in said), said)
     w = Flow()
     src = w.source(3600)
@@ -907,7 +908,7 @@ def sentence_cases():
         w.grant(src, bp, "alice" if g == a else "bob", aim, state="withdrawn", lineage=g, yes=True)
     ended = F.words(w.figure())
     check("FL46 before anything is spent no share of it is told; a grant that was ended is named only if something was spent on it, with why it gets no more and no share",
-          fresh[0] == "gone: 0h00m of 0h30m" and ended[0].startswith("gone: 0h01m of ") and " left" not in ended[0] and "(worked on: work). It gets no more: " in ended[0]
+          fresh[0] == "gone: 0h00m of 0h30m" and ended[0].startswith("gone: 0h01m of ") and " left" not in ended[0] and "(alice: work). It gets no more: " in ended[0]
           and not any("never begun" in x for x in ended), (fresh, ended))
     z = Flow()
     whole = z.source(10000)
@@ -924,7 +925,7 @@ def sentence_cases():
     two = w.source(5, lineage=src, yes=False)
     both = F.words(w.figure())
     check("FL47 one thing that waits is asked by itself, and the no that fits it is whole; two are asked as one", "Waits for your yes:" in first and f"flow.py no {one[:12]} " in first[-1]
-          and "Waits for your yes, as one:" in both and two[:12] in "".join(both) and "flow.py no ID " in both[-1], (first, both))
+          and "Waits for your yes, all of it as one:" in both and two[:12] in "".join(both) and "flow.py no ID " in both[-1], (first, both))
     w.put("alice", "source@1", {"state": "stopped", "text": "an example", "currency": "s", "amount": 3600, "cycle": W1, "until": W3}, two, yes=True)
     off = F.words(w.figure())
     check("FL48 of a source that was stopped nothing is said to be free to give", not any("Given to nothing" in x for x in off), off)
