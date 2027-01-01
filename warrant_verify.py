@@ -35,7 +35,7 @@ DIGESTS = {
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "c8ebbcb9cacacf4a4b7d712e17daaacac469d8fe161db76ad158c5d4415e8130",
     "warrant/ots.py": "29632b5a395621128305aeea09a2a4d94e8ab44cf071a9c8c25c828a37b17f67",
-    "warrant/pins.py": "f99b4b0e036dbe20842baf88be962fa96f0d9d48cdae4844986359fb3ebc57ab",
+    "warrant/pins.py": "87f963874174e5b65446b357f799cadd37b2ad0e13eadd8386837061131cf24f",
     "warrant/records.py": "368354238e82e640af9395195356bb6ded1bf3de2f0a3bc8ef07e6966dbd96bb",
     "warrant/engine.py": "7b0b5b2ae4a6395d748a691d60856ec2514fae1b18f4b8c590581568fae9e9b4",
     "warrant/graph.py": "c5da7d6cee4cdc46ec4ed964c4cdf12ac1ff9ed2e3746e51dda43db9f4cf8462",
@@ -1008,11 +1008,11 @@ FRESH = ("UNCHANGED", "MOVED")
 RULES = ("imports/1", "alone/1")
 
 
-def git(root, *a, raw=False):
+def git(root, *a, raw=False, stdin=None):
     # NOSONAR S8705: every option is a caller's literal; a commit or object id read from a record is checked as a full
     # hex id before it reaches Git (shapes.hex_of), and a path follows "--". A path is a name, never a pattern: Git takes a colon at the
     # head of one for a magic word, and a directory may be called so (Codex on #898)
-    out = subprocess.run(["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(root), *a], capture_output=True, check=True).stdout  # NOSONAR S8705
+    out = subprocess.run(["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(root), *a], input=stdin, capture_output=True, check=True).stdout  # NOSONAR S8705
     return out if raw else out.decode().strip()
 
 
