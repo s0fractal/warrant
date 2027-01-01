@@ -129,3 +129,38 @@ jobs:
           if [ -n "$REFUSED$MISSED" ]; then
             echo "::error::not anchored:${REFUSED:- none}; not stamped:${MISSED:- none} (the steps above say why)"; exit 1
           fi
+
+  # The same stores once more, under no key that anybody keeps (SIG-4; the owner's yes of 2027-01-01): Sigstore's public Fulcio certifies this
+  # workflow for ten minutes, its log keeps the certificate and the digest for good, and nobody can take either back. The name in the certificate is
+  # this repository's and this file's, no person's. The job holds no seed, writes to no branch and runs no code of the repository.
+  sign:
+    needs: anchor
+    if: ${{ !cancelled() && github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write          # the token Fulcio reads this workflow's name from
+      attestations: write      # where `gh attestation verify` finds the signature
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: store
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: stores/anchors
+          path: anchors
+          persist-credentials: false
+      - name: The digests of the two files of records
+        run: |
+          set -euo pipefail
+          for at in store anchors; do
+            sum=$(sha256sum "$at/.warrant/records.jsonl")
+            echo "${sum%% *}  $at-records.jsonl" >> subjects.txt
+          done
+          cat subjects.txt
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: subjects.txt
