@@ -540,6 +540,51 @@ def promise_cases():
           "no source gives more than it has", bad == [] and all(x > 5 for x in seen.values()), (bad[:4], len(bad), seen))
 
 
+def person_cases():
+    """What an outsider met who set the experiment up for a small team (2027-01-01)."""
+    w = Flow()
+    src = w.source(36000)
+    news, bills = w.purpose("the newsletter", "named", yes=True), w.purpose("the invoices", "named", yes=True)
+    a, b = w.grant(src, 7000, "alice", news), w.grant(src, 2000, "bob", bills)
+    w.spend(a, 300), w.spend(b, 300), w.spend(None, 600, unplanned="asked in passing"), w.spend(a, None, limit=60)
+    said = F.words(w.figure())
+    check("FL39 the figure says first, in sentences, what each thing took of what it was meant to have, and of all that was spent beside the share meant; what nobody named, what was given to nothing, and what still runs",
+          said == ["the newsletter: 0h05m of 7h00m, 25% of what was spent where 70% was meant (work)", "the invoices: 0h05m of 2h00m, 25% of what was spent where 20% was meant (work)",
+                   "Not given to anything: 1h00m of 10h00m", "On nothing you named: 0h10m (work)", "Still running, or never came back: 1. What that takes is not in these numbers",
+                   "Nothing waits for you"] and F.text(w.figure()).startswith(said[0]), said)
+    wide, thin = w.grant(src, 6000, "bob", bills, lineage=b, yes=False), w.grant(src, 4000, "alice", news, lineage=a, yes=False)
+    f = w.figure()
+    acts = [x.split()[2] for x in F.words(f) if x.startswith("  warrant attest ")]
+    lives = []
+    for v in [x for x in acts if len(x) == 64]:
+        Repo(w.root).file("dave", KEYS["dave"], [R.record("attest", "dave", 0, {"target": v, "verdict": "accept"}, refs=[v])])
+        lives.append([w.node(g)["live"] for g in (a, b)])
+    check("FL40 what waits for the person is given as the command that does it, with the whole id; shares moved from one to another and accepted in that order stop nobody on the way",
+          acts == [thin, wide] and lives == [[True, True]] * 2 and [w.node(g)["in"] for g in (a, b)] == [14400, 21600], (acts, lives))
+    with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err, tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"HOME": os.path.realpath(home)}):
+        seeds = {}
+        for who in ("dave", "alice"):
+            seeds[who] = Path(os.path.realpath(home)) / who
+            seeds[who].write_text(KEYS[who].seed_hex())
+        by = lambda who: ("--actor", who, "--key", str(seeds[who]), "--root", str(w.root))   # noqa: E731
+        codes = [F.main(["stop", bills, "--why", "we stop this", *by("alice")]), F.main(["stop", bills[:12], "--why", "x", *by("dave")]), F.main(["stop", bills, "--why", "we stop this", *by("dave")]),
+                 F.main(["file", "grant@1", json.dumps({"state": "given", "from": src, "serves": news, "to": "alice", "share_bp": 5000, "floor": 0, "until": W3}), "--lineage", a, *by("alice")])]
+    told = err.getvalue()
+    check("FL41 a person ends what an agent named, and its grant gives no more; who is no person here ends nothing, and the beginning of an id is answered with the whole",
+          codes[:3] == [2, 2, 0] and "counts for nothing" in told and bills in told and "CHALLENGED" in str(w.node(b)["why"]) and w.node(a)["live"], (codes, told))
+    check("FL42 a next version is filed on the last one, whichever version of it was named", codes[3] == 0 and [x["id"] for x in w.figure()["changes"]] == [a]
+          and Repo(w.root).report()["_recs"][w.figure()["changes"][0]["version"]]["lineage"] == thin, (codes, out.getvalue(), told))
+    bad = {}
+    for k, (schema, body) in {"a member": ("purpose@1", {"state": "named", "name": "x"}), "a state": ("source@1", {"state": "given", "currency": "s", "amount": 1, "cycle": W1}),
+                              "a unit": ("source@1", {"state": "flowing", "text": "t", "currency": "Hours", "amount": 10, "cycle": W1, "until": W1}), "a schema": ("aim@1", {"state": "named"})}.items():
+        try:
+            bad[k] = F.entity(schema, body) and None
+        except Refused as e:
+            bad[k] = str(e)
+    check("FL43 a record with a member, a state, a schema or a unit that is not here is refused with those that are",
+          "text, serves, elsewhere" in str(bad["a member"]) and "flowing or stopped" in str(bad["a state"]) and '"amount": 36000' in str(bad["a unit"]) and "purpose@1" in str(bad["a schema"]), bad)
+
+
 def hostile_cases():
     w = Flow()
     S = w.source(100)
@@ -763,4 +808,4 @@ def launch_cases():
 
 
 if __name__ == "__main__":
-    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, hostile_cases, launch_cases]))
+    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, person_cases, hostile_cases, launch_cases]))
