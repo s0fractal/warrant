@@ -39,6 +39,7 @@ PINS_NOT_CHECKED; one predicate now, `pinned`, and site/reader.mjs reads the sam
 
 What a change bears on (`warrant drift --impact`), and the command itself, are warrant.impact's, which stands above warrant.across."""
 import os
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -294,16 +295,23 @@ def changed(rep, L):
 
 
 def again(rep, actor):
-    """[{version, lineage, schema, files}]: what `actor` accepted that reads STALE now, in order. Nothing waited for them in `due`,
+    """[{version, lineage, schema, files, read}]: what `actor` accepted that reads STALE now, in order: the `files` that changed, and all it has to name again (`read`). Nothing waited for them in `due`,
     `status` or the inbox, so whoever had to read it again was not told (experiments/flow, 2027-01-01)."""
-    return [{"version": lin["effective"], "lineage": L, "schema": lin["schema"], "files": changed(rep, L)}
+    return [{"version": lin["effective"], "lineage": L, "schema": lin["schema"], "files": changed(rep, L), "read": _here_now(rep, L)}
             for L, lin in sorted(rep["lineages"].items())
             if lin["reliance"] == STALE and actor in rep["versions"][lin["effective"]]["accepted_by"]]
 
 
+def _here_now(rep, L):
+    """Every file the acceptance of `L` named that is at HEAD, a moved one where it lies now. An acceptance of the changed ones alone would be
+    the freshest, and no later edit of the others would be seen."""
+    rows = rep.get("_drift", {}).get(L, {}).get("files", [])
+    return [f["detail"].removeprefix("now at ") if f["verdict"] == "MOVED" else f["path"] for f in rows if f["verdict"] in ("UNCHANGED", "MOVED", "CHANGED")]
+
+
 def read_again(x):
-    """What to do about one row of `again`, as a command."""
-    return f"warrant attest {x['version']}" + "".join(f" --file {p}" for p in x["files"])
+    """What to do about one row of `again`, as a command: a path is whatever a record says, so it is quoted for the shell."""
+    return f"warrant attest {x['version']}" + "".join(f" --file {shlex.quote(p)}" for p in x["read"])
 
 
 def lines(d):
