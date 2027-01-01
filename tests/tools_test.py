@@ -10105,12 +10105,21 @@ def accepted_again_cases():
     git(r.root, "revert", "--no-edit", "HEAD", "HEAD~1")
     command = said.split("then: warrant ")[-1].split()
     again = cmd(r, *command, "--actor", "bob", "--key", seed)[0], cmd(r, "roadmap", "due", "--actor", "bob"), cli.err
+    r.commit("accepted again"), (r.root / "two.py").write_text("b = 2\n"), r.commit("the other one")
+    narrowed = cmd(r, "drift")
+    (r.root / "a; touch b").write_text("1"), r.commit("odd")
+    w = r.entity("alice", "obligation@1", {"state": "done", "statement": "odd", "serves": []})
+    cmd(r, "attest", w, "--file", "a; touch b", "--actor", "bob", "--key", seed), (r.root / "a; touch b").write_text("2"), r.commit("odd changed"), cmd(r, "roadmap", "due", "--actor", "bob")
+    odd = cli.err
     check("AG1 whoever accepted work on files that changed since is told so by `roadmap due` and `status`, with the files and the command that accepts it again, which runs as given; nobody else is, nor they before the change or after it",
-          "changed since" not in before[1] + before[2] and due[0] == 0 and "accepted by bob, and one.py changed since" in said and d in said and "two.py" not in said and "changed since" not in other[1] and "two.py" not in after_move and "one.py" in after_move
+          "changed since" not in before[1] + before[2] and due[0] == 0 and "accepted by bob, and one.py changed since" in said and d in said and "two.py changed" not in said and "changed since" not in other[1]
           and "accepted by bob, changed since: one.py" in status and again[0] == 0 and "changed since" not in again[2], (before[1], said, other, status, again, moved, after_move))
     check("AG2 `show` gives who reads the work what its author says holds and is left open, and where to look; and, once stale, which files changed, of the version in force alone",
           "holds now, says alice: one is 1" in shown and "left open, says alice: two was not read" in shown and "see: one.py" in shown and "files changed since it was accepted: one.py" in shown
           and "files changed" not in before[3] + old, (shown, old))
+    check("AG6 the command that accepts again names every file the acceptance did, one that only moved where it lies now, so that a later edit of any of them is still seen; one that is gone is told and not named",
+          said.rstrip().endswith("--file one.py --file two.py") and "and one.py changed since" in after_move and after_move.rstrip().endswith(d + " --file dos.py") and narrowed[0] == 1 and "two.py" in narrowed[1]
+          and "touch" in odd and "--file 'a; touch b'" in odd, (said, after_move, narrowed, odd))
     check("AG3 an acceptance beside a checkout that names no file is filed and says that no later edit will make it stale; one that names them says nothing", unnamed[0][0] == 0 and "names no file" in unnamed[1]
           and named[0][0] == 0 and named[1] == "", (unnamed, named))
     check("AG4 `drift` compares HEAD and says which of the files were edited and not committed; `due` gives the whole id, which the commands that write take",
