@@ -781,7 +781,7 @@ def _local_hint(text):
         raise AgentError(
             "BAD_REQUEST",
             f"{text!r} is a local path, not a remote HTTPS store URL; for a local checkout run "
-            "`warrant status` or `warrant show <id>` (or pass github.com/OWNER/NAME)",
+            "`warrant status` or `warrant show <id>` (for a script `warrant envelope <id> --min-provenance retold`, whose exit status is the answer; or pass github.com/OWNER/NAME)",
         )
 
 

@@ -149,5 +149,6 @@ warrant assess --store store --trust trust.json --profile profile.json | python3
 ## Next
 
 - The rules, normatively: [docs/V3.md](docs/V3.md).
+- In a repository of your own, from `warrant init` to the first accepted work: [docs/AGENT.md](docs/AGENT.md#in-your-own-repository-to-the-first-accepted-work).
 - Agents: `warrant-agent-mcp` serves the same operations over MCP ([docs/AGENT.md](docs/AGENT.md)).
 - How this repository runs on its own records: [docs/REPOSITORY.md](docs/REPOSITORY.md).

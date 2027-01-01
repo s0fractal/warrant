@@ -31,6 +31,7 @@ from . import sources as SRC
 from . import graph as G
 from . import home as H
 from . import jcs as C
+from . import pins as P
 from . import plain as PL
 from . import records as R
 from . import rules as RU
@@ -145,6 +146,29 @@ def seen_body(a, body):
     return G.with_seen(E.View(_sourced(store, Store(store).snapshot(), trust, profile)[0], trust, profile).report(), body)
 
 
+def read_at_head(a):
+    """The `commit` and `files` of an acceptance that names --file PATH ...: HEAD of the repository whose store this is, and what it holds at each path.
+    Refused for a file that HEAD does not hold as it lies here: the acceptance would be of bytes nobody has read."""
+    if a.body.get("verdict") != "accept" or {"commit", "files"} & set(a.body):
+        raise Refused("--file names what an acceptance was given on; a --body of another verdict, or one with its own commit or files, takes none")
+    root = SRC.checkout_of(store_dir(a))
+    if root is None:
+        raise Refused("--file compares with the repository whose own store this is, and this store is no repository's")
+    try:
+        head, top = P.git(root, "rev-parse", "HEAD^{commit}"), P.whole_path(root, "--show-toplevel")
+        tree, out = P.blobs(root, head), {}
+    except subprocess.CalledProcessError:
+        raise Refused(f"--file: {root} has no commit to read a file at") from None
+    for f in a.file:
+        path = os.path.relpath(os.path.join(os.path.realpath(os.path.dirname(f) or "."), os.path.basename(f)), os.path.realpath(top))
+        if path not in tree:
+            raise Refused(f"--file {f}: no file of that path in HEAD ({head[:12]}): commit it first")
+        if P.git(top, "status", "--porcelain", "--", path):
+            raise Refused(f"--file {f}: what lies here is not what HEAD ({head[:12]}) holds: commit it first")
+        out[path] = tree[path]
+    return {"commit": head, "files": out}
+
+
 def unheard(a, body):
     """Why the acceptance `body`, now filed by a.actor, moves nothing, or None: the guard of its target counts nobody's acceptance
     of their own version, nor one by an actor that holds none of its roles (docs/V3.md §4). Said, not refused: the record is as
@@ -251,7 +275,7 @@ HELP = {
     "end": "end a key in the store's v3.json: what it signed until now still counts, but --except ID and what followed it; nothing it signs later",
     "bootstrap": "file the five schemas (claim, goal, obligation, pull request head, finding) as --actor",
     "put": "file one record (--kind entity|schema|attest|challenge); the schema's guard for its state by default. An objection: --kind challenge --ref ID '{\"target\": \"ID\", \"statement\": \"why\"}'",
-    "attest": "file an attest on a record, an acceptance by default (--body '{\"verdict\": ...}')",
+    "attest": "file an attest on a record, an acceptance by default (--body '{\"verdict\": ...}'); --file PATH names a file it was given on",
     "blob": "store a file's bytes by their hash, for records to cite",
     "assess": "the whole report as JSON: every lineage, version, guard and challenge under this receiver",
     "fmt": "sort the store's records into canonical order",
@@ -385,13 +409,14 @@ def show_text(x):
                  *(["  states: " + ", ".join(sorted(b["states"]))] if isinstance(b.get("states"), dict) else [])]
     if "lineage" in x:
         lin, g = x["lineage"], x["guard"]
-        here = "this version" if lin["leaf"] == x["id"] else f"leaf {str(lin['leaf'])[:12]}"
+        here = f"leaf {str(lin['leaf'])[:12]}" if lin["leaf"] != x["id"] else "this version" if lin["effective"] in (None, x["id"]) \
+            else f"of version {lin['effective'][:12]}, the one in force; this version is not"
         rows.append(f"  lineage {lin['root'][:12]}: {lin['state'] or 'no effective version yet'}, {lin['reliance']} ({here})")
         rows.append(f"  guard: {g['guard']}" + (f", waits for {'; '.join(g['waiting'])}" if g["waiting"] else "")
                     + (f"; accepted by {', '.join(g['accepted_by'])}" if g["accepted_by"] else ""))
         rows.append(f"  grounded: {'yes' if x['grounded'] else 'no: it, or something it rests on, is not yet effective and ELIGIBLE'}")
         if g["accepted_by"] and lin["reliance"] == "ELIGIBLE" and x["envelope"]["drift"]["status"] == EV._UNPINNED:
-            rows.append("  files: its acceptance names none, so no later edit of a file makes it STALE")
+            rows.append("  files: its acceptance names none, so no later edit of a file makes it STALE (`warrant attest --file PATH` names one)")
     for y in x.get("said", []):
         for k, w in (("checked", "says it checked"), ("residual", "says it left open")):
             rows += [f"  {y['actor']} {w}: {s}" for s in y.get(k, [])]
@@ -483,6 +508,8 @@ def _parser():
     c = cmds["attest"]
     c.add_argument("target")
     c.add_argument("--body", type=json.loads, default={"verdict": "accept"})
+    c.add_argument("--file", action="append", default=[], metavar="PATH",
+                   help="a file the acceptance was given on, as HEAD holds it (repeat it): once HEAD holds other bytes there, the accepted work reads STALE")
     cmds["blob"].add_argument("file")
     for n in ("assess", "status"):
         c = cmds[n]
@@ -1036,7 +1063,10 @@ def main(argv=None):
                 out["wrote"] = wrote
         elif a.cmd == "key":
             k = K.Key.generate()
-            fd = os.open(home(a.out), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            out = home(a.out)
+            if os.path.isdir(os.path.dirname(os.path.dirname(out))):        # ~/.warrant of a new machine; further up it is a slip in the path
+                os.makedirs(os.path.dirname(out), mode=0o700, exist_ok=True)
+            fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             os.write(fd, k.seed_hex().encode())
             os.close(fd)
             out = {"public": k.public}
@@ -1053,7 +1083,7 @@ def main(argv=None):
         elif a.cmd == "attest":
             if not S.hex64(a.target):
                 raise Refused(f"the target is a whole id, 64 hex digits, not {a.target[:40]!r}" + S.whole_of(a.target, Store(store_dir(a)).snapshot().lines))
-            body = seen_body(a, dict(a.body, target=a.target))
+            body = seen_body(a, dict(a.body, target=a.target, **(read_at_head(a) if a.file else {})))
             out = {"record": put(a, "attest", body, refs=[a.target])}
             if why := unheard(a, body):
                 print(why, file=sys.stderr)

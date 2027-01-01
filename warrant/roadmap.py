@@ -535,7 +535,9 @@ def _lineage(rep, a):
     """(lineage id, its leaf's body) of the obligation --obligation names; refused unless it is one without a fork."""
     L = a.obligation if a.obligation in rep["lineages"] else None
     if L is None or rep["lineages"][L]["schema"] not in OBLIGATIONS or not rep["lineages"][L]["leaf"]:
-        raise Failed("OBLIGATION", f"{a.obligation[:12]} is not an obligation lineage without a fork" + S.whole_of(a.obligation, rep["lineages"]))
+        if not S.hex64(a.obligation):
+            raise Failed("OBLIGATION", f"--obligation takes the whole id of an obligation, 64 hex digits, not {a.obligation[:40]!r}" + S.whole_of(a.obligation, rep["lineages"]))
+        raise Failed("OBLIGATION", f"{a.obligation[:12]} is not an obligation lineage without a fork")
     return L, rep["_recs"][rep["lineages"][L]["leaf"]]["body"]
 
 

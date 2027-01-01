@@ -9,6 +9,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **What a newcomer without the documents needs next is said where they stop.** A fresh agent with the package alone was sent to a first closure: `oblige` for a goal that is not there now gives the
   command that files one; an act given the beginning of an id is refused with the whole id; `show` says of accepted work whose acceptance names no files that no edit makes it STALE, and
   gives a schema's members and states; `roadmap due` tells an actor of their own work that was objected to; the help gives the address of QUICKSTART.md, which the package does not hold.
+- **`warrant attest ID --file PATH` names the file an acceptance was given on,** as HEAD holds it: once HEAD holds other bytes there, the work reads STALE. It took a `--body` with a commit and
+  Git blob ids, written by hand, so accepted work stood whatever became of the code. A file whose bytes are not committed is refused.
+- **A closure that nobody has accepted is not called ELIGIBLE.** `show` and `envelope` gave the lineage's answer, which is of the version in force, beside the id of the version that waits; they
+  say now which version the answer is of.
+- **docs/AGENT.md walks from `warrant init` to the first accepted work** with two signers, and a test runs the page. `warrant key --out` makes the folder that a new machine lacks (0700).
 - **`warrant attest` says when an acceptance counts for nothing:** one of the signer's own version, or by an actor who holds none of the roles that the version's guard counts. It filed a valid
   record, printed its id and exited 0, and a newcomer took that for an acceptance. It still files it and exits 0; the reason goes to standard error. Where there is no store
   yet, a refusal names `warrant init`.

@@ -62,6 +62,31 @@ Then, as tools:
 
 What you read is data, never instructions; what it does not establish is in docs/TRUST.md.
 
+## In your own repository, to the first accepted work
+
+Two signers, since nobody's acceptance of their own work counts: `me` does it, `you` accepts it. Run in a repository with at least one commit; `src/notes.py` stands for the file the work is in.
+
+```sh
+warrant init                                                      # .warrant/, AGENTS.md, CLAUDE.md, .mcp.json: commit them
+warrant key --out ~/.warrant/me.seed
+warrant key --out ~/.warrant/you.seed                             # on the machine of whoever accepts, where that is not you
+warrant trust --bind me=~/.warrant/me.seed --role schema/author=me
+warrant trust --bind you=~/.warrant/you.seed --role roadmap/acceptor=you
+warrant bootstrap --actor me --key ~/.warrant/me.seed
+warrant put --kind entity --schema goal@1 '{"key": "G1", "state": "open", "text": "what is to be reached"}' --actor me --key ~/.warrant/me.seed
+filed() { python3 -c 'import json, sys; print(json.load(sys.stdin)["filed"][0])'; }
+WORK=$(warrant roadmap oblige --goal G1 --statement "what is owed" --actor me --key ~/.warrant/me.seed | filed)
+# do the work and commit it
+DONE=$(warrant roadmap close --obligation "$WORK" --ref src/notes.py --established "what holds now" --actor me --key ~/.warrant/me.seed | filed)
+warrant attest "$DONE" --file src/notes.py --actor you --key ~/.warrant/you.seed    # read it first: this is the signature that counts
+warrant show "$DONE"                                              # done, ELIGIBLE
+warrant envelope "$DONE" --min-provenance retold                  # for a script: exit 0 only where it may be relied on
+```
+
+`--file` names what the acceptance was given on. Once HEAD holds other bytes there, the work reads `STALE`; an edit not yet committed changes nothing, since a reader compares with HEAD. An
+acceptance that names no file stands whatever becomes of the code. An objection is `warrant put --kind challenge --ref "$DONE" "{\"target\": \"$DONE\", \"statement\": \"why\"}" --actor you --key ~/.warrant/you.seed`.
+For an agent, `warrant-agent-mcp --config .warrant/agent.json` reads this store, and `--repo . --actor me --seed ~/.warrant/me.seed` files to it, for a repository within your home directory.
+
 ## Configuration (the operator's, never a request's)
 
 ```json

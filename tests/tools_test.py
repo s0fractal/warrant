@@ -18,6 +18,7 @@ import random
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -8304,6 +8305,62 @@ def newcomer_cases():
     check("NC5 `show` of a schema gives its name, its members and its states", all(w in schema for w in ("name: goal@1", "key (", "states: ", "open")), schema)
 
 
+def own_repository_cases():
+    """docs/AGENT.md's walk in a repository of one's own, run as the page has it, and what its acceptance then says of the files."""
+    page = (ROOT / "docs" / "AGENT.md").read_text().split("## In your own repository, to the first accepted work", 1)[1]
+    block = page.split("```sh\n", 1)[1].split("```", 1)[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(os.path.realpath(tmp))
+        root, bin_ = home / "repo", home / "bin"
+        (root / "src").mkdir(parents=True), bin_.mkdir()
+        git(root, "init", "-q", "-b", "master"), git(root, "config", "user.email", "t@t"), git(root, "config", "user.name", "t")
+        note = root / "src" / "notes.py"
+        note.write_text("a = 1\n"), (root / "src" / "other.py").write_text("b = 1\n")
+        git(root, "add", "-A"), git(root, "commit", "-qm", "1")
+        (bin_ / "warrant").write_text(f'#!/bin/sh\nexec "{sys.executable}" -B -m warrant "$@"\n'), (bin_ / "warrant").chmod(0o755)
+        env = {"HOME": str(home), "PATH": f"{bin_}:{Path(sys.executable).parent}:{os.environ['PATH']}", "PYTHONPATH": str(Path(CLI.__file__).resolve().parents[1]), "PYTHONDONTWRITEBYTECODE": "1"}
+        ran = subprocess.run(["bash", "--noprofile", "--norc", "-eu", "-o", "pipefail", "-c", block + '\necho "WORK=$WORK DONE=$DONE"\n'], cwd=root, env=env, capture_output=True, text=True)
+        work, done = (re.search(r"WORK=([0-9a-f]{64}) DONE=([0-9a-f]{64})", ran.stdout) or [None, "0" * 64, "0" * 64]).groups() if "WORK=" in ran.stdout else ("0" * 64, "0" * 64)
+        seeds = home / ".warrant"
+        kept = seeds.is_dir() and stat.S_IMODE(seeds.stat().st_mode)
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            def run(*argv):
+                code, out = cli(root, *argv)
+                return code, out + cli.err
+
+            def show(i):
+                return run("show", i)[1]
+            you, me = ("--actor", "you", "--key", str(seeds / "you.seed")), ("--actor", "me", "--key", str(seeds / "me.seed"))
+            stands = show(done)
+            note.write_text("a = 2\n")
+            unsaved = show(done), run("attest", done, "--file", "src/notes.py", *you)
+            git(root, "commit", "-qam", "2")
+            stale = show(done)
+            lines = (root / ".warrant" / "records.jsonl").read_bytes()
+            bad = {"no such": run("attest", done, "--file", "src/none.py", *you), "objects": run("attest", done, "--file", "src/notes.py", "--body", '{"verdict": "reject"}', *you),
+                   "two lists": run("attest", done, "--file", "src/notes.py", "--body", '{"verdict": "accept", "files": {}}', *you)}
+            same = (root / ".warrant" / "records.jsonl").read_bytes() == lines
+            code, out = cli(root / "src", "attest", done, "--file", "notes.py", "--file", "other.py", "--id", *you)
+            again = Store(root / ".warrant").snapshot().lines.get(out.strip(), [{"record": {"body": {}}}])[0]["record"]["body"]
+            fresh = show(done)
+            second = run("roadmap", "oblige", "--goal", "G1", "--statement", "more", *me)[1]
+            more = json.loads(second)["filed"][0] if second.startswith("{") else "0" * 64
+            closed = run("roadmap", "close", "--obligation", more, "--established", "e", *me)[1]
+            waits = json.loads(closed)["filed"][0] if closed.startswith("{") else "0" * 64
+            pending = show(waits), run("envelope", waits)[1]
+            slip = run("key", "--out", str(home / "no" / "such" / "x.seed"))
+    check("OR1 the walk docs/AGENT.md gives for a repository of one's own runs as written, from a home directory with nothing in it, to work that may be relied on; the seeds' folder is the owner's alone",
+          ran.returncode == 0 and "done, ELIGIBLE (this version)" in stands and "names none" not in stands and kept == 0o700, (ran.returncode, ran.stdout[-600:], ran.stderr[-600:], stands, kept))
+    check("OR2 `attest --file` names the bytes HEAD holds at each path, from whatever directory it is asked: with other bytes committed there the work reads STALE, until it is accepted on them",
+          "STALE" in stale and code == 0 and sorted(again.get("files", {})) == ["src/notes.py", "src/other.py"] and len(again.get("commit", "")) == 40 and "done, ELIGIBLE" in fresh, (stale, code, out, again, fresh))
+    check("OR3 a file whose bytes lie here uncommitted, a path HEAD has not, and a body that is no acceptance or has files of its own are refused, and nothing is filed",
+          unsaved[1][0] == 2 and "commit it first" in unsaved[1][1] and {k: c for k, (c, _) in bad.items()} == dict.fromkeys(bad, 2) and "src/none.py" in bad["no such"][1] and same, (unsaved, bad, same))
+    check("OR4 a closure nobody accepted is not called ELIGIBLE: `show` and `envelope` say that the answer is of the version in force, and that this one is not",
+          f"open, ELIGIBLE (of version {more[:12]}, the one in force; this version is not)" in pending[0] and f"ELIGIBLE (of version {more[:12]}, not this one)" in pending[1]
+          and "not this one" not in stands, pending)
+    check("OR5 `key --out` makes the one folder that a new machine lacks, and no path that is a slip", slip[0] == 2 and not (home / "no").exists(), slip)
+
+
 def unheard_acceptance_cases():
     """An acceptance that moves nothing is filed as any other, and `warrant attest` says so: a newcomer who accepted their own work
     saw an id and exit code 0, and nothing more."""
@@ -9949,7 +10006,7 @@ if __name__ == "__main__":
         status_brakes_cases,
         shown_store_cases,
         end_key_cases,
-        first_signer_cases, newcomer_cases, unheard_acceptance_cases, named_by_bytes_cases, removed_records_cases,
+        first_signer_cases, newcomer_cases, own_repository_cases, unheard_acceptance_cases, named_by_bytes_cases, removed_records_cases,
         removed_records_review_cases,
         odd_names_cases,
         random_history_cases,
