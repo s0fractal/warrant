@@ -68,7 +68,10 @@ def may_start(rep, cycle, outside, grant, by, limit, now):
         return f"{L[:12]} is in {n['currency']}, and this launcher measures seconds"
     room = F.room(f, L)
     if room is None or limit > room:
-        return (f"{L[:12]} has {F.amount(max(room, 0), 's')} left in {cycle}, less than {F.amount(limit, 's')}" if room is not None else
+        held = f" ({F.amount(n['held'], 's')} is held by what runs)" if n["held"] else ""
+        less = f"start less of it now (--limit up to {room}s), or " if room is not None and room > 0 else ""
+        return (f"{L[:12]} has {F.amount(max(room, 0), 's')} left in {cycle}{held}, less than {F.amount(limit, 's')}. What you may do: {less}wait for the next week, or ask for a larger share: "
+                f"flow.py file grant@1 with --lineage {L[:12]} and --why; where all is given out, whoever holds another share files a smaller one, and the person says yes to both" if room is not None else
                 f"a run without a limit is under way on {L[:12]}")
     return _outruns(L, n["until"], limit, now)
 
