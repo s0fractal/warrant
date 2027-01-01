@@ -645,9 +645,9 @@ def one_question_cases():
               greedy["trouble"] != [] and "'the invoices' would get no more: more is given out than there is: 120%" in told and "flow.py yes" not in told and forced[0] == 2 and "does not add up" in forced[2] and kept
               and has(a, b) == start and any("'the auditor' would get nothing" in x for x in rest["trouble"]), (greedy, told, forced, rest)))
         met.append(("FQ4 a no, with why, takes one thing out of the question, and who asked reads it; a person's alone, by 8 digits or more of what waits", declined[0] == 0 and [x[0] for x in refused] == [2, 2, 2]
-              and f"Declined: alice asked to change 'the newsletter': share 70% of \"agents' hours\", 7h00m a week -> 90% of \"agents' hours\", 9h00m a week (the invoices need it)" in page
+              and "Declined: alice asked to change 'the newsletter': share 70% of \"agents' hours\", 7h00m a week -> 90% of \"agents' hours\", 9h00m a week (the invoices need it)" in page
               and more not in [x["version"] for x in rest["items"]] and [x["version"] for x in rest["declined"]] == [more] and len(half["items"]) == 2, (declined, refused, page)))
-        less = grant("alice", src, news, 5000, "--lineage", a)
+        grant("alice", src, news, 5000, "--lineage", a)
         old, page = rest["code"], run("dave", "show")[1]
         late = run("dave", "yes", old)
         whole = asks()
@@ -752,7 +752,7 @@ def one_question_edges_cases():
     under = w.figure(now)["asks"]
     check("FQ16 whoever holds a share of a share is told of too, when the change above it would end theirs", len(under["trouble"]) == 1 and "longer than" in under["trouble"][0] and kid and cut, under)
 
-    w = Flow()
+    w, w2 = Flow(), Flow()
     none = []
     src = w.source(3600, cycle=now, until=end, yes=False)
     code = w.figure(now)["asks"]["code"]
@@ -771,7 +771,6 @@ def one_question_edges_cases():
             none.append((how, "agreed"))
         except (Refused, ValueError) as e:
             none.append((how, str(e)[-60:], Repo(w.root).store.lines() == lines))
-        w2 = Flow()
     check("FQ17 a yes is refused where a store that decides whether it adds up was not read, and where nothing waits; nothing is written",
           [x[0] for x in none if x[-1] is True] == ["unread", "beside", "none"] and "was not read" in none[0][1] and "was not read" in none[1][1] and "nothing waits" in none[2][1], none)
     w = Flow()
