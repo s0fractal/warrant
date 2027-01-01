@@ -1642,6 +1642,8 @@ MUTANTS = [
     ("T294", "warrant/review.py", '    return DENIED if JAIL_DENIED.search(out) else "no_result"\n', '    return "no_result"\n', TOOLS, ["R03b"]),
     ("T295", "warrant/review.py", '        if verdict == DENIED:\n', '        if False:\n', TOOLS, ["R08b"]),
     # the bridge's workflow step, run as written (BR7): a refused push is tried again from the branch as it is
+    ("RVO1M", "warrant/review.py", '    if a.cmd == "open":                   # four', '    if False:                   # four', TOOLS, ["BT1"]),
+    ("RVO2M", "warrant/review.py", '    if a.cmd == "open":                   # four', '    if True:                   # four', TOOLS, ["BT1"]),
     ("T239", ".github/workflows/voice-bridge.yml", '          tries=8\n', '          tries=1\n', TOOLS, ["BR7"]),
     ("T240", ".github/workflows/voice-bridge.yml", '            if git -C "$dir" diff --cached --quiet; then break; fi   # this issue was filed by an earlier run\n', '', TOOLS, ["BR7"]),
     ("T241", ".github/workflows/voice-bridge.yml", '            dir="voices-$try"\n', '            dir="voices"\n', TOOLS, ["BR7"]),

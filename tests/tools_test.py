@@ -7623,9 +7623,10 @@ def begun_twice_cases():
     r.commit("a store")
     as_alice = ("--actor", "alice", "--key", str(r.seed("alice")))
     first = cli(r.root, "review", "open", "--pr", "9", "--title", "t", *as_alice)[0]
+    told = cli.err
     second = cli(r.root, "review", "open", "--pr", "9", "--title", "t", *as_alice)[0], "open already" in cli.err
-    head = cli(r.root, "review", "head", "--pr", "9", *as_alice)[0]
-    check("BT1 a pull request opened once is not opened again, and its head is filed", (first, second, head) == (0, (2, True), 0), (first, second, head, cli.err))
+    head, later = cli(r.root, "review", "head", "--pr", "9", *as_alice)[0], "no head yet" in cli.err
+    check("BT1 a pull request opened once is not opened again, and its head is filed; opening it says that a head is still owed", (first, second, head) == (0, (2, True), 0) and "warrant review head --pr 9" in told and not later, (told, first, second, head, cli.err))
 
     def at_once(schema, one, two, actor="alice"):
         """`two` filed by a session that had read the store before another filed `one`; then a third session files `two`, having read both."""

@@ -367,6 +367,8 @@ def run(argv=None):
               "attests. This head is filed without them. To take them in: `warrant join`, commit, then a new head",
               file=sys.stderr)
     dump({"filed": repo.file(a.actor, key, [*joins, _pr_record(repo, rep, a, name)]), "joined": len(joins), "loose": left})
+    if a.cmd == "open":                   # four pull requests stood opened with no head, and no reviewer saw them (2027-01-01)
+        print(f"#{a.pr} has no head yet, and until it has one nobody is asked to review it. Commit this record, then: warrant review head --pr {a.pr}", file=sys.stderr)
     return 0
 
 
