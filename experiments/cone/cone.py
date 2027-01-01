@@ -146,7 +146,7 @@ def load():
                 records[rid(x)] = x
         names = {i: x["body"]["name"] for i, x in records.items() if x["kind"] == "schema"}
         end = max([end, *(x["at"] for x in records.values())])
-        claims[r] = sum(x["kind"] == "entity" and not x.get("lineage") and names.get(x["schema"]) == "claim@1" for x in records.values())
+        claims[r] = sum(x["kind"] == "entity" and not x.get("lineage") and names.get(x["schema"], x["schema"]) == "claim@1" for x in records.values())
         for m, row in matters(records, names, {int(k): v for k, v in c["pr_closed"].items()}).items():
             rows[f"{r}:{m}"] = dict(row, repo=r, parent=row["parent"] and f"{r}:{row['parent']}")
     return rows, end, claims
