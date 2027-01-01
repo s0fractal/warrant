@@ -10124,6 +10124,26 @@ def accepted_again_cases():
           [x[0] for x in quiet] == [0, 0, 0] and not any("names no file" in x[1] for x in quiet), quiet)
 
 
+def init_hint_cases():
+    """What `warrant init` says next: to a person at a terminal, on stderr, and to nobody else."""
+    import contextlib
+    import io
+
+    class Terminal(io.StringIO):
+        def isatty(self):
+            return True
+    said = {}
+    for name, argv, err in (("person", ["init"], Terminal()), ("pipe", ["init"], io.StringIO()), ("voices", ["init", "--voices"], Terminal()), ("named", ["init", "--as", "me"], Terminal())):
+        home = Path(os.path.realpath(tempfile.mkdtemp()))
+        root = home / "repo"
+        root.mkdir(), git(root, "init", "-q")
+        with mock.patch.dict(os.environ, {"HOME": str(home), "WARRANT_HOME": str(home / ".warrant" / "home.json")}), contextlib.chdir(root), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            os.environ.pop("WARRANT_REPO_ROOT", None)
+            CLI.main(argv)
+        said[name] = "next: `warrant init --as NAME`" in err.getvalue()
+    check("IH1 a person who runs `warrant init` at a terminal is told what comes next; a pipe is not, nor one who gave a name and has it done", said["person"] and not said["pipe"] and not said["named"] and not said["voices"], said)
+
+
 def init_as_cases():
     """`warrant init --as NAME`: everything between an empty repository and a first record, in one command (experiments/flow, 2027-01-01)."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -10253,6 +10273,7 @@ if __name__ == "__main__":
         envelope_cases,
         intoto_cases, native_envelope_cases,
         rebuild_cases,
+        init_hint_cases,
         init_as_cases,
         accepted_again_cases,
     ]))

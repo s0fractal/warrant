@@ -92,7 +92,7 @@ def from_registry_cases():
         steps = [x["run"] for x in said.get("setup", [])]
         ran = subprocess.run(["bash", "--noprofile", "--norc", "-eu", "-c", "git init -q\n" + "\n".join(steps[1:])], cwd=root, env=env, capture_output=True, text=True)
         with mock.patch.dict(os.environ, {"HOME": str(home)}):
-            os.environ.pop("WARRANT_HOME", None)
+            os.environ.pop("WARRANT_HOME", None), os.environ.pop("XDG_CONFIG_HOME", None)       # a CI runner sets one
             try:
                 mine = Config.load(None)
                 has = ok(api.call(mine, "workspace", {}))
@@ -133,6 +133,11 @@ def from_registry_cases():
         more = Repo(git_init=True)
         H.update(lambda d: H.add_repository(d, str(more.root), "more", "bob"))
         twice = late.fresh()
+        (mine.root / "f.py").write_text("1\n"), mine.commit("back")
+        each = [{"do": k} for k in ("attest", "answer", "back schema", "answer challenge", "wait")]
+        with mock.patch("warrant_agent.work._waiting_items", lambda *a: (each, 0)):
+            count = ok(api.call(cfg_of(mine, "bob"), "inbox", {})).get("due")
+        check("SR18 what the inbox counts as due is all that asks the actor for something, and not what they wait for", count == 4, count)
         H.path().write_text("{")
         broken = api.call(late, "inbox", {})
     check("SR16 a server that started before a repository was registered sees it at its next call, signer and all, and keeps what its command line gave it; a Home that did not change is not read again; one it cannot read is a refusal, never the Home of before",
@@ -1571,7 +1576,7 @@ def with_home(path, f):
         return f()
     finally:
         if env is None:
-            os.environ.pop("WARRANT_HOME", None)
+            os.environ.pop("WARRANT_HOME", None), os.environ.pop("XDG_CONFIG_HOME", None)       # a CI runner sets one
         else:
             os.environ["WARRANT_HOME"] = env
 
@@ -3559,7 +3564,7 @@ def home_cases():
             loaded = f"refused: {e}"
     finally:
         if env is None:
-            os.environ.pop("WARRANT_HOME", None)
+            os.environ.pop("WARRANT_HOME", None), os.environ.pop("XDG_CONFIG_HOME", None)       # a CI runner sets one
         else:
             os.environ["WARRANT_HOME"] = env
     check("A27 with no configuration named, the agent reads the operator's Home", loaded == ["one", "two"], loaded)

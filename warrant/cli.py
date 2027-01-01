@@ -977,8 +977,9 @@ def begin(a):
     seed = known["seed"] if known else f"~/.warrant/{a.actor_}.seed"
     steps, done = first_steps(a.actor_, seed, known, os.path.exists(os.path.expanduser(seed))), []
     for n, (argv, why) in enumerate(steps):
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:       # no terminal: `init` tells nobody what the next step does
             rc = main(argv)
+        sys.stderr.write(said.getvalue())
         if rc:
             left = "; ".join("warrant " + " ".join(x) for x, _ in steps[n:])
             raise Refused(f"stopped there, with {n} of {len(steps)} steps done. Left to run by hand once that is mended: {left}")
