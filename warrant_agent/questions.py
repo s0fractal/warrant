@@ -332,7 +332,7 @@ def _would_file(repo, rep, actor, rec):
     trust, profile, _ = repo.config()
     if not any(E.may_sign(trust, actor, k) for k in trust["keys"].get(actor, [])):
         raise Failed("SIGNER", f".warrant/v3.json binds to {actor!r} no key that may sign")
-    here = repo.store.snapshot()
+    here = repo.now()
     rec = dict(rec, at=max([repo.next_at(actor), *repo._after(here, [rec])]), prev=repo.head(actor))
     why = unfit(rep, [rec])
     if why:

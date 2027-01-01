@@ -104,6 +104,19 @@ def receiver(a, store):
     return trust, profile, (doc or {}).get("repository")
 
 
+def _now(a):
+    """The store's own records as they are now. The readings of one command share what was parsed and whose signature was checked (store.Reading):
+    the file is read again each time, and only a line that was not there before costs anything."""
+    a.taken = Store(store_dir(a)).snapshot(getattr(a, "taken", None))
+    return a.taken
+
+
+def _viewed(a, trust, profile, snap=None):
+    """The assessment of the store with its sources beside it, `snap` or as it is now, under these rules."""
+    whole = _sourced(store_dir(a), _now(a) if snap is None else snap, trust, profile)[0]
+    return whole.reading.view(whole, trust, profile)
+
+
 def signer(a, kind=None):
     seed = Path(home(a.key)).read_text() if a.key is not None else os.environ.get("WARRANT_KEY")
     if not seed:
@@ -122,15 +135,15 @@ def join(a):
     key, trust = signer(a, "attest")
     s = Store(store)
     profile = receiver(a, store)[1]
-    here = s.snapshot()
+    here = _now(a)
     h = E.head(here, trust, a.actor)["id"]
-    recs = CH.join_records(E.View(_sourced(store, here, trust, profile)[0], trust, profile), a.actor, h)
+    recs = CH.join_records(_viewed(a, trust, profile, here), a.actor, h)
     if not recs:
         return []
     if a.at is not None and a.at < recs[0]["at"]:         # dated so, it would leave the branch the head, and be told as joined
         raise Refused(f"--at {a.at} is not after the branch to be joined: {recs[0]['at']} at the least. Nothing was written")
     at = a.at if a.at is not None else max(int(time.time()), recs[0]["at"])
-    return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h or "", profile=profile,
+    return s.extend([dict(r, at=at) for r in recs], key, trust, expect_head=h or "", known=here, profile=profile,
                     joined=lambda *terms: _sourced(store, *terms)[0])
 
 
@@ -145,7 +158,7 @@ def seen_body(a, body):
         trust, profile = receiver(a, store)[:2]
     except Refused:                  # no rules to read the store by (--trust alone): it names no horizon
         return body
-    return G.with_seen(E.View(_sourced(store, Store(store).snapshot(), trust, profile)[0], trust, profile).report(), body)
+    return G.with_seen(_viewed(a, trust, profile).report(), body)
 
 
 def read_at_head(a):
@@ -183,7 +196,7 @@ def bare(a, body):
     from . import drift as D
     from .review import PR_HEAD
     store = Path(store_dir(a))
-    held = Store(str(store)).snapshot().lines.get(body.get("target"))
+    held = _now(a).lines.get(body.get("target"))
     if body.get("verdict") != "accept" or body.get("files") or not held or not (held[0]["record"]["guard"] or R.guard())["quorum"] or held[0]["record"].get("schema") == PR_HEAD \
             or store.name != ".warrant" or not D._own_checkout(store.parent):
         return None
@@ -198,7 +211,7 @@ def _as_read(a):
         trust, profile = receiver(a, store)[:2]
     except Refused:
         return None
-    return G.reported(E.View(_sourced(store, Store(store).snapshot(), trust, profile)[0], trust, profile))
+    return G.reported(_viewed(a, trust, profile))
 
 
 def unheard(a, body):
@@ -208,11 +221,11 @@ def unheard(a, body):
     if body.get("verdict") != "accept":
         return None
     store = store_dir(a)
-    snap, view = Store(store).snapshot(), None
+    snap, view = _now(a), None
     try:
         trust, profile = receiver(a, store)[:2]
-        snap = _sourced(store, snap, trust, profile)[0]
-        view = E.View(snap, trust, profile)
+        view = _viewed(a, trust, profile, snap)
+        snap = view.snap
     except Refused:                  # no rules to read the store by (--trust alone): who holds a role is not known
         pass
     held = snap.lines.get(body.get("target"))
@@ -236,10 +249,10 @@ def schema_of(a, name):
     """The body of schema `name` as this store reads it: the counted one under its receiver, else (no rules to read it
     by, --trust alone) the newest schema record of that name in the store; None when there is none."""
     store = store_dir(a)
-    snap = Store(store).snapshot()
+    snap = _now(a)
     try:
         trust, profile = receiver(a, store)[:2]
-        return E.View(_sourced(store, snap, trust, profile)[0], trust, profile).schemas.get(name)
+        return _viewed(a, trust, profile, snap).schemas.get(name)
     except Refused:
         rows = [e[0]["record"] for e in snap.lines.values()]
         named = sorted((r["at"], r["body"]) for r in rows if r.get("kind") == "schema" and (r.get("body") or {}).get("name") == name)
@@ -252,7 +265,7 @@ def last_at(a, lineage):
     if lineage is None:
         return 0
     store = store_dir(a)
-    snap = Store(store).snapshot()
+    snap = _now(a)
     if lineage not in snap.lines:
         try:
             snap = _sourced(store, snap, *receiver(a, store)[:2])[0]
@@ -285,7 +298,7 @@ def put(a, kind, body, schema=None, lineage=None, refs=(), guard=None):
         from .repo import begun
         why = begun(recs, *views(store, now, trust, profile, lambda *terms: _sourced(store, *terms)[0]))
         return [why] if why else []
-    return Store(store).append(r, key, trust, expect_head=a.expect_head, admit=admit, no_earlier=a.at is None, profile=profile,
+    return Store(store).append(r, key, trust, expect_head=a.expect_head, admit=admit, known=getattr(a, "taken", None), no_earlier=a.at is None, profile=profile,
                                joined=lambda *terms: _sourced(store, *terms)[0])
 
 

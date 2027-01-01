@@ -85,7 +85,7 @@ def show(r, address, logs, timeout=30, opener=None):
 def wanted(repo, ids, accepts):
     """{id: the stored line} of the records asked for: signed under the store's trust, each in the store."""
     trust, _, _ = repo.config()
-    snap = repo.store.snapshot()
+    snap = repo.now()
     recs, basis, _, _ = E._authentic(snap, trust, None)
     ids = list(ids) or [i for i, r in recs.items() if basis[i] == "SIGNED" and r["kind"] == "attest" and r["body"].get("verdict") == "accept"] if accepts or ids else []
     out = {}

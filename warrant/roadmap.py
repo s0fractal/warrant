@@ -94,7 +94,7 @@ def own_rules(repo):
     """Refuse (RULES) a checkout whose .warrant/v3.json is not what its store's own signed rules@1 records lead to: a
     verdict asked for under it would rest on keys and roles nobody signed for. A store that records no rules is read
     under its file, as ever; a version the gate reverted is not in force (docs/V3.md section 14)."""
-    snap = repo.store.snapshot()
+    snap = repo.now()
     got = RU.of(repo.dot, snap)
     if got and got["why"]:
         try:

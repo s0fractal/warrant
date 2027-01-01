@@ -129,7 +129,7 @@ def prove(repo, use, roots):
     """A witness/1 (warrant.verify --witness): every snapshot@1 line of the witness of `use`, and for each id of the
     frame of `roots` (graph.frame) in this store now, its sources with it, what the reverse index of the store `use`
     witnessed (read at its commit) holds against that id, proved against `use`'s index root."""
-    snap = repo.store.snapshot()
+    snap = repo.now()
     if use not in snap.lines or snap.lines[use][0]["record"].get("schema") != NAME:
         raise Failed("SNAPSHOT_UNKNOWN", f"{use[:12]} is no snapshot@1 of this store")
     r = snap.lines[use][0]["record"]
@@ -154,7 +154,7 @@ def check_snapshot(repo, sid):
     """[(code, detail)]: what keeps snapshot `sid` from being the store at its commit: its two roots and sizes made
     again from that store's lines. Anyone with the clone can run it; it is how a tree a witness built out of order, or
     with two leaves for one key (the one thing a proof of absence takes on the witness's word), is caught."""
-    snap = repo.store.snapshot()
+    snap = repo.now()
     if sid not in snap.lines or snap.lines[sid][0]["record"].get("schema") != NAME:
         raise Failed("SNAPSHOT_UNKNOWN", f"{sid[:12]} is no snapshot@1 of this store")
     b = snap.lines[sid][0]["record"]["body"]
@@ -165,7 +165,7 @@ def check_snapshot(repo, sid):
 
 
 def roots_now(repo):
-    snap = repo.store.snapshot()
+    snap = repo.now()
     return dict(M.roots(snap), digest=snap.digest)
 
 

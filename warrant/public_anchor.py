@@ -200,7 +200,7 @@ NO_COMMIT = ("no commit of this clone's history holds the stamped records: the h
 def here(repo):
     """removed.Now for this repository's store as it lies in the checkout, its sources and their shelves with it."""
     trust, profile, _ = repo.config()
-    own, doc = repo.store.snapshot(), SRC.config_doc(repo.root)
+    own, doc = repo.now(), SRC.config_doc(repo.root)
     whole, rows = SRC.with_sources(repo.root, own, doc, trust=trust, profile=profile)
     return RV.Now(whole, trust, repo.root, SRC.places(own, doc, rows, trust, profile), lambda: RV.own_archive(repo.root))
 
@@ -300,7 +300,7 @@ def record_anchor(repo, actor, key, ots_bytes, *, commit=None, log="opentimestam
     was = repo.report()["_recs"][after]["body"] if after else None
     snap = at_commit(repo.root, commit or head_commit(repo.root)) if was is None else None
     rep = repo.report()
-    ident = G.identity(rep, repo.store.snapshot())["identity"]
+    ident = G.identity(rep, repo.now())["identity"]
     if not ident:
         raise Failed("ANCHOR_IDENTITY", "repository has no self-signed rules@1 identity")
     if was is None:
@@ -327,7 +327,7 @@ def record_anchor(repo, actor, key, ots_bytes, *, commit=None, log="opentimestam
 def check(repo, headers=()):
     """Verify every `public-anchor@1` lineage's leaf in `repo` offline: its proof blob against the root it names, and that
     root against the history (`against_history`): the stamped records are some commit's, and the store holds them all."""
-    snap = repo.store.snapshot()
+    snap = repo.now()
     rep, blobs = repo.report(), repo.read()                      # a stamp of a source has its proof there
     current = M.roots(snap)["records"]
     rows, lins = [], _lineages(rep)

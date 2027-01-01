@@ -5699,6 +5699,39 @@ def observer_cases():
           now == OWNER_ROLES["third"] and witness == third, (now, [L for L in third[0] if third[0][L] != witness[0].get(L)][:5]))
 
 
+def one_reading_cases():
+    """One `warrant put`, `attest` or `join` reads each line of the store once (WAR-29's first sweep, 2027-01-01: three steps of one write each parsed them all)."""
+    from collections import Counter
+    from warrant import store as ST
+    r = Repo(git_init=True)
+    g = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "goal"})
+    o = r.entity("alice", "obligation@1", {"state": "open", "statement": "owed", "answers": g, "serves": []})
+    d = r.entity("alice", "obligation@1", {"state": "done", "statement": "owed", "answers": g, "serves": []}, lineage=o)
+    parse, verifies, got = ST._parse, R.verifies, {}
+
+    def one(name, *argv, who="alice"):
+        held, lines, sigs = set(r.store.lines()), Counter(), Counter()
+        with mock.patch.object(ST, "_parse", lambda raw: (lines.update([raw]), parse(raw))[1]), \
+                mock.patch.object(R, "verifies", lambda x, i, s, k: (sigs.update([(i, s["ed25519"], k)]), verifies(x, i, s, k))[1]), mock.patch.dict(os.environ, {"HOME": str(r.home)}):
+            code, _ = cli(r.root, *argv, "--actor", who, "--key", str(r.seed(who)))
+        got[name] = (code, held <= set(lines), max(lines.values()), max(sigs.values()), len(r.store.lines()) - len(held))
+    duty = json.dumps({"state": "open", "statement": "more", "answers": g, "serves": []})
+    one("put", "put", "--kind", "entity", "--schema", "obligation@1", duty)
+    one("attest", "attest", d, who="bob")
+    one("not counted", "attest", d, who="carol")
+    one("next", "put", "--kind", "entity", "--schema", "obligation@1", "--lineage", d, json.dumps({"state": "open", "statement": "x", "answers": g, "serves": []}))
+    check("OW1 each of these acts parses every line once and checks every signature once, however often it reads the store, and files one record",
+          got == dict.fromkeys(("put", "next", "attest", "not counted"), (0, True, 1, 1, 1)), got)
+    got.clear()
+    r.commit("a head is of a commit")
+    one("oblige", "roadmap", "oblige", "--goal", "G1", "--statement", "s")
+    one("close", "roadmap", "close", "--obligation", o, "--established", "met")
+    one("open", "review", "open", "--pr", "7", "--title", "t")
+    one("head", "review", "head", "--pr", "7")
+    check("OW2 nor do the tools of a repository read a line twice for one record",
+          got == dict.fromkeys(("oblige", "close", "open", "head"), (0, True, 1, 1, 1)), got)
+
+
 def finding_brings_work_cases():
     """Work that a finding brought names it: the command that files the work offers the findings its author answered last (CONE-2)."""
     from warrant import graph as GR
@@ -10343,7 +10376,7 @@ if __name__ == "__main__":
         bridge_cases,
         bridge_step_cases,
         receipt_cases,
-        finding_brings_work_cases, roadmap_render_stale_cases,
+        one_reading_cases, finding_brings_work_cases, roadmap_render_stale_cases,
         roadmap_reader_cases,
         review_snapshot_view_cases,
         read_beside_cases,
