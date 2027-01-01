@@ -1,6 +1,7 @@
 """The nine rules of README.md and the launcher, each on a store of real signed records. The amounts are made up for
 the cases: no number here is anybody's. tests/mutants.py names the cases that kill each change (FL...)."""
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -690,6 +691,127 @@ def one_question_cases():
         check(*x)
 
 
+def one_question_edges_cases():
+    """The corners of the one question: what it says of each member, whose word counts in it, and what it cannot add up."""
+    now, later = (F.cycle_of(time.time() + n * 7 * 86400) for n in (0, 1))
+    end, past = F.cycle_of(time.time() + 21 * 86400), F.cycle_of(time.time() - 7 * 86400)
+
+    def word(w, who, target, verdict, reason):
+        return Repo(w.root).file(who, KEYS[who], [R.record("attest", who, 0, {"target": target, "verdict": verdict, "reason": reason}, refs=[target])])[0]
+
+    def says(w, *vs):
+        met = {x["version"]: x["says"] for x in w.figure(now)["asks"]["items"]}
+        return [met.get(v) for v in vs]
+    w = Flow()
+    full = [w.purpose("a part", "named", serves=[w.aim], elsewhere="ab" * 32), w.source(7200, cycle=now, until=end, back=past, yes=False)]
+    full.append(w.grant(full[1], 2500, "bob", full[0], floor=600, ceiling=900, until=later, yes=False))
+    told = says(w, *full)
+    check("FQ10 what is asked names every member a person would agree to: what it serves, what it stands for elsewhere, the week it came back from, the floor and the ceiling",
+          told == [f"name 'a part' as something work is for: for 'the aim', stands for {'ab' * 6}", f"put in 'an example': every week 2h00m, from {F.day(now, False)}, until {F.day(end)}, back from {past}",
+                   f"give 'a part': 25% of 'an example', 0h30m a week, through bob, until {F.day(later)}, at most 0h15m, nothing when under 0h10m"]
+          and F.day(now) == datetime.date.fromisocalendar(*map(int, now.split("-W")), 7).isoformat() and F.day(now, False) == datetime.date.fromisocalendar(*map(int, now.split("-W")), 1).isoformat()
+          and F.day("soon") == "soon", told)
+    w = Flow()
+    src = w.source(7200, cycle=now, until=end)
+    g = w.grant(src, 5000, until=end)
+    v = w.grant(src, 5000, "bob", until=later, ceiling=60, lineage=g, yes=False)
+    same = w.purpose("the aim", "named", lineage=w.aim, yes=False)
+    change = says(w, v, same)
+    check("FQ11 a change names what it changes and nothing else, each as it was and as it would be", change == [f"change 'the aim': through alice -> bob; until {F.day(end)} -> {F.day(later)}; at most nothing -> 0h01m",
+                                                                                                              "change 'the aim': nothing a person would see"], change)
+    word(w, "bob", v, "because", "not by who asks"), word(w, "alice", v, "accept", "x"), word(w, "alice", v, "decline", "not a person")
+    mine = [x["because"] for x in w.figure(now)["asks"]["items"]]
+    word(w, "alice", v, "because", "first"), word(w, "dave", same, "decline", "")
+    f = w.figure(now)
+    bare = f["asks"]
+    lines = F.words(f)
+    check("FQ12 why it is asked is the word of who asks, and a no is a person's alone; a no that gives no reason is told without one", mine == [None, None] and [x["because"] for x in bare["items"]] == ["first"]
+          and "Declined: alice asked to change 'the aim': nothing a person would see" in lines and f["changed"] == [], (mine, bare, lines))
+    word(w, "dave", v, "reconsidered", "later"), Repo(w.root).file("bob", KEYS["bob"], [R.record("challenge", "bob", 0, {"target": g, "statement": "mine"}, refs=[g])])
+    still = w.figure(now)
+    check("FQ13 what one who is no person here objects to, or agrees to, is no change that a person made; another word of a person's than yes is none either", still["changed"] == [] and len(still["asks"]["items"]) == 1, still["changed"])
+    Repo(w.root).file("dave", KEYS["dave"], [R.record("challenge", "dave", 0, {"target": v, "statement": "no"}, refs=[v])])
+    stood = w.figure(now)["asks"]
+    check("FQ14 a yes to what a person objects to would put nothing in force, and is not offered", any("is CHALLENGED" in x for x in stood["trouble"]), stood)
+
+    w = Flow()
+    nxt = w.source(3600, cycle=later, until=end)
+    a = w.grant(nxt, 5000, until=end, yes=False)
+    ahead = w.figure(now)["asks"]
+    old = w.source(3600, cycle=past, until=past)
+    b = w.grant(old, 5000, until=past, yes=False)
+    gone = w.figure(now)["asks"]
+    passed = w.grant(a, 5000, "bob", state="passed", until=end, yes=False)
+    check("FQ15 a share of what begins next week adds up, and what everybody has then is told; one of what has ended gives nothing, and that is said", ahead["trouble"] == [] and ahead["after"] == ["the aim 0h30m", "not given to anything 0h30m"]
+          and len(gone["trouble"]) == 1 and "would get nothing" in gone["trouble"][0] and b and passed, (ahead, gone))
+    w = Flow()
+    src = w.source(3600, cycle=now, until=end)
+    g = w.grant(src, 10000, until=end)
+    kid = w.grant(g, 5000, "bob", state="passed", until=end)
+    cut = w.grant(src, 1000, until=now, lineage=g, yes=False)
+    under = w.figure(now)["asks"]
+    check("FQ16 whoever holds a share of a share is told of too, when the change above it would end theirs", len(under["trouble"]) == 1 and "longer than" in under["trouble"][0] and kid and cut, under)
+
+    w = Flow()
+    none = []
+    src = w.source(3600, cycle=now, until=end, yes=False)
+    code = w.figure(now)["asks"]["code"]
+    for how in ("unread", "beside", "none"):
+        lines, was = Repo(w.root).store.lines(), F.read
+        if how == "none":
+            Repo(w.root).file("dave", KEYS["dave"], [R.record("attest", "dave", 0, {"target": src, "verdict": "accept"}, refs=[src])])
+            lines = Repo(w.root).store.lines()
+
+        def half(root, snap=None):
+            rep, no = was(root, snap)
+            return rep, [*no, "a store was not read"] if (how == "unread" if Path(root) == w.root else how == "beside") else no
+        try:
+            with mock.patch.object(F, "read", half):
+                F.yes(w.root, "dave", KEYS["dave"], code, others=[w2.root] if how == "beside" else ())
+            none.append((how, "agreed"))
+        except (Refused, ValueError) as e:
+            none.append((how, str(e)[-60:], Repo(w.root).store.lines() == lines))
+        w2 = Flow()
+    check("FQ17 a yes is refused where a store that decides whether it adds up was not read, and where nothing waits; nothing is written",
+          [x[0] for x in none if x[-1] is True] == ["unread", "beside", "none"] and "was not read" in none[0][1] and "was not read" in none[1][1] and "nothing waits" in none[2][1], none)
+    w = Flow()
+    x = w.source(3600, cycle=now, until=end, yes=False)
+    short = []
+    for n in (7, 8):
+        try:
+            short.append(bool(F.no(w.root, "dave", KEYS["dave"], x[:n], "no")))
+        except Refused:
+            short.append(None)
+    left = [F.find(w.figure(now), x), w.figure(now)["asks"]["items"]]
+    w.purpose("quiet", "named")
+    plain = [r for r in Repo(w.root).report()["_recs"].values() if r["kind"] == "attest" and r["actor"] == "alice"]
+    check("FQ18 a no takes the first 8 digits of an id, and no fewer; what is filed with no why has no word beside it", short == [None, True] and left == [None, []] and plain == [], (short, left, plain))
+
+    weeks = {}
+    for how in ("nothing", "apart", "running", "now apart", "now running"):
+        w = Flow()
+        s = w.source(3600, cycle=past, until=end)
+        g = w.grant(s, 5000, until=end)
+        c = now if how.startswith("now") else past
+        if how.endswith("apart"):
+            w.spend(None, 5, cycle=c, unplanned="x")
+        elif how.endswith("running"):
+            w.spend(g, None, cycle=c, limit=60)
+        if how.startswith("now"):
+            w.spend(g, 5, cycle=past)
+        rep = Repo(w.root).report()
+        weeks[how] = bool(F.last_week(rep, now, {}, F.flow(rep, now)))
+    check("FQ19 what was done on no grant, or still runs, is something done, in the week before and in this one", weeks == {"nothing": False, "apart": True, "running": True, "now apart": False, "now running": False}, weeks)
+    w = Flow()
+    s = w.source(3600, cycle=now, until=end)
+    g = w.grant(s, 10000, until=end)
+    rep = Repo(w.root).report()
+    free = L.may_start(rep, now, {}, g, "alice", 3601, time.time())
+    w.spend(g, 3600, cycle=now)
+    out_ = L.may_start(Repo(w.root).report(), now, {}, g, "alice", 1, time.time())
+    check("FQ20 a start refused where nothing runs tells of nothing held, and where nothing is left it offers no smaller one", "is held" not in free and "--limit up to 3600s" in free and "start less" not in out_ and "0h00m left" in out_, (free, out_))
+
+
 def sentence_cases():
     """What the sentences say where a part of the figure is missing, empty or over (every line of them that no case had asked for, 2027-01-01)."""
     w = Flow()
@@ -990,4 +1112,4 @@ def launch_cases():
 
 
 if __name__ == "__main__":
-    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, person_cases, one_question_cases, sentence_cases, hostile_cases, launch_cases]))
+    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, person_cases, one_question_cases, one_question_edges_cases, sentence_cases, hostile_cases, launch_cases]))

@@ -289,8 +289,7 @@ def _says(rep, v, old, at):
 
 def _word(rep, v, who, verdict):
     """The reason of the last attest of one of `who` on `v` that says `verdict`, or None where there is none."""
-    met = [(r["at"], i, r["body"]) for i, r in rep["_recs"].items() if r["kind"] == "attest" and r["actor"] in who and r["body"].get("target") == v and r["body"].get("verdict") in ("accept", "decline", "because")
-           and rep["_basis"].get(i) == "SIGNED"]
+    met = [(r["at"], i, r["body"]) for i, r in rep["_recs"].items() if r["kind"] == "attest" and r["actor"] in who and r["body"].get("target") == v and r["body"].get("verdict") in ("accept", "decline", "because")]
     last = max([x for x in met if (x[2]["verdict"] == "because") == (verdict == "because")], default=None, key=lambda x: x[:2])
     return str(last[2].get("reason") or "") if last and last[2]["verdict"] == verdict else None
 
@@ -302,7 +301,6 @@ def _asks(rep, cycle, outside, f):
     recs, lins = rep["_recs"], rep["lineages"]
     owners = set(rep["_profile"]["roles"].get(OWNER, []))
     of = {x["version"]: x["id"] for x in (*f["waiting"], *f["changes"])}
-    of = {v: L for v, L in of.items() if recs[v]["guard"]}                       # one that no person's word puts in force waits for none
     out = {"items": [], "declined": [], "after": [], "trouble": [], "code": None}
     if not of:
         return out
