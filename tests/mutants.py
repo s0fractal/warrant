@@ -1644,6 +1644,10 @@ MUTANTS = [
     # the bridge's workflow step, run as written (BR7): a refused push is tried again from the branch as it is
     ("RVO1M", "warrant/review.py", '    if a.cmd == "open":                   # four', '    if False:                   # four', TOOLS, ["BT1"]),
     ("RVO2M", "warrant/review.py", '    if a.cmd == "open":                   # four', '    if True:                   # four', TOOLS, ["BT1"]),
+    ("GWM1", ".github/workflows/merge-on-acceptance.yml", 'if 30 < n <= 3900', 'if 30 < n', GATE, ["GW1"]),
+    ("GWM2", ".github/workflows/merge-on-acceptance.yml", 'print(min((n for', 'print(max((n for', GATE, ["GW1"]),
+    ("GWM3", ".github/workflows/merge-on-acceptance.yml", 'if 30 < n <= 3900', 'if n <= 3900', GATE, ["GW1"]),
+    ("GWM4", ".github/workflows/merge-on-acceptance.yml", '    permissions:\n      actions: write\n    steps:\n      - name: Wait', '    permissions:\n      actions: write\n      contents: write\n    steps:\n      - name: Wait', GATE, ["GW2"]),
     ("T239", ".github/workflows/voice-bridge.yml", '          tries=8\n', '          tries=1\n', TOOLS, ["BR7"]),
     ("T240", ".github/workflows/voice-bridge.yml", '            if git -C "$dir" diff --cached --quiet; then break; fi   # this issue was filed by an earlier run\n', '', TOOLS, ["BR7"]),
     ("T241", ".github/workflows/voice-bridge.yml", '            dir="voices-$try"\n', '            dir="voices"\n', TOOLS, ["BR7"]),
