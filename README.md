@@ -190,7 +190,8 @@ The words follow theirs where they mean the same: an `attest` record is an **att
 
 **What of this works today.** `warrant intoto export` writes an acceptance as an in-toto attestation (predicate type `acceptance-v1`),
 `warrant intoto verify` reads one, and a record may itself be signed as one. The predicate is not in in-toto's registry, the
-identities are Warrant's own Ed25519 keys and not Sigstore's certificates, and nothing of this repository was shown to a public log.
+identities an acceptance counts by are Warrant's own Ed25519 keys and not Sigstore's certificates. Each release, and once a day the file of records, is
+also signed through the public Sigstore under the name of the workflow that does it ([docs/TLOG.md](https://github.com/s0fractal/warrant/blob/master/docs/TLOG.md)).
 
 ## The model in one table
 

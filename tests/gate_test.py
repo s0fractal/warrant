@@ -6,6 +6,7 @@ the exact set of refusal codes (a mutant that removes one rule is seen even wher
 """
 import base64
 import contextlib
+import hashlib
 import io
 import importlib
 import importlib.machinery
@@ -2954,13 +2955,38 @@ def window_end_cases():
         return ran.stdout.strip() if ran.returncode == 0 else ran.stderr[-300:]
     now = int(time.time())
     soon = wait({"solo_from": now + 3000}, {"solo_from": now + 1200}, {"solo_from": now - 50}, {"solo_from": None}, {})
-    none = [wait({"solo_from": now + 86400}), wait({"solo_from": now - 5}), wait({"solo_from": now + 86400}, {"solo_ready": True}), wait(lead=""), wait({}), wait(text="REFUSED BASE_MOVED the base moved\n")]
-    check("GW1 of the windows open now the gate waits for the one that ends first, and half a minute more; for none that ended, that is more than an hour or so away, or that the answer does not name",
-          soon.isdigit() and 1190 <= int(soon) <= 1230 and none == [""] * 6, (soon, none))
+    just = wait({"solo_from": int(time.time()) - 5}, {"solo_from": now + 3000})
+    none = [wait({"solo_from": now + 86400}), wait({"solo_from": now - 60}), wait({"solo_from": now + 86400}, {"solo_ready": True}), wait(lead=""), wait({}), wait(text="REFUSED BASE_MOVED the base moved\n")]
+    check("GW1 of the windows open now the gate waits for the one that ends first, and half a minute more, also when it ended while the gate looked; for none that ended before, that is more than an hour or so away, or that the answer does not name",
+          soon.isdigit() and 1190 <= int(soon) <= 1230 and just.isdigit() and int(just) <= 25 and none == [""] * 6, (soon, just, none))
     jobs = {x.split(":", 1)[0]: x for x in re.split(r"(?m)^  (?=[a-z-]+:\n)", flow.split("\njobs:\n", 1)[1])[1:]}
     check("GW2 who waits holds one permission, to start a workflow, checks nothing out and keeps no gate from running meanwhile; a later wait takes its place",
           re.findall(r"(?m)^      ([a-z-]+): write", jobs["later"]) == ["actions"] and "uses:" not in jobs["later"] and "cancel-in-progress: true" in jobs["later"]
           and "cancel-in-progress: false" in jobs["gate"] and "\nconcurrency:" not in flow, sorted(jobs))
+
+
+def public_signature_cases():
+    """The daily signature with no kept key (SIG-4): it names this workflow and nobody, so the job that makes it holds nothing else."""
+    flow = (ROOT / ".github" / "workflows" / "anchor.yml").read_text()
+    jobs = {x.split(":", 1)[0]: x for x in re.split(r"(?m)^  (?=[a-z-]+:\n)", flow.split("\njobs:\n", 1)[1])[1:]}
+    job = jobs["sign"]
+    check("PS1 the job that signs in public may write its signature and nothing else: no branch, no secret, no environment, no code of the repository",
+          re.findall(r"(?m)^      ([a-z-]+): write", job) == ["id-token", "attestations"] and "      contents: read\n" in job and "secrets." not in job
+          and "environment:" not in job and "python" not in job and job.count("persist-credentials: false") == job.count("actions/checkout@") == 2
+          and "id-token" not in jobs["anchor"] and all(re.search(r"@[0-9a-f]{40} ", x) for x in job.splitlines() if "uses:" in x), job)
+    step = textwrap.dedent(" " * 10 + job.split("        run: |\n", 1)[1].split("\n      - ", 1)[0].lstrip())
+    with tempfile.TemporaryDirectory() as d:
+        want = ""
+        for at in ("store", "anchors"):
+            (Path(d) / at / ".warrant").mkdir(parents=True)
+            (Path(d) / at / ".warrant" / "records.jsonl").write_bytes(at.encode())
+            want += f"{hashlib.sha256(at.encode()).hexdigest()}  {at}-records.jsonl\n"
+        tool = Path(d) / "bin"
+        tool.mkdir()
+        (tool / "sha256sum").write_text(f"#!/bin/sh\nexec {sys.executable} -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], \"rb\").read()).hexdigest() + \"  \" + sys.argv[1])' \"$1\"\n")
+        (tool / "sha256sum").chmod(0o755)
+        ran = subprocess.run(["bash", "-c", step], cwd=d, capture_output=True, text=True, env=dict(os.environ, PATH=f"{tool}:{os.environ['PATH']}"))
+    check("PS2 what is signed is the digest of each file of records as its branch holds it", ran.returncode == 0 and ran.stdout == want, ran.stdout + ran.stderr)
 
 
 def crossed_cases():
@@ -3162,5 +3188,5 @@ if __name__ == "__main__":
         prerelease_cases,
         revert_pending_cases, take_back_cases,
         selection_gate_cases,
-        witness_cases, crossed_cases, window_end_cases,
+        witness_cases, crossed_cases, window_end_cases, public_signature_cases,
     ]))

@@ -62,7 +62,7 @@ python -m warrant_agent.tlog show --accepts --log URL --logs LOGS --out PROOFS
 ```
 
 No log has a default and nothing calls this by itself. A log that is not on this machine is asked only over https and with `--irrevocable`: what a public log
-has taken nobody can take back. This repository has shown nothing to one; its owner decides whether it will.
+has taken nobody can take back. This repository has shown no single record to one; its owner decides whether it will.
 
 To try it on your own machine, with [rekor-tiles](https://github.com/sigstore/rekor-tiles) and a key of your own:
 
@@ -75,6 +75,20 @@ python -m warrant_agent.tlog show --accepts --log http://127.0.0.1:3900 --name l
 Done once on 2026-12-25 with rekor-tiles at a529afe: all 218 signed acceptances of this repository's store were shown and every answer held. In a throwaway clone one of
 them, at the head of its writer's chain, was cut and the history written anew without it. `warrant status` said that nothing was missing, by Git; with
 the proofs it named the record. The answers in `tests/vectors/tlog.json` come from that server.
+
+## The whole file, signed in public once a day
+
+`.github/workflows/anchor.yml` signs the bytes of `.warrant/records.jsonl` on master, and of the store that anchors it, with no kept key: Sigstore's
+public Fulcio certifies the workflow for ten minutes, and its log keeps the certificate and the digest. Each release's files are signed so too, by PyPI's
+publishing. The certificate names the repository, the workflow and the commit, and no person.
+
+```
+git checkout COMMIT          # one a run was of: gh run list -R s0fractal/warrant --workflow anchor.yml --json headSha,createdAt
+gh attestation verify .warrant/records.jsonl --repo s0fractal/warrant --signer-workflow s0fractal/warrant/.github/workflows/anchor.yml
+```
+
+An answer says that this workflow signed exactly these bytes, and when. A copy made for one reader alone has no such answer, unless it was signed in
+public like the others. It says nothing of a file between two runs, and whoever can change master can change what the workflow signs, though not what it signed.
 
 ## What a proof does not say
 

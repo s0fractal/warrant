@@ -97,13 +97,14 @@ jobs:
           if [ -s "$RUNNER_TEMP/receipt.json" ]; then
             echo "receipt=$(cat "$RUNNER_TEMP/receipt.json")" >> "$GITHUB_OUTPUT"   # one line: the gate writes it with no newline
           fi
-          # the seconds to the end of the window that ends first, when one ends within the hour or so the job `later` may sleep
+          # the seconds to half a minute past the end of the window that ends first, when one ends within the hour or so the job `later` may
+          # sleep, or ended since the gate looked: then nobody else would start it, and a longer wait of another's would take its place
           wait=$(python -I - "$RUNNER_TEMP/answer.txt" <<'PY'
           import json, sys, time
           said = open(sys.argv[1], encoding="utf-8").read().partition("\n{\n")
           ends = [x["facts"].get("solo_from") for x in json.loads("{" + said[2])["assessments"]] if said[1] else []
           left = [int(t - time.time()) + 30 for t in ends if isinstance(t, int)]
-          print(min((n for n in left if 30 < n <= 3900), default=""))
+          print(min((n for n in left if 0 < n <= 3900), default=""))
           PY
           ) || wait=""        # no answer to read a time from is no reason to fail a run that may have merged
           echo "wait=$wait" >> "$GITHUB_OUTPUT"
