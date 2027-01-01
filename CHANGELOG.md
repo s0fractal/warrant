@@ -14,6 +14,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **A closure that nobody has accepted is not called ELIGIBLE.** `show` and `envelope` gave the lineage's answer, which is of the version in force, beside the id of the version that waits; they
   say now which version the answer is of.
 - **docs/AGENT.md walks from `warrant init` to the first accepted work** with two signers, and a test runs the page. `warrant key --out` makes the folder that a new machine lacks (0700).
+- **Three answers to objections by Codex.** A record whose signed copy lies only in a source, while an unsigned copy stays here, is said to have moved, and `snapshot` refuses it as it refuses any moved
+  one. The release gate asks the same rule as `warrant roadmap due` whether a reviewer still has to speak: a word signed by an ended key is no answer. The test of layers reads a package's `__init__` too.
 - **experiments/flow says its figure in sentences first:** what each thing took of what it was meant to have, what nobody named, and what waits for the person, as whole commands in an order that
   stops nobody. `flow.py stop ID` lets a person end what an agent named; a wrong member, state or unit is answered with the right ones. The package does not hold it.
 - **`warrant attest` says when an acceptance counts for nothing:** one of the signer's own version, or by an actor who holds none of the roles that the version's guard counts. It filed a valid
