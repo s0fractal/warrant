@@ -10095,9 +10095,12 @@ def init_as_cases():
             (base / "home/.warrant/kept.seed").write_text("%064x\n" % 7)
             os.chmod(base / "home/.warrant/kept.seed", 0o600)
             stopped, kept = begin("x/one", "--as", "me"), begin("three", "--as", "kept")
-            check("IA3 a step that is refused stops it, and what is left to run is told; a key already there under that name is used and not replaced",
+            (base / "home/elsewhere.seed").write_text("9".zfill(64)), os.chmod(base / "home/elsewhere.seed", 0o600)
+            named = cli(base, "home", "identity", "away", "--seed", str(base / "home/elsewhere.seed"))[0], begin("x", "--as", "away")
+            check("IA3 a step that is refused stops it, and what is left to run is told; a key already there under that name, or named for it in Home, is used and no other made",
                   stopped[0] == 2 and "registered as 'one'" in stopped[1] and "3 of 4 steps" in stopped[1] and "warrant home add . --signer me" in stopped[1] and kept[0] == 0
-                  and not any(" key " in x["run"] for x in kept[1]["did"]) and (base / "home/.warrant/kept.seed").read_text() == "%064x\n" % 7, (stopped, kept))
+                  and not any(" key " in x["run"] for x in kept[1]["did"]) and (base / "home/.warrant/kept.seed").read_text() == "%064x\n" % 7
+                  and named[0] == 0 and named[1][0] == 0 and named[1][1]["key"] == str(base / "home/elsewhere.seed") and not (base / "home/.warrant/away.seed").exists(), (stopped, kept, named))
 
 
 if __name__ == "__main__":
