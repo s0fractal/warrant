@@ -16,6 +16,7 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **`warrant status` counts what the first version of a lineage requires.** It names the states no lineage can move into. Where a null in the member a schema pins fits one state only, and that state requires a
   lineage nobody here can close, every later version owes the same, and the state was not named (Codex). Case NW11, mutants NW35M and NW36M.
 - **`warrant review open` says that a head is still owed.** It filed the opening and nothing more, and four pull requests of ours stood where no reviewer was asked about them.
+- **`rely` names a later release only where it would tell you to rely on it.** Asked about 3.0.0a17 it said that 3.0.0a18 stands in the same store; 18 was never tagged, its newest record waits, and `rely` asked about it said so.
 
 ## 3.0.0a19 — what a newcomer meets
 

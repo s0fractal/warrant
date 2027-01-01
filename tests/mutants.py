@@ -896,6 +896,7 @@ MUTANTS = [
     ("SRM17", "warrant_agent/config.py", "if self.home is None or self.home == (now := _stamp()):", "if (now := _stamp()):", AGENT, ["SR16"]),
     ("SRM18", "warrant_agent/config.py", "cfg.home, cfg.gate, cfg.remote = now, self.gate, self.remote", "cfg.home = now", AGENT, ["SR16"]),
     ("SRM19", "warrant_agent/work.py", '"back schema", "answer challenge", "accept again"', '"back schema", "answer challenge"', AGENT, ["SR17"]),
+    ("SRM29", "warrant_agent/rely.py", 'if lin["leaf"] != lin["effective"]:          # asked', 'if False:          # asked', AGENT, ["SR9"]),
     ("SRM14", "warrant_agent/rely.py", 'if k is not None and k > asked:', 'if k is not None and k >= asked:', AGENT, ["SR9"]),
     ("M6A", "warrant_agent/mcp_server.py", 'if takes is not None and (odd := sorted(set(arguments) - set(takes))):', 'if (odd := []):', AGENT, ["M06"]),
     ("M6B", "warrant_agent/mcp_server.py", '"additionalProperties": False}', '}', AGENT, ["M06"]),

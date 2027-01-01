@@ -200,6 +200,9 @@ def from_registry_cases():
         if who:
             shop.attest(who, x)
     shop.put("bob", "challenge", {"target": x, "statement": "1.30 loses data"}, refs=[x])
+    again = shop.entity("alice", "obligation@1", {"state": "done", "statement": "Release 1.20", "serves": [], "refs": ["pkg==1.20"]})
+    shop.attest("bob", again)               # accepted, and its author has said something else since, which waits
+    shop.entity("alice", "obligation@1", {"state": "done", "statement": "Release 1.20, which was not tagged", "serves": [], "refs": ["pkg==1.20"]}, lineage=again)
     shop.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "a kind of record whose schema says of no state that it closes"})
     sv = ok_of(shop)
     sv["closed"]["goal@1"] = None
@@ -207,7 +210,7 @@ def from_registry_cases():
         asked = [RLY.later(sv, x) for x in ("pkg==1.0", "pkg==1.10", "pkg", "pkg==next")]
     except TypeError as e:
         asked = repr(e)
-    check("SR9 rely names the newer releases of the same package that stand in the same store, the newest first: not one that waits for its acceptance, one objected to, one still owed, or another package's",
+    check("SR9 rely names the newer releases of the same package that stand in the same store, the newest first: not one that waits for its acceptance, one objected to, one still owed, one whose newest version waits (rely would say WAITING of it), or another package's",
           asked == [["pkg==1.10", "pkg==1.1"], [], [], []], asked)
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *_a):
