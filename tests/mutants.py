@@ -888,7 +888,7 @@ MUTANTS = [
     ("NCM10", "warrant/roadmap.py", 'if isinstance(x, str) and x in keys] if', 'if False] if', TOOLS, ["NC9"]),
     ("NCM11", "warrant/cli.py", 'if a.kind == "entity" and not a.lineage and a.schema in RO.OBLIGATIONS', 'if a.kind == "entity" and a.schema in RO.OBLIGATIONS', TOOLS, ["NC9"]),
     ("NCM12", "warrant_agent/api.py", 'out["note"] = said', 'pass', AGENT, ["A06b"]),
-    ("EVM18", "warrant/envelope.py", 'except (OverflowError, ValueError, OSError):\n        return str(at)', 'except ValueError:\n        return str(at)', "tests/envelope_test.py", ["EV18"]),
+    ("EVM18", "warrant/envelope.py", '        return str(at)\n', '        return "never"\n', "tests/envelope_test.py", ["EV18"]),
     ("AGM2", "warrant/drift.py", 'if f["verdict"] not in ("UNCHANGED", "MOVED")]', ']', TOOLS, ["AG1"]),
     ("AGM3", "warrant/cli.py", 'if lin["effective"] == i and lin["reliance"] == D.STALE else []', 'if lin["reliance"] == D.STALE else []', TOOLS, ["AG2"]),
     ("AGM4", "warrant/cli.py", 'or held[0]["record"].get("schema") == PR_HEAD', '', TOOLS, ["AG5"]),
