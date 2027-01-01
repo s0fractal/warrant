@@ -460,7 +460,8 @@ def render_envelope(env):
         )
     rel = env["reliance"]
     wait_s = f"  waiting={'; '.join(rel['waiting'])}" if rel["waiting"] else ""
-    lines.append(f"  reliance: {rel['status']}  provenance={rel['provenance_tier']}{wait_s}")
+    other = f" (of version {eff_s}, not this one)" if lin and lin["effective"] not in (None, env["id"]) and env["id"] != lin["root"] else ""
+    lines.append(f"  reliance: {rel['status']}{other}  provenance={rel['provenance_tier']}{wait_s}")
     grd = env["grounding"]
     lines.append(
         f"  grounding: {'yes' if grd['grounded'] else 'no'}  failing={grd['failing_count']}  "

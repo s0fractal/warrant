@@ -289,7 +289,7 @@ def with_sources(root, snap, doc, *, trust=None, profile=None):
         blobs.update(b)
         info.append({"name": s["name"], "ref": s["ref"], "commit": commit, "records": len(got), "left_out": left})
     out = Snapshot(lines, blobs, sort=True, known=snap)
-    out.own = set(snap.lines)
+    out.own = snap.lines
     return out, info
 
 

@@ -75,6 +75,7 @@ warrant show --store store --trust trust.json --profile profile.json "$d" | tail
   lineage …: done, ELIGIBLE (this version)
   guard: MET; accepted by bob
   grounded: yes
+  files: its acceptance names none, so no later edit of a file makes it STALE (`warrant attest --file PATH` names one)
   statement: the release notes are written
   lineage …: done, CHALLENGED (this version)
   guard: MET; accepted by bob
@@ -155,11 +156,12 @@ Three more things a stranger should know:
 - **Its own record format.** Only Warrant reads a store. An acceptance goes out as an in-toto attestation in a DSSE envelope,
   which cosign, go-witness and the in-toto libraries verify; what it counts for is still for a reader of Warrant to say
   ([docs/INTOTO.md](https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md)).
-- **A store cannot prove it is complete**, and every report says so (`completeness: UNATTESTED`). Removing a record from
-  the middle of an actor's chain shows today only in the JSON report (`chains.unanchored`): `warrant status` still prints
-  `problems none`. Removing an actor's last record cannot be seen at all.
-- **Two rough edges for newcomers.** `warrant attest` on your own version exits 0 and prints an id although nothing was
-  counted; `warrant show` tells the truth. GitHub does not union-merge `records.jsonl`, so two pull requests that both add
+- **A store cannot prove it is complete**, and every report says so (`completeness: UNATTESTED`). In a Git
+  checkout `warrant status` names the signed records that this branch's commits held and the store no longer does. Of a store
+  read without its history, a record cut from the middle of an actor's chain shows only in the JSON report
+  (`chains.unanchored`), and an actor's last record that was removed cannot be seen at all.
+- **Two rough edges for newcomers.** `warrant attest` on your own version files a valid record that counts for nothing: it says
+  so on standard error and exits 0. GitHub does not union-merge `records.jsonl`, so two pull requests that both add
   records conflict (docs/V3.md §12).
 - **An alpha.** Record formats and interfaces may still change between `3.0.0a*` releases. An assessment has admission
   limits (records, bytes, references, lineage depth): beyond one it is refused, never answered in part. Not in this
@@ -219,7 +221,7 @@ As an MCP server, with nothing installed first and nothing configured, it reads 
 (`warrant_remote`); this is also what the entry `io.github.s0fractal/warrant` of the MCP registry runs:
 
 ```bash
-uvx --with "mcp>=2.3,<3" warrant-graph@3.0.0a18
+uvx --with "mcp>=2.3,<3" warrant-graph@3.0.0a19
 ```
 
 <!-- mcp-name: io.github.s0fractal/warrant -->
@@ -245,7 +247,7 @@ acceptance. In a clone, with
 ```bash
 python3 -m venv /tmp/n && /tmp/n/bin/pip install --pre "warrant-graph==3.0.0a17"      # n: the published release
 python3 -m venv /tmp/h && /tmp/h/bin/pip install cryptography                       # the checkout's interpreter
-PYTHONPATH=. /tmp/h/bin/python -P -m warrant.differential --python /tmp/n/bin/python --root . --release 3.0.0a18
+PYTHONPATH=. /tmp/h/bin/python -P -m warrant.differential --python /tmp/n/bin/python --root . --release 3.0.0a19
 ```
 
 The verdict is `SAME` with `accepted: [ID]` once the release duty is accepted, or with `accepted: []` and the closure

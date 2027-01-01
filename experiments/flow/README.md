@@ -38,6 +38,17 @@ python3 experiments/flow/run.py --root STORE --meter launcher --key METER_SEED -
 python3 experiments/flow/run.py --root STORE --meter launcher --key METER_SEED --by claude --what "…" --unplanned "why" -- COMMAND
 ```
 
+`init` takes public keys: `warrant key --out SEED` makes a seed and prints its public key; `--agent` and the others may be repeated. An agent files what the person will say yes to:
+
+```
+purpose@1  {"state": "named", "text": "ship the newsletter"}
+source@1   {"state": "flowing", "text": "agents' hours", "currency": "s", "amount": 36000, "cycle": "2027-W02", "until": "2027-W05"}
+```
+
+The launcher measures seconds and calls them `s`: 36000 is ten hours, in every week from `cycle` to `until`. `show` says first, in sentences, where the time went, beside where it was meant to go, and which
+acts wait for the person, each as a whole command. To move shares between two grants, file a next version of each (`--lineage ID`) and accept them in the order `show` gives: the one that asks for less first.
+`flow.py stop ID --why TEXT --actor PERSON --key SEED --root STORE` ends a purpose, a source or a grant, whoever filed it.
+
 ## What it does not do
 
 - **A record stops nobody.** The launcher does, and only work started through it. Whoever runs the command without it is seen by nothing here.
@@ -50,5 +61,5 @@ python3 experiments/flow/run.py --root STORE --meter launcher --key METER_SEED -
 - A run is counted to the week it began in. When the week turns, or the grant's end comes too near, before the work has started, nothing is started, and a promise already
   written down is settled at 0 s: run it again.
 - Each grant is taken from one thing. Several grants may serve one purpose, so what flows into a purpose is a sum over grants; the figure does not draw that sum yet.
-- Any trusted actor can file a version that withdraws or closes what another filed. That can stop work, never widen it.
+- Only who filed a purpose or a grant files its next version, whoever accepted it. A person stops one that another filed by an objection (`flow.py stop ID --why TEXT`), which can stop work, never widen it.
 - It buys nothing and moves no money.

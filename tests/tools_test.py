@@ -16,7 +16,9 @@ import json
 import os
 import random
 import re
+import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -45,6 +47,7 @@ from warrant import records as R
 from warrant import repo as RP
 from warrant import review as RV
 from warrant import roadmap as RM
+from warrant import shapes as SHP
 from warrant import tlog as TL
 from warrant.store import Args, Refused, Snapshot, Store
 
@@ -4282,6 +4285,8 @@ def differential_cases():
 def silence_cases(here):
     """A pre-release whose reviewer is away (warrant/differential.py `silent`): a day unanswered on the base branch."""
     from warrant import differential as DF
+    from warrant import graph as G
+    from warrant import repo as RP
     r, hour, t0 = Repo(git_init=True), 3600, 1_790_000_000
     (r.dot / "merge.json").write_text(json.dumps({"base": "master"}))
     base = "refs/remotes/origin/master"
@@ -4392,6 +4397,20 @@ def silence_cases(here):
           "requires is met: a pending guard alone is not a reviewer who is away",
           nobody == {what: ("PENDING", what == "a reviewer is asked") for what in nobody} and len(nobody) == 5
           and met == "closures", (nobody, met))
+    open_ = r.entity("alice", "obligation@1", {"state": "open", "statement": "release 7.0a1", "serves": []})
+    leaf = r.entity("alice", "obligation@1", {"state": "done", "statement": "release 7.0a1", "serves": [], "refs": ["warrant-graph==7.0a1"]}, lineage=open_)
+    r.attest("bob", leaf, verdict="decline")
+    r.profile["roles"]["roadmap/acceptor"] = ["bob"]
+    old_key = r.trust["keys"]["bob"][0]
+    said = {}
+    for k, ended in enumerate(({}, {"ended": {old_key: []}})):           # the key that signed it ends, and nothing keeps what it signed
+        r.trust = dict(r.trust, keys=dict(r.trust["keys"], bob=sorted({old_key, K.Key.from_seed_hex("0e" * 32).public})), **ended)
+        r.write_config()
+        git(r.root, "update-ref", base, commit(f"rules {k}", 72 + k))
+        rep = RP.Repo(r.root).report()
+        said[bool(ended)] = isinstance(ask("7.0a1", at=300), dict), [x["version"] for x in G.due(rep, r.profile, "bob", ("obligation@1",), rep["_recs"])].count(leaf)
+    check("D18 what a key signed that has ended is no answer: the release counts the reviewer as asked where `roadmap due` asks them, and not where they have answered",
+          said == {False: (False, 0), True: (True, 1)}, said)
     quiet, seen = {"closure": closure, "since": 1}, []
     same = {"verdict": "SAME", "differs": []}
     old = DF.published_version, DF.rewritten, DF.release_duties, DF.silent
@@ -5973,13 +5992,19 @@ KERNEL = {"jcs", "keys", "shapes", "records", "store", "engine"}
 
 def imports_of(packages):
     """{module: {module it imports: the line}} of the packages' own modules, every import statement read wherever it stands."""
-    files = {p.relative_to(ROOT).with_suffix("").as_posix().replace("/", "."): p for k in packages for p in sorted((ROOT / k).rglob("*.py"))}
+    files = {p.relative_to(ROOT).with_suffix("").as_posix().replace("/", ".").removesuffix(".__init__"): p for k in packages for p in sorted((ROOT / k).rglob("*.py"))}
+    return imports_in({m: (p.read_text(encoding="utf-8"), p.name == "__init__.py") for m, p in files.items()})
+
+
+def imports_in(files):
+    """imports_of, of {module: (its text, whether it is a package's own __init__)}: a package is named as who imports it names it."""
     out = {m: {} for m in files}
-    for m, p in files.items():
-        for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
+    for m, (text, package) in files.items():
+        for n in ast.walk(ast.parse(text)):
             if isinstance(n, ast.ImportFrom):
-                base = ".".join([*(m.split(".")[:-n.level] if n.level else []), *([n.module] if n.module else [])])
-                names = [base, *(f"{base}.{a.name}" for a in n.names)]
+                base = ".".join([*([*m.split("."), *(["__init__"] if package else [])][:-n.level] if n.level else []), *([n.module] if n.module else [])])
+                inside = [f"{base}.{a.name}" for a in n.names]                  # `from . import engine` takes a module, and nothing from the package itself
+                names = [*([] if all(x in files for x in inside) else [base]), *inside]
             else:
                 names = [a.name for a in n.names] if isinstance(n, ast.Import) else []
             for x in names:
@@ -6016,6 +6041,9 @@ def layer_cases():
                 if (m.startswith("warrant.") and x.startswith("warrant_agent"))
                 or (m in {f"warrant.{k}" for k in KERNEL} and x not in {f"warrant.{k}" for k in KERNEL}))
     late = {"a": {"b": 1}, "b": {"c": 2}, "c": {"a": 3}}
+    back = imports_in({"p": ("from .api import call as call\n", True), "p.api": ("from . import VERSION\n", False), "p.x": ("from . import api\n", False)})
+    check("LY2 a package's own __init__ is a module like another: what it takes from a module of its own that reads the package closes a circle",
+          circle(back) == ["p:1", "p.api:1", "p"] and back["p.x"] == {"p.api": 1}, back)
     check("LY1 no modules import each other in a circle, also inside a function; the kernel imports nothing above it, nor the core the agent's side",
           len(graph) > 60 and circle(graph) == [] and up == [] and circle(late) == ["a:1", "b:2", "c:3", "a"],
           {"circle": circle(graph), "up": up})
@@ -8206,6 +8234,261 @@ def _refusal(f, *a):
         return e.code
 
 
+def first_signer_cases():
+    """How the first signers of a repository's store come in: `warrant init` leaves a v3.json that trusts nobody, and no command changed it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(os.path.realpath(tmp))
+        root, seeds = home / "repo", home / "keys"
+        root.mkdir(), seeds.mkdir()
+        git(root, "init", "-q")
+        for who in ("alice", "bob", "carol"):
+            (seeds / who).write_text(KEYS[who].seed_hex())
+        (root / "inside").write_text(KEYS["bob"].seed_hex())
+        rules = root / ".warrant" / "v3.json"
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            def run(*argv):
+                try:
+                    return cli(root, *argv)[0], cli.err
+                except subprocess.CalledProcessError as e:          # a traceback, to who ran it
+                    return 1, str(e)
+            try:                                        # asked by the store's own path: the command would look for one in the directories above
+                early = CLI._enrol(str(root / ".warrant"), {"alice": {KEYS["alice"].public}}, {})
+            except (Refused, OSError) as e:
+                early = str(e)
+            early = early, (root / ".warrant").exists()
+            run("init")
+            nothing_merged = run("unread")
+            sign = ("--actor", "alice", "--key", str(seeds / "alice"))
+            unbound = run("bootstrap", *sign)
+            made = [run("trust", "--bind", f"alice={seeds / 'alice'}", "--role", "schema/author=alice"), run("bootstrap", *sign),
+                    run("trust", "--bind", f"bob={seeds / 'bob'}", "--role", "schema/author=bob", "--role", "roadmap/acceptor=bob"),
+                    run("trust", "--bind", f"bob={seeds / 'carol'}")]          # a second key of bob's
+            said, held = cli(root, "trust", "--bind", f"bob={seeds / 'carol'}")[1], json.loads(rules.read_bytes())
+            alone = run("trust", "--trust", "alone.json", "--bind", f"bob={seeds / 'bob'}"), run("attest", "0" * 64, "--trust", "alone.json", *sign)
+            doc = json.loads(rules.read_bytes())
+            before = rules.read_bytes()
+            bad = {"no key": run("trust", "--role", "roadmap/acceptor=ghost"), "in the repository": run("trust", "--bind", f"bob={root / 'inside'}"),
+                   "nothing": run("trust"), "no actor": run("trust", "--role", "roadmap/acceptor"),
+                   "a role in a trust file": run("trust", "--trust", "t.json", "--bind", f"bob={seeds / 'bob'}", "--role", "r=bob"),
+                   "no keys in a trust file": run("trust", "--trust", "t.json"), "a role alone in a trust file": run("trust", "--trust", "t.json", "--role", "r=bob"),
+                   "no role": run("trust", "--role", "=bob"), "no name of an actor": run("trust", "--bind", f"b\tb={seeds / 'bob'}")}
+            try:                                        # no option of `trust` names one; its own guard is asked
+                bad["a store alone"] = CLI._enrol(str(shutil.copytree(root / ".warrant", home / "alone")), {"bob": {KEYS["bob"].public}}, {}), ""
+            except Refused as e:
+                bad["a store alone"] = 2, str(e)
+            kept = rules.read_bytes() == before and not (root / "t.json").exists()
+        r = Repo()
+        doc3 = json.loads((r.dot / "v3.json").read_text())
+        r.put("bob", "entity", dict(doc3, state="in force"), GT.RULES)
+        with mock.patch.dict(os.environ, {"HOME": str(r.home)}):
+            signed = cli(r.root, "trust", "--bind", f"bob={r.seed('alice')}")[0], cli.err
+        same = json.loads((r.dot / "v3.json").read_text()) == doc3
+        broken = Repo()
+        (broken.dot / "v3.json").write_text(json.dumps(dict(doc3, trust={"keys": []})))
+        was = (broken.dot / "v3.json").read_bytes()
+        with mock.patch.dict(os.environ, {"HOME": str(broken.home)}):
+            broke = cli(broken.root, "trust", "--bind", f"bob={broken.seed('alice')}")[0], cli.err, (broken.dot / "v3.json").read_bytes() == was
+    check("FS1 `warrant trust` without --trust adds a key and a role to this repository's v3.json, and takes out none that is there; the store it says is ready takes the schemas",
+          [c for c, _ in made] == [0] * 4 and doc["trust"]["keys"] == {"alice": [KEYS["alice"].public], "bob": sorted(KEYS[w].public for w in ("bob", "carol"))}
+          and doc["profile"]["roles"] == {"roadmap/acceptor": ["bob"], "schema/author": ["alice", "bob"]}, (made, doc))
+    check("FS2 a role for whom no key is bound, a seed kept in the repository, half an option and an empty call are refused, and nothing is written",
+          {k: c for k, (c, _) in bad.items()} == dict.fromkeys(bad, 2) and kept and "ghost" in bad["no key"][1] and "outside the repository" in bad["in the repository"][1]
+          and "nothing to write" in bad["nothing"][1] and "--role ROLE=ACTOR" in bad["nothing"][1] and "nothing to write" in bad["a role alone in a trust file"][1]
+          and "--role" not in bad["a role alone in a trust file"][1] and all("ROLE=ACTOR" in bad[k][1] and "no key" not in bad[k][1] for k in ("no actor", "no role"))
+          and "--role goes into" in bad["a role in a trust file"][1] and "for a store alone" in bad["a store alone"][1], (bad, kept))
+    check("FS3 a store whose rules are signed records takes no key this way, nor does a directory with no store, where none is made",
+          signed[0] == 2 and "rules@1" in signed[1] and same and "`warrant init`" in early[0] and not early[1], (signed, early))
+    check("FS5 `trust` prints the rules as they now stand, or the trust file it wrote; rules that are not well formed take no key and stay as they are; who signs under a trust file of their own is "
+          "not told to change a store", said and json.loads(said) == {k: held[k] for k in ("trust", "profile")} and alone[0][0] == 0 and broke[0] == 2 and "Traceback" not in broke[1] and broke[2]
+          and alone[1][0] == 2 and "does not bind this key" in alone[1][1] and "whoever owns" not in alone[1][1], (said, alone, broke))
+    check("FS4 a signer whom the store does not know is told how they come in; `unread` of a repository with no commit says so",
+          unbound[0] == 2 and "warrant trust --bind" in unbound[1] and nothing_merged[0] == 2 and "NO_COMMIT" in nothing_merged[1], (unbound, nothing_merged))
+
+
+def newcomer_cases():
+    """What a fresh agent with the package and no documents met on its way to a first closure (experiments/flow's first run, 2027-01-01)."""
+    r = Repo(git_init=True)
+    acc = ("--actor", "bob", "--key", str(r.seed("bob")))
+    mine = ("--actor", "alice", "--key", str(r.seed("alice")))
+
+    def run(*argv):
+        code, out = cli(r.root, *argv)
+        return code, out, cli.err
+
+    def roadmap(*argv):
+        return run("roadmap", *argv)
+    with mock.patch.dict(os.environ, {"HOME": str(r.home)}):
+        none = roadmap("oblige", "--goal", "G1", "--statement", "s", *mine)
+        words = shlex.split(none[2].partition("a goal is a record: warrant ")[2])
+        made = run(*[{"ACTOR": "alice", "SEED": str(r.seed("alice"))}.get(w, w) for w in words]) if words else None
+        owed = roadmap("oblige", "--goal", "G1", "--statement", "s", *mine)
+        ob = next((L for L, lin in r.report()["lineages"].items() if lin["schema"] in RM.OBLIGATIONS), "0" * 64)
+        short = roadmap("close", "--obligation", ob[:12], "--established", "e", *mine), roadmap("close", "--obligation", ob, "--evidence", ob[:12], *mine)
+        few = roadmap("close", "--obligation", ob[:7], "--established", "e", *mine)
+        roadmap("close", "--obligation", ob, "--ref", "src/notes.py", "--established", "e", *mine)
+        done = r.report()["lineages"].get(ob, {"leaf": "0" * 64})["leaf"]
+        waiting = run("show", done)[1]
+        half = run("attest", done[:12], *acc)
+        run("attest", done, *acc)
+        stands = run("show", done)[1]
+        quiet = roadmap("due", "--actor", "alice")
+        r.put("bob", "challenge", {"target": done, "statement": "it is not so"}, refs=[done])
+        claim = r.entity("alice", "claim@1", {"id": "C", "state": "backed", "source": "s", "section": "s", "text": "t", "witnesses": [], "mutants": []})
+        r.attest("carol", claim), r.put("carol", "challenge", {"target": claim, "statement": "not backed"}, refs=[claim])
+        aim = next((L for L, lin in r.report()["lineages"].items() if lin["schema"] == RM.GOAL), "0" * 64)
+        told, others = roadmap("due", "--actor", "alice"), roadmap("due", "--actor", "bob")
+        fell = run("show", done)[1]
+        schema = run("show", r.report()["schemas"][RM.GOAL])[1]
+        stateless = run("show", r.put("dave", "schema", {"name": "note@1", "fields": {"text": "str"}, "states": None, "closed": [], "successors": {}}))
+        first = run("show", ob)[1]
+        wrong = roadmap("close", "--obligation", aim, "--established", "e", *mine)
+    ids = ["ab" * 32, "cd" * 32, "cd" * 31 + "00"]
+    begun = [SHP.whole_of(w, ids) for w in ("ab" * 4, "ab" * 4 + "a", "ab" * 3 + "a", "ab" * 32, "cd" * 5)]
+    names = "names none, so no later edit"
+    check("NC1 the refusal of a goal that is not there gives the command that files one, and that command as printed files it",
+          none[0] != 0 and made and made[0] == 0 and owed[0] == 0, (none, made, owed))
+    check("NC2 an act given the beginning of an id is refused with the whole id it begins; fewer than 8 digits are told none",
+          all(x[0] != 0 and ob in x[2] for x in short) and ob not in few[2] and half[0] == 2 and done in half[2], (short, few, half))
+    check("NC3 `show` says of accepted work whose acceptance names no files that no edit makes it STALE, and says it of nothing that is not relied on",
+          names in stands and names not in waiting and names not in fell, (waiting, stands, fell))
+    check("NC4 `due` tells an actor of their own goals and obligations that somebody objected to, and nobody else",
+          ob[:12] in told[2] and r.report()["lineages"][claim]["reliance"] == "CHALLENGED" and claim[:12] not in told[2] and "objected" not in quiet[2] + others[2], (quiet, told, others))
+    check("NC6 eight digits are enough to be told the whole id, seven are not; nor is anything said of an id that is whole, or that begins two",
+          [bool(x) for x in begun] == [True, True, False, False, False] and "begins" not in wrong[2] and "is not an obligation" in wrong[2], (begun, wrong))
+    check("NC7 `show` of a version that a later one followed names the later", f"leaf {done[:12]}" in first and "this version" not in first, first)
+    check("NC8 `show` of a schema that has no states names none", stateless[0] == 0 and "members: text (str)" in stateless[1] and "states" not in stateless[1], stateless)
+    check("NC5 `show` of a schema gives its name, its members and its states", all(w in schema for w in ("name: goal@1", "key (", "states: ", "open")), schema)
+
+
+def own_repository_cases():
+    """docs/AGENT.md's walk in a repository of one's own, run as the page has it, and what its acceptance then says of the files."""
+    page = (ROOT / "docs" / "AGENT.md").read_text().split("## In your own repository, to the first accepted work", 1)[1]
+    block = page.split("```sh\n", 1)[1].split("```", 1)[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(os.path.realpath(tmp))
+        root, bin_ = home / "repo", home / "bin"
+        (root / "src").mkdir(parents=True), bin_.mkdir()
+        git(root, "init", "-q", "-b", "master"), git(root, "config", "user.email", "t@t"), git(root, "config", "user.name", "t")
+        note = root / "src" / "notes.py"
+        note.write_text("a = 1\n"), (root / "src" / "other.py").write_text("b = 1\n")
+        git(root, "add", "-A"), git(root, "commit", "-qm", "1")
+        (bin_ / "warrant").write_text(f'#!/bin/sh\nexec "{sys.executable}" -B -m warrant "$@"\n'), (bin_ / "warrant").chmod(0o755)
+        env = {"HOME": str(home), "PATH": f"{bin_}:{Path(sys.executable).parent}:{os.environ['PATH']}", "PYTHONPATH": str(Path(CLI.__file__).resolve().parents[1]), "PYTHONDONTWRITEBYTECODE": "1"}
+        ran = subprocess.run(["bash", "--noprofile", "--norc", "-eu", "-o", "pipefail", "-c", block + '\necho "WORK=$WORK DONE=$DONE"\n'], cwd=root, env=env, capture_output=True, text=True)
+        work, done = (re.search(r"WORK=([0-9a-f]{64}) DONE=([0-9a-f]{64})", ran.stdout) or [None, "0" * 64, "0" * 64]).groups() if "WORK=" in ran.stdout else ("0" * 64, "0" * 64)
+        seeds = home / ".warrant"
+        kept = seeds.is_dir() and stat.S_IMODE(seeds.stat().st_mode)
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            def run(*argv):
+                code, out = cli(root, *argv)
+                return code, out + cli.err
+
+            def show(i):
+                return run("show", i)[1]
+            you, me = ("--actor", "you", "--key", str(seeds / "you.seed")), ("--actor", "me", "--key", str(seeds / "me.seed"))
+            stands = show(done)
+            note.write_text("a = 2\n")
+            unsaved = show(done), run("attest", done, "--file", "src/notes.py", *you)
+            git(root, "commit", "-qam", "2")
+            stale = show(done)
+            lines = (root / ".warrant" / "records.jsonl").read_bytes()
+            bad = {"no such": run("attest", done, "--file", "src/none.py", *you), "objects": run("attest", done, "--file", "src/notes.py", "--body", '{"verdict": "reject"}', *you),
+                   "two lists": run("attest", done, "--file", "src/notes.py", "--body", '{"verdict": "accept", "files": {}}', *you),
+                   "two commits": run("attest", done, "--file", "src/notes.py", "--body", '{"verdict": "accept", "commit": "x"}', *you)}
+            shutil.copytree(root / ".warrant", home / "alone" / "store"), (home / "alone" / "a").write_text("a")
+            bad["a store alone"] = cli(home / "alone", "attest", done, "--store", "store", "--file", "a", *you)[0], cli.err
+            bare = home / "bare"
+            bare.mkdir(), git(bare, "init", "-q"), shutil.copytree(root / ".warrant", bare / ".warrant"), (bare / "a").write_text("a")
+            bad["no commit"] = cli(bare, "attest", done, "--file", "a", *you)[0], cli.err
+            same = (root / ".warrant" / "records.jsonl").read_bytes() == lines
+            unseen = {}
+            for name, flag in (("other.py", "assume-unchanged"), ("notes.py", "skip-worktree")):     # an index told not to look calls the file clean
+                was = (root / "src" / name).read_text()
+                git(root, "update-index", f"--{flag}", f"src/{name}"), (root / "src" / name).write_text("z = 9\n")
+                unseen[flag] = git(root, "status", "--porcelain"), run("attest", done, "--file", f"src/{name}", *you)[0]
+                (root / "src" / name).write_text(was), git(root, "update-index", f"--no-{flag}", f"src/{name}")
+            unseen["nothing filed"] = ("", 2 if (root / ".warrant" / "records.jsonl").read_bytes() == lines else 0)
+            os.symlink("other.py", root / "src" / "way"), (root / "src" / "crlf.txt").write_bytes(b"a\r\n"), (root / ".gitattributes").write_text("*.txt text eol=crlf\n")
+            git(root, "add", "-A"), git(root, "commit", "-qm", "3")
+            odd = run("attest", done, "--file", "src/way", "--file", "src/crlf.txt", *you)
+            code, out = cli(root / "src", "attest", done, "--file", "notes.py", "--file", "other.py", "--id", *you)
+            again = Store(root / ".warrant").snapshot().lines.get(out.strip(), [{"record": {"body": {}}}])[0]["record"]["body"]
+            fresh = show(done)
+            second = run("roadmap", "oblige", "--goal", "G1", "--statement", "more", *me)[1]
+            more = json.loads(second)["filed"][0] if second.startswith("{") else "0" * 64
+            closed = run("roadmap", "close", "--obligation", more, "--established", "e", *me)[1]
+            waits = json.loads(closed)["filed"][0] if closed.startswith("{") else "0" * 64
+            pending = show(waits), run("envelope", waits)[1]
+            unheard, followed = run("envelope", more)[1], run("envelope", work)[1] + run("envelope", done)[1]
+            new = run("key", "--out", str(home / "new" / "x.seed")), (home / "new" / "x.seed").exists() and stat.S_IMODE((home / "new" / "x.seed").stat().st_mode)
+            slip = run("key", "--out", str(home / "no" / "such" / "x.seed"))
+            made_slip = (home / "no").exists()
+    check("OR1 the walk docs/AGENT.md gives for a repository of one's own runs as written, from a home directory with nothing in it, to work that may be relied on; the seeds' folder is the owner's alone",
+          ran.returncode == 0 and "done, ELIGIBLE (this version)" in stands and "names none" not in stands and kept == 0o700, (ran.returncode, ran.stdout[-600:], ran.stderr[-600:], stands, kept))
+    check("OR2 `attest --file` names the bytes HEAD holds at each path, from whatever directory it is asked: with other bytes committed there the work reads STALE, until it is accepted on them",
+          "STALE" in stale and code == 0 and sorted(again.get("files", {})) == ["src/notes.py", "src/other.py"] and len(again.get("commit", "")) == 40 and "done, ELIGIBLE" in fresh, (stale, code, out, again, fresh))
+    check("OR3 a file whose bytes lie here uncommitted, a path HEAD has not, and a body that is no acceptance or has files of its own are refused, and nothing is filed",
+          unsaved[1][0] == 2 and "commit it first" in unsaved[1][1] and {k: c for k, (c, _) in bad.items()} == dict.fromkeys(bad, 2) and "src/none.py" in bad["no such"][1] and same
+          and "no repository's" in bad["a store alone"][1] and "no commit to read" in bad["no commit"][1], (unsaved, bad, same))
+    check("OR6 `--file` reads the bytes that lie here, not what Git's status says of them: one that the index is told not to look at is refused when it was edited, and nothing is filed; "
+          "a link, and a file that Git keeps with other line ends, are accepted as they are", [c for _, c in unseen.values()] == [2, 2, 2] and not any("src/" in s for s, _ in unseen.values()) and odd[0] == 0, (unseen, odd))
+    check("OR4 a closure nobody accepted is not called ELIGIBLE: `show` and `envelope` say that the answer is of the version in force, and that this one is not",
+          f"open, ELIGIBLE (of version {more[:12]}, the one in force; this version is not)" in pending[0] and f"ELIGIBLE (of version {more[:12]}, not this one)" in pending[1]
+          and not any("not this one" in x for x in (stands, unheard, followed)), (pending, unheard, followed))
+    check("OR5 `key --out` makes the one folder that a new machine lacks, and no path that is a slip; the seed is its owner's alone to read", slip[0] == 2 and not made_slip and new[0][0] == 0 and new[1] == 0o600, (slip, new))
+
+
+def unheard_acceptance_cases():
+    """An acceptance that moves nothing is filed as any other, and `warrant attest` says so: a newcomer who accepted their own work
+    saw an id and exit code 0, and nothing more."""
+    r = Repo(git_init=True)
+    doc = JCS.parse((r.dot / "v3.json").read_bytes())
+    doc["profile"]["roles"]["roadmap/acceptor"] = ["bob"]
+    (r.dot / "v3.json").write_text(json.dumps(doc))
+    done = r.entity("alice", "obligation@1", {"state": "done", "statement": "s", "serves": []})
+    goal = r.entity("alice", "goal@1", {"state": "open", "text": "t", "key": "G1"}, guard=None)
+
+    def told(who, target, *more):
+        with mock.patch.dict(os.environ, {"HOME": str(r.home)}):          # a seed is read from under the home alone
+            code, out = cli(r.root, "attest", "--actor", who, "--key", str(r.seed(who)), *more, target)
+        return code, len(json.loads(out)["record"]) if out else out, cli.err
+    (r.root / "trust.json").write_text(json.dumps(doc["trust"]))
+    (r.root / "trust.json").write_text(json.dumps(doc["trust"]))
+    on_none, on_an_act = told("carol", "0" * 64), told("carol", r.attest("carol", goal))
+    (r.root / "alone").mkdir(), shutil.copy(r.dot / "records.jsonl", r.root / "alone")
+    unruled = told("carol", done, "--trust", "trust.json", "--store", "alone")
+    own, other, no = told("alice", done), told("carol", done), told("carol", done, "--body", '{"verdict": "refuse"}')
+    bare = told("alice", done, "--trust", "trust.json")
+    free, heard = told("alice", goal), told("bob", done)
+    check("UH1 an acceptance of one's own version, or by an actor with no role in its guard, is filed and said to count for nothing",
+          all(x[:2] == (0, 64) for x in (own, other, bare)) and "their own version" in own[2] and "their own version" in bare[2]
+          and "carol holds none of its roles" in other[2] and "waits for 1 attest(s) by roadmap/acceptor" in own[2], (own, other, bare))
+    check("UH2 nothing is said of another verdict or of a version that waits for nobody, and of an acceptance that counts only that it names no file",
+          free == no == (0, 64, "") and heard[:2] == (0, 64) and heard[2].startswith("note: it names no file"), (heard, free, no))
+    check("UH4 nor of one whose target is not here or is no version, or where only a trust is given, which names no roles",
+          on_none == on_an_act == unruled == (0, 64, ""), (on_none, on_an_act, unruled))
+    empty = Path(tempfile.mkdtemp())
+    code, _ = cli(empty, "status", "--store", ".warrant")
+    check("UH3 where there is no store yet, status names the command that makes one", code == 2 and "`warrant init`" in cli.err, cli.err)
+
+
+def named_by_bytes_cases():
+    """removed._named reads a record's id from its line's bytes, so that a source's archives are not parsed line by line."""
+    r = Repo(git_init=True)
+    g = r.entity("alice", "goal@1", {"state": "open", "text": ',"sig":null}', "key": "G1"})
+    r.attest("bob", g, a={"sig": None, "z": 1}, sig={"sig": "x", "t": ["}", ',"sig":{']}, z="\u0457\n")
+    r.attest("carol", g)
+    from warrant import removed as RMV
+    from warrant.store import _line_id
+    raws = (r.dot / "records.jsonl").read_bytes().splitlines()
+    want = {raw: _line_id(raw)[0] for raw in raws}
+    now = RMV.Now(Store(r.dot).snapshot(), JCS.parse((r.dot / "v3.json").read_bytes())["trust"])
+    check("RM22 a record's id read from its line's bytes is the one the parser gives, whatever members of the record are called",
+          len(raws) >= 3 and all(RMV._named(raw) == RMV._named(raw + b"\n") == i for raw, i in want.items())
+          and now.among(raws, {g}) == now.among(raws, {g}, {"alice"}) == {g} and now.among(raws, {g}, {"bob"}) == set()
+          and RMV._signed(now.snap, now.trust, raws[0]) == g and RMV._signed(now.snap, now.trust, raws[0][:-9]) is None, want)
+
+
 def removed_records_cases():
     """`warrant status` names a signed record that this checkout's history held and no store read here holds (SIG-5). Observed
     2026-12-25: an acceptance cut from the middle of its writer's chain reopened an obligation, and status said nothing."""
@@ -8640,10 +8923,10 @@ def removed_records_review_cases():
     (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
         {"name": "alice", "ref": "refs/heads/stores/alice", "actors": ["alice"]}]}))
     try:
-        got = named(r)
+        got, odd = named(r), RD.archive_at(r.root, "stores/alice", {"alice"})
     except TypeError as e:
-        got = repr(e)
-    check("RM14 a source's archive of lines whose actor is a list, an object or nothing stops nobody", got == [(acc, last)], got)
+        got, odd = repr(e), None
+    check("RM14 a source's archive of lines whose actor is a list, an object or nothing stops nobody", got == [(acc, last)] and odd == set(), (got, odd))
     r, goal, acc = world()
     second = KEYS["carol"]
     r.trust["keys"]["bob"] = r.trust["keys"]["bob"] + [second.public]
@@ -9787,6 +10070,145 @@ def rebuild_cases():
           and answer(folder, unix(stat.S_IFDIR, "w/", b"x"))[0] == 1, got)
 
 
+
+def accepted_again_cases():
+    """Who accepted work on a file that changed since is told of it, and what a reader of the work is shown (experiments/flow, 2027-01-01)."""
+
+    def cmd(repo, *argv):
+        with mock.patch.dict(os.environ, {"HOME": str(repo.root.parent)}):
+            return cli(repo.root, *argv)
+    r = Repo(git_init=True)
+    (r.root / "one.py").write_text("a = 1\n"), (r.root / "two.py").write_text("b = 1\n")
+    r.commit("code")
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    o = r.entity("alice", "obligation@1", {"state": "open", "statement": "one is right", "serves": [], "answers": goal})
+    d = r.entity("alice", "obligation@1", {"state": "done", "statement": "one is right", "serves": [], "answers": goal, "established": ["one is 1"], "residual": ["two was not read"], "refs": ["one.py"]}, lineage=o)
+    r.commit("records")
+    seed = str(r.seed("bob"))
+    waits = cmd(r, "roadmap", "due", "--actor", "bob")[1]
+    unnamed = cmd(r, "attest", d, "--actor", "bob", "--key", seed), cli.err
+    named = cmd(r, "attest", d, "--file", "one.py", "--file", "two.py", "--actor", "bob", "--key", seed), cli.err
+    r.commit("accepted")
+    before = [cmd(r, "roadmap", "due", "--actor", "bob"), cli.err, cmd(r, "status", "--actor", "bob")[1], cmd(r, "show", d)[1]]
+    (r.root / "one.py").write_text("a = 2\n")
+    edited = cmd(r, "drift"), cli.err
+    r.commit("edit")
+    due, said = cmd(r, "roadmap", "due", "--actor", "bob"), cli.err
+    other = cmd(r, "roadmap", "due", "--actor", "carol"), cli.err
+    status, shown, calm = cmd(r, "status", "--actor", "bob")[1], cmd(r, "show", d)[1], (cmd(r, "drift"), cli.err)
+    old = cmd(r, "show", o)[1]
+    git(r.root, "mv", "one.py", "uno.py"), r.commit("moved")
+    moved = cli(r.root, "drift")[1]
+    (r.root / "two.py").rename(r.root / "dos.py"), r.commit("moved alone")
+    cmd(r, "roadmap", "due", "--actor", "bob")
+    after_move = cli.err
+    git(r.root, "revert", "--no-edit", "HEAD", "HEAD~1")
+    command = said.split("then: warrant ")[-1].split()
+    again = cmd(r, *command, "--actor", "bob", "--key", seed)[0], cmd(r, "roadmap", "due", "--actor", "bob"), cli.err
+    r.commit("accepted again"), (r.root / "two.py").write_text("b = 2\n"), r.commit("the other one")
+    narrowed = cmd(r, "drift")
+    (r.root / "a; touch b").write_text("1"), r.commit("odd")
+    w = r.entity("alice", "obligation@1", {"state": "done", "statement": "odd", "serves": []})
+    cmd(r, "attest", w, "--file", "a; touch b", "--actor", "bob", "--key", seed), (r.root / "a; touch b").write_text("2"), r.commit("odd changed"), cmd(r, "roadmap", "due", "--actor", "bob")
+    odd = cli.err
+    check("AG1 whoever accepted work on files that changed since is told so by `roadmap due` and `status`, with the files and the command that accepts it again, which runs as given; nobody else is, nor they before the change or after it",
+          "changed since" not in before[1] + before[2] and due[0] == 0 and "accepted by bob, and one.py changed since" in said and d in said and "two.py changed" not in said and "changed since" not in other[1]
+          and "accepted by bob, changed since: one.py" in status and again[0] == 0 and "changed since" not in again[2], (before[1], said, other, status, again, moved, after_move))
+    check("AG2 `show` gives who reads the work what its author says holds and is left open, and where to look; and, once stale, which files changed, of the version in force alone",
+          "holds now, says alice: one is 1" in shown and "left open, says alice: two was not read" in shown and "see: one.py" in shown and "files changed since it was accepted: one.py" in shown
+          and "files changed" not in before[3] + old, (shown, old))
+    check("AG6 the command that accepts again names every file the acceptance did, one that only moved where it lies now, so that a later edit of any of them is still seen; one that is gone is told and not named",
+          said.rstrip().endswith("--file one.py --file two.py") and "and one.py changed since" in after_move and after_move.rstrip().endswith(d + " --file dos.py") and narrowed[0] == 1 and "two.py" in narrowed[1]
+          and "touch" in odd and "--file 'a; touch b'" in odd, (said, after_move, narrowed, odd))
+    check("AG3 an acceptance beside a checkout that names no file is filed and says that no later edit will make it stale; one that names them says nothing", unnamed[0][0] == 0 and "names no file" in unnamed[1]
+          and named[0][0] == 0 and named[1] == "", (unnamed, named))
+    check("AG4 `drift` compares HEAD and says which of the files were edited and not committed; `due` gives the whole id, which the commands that write take",
+          "edited and not committed: one.py" in edited[1] and "two.py" not in edited[1] and edited[0][0] == 0 and calm[0][0] == 1 and "not committed" not in calm[1] and f"DUE {d} " in waits, (edited, calm, waits))
+    pull = r.entity("alice", "pr-head@1", {"state": "head", "pr": 7, "commit": "a" * 40})
+    quiet = [(cmd(r, "attest", x, "--actor", "bob", "--key", seed, *more)[0], cli.err) for x, more in ((pull, ()), (d, ("--body", '{"verdict": "decline", "reason": "no time"}')))]
+    lone = Repo()
+    at = lone.entity("alice", "obligation@1", {"state": "done", "statement": "s", "serves": []})
+    quiet.append((cmd(lone, "attest", at, "--actor", "bob", "--key", str(lone.seed("bob")))[0], cli.err))
+    check("AG5 nothing of files is said of a pull request's head, which names its commit, of a word that is no acceptance, or where no checkout lies beside the store",
+          [x[0] for x in quiet] == [0, 0, 0] and not any("names no file" in x[1] for x in quiet), quiet)
+
+
+def init_hint_cases():
+    """What `warrant init` says next: to a person at a terminal, on stderr, and to nobody else."""
+    import contextlib
+    import io
+
+    class Terminal(io.StringIO):
+        def isatty(self):
+            return True
+    said = {}
+    for name, argv, err in (("person", ["init"], Terminal()), ("pipe", ["init"], io.StringIO()), ("voices", ["init", "--voices"], Terminal()), ("named", ["init", "--as", "me"], Terminal())):
+        home = Path(os.path.realpath(tempfile.mkdtemp()))
+        root = home / "repo"
+        root.mkdir(), git(root, "init", "-q")
+        with mock.patch.dict(os.environ, {"HOME": str(home), "WARRANT_HOME": str(home / ".warrant" / "home.json")}), contextlib.chdir(root), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            os.environ.pop("WARRANT_REPO_ROOT", None)
+            CLI.main(argv)
+        said[name] = "next: `warrant init --as NAME`" in err.getvalue()
+    check("IH1 a person who runs `warrant init` at a terminal is told what comes next; a pipe is not, nor one who gave a name and has it done", said["person"] and not said["pipe"] and not said["named"] and not said["voices"], said)
+
+
+def init_as_cases():
+    """`warrant init --as NAME`: everything between an empty repository and a first record, in one command (experiments/flow, 2027-01-01)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(os.path.realpath(tmp))
+        for d in ("home", "one", "two", "three", "x/one", "sub/in"):
+            (base / d).mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"HOME": str(base / "home")}):
+            for k in ("WARRANT_HOME", "WARRANT_REPO_ROOT", "XDG_CONFIG_HOME"):
+                os.environ.pop(k, None)
+
+            def begin(d, *argv):
+                rc, out = cli(base / d, "init", *argv)
+                return rc, json.loads(out) if rc == 0 else cli.err
+            first, again, second = begin("one", "--as", "me"), begin("one", "--as", "you"), begin("two", "--as", "me")
+            runs = [[x["run"] for x in r[1]["did"]] if r[0] == 0 else r for r in (first, second)]
+            goal = cli(base / "one", "put", "--kind", "entity", "--schema", "goal@1", "--actor", "me", "--key", str(base / "home/.warrant/me.seed"), '{"key": "G1", "state": "open", "text": "t"}')
+            doc = json.loads((base / "one/.warrant/v3.json").read_text())
+            seed = base / "home/.warrant/me.seed"
+            keys = {json.dumps(json.loads((base / d / ".warrant/v3.json").read_text())["trust"]["keys"]) for d in ("one", "two")}
+            check("IA1 `init --as` in an empty repository makes the store, the key, its name in the rules, the kinds of record and Home's entry by the commands it names, and a goal can be filed; "
+                  "in a second repository the same name signs with the same key, made once",
+                  first[0] == second[0] == 0 and [r.split()[1] for r in runs[0]] == ["init", "key", "trust", "bootstrap", "home", "home"] and [r.split()[1] for r in runs[1]] == ["init", "trust", "bootstrap", "home"]
+                  and goal[0] == 0 and all(any(w in x for x in first[1]["next"]) for w in ("commit it. Then", "goal@1", "roadmap oblige", "roadmap close", "--role roadmap/acceptor=THEM", "attest ID --file FILE", "warrant drift")) and "files nothing" in first[1]["agents"] and seed.stat().st_mode & 0o777 == 0o600 and len(keys) == 1 and doc["profile"]["roles"]["schema/author"] == ["me"] and all(x["why"] for x in first[1]["did"]),
+                  (first, second, goal, cli.err))
+            before = sorted(str(p) for p in base.rglob("*"))
+            odd = [again, begin("three", "--as", "../me"), begin("three", "--as", "Me Too"), begin("three", "--as", ""), begin("three", "--as", "me", "--voices"), begin("three", "--as", "me", "--store", "s"),
+                   begin("three", "--as", "me", "--no-mcp"), begin("three", "--as", "me", "--no-entry")]
+            said = io.StringIO()
+            with mock.patch.dict(os.environ, {"WARRANT_REPO_ROOT": str(base / "sub")}), contextlib.chdir(base / "sub/in"), contextlib.redirect_stderr(said), contextlib.redirect_stdout(io.StringIO()):
+                inner = CLI.main(["init", "--as", "me"]), said.getvalue()
+            check("IA2 it is refused, and nothing is written, in a store that has begun, for a name that is no plain word, with a flag that asks for less, and where the store would be another directory's",
+                  [x[0] for x in (*odd, inner)] == [2] * 9 and "has begun" in odd[0][1] and "a name is" in odd[1][1] and "no other flag" in odd[4][1] and "run it in the directory" in inner[1]
+                  and sorted(str(p) for p in base.rglob("*")) == before, (odd, inner))
+            begun = {}
+            for d, v3, records in (("plain", None, None), ("bound", {"trust": {"keys": {"zed": ["00" * 32]}}}, ""), ("filed", {"trust": {"keys": {}}}, "{}\n"), ("torn", "{", ""), ("odd", [], ""), ("less", {}, "")):
+                (base / "s" / d).mkdir(parents=True)
+                if v3 is None:
+                    cli(base / "s" / d, "init")
+                else:
+                    (base / "s" / d / ".warrant").mkdir()
+                    (base / "s" / d / ".warrant/v3.json").write_text(v3 if isinstance(v3, str) else json.dumps(v3))
+                    (base / "s" / d / ".warrant/records.jsonl").write_text(records)
+                begun[d] = begin("s/" + d, "--as", "me")
+            check("IA4 a store has begun when its rules bind a key or a record lies in it; one a plain `init` made is taken from there, and rules that cannot be read are refused by the step that reads them",
+                  begun["plain"][0] == 0 and [d for d, x in begun.items() if "has begun" in str(x[1])] == ["bound", "filed"] and all(begun[d][0] == 2 and "stopped there" in begun[d][1] for d in ("torn", "odd", "less")), begun)
+            (base / "home/.warrant/kept.seed").write_text("%064x\n" % 7)
+            os.chmod(base / "home/.warrant/kept.seed", 0o600)
+            stopped, kept = begin("x/one", "--as", "me"), begin("three", "--as", "kept")
+            (base / "home/elsewhere.seed").write_text("9".zfill(64)), os.chmod(base / "home/elsewhere.seed", 0o600)
+            named = cli(base, "home", "identity", "away", "--seed", str(base / "home/elsewhere.seed"))[0], begin("x", "--as", "away")
+            check("IA3 a step that is refused stops it, and what is left to run is told; a key already there under that name, or named for it in Home, is used and no other made",
+                  stopped[0] == 2 and "registered as 'one'" in stopped[1] and "3 of 4 steps" in stopped[1] and "warrant home add . --signer me" in stopped[1] and kept[0] == 0
+                  and not any(" key " in x["run"] for x in kept[1]["did"]) and (base / "home/.warrant/kept.seed").read_text() == "%064x\n" % 7
+                  and named[0] == 0 and named[1][0] == 0 and named[1][1]["key"] == str(base / "home/elsewhere.seed") and not (base / "home/.warrant/away.seed").exists(), (stopped, kept, named))
+
+
 if __name__ == "__main__":
     sys.exit(run_sections([unread_cases, 
         claims_cases,
@@ -9807,7 +10229,7 @@ if __name__ == "__main__":
         status_brakes_cases,
         shown_store_cases,
         end_key_cases,
-        removed_records_cases,
+        first_signer_cases, newcomer_cases, own_repository_cases, unheard_acceptance_cases, named_by_bytes_cases, removed_records_cases,
         removed_records_review_cases,
         odd_names_cases,
         random_history_cases,
@@ -9860,4 +10282,7 @@ if __name__ == "__main__":
         envelope_cases,
         intoto_cases, native_envelope_cases,
         rebuild_cases,
+        init_hint_cases,
+        init_as_cases,
+        accepted_again_cases,
     ]))

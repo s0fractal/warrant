@@ -54,6 +54,19 @@ def repository_config(repo):
     return doc["trust"], doc["profile"], doc["repository"]
 
 
+# What a server with no workspace answers to whoever asks for one: from nothing to records of one's own (agent_test SR1 runs these lines).
+SETUP = (("python3 -m pip install --pre 'warrant-graph[mcp]'", "the program itself"),
+         ("warrant init --as me", "an empty store in .warrant/, a block in AGENTS.md and .mcp.json: commit first, then read the diff. Your private key in ~/.warrant/me.seed, outside every "
+                                  "repository and kept nowhere else: back it up. Your name (`me`, or another) and key in .warrant/v3.json, the kinds of record, and this server told of both. "
+                                  "It prints each command it ran"))
+COLD = {"note": "No workspace is configured, so no store of yours was read: an empty answer here says nothing. warrant_remote reads any public store by its address and needs none "
+                "(op=status, then find, context or rely). To keep records of your own, whoever started this server runs `setup` in a terminal, in the directory of their git repository; "
+                "this server sees it at the next call. No tool here can do these steps: they say whose key counts.",
+        "setup": [{"run": run, "why": why} for run, why in SETUP],
+        "then": "File a first goal with warrant_prepare {workspace, kind: entity, schema: goal@1, body: {state: open, key: G1, text: what you want}} and warrant_commit. Nobody accepts their own "
+                "work, so a second actor is needed to close anything: in the same repository they run `warrant key` and `warrant trust --bind them=THEIR_SEED_FILE --role roadmap/acceptor=them`."}
+
+
 class Workspace:
     def __init__(self, name, doc, legacy=False):
         need(isinstance(doc, dict), "BAD_REQUEST", f"workspace {name!r} is an object")
@@ -67,6 +80,10 @@ class Workspace:
             ops = [o for o in doc.get("operations", OPERATIONS) if o in OPERATIONS]
             doc = {"repo": str(store.parent.parent), "signer": doc.get("signer"),
                    "operations": ops + ["graph"] * ("read" in ops)}
+        else:                        # a member dropped in silence is a bound that nobody holds: `operatons` left the workspace every operation
+            named = {"repo"} if "repo" in doc else {"store", "trust", "profile"}
+            odd = sorted(set(doc) - named - {"signer", "operations", "limits"})
+            need(not odd, "BAD_REQUEST", f"workspace {name!r}: {', '.join(odd)} is not read beside {' and '.join(sorted(named))}; signer, operations and limits are")
         if "repo" in doc:
             self.repo = Path(doc["repo"])
             self.store, self.trust_path, self.profile_path = self.repo / STORE_DIR, None, None
@@ -76,8 +93,8 @@ class Workspace:
             self.repo, self.store = None, Path(doc["store"])
             self.trust_path, self.profile_path = Path(doc["trust"]), Path(doc["profile"])
         signer = doc.get("signer")
-        if signer:
-            need(isinstance(signer, dict) and S.is_actor(signer.get("actor")) and isinstance(signer.get("key"), str),
+        if "signer" in doc and not (legacy and signer is None):      # an empty one is no signer left out: the workspace would sign nothing, in silence
+            need(isinstance(signer, dict) and (legacy or set(signer) == {"actor", "key"}) and S.is_actor(signer.get("actor")) and isinstance(signer.get("key"), str),
                  "BAD_REQUEST", f"workspace {name!r}: signer is {{actor, key}} with an actor id")
         self.signer = (signer["actor"], Path(signer["key"])) if signer else None
         ops = list(dict.fromkeys(doc.get("operations", OPERATIONS)))
@@ -139,17 +156,29 @@ def bounds(cfg):
     return {k: min([ws.limits[k] for ws in cfg.workspaces.values()] or [n]) for k, n in DEFAULT_LIMITS.items()}
 
 
+def _stamp():
+    """What tells one state of the Home's file from another."""
+    try:
+        st = os.stat(H.path())
+    except OSError:
+        return None, 0, 0
+    return st.st_ino, st.st_size, st.st_mtime_ns
+
+
 class Config:
     def __init__(self, doc, bare=False):
         api = doc.get("agent_api") if isinstance(doc, dict) else None
         need(api in (AGENT_API, V2_API), "UNSUPPORTED_VERSION", f"configuration must declare agent_api {AGENT_API!r}")
         need(isinstance(doc.get("workspaces"), dict) and (doc["workspaces"] or bare), "BAD_REQUEST", "workspaces is a non-empty object")
+        odd = sorted(set(doc) - {"agent_api", "workspaces", "remote", "gate"}) if api == AGENT_API else []
+        need(not odd, "BAD_REQUEST", f"a configuration has no {', '.join(odd)}; it holds agent_api, workspaces, remote? and gate?")
         rem = doc.get("remote", {})
         need(isinstance(rem, dict) and set(rem) <= {"allow_hosts"} and isinstance(rem.get("allow_hosts", []), list)
              and all(isinstance(h, str) and h for h in rem.get("allow_hosts", [])), "BAD_REQUEST",
              "remote is {allow_hosts?: [host names this server may read a store from over a non-public address]}")
         self.remote = {"allow_hosts": list(rem.get("allow_hosts", []))}
         self.gate = GT.files(doc.get("gate"), "gate")
+        self.home = None                         # what Home was when this was read from it
         self.workspaces = {}
         for name, w in doc["workspaces"].items():
             need(HANDLE.match(name) is not None, "BAD_REQUEST", "workspace names are local handles")
@@ -159,8 +188,24 @@ class Config:
     def load(cls, path):
         """The configuration at `path`; the operator's Home when `path` is None."""
         if path is None:
-            return cls.from_home(H.load())
+            at = _stamp()                        # before it is read: what changes while it is being read is read again
+            cfg = cls.from_home(H.load())
+            cfg.home = at
+            return cfg
         return cls(C.parse(Path(path).read_text()))  # NOSONAR S8707: the operator's --config, read before any request
+
+    def fresh(self):
+        """This configuration, or, where it is the operator's Home and that changed since, the Home as it is now: a repository
+        registered after the server started was not seen by it, and an agent cannot start its own server again (experiments/flow,
+        2027-01-01). What the command line gave (the gate) stays."""
+        if self.home is None or self.home == (now := _stamp()):
+            return self
+        try:
+            cfg = type(self).from_home(H.load())
+        except ValueError as e:                  # what was read before stands for nothing
+            raise AgentError("BAD_REQUEST", f"the operator's Home cannot be read: {e}") from None
+        cfg.home, cfg.gate, cfg.remote = now, self.gate, self.remote
+        return cfg
 
     @classmethod
     def from_home(cls, home):
@@ -177,5 +222,5 @@ class Config:
 
     def workspace(self, name):
         if not (isinstance(name, str) and name in self.workspaces):
-            raise AgentError("UNKNOWN_WORKSPACE", "workspace is not configured")
+            raise AgentError("UNKNOWN_WORKSPACE", "workspace is not configured" + ("" if self.workspaces else ": none is. warrant_workspace says how one is made; warrant_remote needs none"))
         return self.workspaces[name]

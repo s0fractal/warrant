@@ -113,7 +113,7 @@ Nothing is migrated: DSSE signs other bytes than the old form does, nobody can s
 
 ## What verifies with what
 
-Each line was run on this repository's vectors (`python3 tests/intoto_interop.py`). `warrant intoto verify`,
+Each line was run on this repository's vectors (`python3 tests/intoto_interop.py`; versions and output of a run over both formats: [runs/2027-01-01.txt](intoto/runs/2027-01-01.txt)). `warrant intoto verify`,
 securesystemslib, in-toto-attestation and cosign were also run on all 192 signed acceptances of this repository's
 store as of 2026-12-24 (`warrant intoto export --all`, an exporter key of no actor): all 192 verified. On 2026-12-25 in-toto-golang's
 verifier, go-witness and cosign 3.1.7 were run on all 214 there were then: all verified.

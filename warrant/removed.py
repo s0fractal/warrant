@@ -32,7 +32,7 @@ RECORDS = ".warrant/records.jsonl"
 ARCHIVE = ".warrant/archive"
 SOURCES = ".warrant/sources.json"
 HELD, MOVED, ARCHIVED, UNSIGNED, GONE = "held", "moved", "archived", "unsigned", "gone"
-JOBS = 4                    # git processes at once: 615 commits of a 4 MB file take one of them 3.7 s, four about 1 s
+JOBS = min(8, os.cpu_count() or 4)     # git processes at once: 1081 versions of a 5 MB file take one 8 s, four 2.5 s, eight 1.5 s
 
 
 def _lines(root, commit, path=RECORDS):
@@ -160,18 +160,20 @@ class Now:
             self._signed = {i for i, b in E._authentic(self.snap, self.trust, None)[1].items() if b == "SIGNED"}
         return self._signed
 
-    def among(self, raws, ids):
-        """Those of `ids` that one of the lines `raws` holds signed."""
-        return {_signed(self.snap, self.trust, raw) for raw in raws if self.snap.reading.line(raw)[1][0] in ids} - {None}
+    def among(self, raws, ids, actors=None):
+        """Those of `ids` that one of the lines `raws` holds signed. `actors`: whose lines a source may hold; another's in it is a
+        copy that speaks for nobody (warrant/sources.py). A line is parsed only when its bytes name one of `ids`: a source's
+        archives hold tens of thousands."""
+        return {_signed(self.snap, self.trust, raw) for raw in raws if _named(raw) in ids and (actors is None or actor_of(raw) in actors)} - {None}
 
     def where(self, ids):
-        """{id: HELD, signed among its own; MOVED, signed in a source or a source's archive; ARCHIVED, signed in its own archive, which
+        """{id: HELD, signed by a line of its own; MOVED, signed in a source or a source's archive; ARCHIVED, signed in its own archive, which
         no reader assesses; UNSIGNED, a line here holds it and no signature on it counts; GONE}."""
         own = self.snap.lines if self.snap.own is None else self.snap.own
-        out = {i: HELD if i in own else MOVED for i in set(ids) & self.signed()}
+        out = {i: HELD if own is self.snap.lines or any(_bears(self.snap, self.trust, i, e) for e in own.get(i, ())) else MOVED for i in set(ids) & self.signed()}
         left = set(ids) - set(out)
         if left:
-            there = set().union(*(self.among(archive_at(self.root, commit, actors), left) for commit, actors, *_ in self.sources))
+            there = set().union(*(self.among(archive_at(self.root, commit), left, actors) for commit, actors, *_ in self.sources))
             here = self.among(self.shelf(), left - there) if self.shelf is not None else ()
             out.update({i: MOVED if i in there else ARCHIVED if i in here else UNSIGNED if i in self.snap.lines else GONE for i in left})
         return out
@@ -193,7 +195,7 @@ class Now:
         """{source: [id]} of the moved records `ids`: the first source that holds each."""
         out, left = {}, set(ids)
         for commit, actors, name in self.sources if left else ():
-            got = self.among({raw for raw in _lines(self.root, commit) if actor_of(raw) in actors} | archive_at(self.root, commit, actors), left)
+            got = self.among(_lines(self.root, commit) | archive_at(self.root, commit), left, actors)
             left -= got
             if got:
                 out[name] = sorted(got)
@@ -233,7 +235,7 @@ def losses(root):
         parts = []
         for n in range(1, max(map(len, rows), default=1)):
             steps = [(r[0], r[n]) for r in rows if len(r) > n]
-            size = len(steps) // JOBS + 1
+            size = len(steps) // (2 * JOBS) + 1          # two shares a process: the later versions are the longer ones
             parts += [steps[k:k + size] for k in range(0, len(steps), size)]
         with ThreadPoolExecutor(JOBS) as pool:
             found = {h for part in pool.map(lambda x: _shrunk(root, x), parts) for h in part}
@@ -329,14 +331,24 @@ def _what(x):
     return f"{x['verdict']} of {x['target'][:12]}" if "verdict" in x and "target" in x else x.get("schema") or x["kind"]
 
 
+def _named(raw):
+    """The id of the record in a line a reader takes, from its bytes alone. Such a line is the canonical text of {record, sig}, and a
+    record's id the digest of its own canonical text, which stands in the line as it is: the last `,"sig":` ends it, for no
+    signature holds a member of that name. Of a line no reader takes this says nothing, and no caller goes by it."""
+    text = raw.rstrip(b"\n")
+    return C.digest(text[len(b'{"record":'):text.rfind(b',"sig":')])
+
+
 def _signed(snap, trust, raw):
     """The id of the record this very line holds signed, or None: an unsigned copy that came and went says nothing of when the
     record did, and one in an archive keeps nothing."""
     env, key, _ = snap.reading.line(raw)
-    if env is None or env["sig"] is None:
-        return None
-    i, r = key[0], env["record"]
-    return i if any(snap.reading.verifies(r, i, env["sig"], k) for k in E.signers(trust, r, i)) else None
+    return key[0] if env is not None and _bears(snap, trust, key[0], env) else None
+
+
+def _bears(snap, trust, i, env):
+    """Whether the envelope `env` of record `i` carries a signature that counts."""
+    return env["sig"] is not None and any(snap.reading.verifies(env["record"], i, env["sig"], k) for k in E.signers(trust, env["record"], i))
 
 
 def rows(got):

@@ -141,6 +141,10 @@ def run(argv=None):
     if a.limit < 1:
         raise Failed("LIMIT", "--limit is at least 1")
     repo = Repo(root)
+    try:
+        RV.git(repo.root, "rev-parse", "--verify", "--quiet", "HEAD")
+    except subprocess.CalledProcessError:
+        raise Failed("NO_COMMIT", f"{repo.root} is no Git checkout with a commit: nothing was merged here") from None
     rows, lines = unread(repo.root, repo.report()), held(repo.root, a.path)
     rows = weigh(repo.root, rows, lines)
     total, owed = sum(sum(by.values()) for by in lines.values()), sum(x["lines"] for x in rows)

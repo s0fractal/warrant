@@ -1,0 +1,46 @@
+tests/intoto_interop.py at bb8a0970d684c011a8dc38178e2234bd79381e3f, 2027-01-01T07:20:04Z, Darwin arm64
+GitVersion:    v3.1.7
+crane 0.22.1
+witness 0.12.0
+go version go1.27.5 darwin/arm64
+	github.com/in-toto/go-witness v0.12.0
+	github.com/in-toto/in-toto-golang v0.11.0
+== acceptance-v1
+with python 3.13.15; GitVersion: v3.1.7; crane 0.22.1; go go1.27.5 darwin/arm64; witness 0.12.0; securesystemslib 1.6.0; in-toto 3.1.0; in-toto-attestation 0.9.3
+ok   IO1 securesystemslib's DSSE verifies the envelope under the exporter's Ed25519 key
+ok   IO2 ... and refuses it under another key
+ok   IO3 ... and refuses a payload changed after signing
+ok   IO16 the bound: securesystemslib passes over a signature whose keyid is not the id the right key was given under
+ok   IO4 in-toto's Envelope reads it as an in-toto Statement v1 of its predicate type
+ok   IO8 in-toto-attestation's Statement v1 validates the payload, its subjects' digests included
+ok   IO5 cosign verify-blob-attestation verifies it, offline, with the exporter's key and the target record's canonical bytes as the blob
+ok   IO6 ... and refuses it for a blob that is not the target record
+ok   IO7 ... and refuses a payload changed after signing
+ok   IO9 cosign verify-attestation verifies it on the image whose manifest is the target record, in a registry on this machine
+ok   IO10 ... and refuses it, each for its own reason, under another key, as another type, with a changed payload and on another image
+ok   IO11 in-toto-golang's verifier with in-toto's Go statement, and go-witness, each verify the envelope and find its subject
+ok   IO12 ... and each refuses it under another key, with a changed payload and for another subject
+ok   IO13 the bound: in-toto-golang passes over a signature whose keyid is not the key's own, so the key is given under Warrant's id
+ok   IO14 the bound: in-toto-golang's LoadMetadata takes a link or a layout and no other statement
+ok   IO15 the bound: the command `witness verify` takes collections of witness's own type alone, and says so of an acceptance
+exit 0
+== record-v1
+with python 3.13.15; GitVersion: v3.1.7; crane 0.22.1; go go1.27.5 darwin/arm64; witness 0.12.0; securesystemslib 1.6.0; in-toto 3.1.0; in-toto-attestation 0.9.3
+ok   IO1 securesystemslib's DSSE verifies the envelope under the exporter's Ed25519 key
+ok   IO2 ... and refuses it under another key
+ok   IO3 ... and refuses a payload changed after signing
+ok   IO16 the bound: securesystemslib passes over a signature whose keyid is not the id the right key was given under
+ok   IO4 in-toto's Envelope reads it as an in-toto Statement v1 of its predicate type
+ok   IO8 in-toto-attestation's Statement v1 validates the payload, its subjects' digests included
+ok   IO5 cosign verify-blob-attestation verifies it, offline, with the exporter's key and the target record's canonical bytes as the blob
+ok   IO6 ... and refuses it for a blob that is not the target record
+ok   IO7 ... and refuses a payload changed after signing
+ok   IO9 cosign verify-attestation verifies it on the image whose manifest is the target record, in a registry on this machine
+ok   IO10 ... and refuses it, each for its own reason, under another key, as another type, with a changed payload and on another image
+ok   IO11 in-toto-golang's verifier with in-toto's Go statement, and go-witness, each verify the envelope and find its subject
+ok   IO12 ... and each refuses it under another key, with a changed payload and for another subject
+ok   IO13 the bound: in-toto-golang passes over a signature whose keyid is not the key's own, so the key is given under Warrant's id
+ok   IO14 the bound: in-toto-golang's LoadMetadata takes a link or a layout and no other statement
+ok   IO15 the bound: the command `witness verify` takes collections of witness's own type alone, and says so of an acceptance
+exit 0
+in-toto 3.1.0 securesystemslib 1.6.0 in-toto-attestation 0.9.3

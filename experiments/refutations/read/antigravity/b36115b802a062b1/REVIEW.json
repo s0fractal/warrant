@@ -1,0 +1,25 @@
+{
+  "verdict": "refuse",
+  "findings": [
+    {
+      "severity": "P2",
+      "where": [
+        "scripts/shadow-bridge.py:146",
+        "scripts/shadow-bridge.py:170"
+      ],
+      "statement": "On a fresh store without shadow-verdict@1, file() writes and signs the schema record before plan() validates duplicate local sources and MAX_SOURCES, mutating the store on a refused run that claims nothing is filed.",
+      "test": "review_1_test",
+      "case": "F1"
+    },
+    {
+      "severity": "P2",
+      "where": [
+        "scripts/shadow-bridge.py:159",
+        "scripts/shadow-bridge.py:164"
+      ],
+      "statement": "file() checks the actor only on a lineage's root record and reads its leaf without verifying who signed it, allowing another actor appending to the unguarded shadow-verdict@1 lineage to suppress the bridge's verdict/refresh or hijack its source.",
+      "test": "review_2_test",
+      "case": "F2"
+    }
+  ]
+}

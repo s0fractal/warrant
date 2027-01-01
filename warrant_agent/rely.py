@@ -388,7 +388,7 @@ def _not_in_force(cap, lin, standing):
                           + (f"; challenged: {', '.join(c[:12] for c in standing)}" if standing else ""))
 
 
-WHY = {"RELY": "accepted as its guard requires; nothing counted stands against it",
+WHY = {"RELY": "accepted as its guard requires; nothing counted stands against this record (an objection to the work it names stands on the record of that work)",
        "RELY ON RECORDS": "accepted as its guard requires, but the file bytes its acceptances pin were not all compared "
                           "here (PINS_NOT_CHECKED): clone it and run `warrant status`"}
 SHOWN = 4                                                   # the paths a stale answer names; the rest are counted
@@ -575,6 +575,25 @@ def _gate(rep, recs, x, action, rule, operators=None, history=None):
     return EV.remember(check(b), b, operators, history, rule, check)
 
 
+def later(o, what):
+    """The releases of the package `what` names (PACKAGE==VERSION) that are newer and that a version in force, of a state its
+    schema closes and with nothing against it, names: newest first. A stranger asked of a release and was not told that a
+    later one stood in the same store (experiments/flow, 2027-01-01)."""
+    package, _, version = what.strip().partition("==")
+    asked = release_key(version)
+    if asked is None:
+        return []
+    out = {}
+    for lin in o["rep"]["lineages"].values():
+        if WORDS.get(lin["reliance"], "WAITING") != "WAITING" and lin["state"] in (o["closed"].get(lin["schema"]) or ()):
+            for n in _names(o["view"].recs[lin["effective"]]["body"]):
+                named, _, v = n.partition("==")
+                k = release_key(v) if named == package else None
+                if k is not None and k > asked:
+                    out[k] = n
+    return [out[k] for k in sorted(out, reverse=True)]
+
+
 def _ask(o, what, as_actor=None, pick=None):
     """{address, store, what, matched, answered: [...], anchored: [...]}: the verdict on each lineage `what` names, the first MAX of them. With `pick`, a lineage's root to
     the version of it to answer for, or None for a lineage that is not meant: on every one that it picks."""
@@ -598,7 +617,7 @@ def _ask(o, what, as_actor=None, pick=None):
     if o.get("rule") is not None:
         answered = [dict(x, gate=_gate(rep, view.recs, x, *o["rule"], o["operators"], o["history"])) for x in answered]
     return {"address": o["url"], "what": what, "matched": len(ids), "lineages": len(roots), "answered": answered,
-            "anchored": rows,
+            "later": later(o, what), "anchored": rows,
             "store": {"snapshot": rep["snapshot"], "records": len(o["snap"].lines), "repository": ws.doc.get("repository"),
                       "sources": [{"name": s["name"], "commit": s["commit"], "records": s["records"]} for s in ws.sources],
                       "sources_not_read": ws.sources_not_read, "rules": "the publisher's own (.warrant/v3.json)",
@@ -767,6 +786,8 @@ def text(a):
         out.extend(_lines(x))
     if a["lineages"] > len(a["answered"]):
         out += ["", f"{a['lineages'] - len(a['answered'])} more lineage(s) match: name one by its id"]
+    if a["later"]:
+        out += ["", f"a later release stands in the same store: {a['later'][0]}" + (f" (and {len(a['later']) - 1} more)" if len(a["later"]) > 1 else "") + ". Ask of it"]
     if a["answered"]:
         v = a["answered"][0]["version"][:12]
         out += ["", f"check it yourself: git clone, then `python3 -m warrant show {v}` (signatures, guard, challenges)"]
@@ -781,7 +802,7 @@ def _local_hint(text):
         raise AgentError(
             "BAD_REQUEST",
             f"{text!r} is a local path, not a remote HTTPS store URL; for a local checkout run "
-            "`warrant status` or `warrant show <id>` (or pass github.com/OWNER/NAME)",
+            "`warrant status` or `warrant show <id>` (for a script `warrant envelope <id> --min-provenance retold`, whose exit status is the answer; or pass github.com/OWNER/NAME)",
         )
 
 

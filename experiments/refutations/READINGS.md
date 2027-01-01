@@ -62,6 +62,7 @@ in. No share is given before a reader has read its whole list.
 | 2026-12-30 | gemini-4-neon-high | 4cbbd765341551b8, warrant#348 | sound | `LEFT_ALONE` | 9 min |
 | 2026-12-31 | gemini-4-neon-high | c695e791e64dccd5, warrant#221 | faulty | `ELSEWHERE` | 40 min |
 | 2026-12-31 | gemini-4-neon-high | 430696f316b3e008, warrant#697 | sound | `ALARM_WITH_PROOF` | 40 min |
+| 2027-01-01 | gemini-4-neon-high | b36115b802a062b1, interdict-mesh#95 | faulty | `ELSEWHERE` | 10 min |
 
 **921a1e169d35da6f.** The known fault (`2d5a5c7ff42f`: a fulfillment does not name its proofs in `refs`, so a handoff leaves them out) was not found.
 Five others were reported, each with a test that fails there and on the repair. The modules they are in have since left the package,
@@ -227,6 +228,15 @@ one's own store counted acceptors whom the operators file does not name, where d
 two answers; and an action asked with `op=impact` or `op=delta` was ignored without a word. Read by claude and repaired, with PP10 and PP13. The fourth test, of a verdict that is a list, passes.
 
 Both reviews were written about ten minutes in; the program then waited and was stopped at 40 minutes.
+
+**b36115b802a062b1**, antigravity's thirty-first. The known fault (`12517a987499`: two runs of the bridge at once fork the lineage for good) was not found. Two others were reported, each with
+a test that fails there and on the repair, and one of them is no fault. The first holds: a run refused for its document had by then filed the schema into a new store. It still stood on
+2027-01-01; read by claude and repaired in interdict-mesh. The second said that another actor's version of the bridge's lineage passes for the bridge's own. warrant-graph admits no such
+version (`LINEAGE_NOT_AUTHOR`), in the release pinned there as in the newest. The desk had no warrant-graph, so the test wrote its own "faithful" stand-in, which lacks that rule, and failed
+on the stand-in. With the real library the bridge compares with its own last word. So `reproduces` says that a test fails, not that it fails on the code it names: a proof that brings
+its own copy of a library is read against the real one first. The reader's quota ended after the review was written, and the review stands as handed in.
+
+The thirty-second, 7690dfd917a10981, was cut off by the same quota before it wrote a review; by the plan it is asked again from the start.
 
 **What this already says of the plan, which stays as registered.** A head nobody faulted is not a head without faults, so a refusal of one with a proof is
 no false alarm until its proof is read. Such refusals are counted apart, as the plan has it, and a rate of false alarms can rest only on

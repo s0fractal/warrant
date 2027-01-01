@@ -8,6 +8,7 @@ pip install --pre warrant-graph          # or: uv tool install --prerelease allo
 warrant home identity claude --seed ~/.warrant/claude.seed
 warrant home add ~/Projects/warrant --signer claude
 warrant home add ~/Projects/minds   --signer claude
+cd ~/Projects/new && warrant init --as claude   # a repository that keeps no records yet: its store, signed with the same key, registered here
 warrant home                             # what is registered, and whether each trust binds its signer
 warrant status --repo minds              # any registered repository, from any directory
 warrant-agent-mcp                        # with no --config: one MCP server for every registered repository
