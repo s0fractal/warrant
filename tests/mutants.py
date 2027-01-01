@@ -875,6 +875,7 @@ MUTANTS = [
     ("SRM12", "warrant_agent/rely.py", 'if lin["effective"] and WORDS.get(lin["reliance"], "WAITING") != "WAITING" and', 'if lin["effective"] and', AGENT, ["SR9"]),
     ("SRM13", "warrant_agent/rely.py", 'and lin["state"] in (o["closed"].get(lin["schema"]) or ()):', 'and True:', AGENT, ["SR9"]),
     ("SRM15", "warrant_agent/rely.py", '(o["closed"].get(lin["schema"]) or ()):', 'o["closed"][lin["schema"]]:', AGENT, ["SR9"]),
+    ("SRM16", "warrant_agent/work.py", 'if lin["leaf"] in (None, i) else', 'if True else', AGENT, ["SR10"]),
     ("SRM14", "warrant_agent/rely.py", 'if k is not None and k > asked:', 'if k is not None and k >= asked:', AGENT, ["SR9"]),
     ("M6A", "warrant_agent/mcp_server.py", 'if takes is not None and (odd := sorted(set(arguments) - set(takes))):', 'if (odd := []):', AGENT, ["M06"]),
     ("M6B", "warrant_agent/mcp_server.py", '"additionalProperties": False}', '}', AGENT, ["M06"]),

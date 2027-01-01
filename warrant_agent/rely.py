@@ -388,7 +388,7 @@ def _not_in_force(cap, lin, standing):
                           + (f"; challenged: {', '.join(c[:12] for c in standing)}" if standing else ""))
 
 
-WHY = {"RELY": "accepted as its guard requires; nothing counted stands against it",
+WHY = {"RELY": "accepted as its guard requires; nothing counted stands against this record (an objection to the work it names stands on the record of that work)",
        "RELY ON RECORDS": "accepted as its guard requires, but the file bytes its acceptances pin were not all compared "
                           "here (PINS_NOT_CHECKED): clone it and run `warrant status`"}
 SHOWN = 4                                                   # the paths a stale answer names; the rest are counted

@@ -49,6 +49,7 @@ from warrant import jcs as C
 from warrant import keys as K
 from warrant import records as R
 from warrant import review as RV
+from warrant import __version__
 from warrant import rules as RU
 from warrant import shapes as S
 from warrant import sources as SRC
@@ -117,7 +118,7 @@ def workspace(cfg, req):
                     "schemas": rep["schemas"], "lineages": dict(sorted(counts.items())),
                     "sources_not_read": view.sources_not_read, **_header(rep)})
     gate = getattr(cfg, "gate", None)
-    return {"workspaces": out, "actions": GT.rules(gate)[0] if gate else None,
+    return {"version": __version__, "workspaces": out, "actions": GT.rules(gate)[0] if gate else None,
             **({} if cfg.workspaces else COLD)}
 
 
@@ -674,7 +675,7 @@ def remote(cfg, req):
     reliance = {}
     for lin in rep["lineages"].values():
         reliance[lin["reliance"]] = reliance.get(lin["reliance"], 0) + 1
-    return _budget({**_header(rep), "url": url, "under": req.get("under"), "repository": ws.doc.get("repository"),
+    return _budget({**_header(rep), "url": url, "under": req.get("under"), "read_by": f"warrant-graph {__version__}", "repository": ws.doc.get("repository"),
             "identity": G.identity(rep, snap), "rules": rules, "records": len(snap.lines), "lineages": dict(sorted(counts.items())),
             "reliance": dict(sorted(reliance.items())), "challenges_standing": challenges,
             "challenges_waiting_for": {w: waits.count(w) for w in ("answer", "acceptance")},

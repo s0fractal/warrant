@@ -82,7 +82,8 @@ def waiting_on(rep, recs):
         if v in stood and c in (said := G.stood(rep, v, recs)):
             by.append(said[c][0])
         newer = v in lin_of and rep["lineages"][lin_of[v]]["leaf"] != v
-        out[c] = {"waits_for": "acceptance" if by or newer else "answer", "answered_by": sorted(by)}
+        out[c] = {"waits_for": "acceptance" if by or newer else "answer", "answered_by": sorted(by),
+                  **({"newer_version": rep["lineages"][lin_of[v]]["leaf"]} if newer else {})}
     return out
 
 
@@ -92,11 +93,13 @@ def _row(rep, lin_of, i, r, recs, waits):
            "date": time.strftime("%Y-%m-%d", time.gmtime(r["at"])), "title": title(r) or (title(recs[root]) if root in recs else None)}
     if isinstance((r.get("body") or {}).get("target"), str):
         row["target"] = r["body"]["target"]
+    if r["kind"] == "challenge" and isinstance(r["body"].get("severity"), str):
+        row["severity"] = r["body"]["severity"]
     if i in rep["challenges"]:
         row.update({"stands": _stands(rep, i)}, **waits.get(i, {}))
     if root is not None:
         lin = rep["lineages"][root]
-        row["lineage"] = {"root": root, "state": lin["state"], "reliance": lin["reliance"], "leaf": lin["leaf"] == i}
+        row["lineage"] = {"root": root, "state": lin["state"], "reliance": lin["reliance"], "leaf": lin["leaf"] == i, **({} if lin["leaf"] in (None, i) else {"latest": lin["leaf"]})}
     return row
 
 

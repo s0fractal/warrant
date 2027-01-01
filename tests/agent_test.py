@@ -134,23 +134,27 @@ def from_registry_cases():
     check("SR5 context says that state and reliance are of the version in force where that is not the one asked about, and not otherwise",
           o in seen[done].get("not_in_force", "") and "not_in_force" not in seen[o] and "not_in_force" not in after[2], (seen[done].get("lineage"), seen[done].get("not_in_force")))
     three = [repo.entity("alice", "obligation@1", {"state": "done", "statement": n, "serves": []}) for n in ("silent", "answered", "stood by")]
-    against = [repo.put("bob", "challenge", {"target": v, "statement": "no"}, refs=[v]) for v in three]
+    against = [repo.put("bob", "challenge", {"target": v, "statement": "no", "severity": "P2"}, refs=[v]) for v in three]
     own = repo.entity("bob", "obligation@1", {"state": "open", "statement": "the challenger's own word", "serves": [], "answers": against[0]})
     reply = repo.entity("carol", "obligation@1", {"state": "open", "statement": "the fix, elsewhere", "serves": [], "answers": against[1]})
     word = repo.put("alice", "attest", {"target": three[2], "verdict": "stand", "answers": against[2], "reason": "as meant"}, refs=[three[2], against[2]])
     grown = repo.entity("alice", "obligation@1", {"state": "done", "statement": "first", "serves": []})
     old = repo.put("bob", "challenge", {"target": grown, "statement": "no"}, refs=[grown])
-    repo.entity("alice", "obligation@1", {"state": "done", "statement": "second", "serves": []}, lineage=grown)
+    second = repo.entity("alice", "obligation@1", {"state": "done", "statement": "second", "serves": []}, lineage=grown)
 
     def waits(**q):
-        return {x["id"]: (x["waits_for"], x["answered_by"]) for x in ok(api.call(cfg, "find", dict(q, workspace="w"))).get("records", [])}
+        return {x["id"]: (x["waits_for"], x["answered_by"], *([x["newer_version"]] if "newer_version" in x else [])) for x in ok(api.call(cfg, "find", dict(q, workspace="w"))).get("records", [])}
     told = waits(waits_for="answer"), waits(waits_for="acceptance"), err(api.call(cfg, "find", {"workspace": "w", "waits_for": "nobody"}))
     check("SR7 of the challenges that stand, find tells those nobody replied to from those whose reply waits for an acceptance, and who replied: a version that names it, its author's stand, a newer version; the challenger's own version is no reply",
-          told == ({against[0]: ("answer", [])}, {against[1]: ("acceptance", [reply]), against[2]: ("acceptance", [word]), old: ("acceptance", [])}, "BAD_REQUEST") and own, told)
+          told == ({against[0]: ("answer", [])}, {against[1]: ("acceptance", [reply]), against[2]: ("acceptance", [word]), old: ("acceptance", [], second)}, "BAD_REQUEST") and own, told)
     pages = [ok(api.call(cfg, "find", {"workspace": "w", "standing": True, "limit": 3, "offset": n})) for n in (0, 3)]
     whole = ok(api.call(cfg, "find", {"workspace": "w", "standing": True}))["records"]
     check("SR8 find is read a page at a time, each row with its day", [p["records"] for p in pages] == [whole[:3], whole[3:]] and [p["more"] for p in pages] == [True, False] and len(whole) == 4
           and err(api.call(cfg, "find", {"workspace": "w", "offset": -1})) == "BAD_REQUEST" and whole[0]["date"] == time.strftime("%Y-%m-%d", time.gmtime(whole[0]["at"])), pages)
+    by_id = {x["id"]: x for x in ok(api.call(cfg, "find", {"workspace": "w", "limit": 100}))["records"]}
+    check("SR10 a row names its lineage's latest version where it is not that itself, and a challenge the severity it was filed with; the server says its version",
+          by_id[grown]["lineage"].get("latest") == second and "latest" not in by_id[second]["lineage"] and by_id[against[0]].get("severity") == "P2" and "severity" not in by_id[old]
+          and re.match(r"\d+\.\d+", said.get("version", "")), (by_id[grown], by_id[against[0]], said.get("version")))
     from warrant_agent import rely as RLY
     shop = Repo()
     for v, state, who in (("1.0", "done", "bob"), ("1.1", "done", "bob"), ("1.2", "done", None), ("1.10", "done", "bob"), ("2.0", "open", None), ("1.30", "done", "bob")):
@@ -158,9 +162,13 @@ def from_registry_cases():
         if who:
             shop.attest(who, x)
     shop.put("bob", "challenge", {"target": x, "statement": "1.30 loses data"}, refs=[x])
-    shop.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "a kind of record that closes no state"})
+    shop.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "a kind of record whose schema says of no state that it closes"})
     sv = ok_of(shop)
-    asked = [RLY.later(sv, x) for x in ("pkg==1.0", "pkg==1.10", "pkg", "pkg==next")]
+    sv["closed"]["goal@1"] = None
+    try:
+        asked = [RLY.later(sv, x) for x in ("pkg==1.0", "pkg==1.10", "pkg", "pkg==next")]
+    except TypeError as e:
+        asked = repr(e)
     check("SR9 rely names the newer releases of the same package that stand in the same store, the newest first: not one that waits for its acceptance, one objected to, one still owed, or another package's",
           asked == [["pkg==1.10", "pkg==1.1"], [], [], []], asked)
     words = {*RLY.WHY, *RLY.WORDS.values(), "NOT DONE", "SUPERSEDED", "DO NOT RELY", "retold", "replayed", "standing", "sensitivity", "horizons", "lineage", "guard", "grounded", "stands", "waits_for", "later", "obligation", "goal", "solo", "brake"}

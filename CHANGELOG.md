@@ -16,7 +16,8 @@ both entries, this one and the next; `rely` and `verify` answer as that entry sa
   `warrant_context` says when state and reliance are of another version than the one asked about, and `warrant_explain` knows the words `rely` answers with.
 - **How many objections wait for a reply, and how many for an acceptance.** A second agent read `challenges_standing: 250` in this repository's store and could not tell the live ones: 5 had no reply,
   the others a reply no acceptance had put in force. `warrant_find` and `warrant_remote` say of each what it `waits_for` and who replied (`answered_by`), filter by it, and page with `offset`;
-  `op=status` counts both. `rely` of a release names the later ones the same store stands behind.
+  `op=status` counts both. A row names its lineage's latest version and a challenge's severity. `rely` of a release names the later ones the same store stands behind, and says that an objection
+  to the work a release names stands on that work's own record. The server says which version it is. A third agent, given the same three questions, answered all of them.
 - **The gate keeps the brake of a change that waited for its guard.** Under `brake: "after"`, a constitutional change of two families whose guard asks for more acceptances than it has
   waits its solo window. The one row of waits that 3.0.0a18 was to bring left it no brake after the merge, where 3.0.0a17 left one, and the comparison that should have shown it
   counted the loss as a longer wait. No policy of ours asks for a second acceptance. Case E133, mutants G393M and G394M; `experiments/one-rule` tells the two apart now (Codex).
