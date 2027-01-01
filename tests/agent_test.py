@@ -78,6 +78,8 @@ def ok_of(repo):
 
 def from_registry_cases():
     """What a fresh agent met that had this server from the MCP registry, with nothing configured and no documents (experiments/flow, 2027-01-01)."""
+    import functools
+    import http.server
     from warrant_agent.config import SETUP
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(os.path.realpath(tmp))
@@ -158,7 +160,7 @@ def from_registry_cases():
     from warrant_agent import rely as RLY
     shop = Repo()
     for v, state, who in (("1.0", "done", "bob"), ("1.1", "done", "bob"), ("1.2", "done", None), ("1.10", "done", "bob"), ("2.0", "open", None), ("1.30", "done", "bob")):
-        x = shop.entity("alice", "obligation@1", {"state": state, "statement": f"Release {v}", "serves": [], "refs": [f"pkg=={v}", f"pkg-more=={v}9"]})
+        x = shop.entity("alice", "obligation@1", {"state": state, "statement": f"Release {v}", "serves": [], "refs": [f"pkg=={v}", f"kit=={v}9"]})
         if who:
             shop.attest(who, x)
     shop.put("bob", "challenge", {"target": x, "statement": "1.30 loses data"}, refs=[x])
@@ -171,6 +173,47 @@ def from_registry_cases():
         asked = repr(e)
     check("SR9 rely names the newer releases of the same package that stand in the same store, the newest first: not one that waits for its acceptance, one objected to, one still owed, or another package's",
           asked == [["pkg==1.10", "pkg==1.1"], [], [], []], asked)
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *_a):
+            pass
+    base = Path(shop.root).parent / f"served-{os.getpid()}"
+    shutil.copytree(shop.dot, base / "shop" / ".warrant"), shutil.copytree(repo.dot, base / "repo" / ".warrant")
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(base)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/"
+        far = Config({"agent_api": "warrant-agent/3", "remote": {"allow_hosts": ["127.0.0.1"]}, "workspaces": {"me": {"repo": str(repo.root)}}})
+        lines = {v: [x for x in RLY.text(RLY.answer(url + "shop/", f"pkg=={v}", allow={"127.0.0.1"})).splitlines() if "later" in x] for v in ("0.9", "1.0", "1.1", "1.10")}
+        st = ok(api.call(far, "remote", {"url": url + "repo/", "op": "status", "under": "me"}))
+        every = {"kind": "challenge", "standing": True, "waits_for": "answer", "offset": 0, "limit": 5, "actor": "bob", "text": "no", "where": {"severity": "P2"}}
+        there = [api.call(far, "remote", dict(q, url=url + "repo/", op="find")) for q in (every, {"schema": "obligation@1", "state": "open", "leaves": True}, {"colour": "red"})]
+        here = [api.call(far, "find", dict(q, workspace="me")) for q in (every, {"schema": "obligation@1", "state": "open", "leaves": True}, {"colour": "red"})]
+    finally:
+        srv.shutdown()
+        shutil.rmtree(base)
+    check("SR11 `rely` says in words that a later release stands in the store, and how many more, and nothing where there is none", [len(lines[v]) for v in ("1.0", "1.1", "1.10")] == [1, 1, 0]
+          and "pkg==1.10 (and 1 more)" in lines["1.0"][0] and lines["1.1"][0].endswith("pkg==1.10. Ask of it"), lines)
+    n = [len(x["ok"]["records"]) if "ok" in x else x.get("error") for x in there + here]
+    check("SR12 a store read by its address takes every filter of find and refuses an argument it does not have, as a workspace does; its status counts the challenges that stand and what they wait for, "
+          "and says what read it and under whose rules",
+          n[:3] == n[3:] and n[0] == 1 and n[1] > 0 and n[2] == "BAD_REQUEST" and st.get("challenges_standing") == 4 and st.get("challenges_waiting_for") == {"answer": 1, "acceptance": 3}
+          and st.get("read_by", "").startswith("warrant-graph ") and st.get("under") == "me" and "repository" in st, (n, st))
+    fork = Repo()
+    one = fork.entity("alice", "obligation@1", {"state": "open", "statement": "the root's words", "serves": []})
+    for w in ("left", "right"):
+        fork.entity("alice", "obligation@1", {"state": "done", "statement": w, "serves": []}, lineage=one)
+    pull = fork.entity("alice", "pr-head@1", {"state": "open", "pr": 7, "title": "the pull request's own title"})
+    fork.entity("alice", "pr-head@1", {"state": "head", "pr": 7, "commit": "a" * 40}, lineage=pull)
+    said_ = fork.put("carol", "attest", {"target": one, "verdict": "seen"}, refs=[one])
+    doubt = fork.put("carol", "challenge", {"target": said_, "statement": "I misread"}, refs=[said_])
+    rows = ok(api.call(cfg_of(fork), "find", {"workspace": "w", "limit": 50}))["records"]
+    row = {x["id"]: x for x in rows}
+    full = ok(api.call(cfg_of(fork), "find", {"workspace": "w", "limit": len(rows)}))
+    check("SR13 a row's title is the version's own, else its lineage's first; a fork has no latest version; what is no challenge does not stand or fall; a challenge against what is in no lineage waits for an answer",
+          "latest" not in row[one]["lineage"] and "stands" not in row[one] and {x["title"] for x in rows if x["schema"] == "pr-head@1"} == {"the pull request's own title"}
+          and {"left", "right", "the root's words"} <= {x["title"] for x in rows} and row[doubt].get("waits_for") == "answer" and full["more"] is False, rows)
+    odd = [err(api.call(cfg, "find", {"workspace": "w", "offset": x})) for x in ("1", True)] + [api.call(cfg, "find", {"workspace": "nobody's"})["message"], ok(api.call(cfg, "inbox", {})).get("note")]
+    check("SR14 an offset is a number; with a workspace configured nothing says that there is none", odd == ["BAD_REQUEST", "BAD_REQUEST", "workspace is not configured", None], odd)
     words = {*RLY.WHY, *RLY.WORDS.values(), "NOT DONE", "SUPERSEDED", "DO NOT RELY", "retold", "replayed", "standing", "sensitivity", "horizons", "lineage", "guard", "grounded", "stands", "waits_for", "later", "obligation", "goal", "solo", "brake"}
     lost = api.call(cfg, "explain", {"word": "lens"})
     check("SR6 every word that `rely`, find and context answer with is explained; of another word the refusal lists those that are",

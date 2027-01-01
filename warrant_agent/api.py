@@ -668,7 +668,7 @@ def remote(cfg, req):
     snap, view, _, _ = _assess(ws)
     rep = _report(ws, view)
     waits = [x["waits_for"] for x in W.waiting_on(rep, view.recs).values()]
-    counts, challenges = {}, sum(1 for x in rep["challenges"] if W._stands(rep, x))
+    counts = {}
     for lin in rep["lineages"].values():
         key = f"{lin['schema']} {lin['state']}"
         counts[key] = counts.get(key, 0) + 1
@@ -677,7 +677,7 @@ def remote(cfg, req):
         reliance[lin["reliance"]] = reliance.get(lin["reliance"], 0) + 1
     return _budget({**_header(rep), "url": url, "under": req.get("under"), "read_by": f"warrant-graph {__version__}", "repository": ws.doc.get("repository"),
             "identity": G.identity(rep, snap), "rules": rules, "records": len(snap.lines), "lineages": dict(sorted(counts.items())),
-            "reliance": dict(sorted(reliance.items())), "challenges_standing": challenges,
+            "reliance": dict(sorted(reliance.items())), "challenges_standing": len(waits),
             "challenges_waiting_for": {w: waits.count(w) for w in ("answer", "acceptance")},
             "trusted": sorted(ws.receiver()[0].get("keys", {})),
             # the sources it declares, each read at the commit its ref names, by its actors only; and those this

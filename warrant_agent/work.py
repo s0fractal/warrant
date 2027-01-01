@@ -73,14 +73,10 @@ def waiting_on(rep, recs):
     against. The reply is a word till the guard puts it in force, so the challenge stands all the same. The number alone
     told a stranger of 249 objections in this repository where five had no reply (experiments/flow, 2027-01-01)."""
     answered, lin_of, out = _answered(rep, recs), _lineages(rep), {}
-    stood = {r["body"].get("target") for r in recs.values() if r["kind"] == "attest" and r["body"].get("verdict") == "stand"}
-    for c in rep["challenges"]:
-        if not _stands(rep, c):
-            continue
-        v = rep["challenges"][c]["target"]
-        by = list(answered.get(c, []))
-        if v in stood and c in (said := G.stood(rep, v, recs)):
-            by.append(said[c][0])
+    on = {c: x["target"] for c, x in rep["challenges"].items() if _stands(rep, c)}
+    stood = {v: G.stood(rep, v, recs) for v in set(on.values())}
+    for c, v in on.items():
+        by = answered.get(c, []) + ([stood[v][c][0]] if c in stood[v] else [])
         newer = v in lin_of and rep["lineages"][lin_of[v]]["leaf"] != v
         out[c] = {"waits_for": "acceptance" if by or newer else "answer", "answered_by": sorted(by),
                   **({"newer_version": rep["lineages"][lin_of[v]]["leaf"]} if newer else {})}
@@ -90,10 +86,10 @@ def waiting_on(rep, recs):
 def _row(rep, lin_of, i, r, recs, waits):
     root = lin_of.get(i)
     row = {"id": i, "kind": r["kind"], "schema": r.get("schema"), "actor": r["actor"], "at": r["at"],
-           "date": time.strftime("%Y-%m-%d", time.gmtime(r["at"])), "title": title(r) or (title(recs[root]) if root in recs else None)}
+           "date": time.strftime("%Y-%m-%d", time.gmtime(r["at"])), "title": title(r) or (title(recs[root]) if root else None)}
     if isinstance((r.get("body") or {}).get("target"), str):
         row["target"] = r["body"]["target"]
-    if r["kind"] == "challenge" and isinstance(r["body"].get("severity"), str):
+    if isinstance((r.get("body") or {}).get("severity"), str):
         row["severity"] = r["body"]["severity"]
     if i in rep["challenges"]:
         row.update({"stands": _stands(rep, i)}, **waits.get(i, {}))

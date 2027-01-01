@@ -579,15 +579,16 @@ def later(o, what):
     """The releases of the package `what` names (PACKAGE==VERSION) that are newer and that a version in force, of a state its
     schema closes and with nothing against it, names: newest first. A stranger asked of a release and was not told that a
     later one stood in the same store (experiments/flow, 2027-01-01)."""
-    package, eq, version = what.strip().partition("==")
-    asked = release_key(version) if eq else None
+    package, _, version = what.strip().partition("==")
+    asked = release_key(version)
     if asked is None:
         return []
     out = {}
     for lin in o["rep"]["lineages"].values():
-        if lin["effective"] and WORDS.get(lin["reliance"], "WAITING") != "WAITING" and lin["state"] in (o["closed"].get(lin["schema"]) or ()):
+        if WORDS.get(lin["reliance"], "WAITING") != "WAITING" and lin["state"] in (o["closed"].get(lin["schema"]) or ()):
             for n in _names(o["view"].recs[lin["effective"]]["body"]):
-                k = release_key(n[len(package) + 2:]) if n.startswith(package + "==") else None
+                named, _, v = n.partition("==")
+                k = release_key(v) if named == package else None
                 if k is not None and k > asked:
                     out[k] = n
     return [out[k] for k in sorted(out, reverse=True)]
