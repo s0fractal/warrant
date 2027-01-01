@@ -191,9 +191,13 @@ def bare(a, body):
 
 
 def _as_read(a):
-    """The report of the store an act just wrote to, its sources read too, under the receiver that act names."""
+    """The report of the store an act just wrote to, its sources read too, under the receiver that act names; None where it names no
+    rules to read by (--trust alone): what is filed is filed, and a note about it refuses nothing."""
     store = store_dir(a)
-    trust, profile = receiver(a, store)[:2]
+    try:
+        trust, profile = receiver(a, store)[:2]
+    except Refused:
+        return None
     return G.reported(E.View(_sourced(store, Store(store).snapshot(), trust, profile)[0], trust, profile))
 
 
@@ -1173,7 +1177,7 @@ def main(argv=None):
         elif a.cmd == "put":
             from . import roadmap as RO
             out = {"record": put(a, a.kind, a.body, a.schema, a.lineage, a.ref, a.guard)}
-            if a.kind == "entity" and not a.lineage and a.schema in RO.OBLIGATIONS and (why := RO.of_no_goal(_as_read(a), a.schema, a.body)):
+            if a.kind == "entity" and not a.lineage and a.schema in RO.OBLIGATIONS and (rep := _as_read(a)) and (why := RO.of_no_goal(rep, a.schema, a.body)):
                 print(PL.line(f"note: {why}"), file=sys.stderr)
         elif a.cmd == "join":
             out = {"joined": join(a)}
