@@ -642,7 +642,7 @@ def act(cfg, req):
 
 
 def remote(cfg, req):
-    _closed(req, ("url", "op"), ("under", "identity", "schema", "kind", "actor", "where", "text", "state", "leaves", "standing", "limit",
+    _closed(req, ("url", "op"), ("under", "identity", "schema", "kind", "actor", "where", "text", "state", "leaves", "standing", "waits_for", "offset", "limit",
                                      "targets", "action"))
     need(req["op"] in RM.OPS, "BAD_REQUEST", f"op is one of {list(RM.OPS)}")
     need(req.get("identity") is None or S.hex64(req["identity"]), "BAD_REQUEST", "identity is the store's, 64 hex (op=status gives it)")
@@ -666,6 +666,7 @@ def remote(cfg, req):
     _closed(rest, (), ())
     snap, view, _, _ = _assess(ws)
     rep = _report(ws, view)
+    waits = [x["waits_for"] for x in W.waiting_on(rep, view.recs).values()]
     counts, challenges = {}, sum(1 for x in rep["challenges"] if W._stands(rep, x))
     for lin in rep["lineages"].values():
         key = f"{lin['schema']} {lin['state']}"
@@ -676,6 +677,7 @@ def remote(cfg, req):
     return _budget({**_header(rep), "url": url, "under": req.get("under"), "repository": ws.doc.get("repository"),
             "identity": G.identity(rep, snap), "rules": rules, "records": len(snap.lines), "lineages": dict(sorted(counts.items())),
             "reliance": dict(sorted(reliance.items())), "challenges_standing": challenges,
+            "challenges_waiting_for": {w: waits.count(w) for w in ("answer", "acceptance")},
             "trusted": sorted(ws.receiver()[0].get("keys", {})),
             # the sources it declares, each read at the commit its ref names, by its actors only; and those this
             # read could not take in, whose records do not count here

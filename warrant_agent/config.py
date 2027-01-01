@@ -54,19 +54,20 @@ def repository_config(repo):
     return doc["trust"], doc["profile"], doc["repository"]
 
 
-# What a server with no workspace answers to whoever asks for one: from nothing to records of one's own (agent_test A45e runs these lines).
-SETUP = ("python3 -m pip install --pre 'warrant-graph[mcp]'",
-         "warrant init",
-         "warrant key --out ~/.warrant/me.seed",
-         "warrant trust --bind me=~/.warrant/me.seed --role schema/author=me",
-         "warrant bootstrap --actor me --key ~/.warrant/me.seed",
-         "warrant home identity me --seed ~/.warrant/me.seed",
-         "warrant home add . --signer me")
+# What a server with no workspace answers to whoever asks for one: from nothing to records of one's own (agent_test SR1 runs these lines).
+SETUP = (("python3 -m pip install --pre 'warrant-graph[mcp]'", "the program itself"),
+         ("warrant init", "an empty store in .warrant/, a block in AGENTS.md and .mcp.json: commit first, then read the diff"),
+         ("warrant key --out ~/.warrant/me.seed", "your private key. It stays outside every repository and is kept nowhere else: back it up"),
+         ("warrant trust --bind me=~/.warrant/me.seed --role schema/author=me", "writes into .warrant/v3.json that this key is `me`, and that `me` may say which kinds of record there are"),
+         ("warrant bootstrap --actor me --key ~/.warrant/me.seed", "files those kinds: goals, obligations, claims, pull requests"),
+         ("warrant home identity me --seed ~/.warrant/me.seed", "tells this server where the key is"),
+         ("warrant home add . --signer me", "tells this server of the repository"))
 COLD = {"note": "No workspace is configured, so no store of yours was read: an empty answer here says nothing. warrant_remote reads any public store by its address and needs none "
                 "(op=status, then find, context or rely). To keep records of your own, whoever started this server runs `setup` in a terminal, in the directory of their git repository, "
-                "and starts the server again. `init` writes .warrant/, a block in AGENTS.md and .mcp.json: commit first and read the diff. `key` makes the private key, which stays "
-                "outside every repository and is kept nowhere else: back it up. No tool here can do these steps: they say whose key counts.",
-        "setup": list(SETUP)}
+                "and starts the server again. No tool here can do these steps: they say whose key counts.",
+        "setup": [{"run": run, "why": why} for run, why in SETUP],
+        "then": "File a first goal with warrant_prepare {workspace, kind: entity, schema: goal@1, body: {state: open, key: G1, text: what you want}} and warrant_commit. Nobody accepts their own "
+                "work, so a second actor is needed to close anything: in the same repository they run `warrant key` and `warrant trust --bind them=THEIR_SEED_FILE --role roadmap/acceptor=them`."}
 
 
 class Workspace:

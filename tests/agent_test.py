@@ -67,6 +67,15 @@ def err(out):
     return out.get("error")
 
 
+def ok_of(repo):
+    """What rely's `_open` reads of a store, from one on this disk."""
+    from warrant import envelope as EV
+    ws = cfg_of(repo).workspace("w")
+    _, view, _, _ = api._assess(ws)
+    rep = api._report(ws, view)
+    return {"rep": rep, "view": view, "closed": {name: EV.closes(view.recs[sid]["body"]) for name, sid in rep["schemas"].items()}}
+
+
 def from_registry_cases():
     """What a fresh agent met that had this server from the MCP registry, with nothing configured and no documents (experiments/flow, 2027-01-01)."""
     from warrant_agent.config import SETUP
@@ -78,7 +87,7 @@ def from_registry_cases():
         env = {"HOME": str(home), "PATH": f"{bin_}:{Path(sys.executable).parent}:{os.environ['PATH']}", "PYTHONPATH": str(Path(api.__file__).resolve().parents[1]), "PYTHONDONTWRITEBYTECODE": "1"}
         cold = Config.from_home(H.empty())
         said = ok(api.call(cold, "workspace", {}))
-        steps = said.get("setup", [])
+        steps = [x["run"] for x in said.get("setup", [])]
         ran = subprocess.run(["bash", "--noprofile", "--norc", "-eu", "-c", "git init -q\n" + "\n".join(steps[1:])], cwd=root, env=env, capture_output=True, text=True)
         with mock.patch.dict(os.environ, {"HOME": str(home)}):
             os.environ.pop("WARRANT_HOME", None)
@@ -91,7 +100,7 @@ def from_registry_cases():
             except ER.AgentError as e:
                 has, w, filed = {}, {}, repr(e)
     check("SR1 a server with no workspace gives the steps to records of one's own, which run as given in a new repository and a home with nothing in it: the server then holds it, signs as `me` and files a goal",
-          steps == list(SETUP) and "warrant-graph[mcp]" in steps[0] and ran.returncode == 0 and w.get("signer") == "me" and "goal@1" in w.get("schemas", {}) and "id" in filed
+          steps == [run for run, _ in SETUP] and all(x["why"] for x in said["setup"]) and "warrant-graph[mcp]" in steps[0] and ran.returncode == 0 and w.get("signer") == "me" and "goal@1" in w.get("schemas", {}) and "id" in filed
           and "setup" not in has, (steps, ran.returncode, ran.stderr[-500:], w, filed))
     empty = [ok(api.call(cold, op, q)) for op, q in (("across", {"query": "challenges"}), ("inbox", {}))]
     wants = api.call(cold, "prepare", {"workspace": "mine", "kind": "entity", "schema": "goal@1", "body": {}})
@@ -124,8 +133,37 @@ def from_registry_cases():
           and "`standing`" in odd[0][1] and found(kind="attest", leaves=False) != odd[1], odd)
     check("SR5 context says that state and reliance are of the version in force where that is not the one asked about, and not otherwise",
           o in seen[done].get("not_in_force", "") and "not_in_force" not in seen[o] and "not_in_force" not in after[2], (seen[done].get("lineage"), seen[done].get("not_in_force")))
+    three = [repo.entity("alice", "obligation@1", {"state": "done", "statement": n, "serves": []}) for n in ("silent", "answered", "stood by")]
+    against = [repo.put("bob", "challenge", {"target": v, "statement": "no"}, refs=[v]) for v in three]
+    own = repo.entity("bob", "obligation@1", {"state": "open", "statement": "the challenger's own word", "serves": [], "answers": against[0]})
+    reply = repo.entity("carol", "obligation@1", {"state": "open", "statement": "the fix, elsewhere", "serves": [], "answers": against[1]})
+    word = repo.put("alice", "attest", {"target": three[2], "verdict": "stand", "answers": against[2], "reason": "as meant"}, refs=[three[2], against[2]])
+    grown = repo.entity("alice", "obligation@1", {"state": "done", "statement": "first", "serves": []})
+    old = repo.put("bob", "challenge", {"target": grown, "statement": "no"}, refs=[grown])
+    repo.entity("alice", "obligation@1", {"state": "done", "statement": "second", "serves": []}, lineage=grown)
+
+    def waits(**q):
+        return {x["id"]: (x["waits_for"], x["answered_by"]) for x in ok(api.call(cfg, "find", dict(q, workspace="w"))).get("records", [])}
+    told = waits(waits_for="answer"), waits(waits_for="acceptance"), err(api.call(cfg, "find", {"workspace": "w", "waits_for": "nobody"}))
+    check("SR7 of the challenges that stand, find tells those nobody replied to from those whose reply waits for an acceptance, and who replied: a version that names it, its author's stand, a newer version; the challenger's own version is no reply",
+          told == ({against[0]: ("answer", [])}, {against[1]: ("acceptance", [reply]), against[2]: ("acceptance", [word]), old: ("acceptance", [])}, "BAD_REQUEST") and own, told)
+    pages = [ok(api.call(cfg, "find", {"workspace": "w", "standing": True, "limit": 3, "offset": n})) for n in (0, 3)]
+    whole = ok(api.call(cfg, "find", {"workspace": "w", "standing": True}))["records"]
+    check("SR8 find is read a page at a time, each row with its day", [p["records"] for p in pages] == [whole[:3], whole[3:]] and [p["more"] for p in pages] == [True, False] and len(whole) == 4
+          and err(api.call(cfg, "find", {"workspace": "w", "offset": -1})) == "BAD_REQUEST" and whole[0]["date"] == time.strftime("%Y-%m-%d", time.gmtime(whole[0]["at"])), pages)
     from warrant_agent import rely as RLY
-    words = {*RLY.WHY, *RLY.WORDS.values(), "NOT DONE", "SUPERSEDED", "DO NOT RELY", "retold", "replayed", "standing", "sensitivity", "horizons", "lineage", "guard", "grounded"}
+    shop = Repo()
+    for v, state, who in (("1.0", "done", "bob"), ("1.1", "done", "bob"), ("1.2", "done", None), ("1.10", "done", "bob"), ("2.0", "open", None), ("1.30", "done", "bob")):
+        x = shop.entity("alice", "obligation@1", {"state": state, "statement": f"Release {v}", "serves": [], "refs": [f"pkg=={v}", f"pkg-more=={v}9"]})
+        if who:
+            shop.attest(who, x)
+    shop.put("bob", "challenge", {"target": x, "statement": "1.30 loses data"}, refs=[x])
+    shop.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "a kind of record that closes no state"})
+    sv = ok_of(shop)
+    asked = [RLY.later(sv, x) for x in ("pkg==1.0", "pkg==1.10", "pkg", "pkg==next")]
+    check("SR9 rely names the newer releases of the same package that stand in the same store, the newest first: not one that waits for its acceptance, one objected to, one still owed, or another package's",
+          asked == [["pkg==1.10", "pkg==1.1"], [], [], []], asked)
+    words = {*RLY.WHY, *RLY.WORDS.values(), "NOT DONE", "SUPERSEDED", "DO NOT RELY", "retold", "replayed", "standing", "sensitivity", "horizons", "lineage", "guard", "grounded", "stands", "waits_for", "later", "obligation", "goal", "solo", "brake"}
     lost = api.call(cfg, "explain", {"word": "lens"})
     check("SR6 every word that `rely`, find and context answer with is explained; of another word the refusal lists those that are",
           all("means" in ok(api.call(cfg, "explain", {"word": w})) for w in words) and err(lost) == "NOT_FOUND" and "ELIGIBLE" in lost["message"] and "https://" in lost["message"], lost)

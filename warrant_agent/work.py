@@ -67,13 +67,33 @@ def _stands(rep, i):
     return rep["challenges"].get(i, {}).get("stands", False)       # the engine lets none stand that does not count
 
 
-def _row(rep, lin_of, i, r):
-    row = {"id": i, "kind": r["kind"], "schema": r.get("schema"), "actor": r["actor"], "at": r["at"], "title": title(r)}
+def waiting_on(rep, recs):
+    """{challenge that stands: {"waits_for", "answered_by"}}: an `answer` while nobody has replied, or an `acceptance` once
+    somebody has: a version that names it in `answers`, its author's stand with a reason, or a newer version of what it is
+    against. The reply is a word till the guard puts it in force, so the challenge stands all the same. The number alone
+    told a stranger of 249 objections in this repository where five had no reply (experiments/flow, 2027-01-01)."""
+    answered, lin_of, out = _answered(rep, recs), _lineages(rep), {}
+    stood = {r["body"].get("target") for r in recs.values() if r["kind"] == "attest" and r["body"].get("verdict") == "stand"}
+    for c in rep["challenges"]:
+        if not _stands(rep, c):
+            continue
+        v = rep["challenges"][c]["target"]
+        by = list(answered.get(c, []))
+        if v in stood and c in (said := G.stood(rep, v, recs)):
+            by.append(said[c][0])
+        newer = v in lin_of and rep["lineages"][lin_of[v]]["leaf"] != v
+        out[c] = {"waits_for": "acceptance" if by or newer else "answer", "answered_by": sorted(by)}
+    return out
+
+
+def _row(rep, lin_of, i, r, recs, waits):
+    root = lin_of.get(i)
+    row = {"id": i, "kind": r["kind"], "schema": r.get("schema"), "actor": r["actor"], "at": r["at"],
+           "date": time.strftime("%Y-%m-%d", time.gmtime(r["at"])), "title": title(r) or (title(recs[root]) if root in recs else None)}
     if isinstance((r.get("body") or {}).get("target"), str):
         row["target"] = r["body"]["target"]
     if i in rep["challenges"]:
-        row["stands"] = _stands(rep, i)
-    root = lin_of.get(i)
+        row.update({"stands": _stands(rep, i)}, **waits.get(i, {}))
     if root is not None:
         lin = rep["lineages"][root]
         row["lineage"] = {"root": root, "state": lin["state"], "reliance": lin["reliance"], "leaf": lin["leaf"] == i}
@@ -81,7 +101,7 @@ def _row(rep, lin_of, i, r):
 
 
 def find(api, cfg, req):
-    api._closed(req, ("workspace",), ("schema", "kind", "actor", "where", "text", "state", "leaves", "standing", "limit"))
+    api._closed(req, ("workspace",), ("schema", "kind", "actor", "where", "text", "state", "leaves", "standing", "waits_for", "offset", "limit"))
     ws = cfg.workspace(req["workspace"])
     ws.permit("context")
     _, view, _, _ = api._assess(ws)
@@ -97,6 +117,9 @@ def find(api, cfg, req):
     need(leaves is None or isinstance(leaves, bool), "BAD_REQUEST", "leaves is a boolean")
     standing = req.get("standing")
     need(standing is None or isinstance(standing, bool), "BAD_REQUEST", "standing is a boolean")
+    need(req.get("waits_for") in (None, "answer", "acceptance"), "BAD_REQUEST", "waits_for is answer or acceptance")
+    offset = req.get("offset", 0)
+    need(isinstance(offset, int) and not isinstance(offset, bool) and offset >= 0, "BAD_REQUEST", "offset is 0 or more")
     if req.get("kind") in ("attest", "challenge"):           # else no row, which reads as if nothing were objected to
         need(req.get("state") is None and not leaves, "BAD_REQUEST", f"{'an' if req['kind'] == 'attest' else 'a'} {req['kind']} is in no lineage and has no state: `standing` asks for the challenges that stand")
     limit = req.get("limit", 50)
@@ -104,10 +127,12 @@ def find(api, cfg, req):
          f"limit is 1 to {FIND_MAX}")
     for k in ("schema", "kind", "actor", "state"):
         need(req.get(k) is None or isinstance(req[k], str), "BAD_REQUEST", f"{k} is a string")
-    needle, lin_of, rows = text.lower() if text else None, _lineages(rep), []
+    needle, lin_of, rows, waits = text.lower() if text else None, _lineages(rep), [], waiting_on(rep, view.recs)
     for i, r in view.recs.items():
         b = r.get("body") or {}
         if standing is not None and (i not in rep["challenges"] or _stands(rep, i) != standing):
+            continue
+        if req.get("waits_for") is not None and waits.get(i, {}).get("waits_for") != req["waits_for"]:
             continue
         if any(req.get(k) is not None and r.get(k) != req[k] for k in ("schema", "kind", "actor")):
             continue
@@ -115,14 +140,14 @@ def find(api, cfg, req):
             continue
         if needle and needle not in json.dumps(b, ensure_ascii=False).lower():
             continue
-        row = _row(rep, lin_of, i, r)
+        row = _row(rep, lin_of, i, r, view.recs, waits)
         lin = row.get("lineage")
         if (req.get("state") is not None and (lin is None or lin["state"] != req["state"])) or \
                 (leaves and (lin is None or not lin["leaf"])):
             continue
         rows.append(row)
     rows.sort(key=lambda x: (-x["at"], x["id"]))
-    out = {**api._header(rep), "count": len(rows), "records": rows[:limit], "more": len(rows) > limit}
+    out = {**api._header(rep), "count": len(rows), "records": rows[offset:offset + limit], "more": len(rows) > offset + limit}
     return api._budget(out, ws.limits["context_bytes"])
 
 
@@ -159,13 +184,13 @@ def _waiting_items(rep, recs, f, actor, lin_of):
 def _answered(rep, recs):
     """The challenges some version says it answers: a body's `answers`, one id or a list (a pull request head's --answers).
     Another actor's version counts, for work is taken over: the fix of one's change may land in another's. The challenger's
-    own does not, and an attest answers only as graph.stood reads it."""
-    out = set()
-    for r in recs.values():
+    own does not, and an attest answers only as graph.stood reads it. With each, the versions that say so."""
+    out = {}
+    for i, r in recs.items():
         a = r["body"].get("answers") if r["kind"] == "entity" else None
         for c in [a] if isinstance(a, str) else a if isinstance(a, list) else []:
             if isinstance(c, str) and c in rep["challenges"] and recs[c]["actor"] != r["actor"]:
-                out.add(c)
+                out.setdefault(c, []).append(i)
     return out
 
 

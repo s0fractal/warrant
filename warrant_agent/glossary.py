@@ -80,6 +80,14 @@ TERMS = {
     "standing": ("Of a challenge: it counts under these rules, and no later version of what it is against is in force. `stands` true in a row; "
                  "`challenges_standing` is their number; find with standing=true lists them.",
                  "It does not establish that the fault is still there. A later version may answer it and wait for acceptance, or the repair may have been made elsewhere."),
+    "waits_for": ("Of a challenge that stands: `answer` while nobody has replied; `acceptance` once somebody has (a version names it in `answers`, its author stands by the work with a reason, or a newer "
+                  "version was filed) and no acceptance has put a later version in force.", "A reply is its author's word: it does not establish that the fault is mended."),
+    "later": ("Releases of the same package, newer than the one asked about, that the same publisher's store also answers for as accepted. The newest comes first.",
+              "It does not say what is wrong with the one asked about: read what the later one was owed for."),
+    "obligation": ("Work somebody owes: its first version says what will be so when it is done, a later one (`done`) that it is, and an acceptance by another actor closes it.", NOT_TRUTH),
+    "goal": ("What a store's work is for; obligations name the goal they answer.", "It does not say that anybody works on it."),
+    "solo": ("A change merged after a wait in silence, with no acceptance: nobody else said yes.", "It does not establish that anybody looked."),
+    "brake": ("The time after a merge without acceptance in which an objection holds the next such merges.", "It reverts nothing."),
     "lineage": ("All versions of one thing, each naming the one before. `root` is the first, `leaf` the latest filed, `effective` the one in force: the latest whose guard is met.",
                 "State and reliance are of the version in force, not of the latest."),
     "guard": ("What a version waits for before it is in force: how many acceptances, by holders of which roles, and which other lineages closed.", "Its author's own acceptance never counts."),
@@ -109,6 +117,9 @@ TERMS = {
 
 TERMS.update({code: (f"{means} Who can change it: {who}. {do}", "It is what the merge gate read at one moment. It does not establish that the change is right or wrong.")
               for code, (means, who, do) in MEANS.items()})       # why a pull request is not merged
+
+
+TERMS["stands"] = TERMS["standing"]                # the field's own name
 
 
 def explain(word):

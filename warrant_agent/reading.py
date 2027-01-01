@@ -115,7 +115,7 @@ def context(cfg, req):
             cap["grounded"] = {"grounded": g["grounded"], "failing": g["failing"][:8], "failing_count": len(g["failing"])}
             lin = rep["lineages"][G.lineage_of(rep, i)]
             if lin["effective"] not in (None, i):        # the word is of the lineage: an objected closure stood beside ELIGIBLE (2027-01-01)
-                cap["not_in_force"] = f"state and reliance are of version {lin['effective']}, the one in force; the version asked about is not"
+                cap = {"not_in_force": f"state and reliance are of version {lin['effective']}, the one in force; the version asked about is not", **cap}
             if "drift" in lin:
                 cap["drift"] = lin["drift"]
         if i in rep["rejected"]:
