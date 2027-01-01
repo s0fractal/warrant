@@ -75,6 +75,7 @@ warrant show --store store --trust trust.json --profile profile.json "$d" | tail
   lineage …: done, ELIGIBLE (this version)
   guard: MET; accepted by bob
   grounded: yes
+  files: its acceptance names none, so no later edit of a file makes it STALE (`warrant attest --file PATH` names one)
   statement: the release notes are written
   lineage …: done, CHALLENGED (this version)
   guard: MET; accepted by bob

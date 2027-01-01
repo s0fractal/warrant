@@ -8335,7 +8335,7 @@ def newcomer_cases():
         r.put("bob", "challenge", {"target": done, "statement": "it is not so"}, refs=[done])
         claim = r.entity("alice", "claim@1", {"id": "C", "state": "backed", "source": "s", "section": "s", "text": "t", "witnesses": [], "mutants": []})
         r.attest("carol", claim), r.put("carol", "challenge", {"target": claim, "statement": "not backed"}, refs=[claim])
-        aim = next(L for L, lin in r.report()["lineages"].items() if lin["schema"] == RM.GOAL)
+        aim = next((L for L, lin in r.report()["lineages"].items() if lin["schema"] == RM.GOAL), "0" * 64)
         told, others = roadmap("due", "--actor", "alice"), roadmap("due", "--actor", "bob")
         fell = run("show", done)[1]
         schema = run("show", r.report()["schemas"][RM.GOAL])[1]
@@ -8410,7 +8410,7 @@ def own_repository_cases():
             waits = json.loads(closed)["filed"][0] if closed.startswith("{") else "0" * 64
             pending = show(waits), run("envelope", waits)[1]
             unheard, followed = run("envelope", more)[1], run("envelope", work)[1] + run("envelope", done)[1]
-            new = run("key", "--out", str(home / "new" / "x.seed")), stat.S_IMODE((home / "new" / "x.seed").stat().st_mode)
+            new = run("key", "--out", str(home / "new" / "x.seed")), (home / "new" / "x.seed").exists() and stat.S_IMODE((home / "new" / "x.seed").stat().st_mode)
             slip = run("key", "--out", str(home / "no" / "such" / "x.seed"))
             made_slip = (home / "no").exists()
     check("OR1 the walk docs/AGENT.md gives for a repository of one's own runs as written, from a home directory with nothing in it, to work that may be relied on; the seeds' folder is the owner's alone",
@@ -8911,10 +8911,10 @@ def removed_records_review_cases():
     (r.dot / "sources.json").write_text(json.dumps({"warrant": "sources/1", "sources": [
         {"name": "alice", "ref": "refs/heads/stores/alice", "actors": ["alice"]}]}))
     try:
-        got = named(r)
+        got, odd = named(r), RD.archive_at(r.root, "stores/alice", {"alice"})
     except TypeError as e:
-        got = repr(e)
-    check("RM14 a source's archive of lines whose actor is a list, an object or nothing stops nobody", got == [(acc, last)], got)
+        got, odd = repr(e), None
+    check("RM14 a source's archive of lines whose actor is a list, an object or nothing stops nobody", got == [(acc, last)] and odd == set(), (got, odd))
     r, goal, acc = world()
     second = KEYS["carol"]
     r.trust["keys"]["bob"] = r.trust["keys"]["bob"] + [second.public]

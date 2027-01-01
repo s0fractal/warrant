@@ -83,7 +83,7 @@ warrant show --store store --trust trust.json --profile profile.json "$d" | tail
 
 ```output
   statement: the quickstart runs
-  lineage 2d052f78ef3c: open, ELIGIBLE (this version)
+  lineage 2d052f78ef3c: open, ELIGIBLE (of version 2d052f78ef3c, the one in force; this version is not)
   guard: PENDING, waits for 1 attest(s) by roadmap/acceptor matching {"verdict":"accept"}
   grounded: no: it, or something it rests on, is not yet effective and ELIGIBLE
 ```
@@ -103,6 +103,7 @@ warrant show --store store --trust trust.json --profile profile.json "$d" | tail
   lineage 2d052f78ef3c: done, ELIGIBLE (this version)
   guard: MET; accepted by bob
   grounded: yes
+  files: its acceptance names none, so no later edit of a file makes it STALE (`warrant attest --file PATH` names one)
 ```
 
 alice could not have done this herself: the version's own actor never meets its
