@@ -1,0 +1,71 @@
+"""G24 at cb730bbc3f9d506f9063ba1accea4a4cfa3b0c2f. Run with python3 from the checkout root.
+
+The public stamp names the digest of the signed store. Its check reports that
+commit but uses an older unsigned copy for the signature comparison. The two
+commits have identical record IDs. The pending proof exercises local history
+only. All writes and commits are in test fixtures.
+"""
+import json
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.abspath("tests"))
+from verify_test import AN, C, KEYS, LOG, LOG_KEY, M, R, ROOT, RP, SN, TL, anchored_store, entry_of, logged
+from warrant import public_anchor as PA, removed as RV
+
+
+def compare(earlier_unsigned, remove_signature):
+    a = anchored_store("s0fractal/alpha", carol=False)
+    b = anchored_store("s0fractal/bravo")
+    a.put("alice", "schema", PA.SCHEMA)
+    b.put("alice", "schema", AN.SCHEMA)
+    ra, rb = RP.Repo(a.root), RP.Repo(b.root)
+    x = a.entity("bob", "obligation@1", {"state": "open", "statement": "x", "serves": []})
+    original = a.store.lines()
+    line = next(json.loads(raw) for raw in original if R.rid(json.loads(raw)["record"]) == x)
+    proof = {"line": line, "entry": logged([entry_of(TL.digest(line["record"]))], 0)}
+
+    def unsigned(lines):
+        return [C.canon(dict(line, sig=None)) + b"\n" if json.loads(raw) == line else raw for raw in lines]
+
+    if earlier_unsigned:
+        a.store.write_lines(unsigned(original))
+        first = a.commit("x unsigned")
+        a.store.write_lines(original)
+    signed = a.commit("x signed")
+    AN.witness(rb, a.root, "carol", KEYS["carol"])
+    snap = SN.at_commit(a.root, signed)
+    root = M.roots(snap)["records"]
+    if earlier_unsigned:
+        earlier = SN.at_commit(a.root, first)
+        assert M.roots(earlier)["records"] == root and earlier.digest != snap.digest
+
+    ops = bytes([PA.OP_ATTEST]) + PA.TAG_PENDING + PA.encode_varbytes(PA.encode_varbytes(b"https://calendar.example"))
+    stamp = PA.record_anchor(ra, "alice", KEYS["alice"], PA.build_ots_file(root, ops))
+    assert ra.report()["_recs"][stamp]["body"]["digest"] == snap.digest
+    a.commit("stamp the signed store")
+    if remove_signature:
+        a.store.write_lines(unsigned(a.store.lines()))
+        a.commit("x unsigned again")
+
+    cli = subprocess.run([sys.executable, "-m", "warrant.public_anchor", "check", "--json"],
+                         cwd=a.root, env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True)
+    public = json.loads(cli.stdout)
+    row, = public["anchors"]
+    assert row["commit"] == signed
+    anchor = AN.check(rb, a.root)["anchors"][0]
+    history = RV.removed(a.root, RV.losses(a.root), a.store.snapshot(), a.store.lines(), a.trust)
+    log = RV.lost(a.root, TL.read(C.canon(proof), {LOG: LOG_KEY.public}), a.store.snapshot(), a.trust)
+    assert not log["refused"]
+    missing = (x in anchor["missing"], x in row["missing"], x in {r["id"] for r in history["records"]},
+               x in {r["id"] for r in log["lost"]})
+    print("earlier unsigned", earlier_unsigned, "signature removed", remove_signature,
+          "missing (anchor, stamp, history, log)", missing, "stamp exit", cli.returncode)
+    assert missing == (remove_signature,) * 4 and cli.returncode == int(remove_signature), "G24 disagreement"
+
+
+if __name__ == "__main__":
+    compare(False, True)
+    compare(True, False)
+    compare(True, True)
