@@ -1,0 +1,19 @@
+commit 04cd5175828d
+1. read with no key at all, under the published rules: [{"ELIGIBLE": 1140, "PENDING": 69}, {"claude": 49, "antigravity": 5}]
+2. a reader binds two new actors and gives them the roles
+
+    REFUSED this store's rules are signed records (rules@1): a new key or role is their next version, filed and accepted, not an edit of v3.json
+   the same by hand in .warrant/v3.json; what stood still stands: True
+3. go on in a silent author's own obligation
+    REFUSED AUTHOR 044f79ca88be was opened by claude: only that actor revises it
+4. take it up in one of their own, close it, the other accepts: ['done', 'ELIGIBLE', 'north']
+   and the old one stays: ['open', 'ELIGIBLE', 'claude']
+5. accept what a silent author left waiting: ['released', 'ELIGIBLE', 'claude']
+6. accept what a silent reviewer objected to: ['done', 'CHALLENGED', 'claude']
+7. file the new rules as the next version of the published ones
+    {
+     "record": "c5f98225f1c5ab9dbdaee33e073a00e2251afa4d7e031faa5acc61f5e3907436"
+    }
+   under the new rules: [['in force', 'north', 6]] | under the published ones: [['in force', 'claude', 5]]
+8. end a silent key, so that a thief of it says nothing new
+    REFUSED TOO_LONG: the list would name 268 records, and the rules@1 record that has to hold it would be 19791 bytes (at most 16384). Add --sign-again SEED with another key of the same actor: it signs those records once more, and th

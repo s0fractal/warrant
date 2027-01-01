@@ -73,6 +73,34 @@ text is [V3.md](V3.md); the open questions are its §12.
   elsewhere is a hash; `warrant resolve` says where its bytes are found, or that
   they are missing.
 
+## When nobody who holds a key is left
+
+Today one machine holds every key of this repository's store. What others can do
+without them was tried on a clone with two new actors
+([experiments/silent-keys](../experiments/silent-keys/try.py), its output beside
+it):
+
+- **What stood still stands.** Nothing in a verdict needs a living key, only the
+  public ones in `.warrant/v3.json`.
+- **A reader can go on.** It binds new actors in its own copy of that file, by
+  hand: `warrant trust` refuses, since the published rules are signed records.
+  Those actors accept what silent authors left waiting, and take up their open
+  work in obligations of their own.
+- **The published rules do not move.** The new actors can file a next version of
+  them, and it is in force for whoever binds those actors. For everybody else the
+  last published version stays, for good. No signature says who the rightful
+  successor is: each reader chooses.
+- **A silent author's own obligations stay as they are.** Nobody else can revise
+  them, and what a silent reviewer objected to stays CHALLENGED for whoever
+  counts that reviewer.
+- **A silent key cannot always be ended in the published rules.** The list of
+  what it signed has to fit in one record, and a longer one needs another key of
+  the same actor. Whoever finds such a key speaks as that actor to every reader
+  who does not end it in a trust of its own.
+
+The repository, its branches and the names its packages are published under are
+accounts, not records: none of this moves them.
+
 ## Threats it is built against
 
 | Threat | What stops it |

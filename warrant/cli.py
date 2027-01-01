@@ -599,7 +599,8 @@ def _enrol(store, binds, roles):
     with held.locked():
         doc = rules_file(store)
         if any(e["record"]["schema"] == RU.RULES for es in held.snapshot().lines.values() for e in es):
-            raise Refused("this store's rules are signed records (rules@1): a new key or role is their next version, filed and accepted, not an edit of v3.json")
+            raise Refused("this store's rules are signed records (rules@1): a new key or role is their next version, filed and accepted, not an edit of v3.json. "
+                          "Where nobody is left who may sign it, docs/TRUST.md of Warrant says what a reader can still do")
         trust, profile = doc["trust"], doc["profile"]
         for why in (E.trust_problem(trust), E.profile_problem(profile)):
             if why:
