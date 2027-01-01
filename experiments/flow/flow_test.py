@@ -871,6 +871,61 @@ def one_question_edges_cases():
     check("FQ20 a start refused where nothing runs tells of nothing held, and where nothing is left it offers no smaller one", "is held" not in free and "--limit up to 3600s" in free and "start less" not in out_ and "0h00m left" in out_, (free, out_))
 
 
+def page_truth_cases():
+    """Where the page could say what is not so, and no case looked (the mutants of 2027-01-01 that nobody noticed)."""
+    now, later = (F.cycle_of(time.time() + n * 7 * 86400) for n in (0, 1))
+    end, past = F.cycle_of(time.time() + 21 * 86400), F.cycle_of(time.time() - 7 * 86400)
+
+    def says(w, *vs):
+        met = {x["version"]: x["says"] for x in w.figure(now)["asks"]["items"]}
+        return [met.get(v, "") for v in vs]
+    w = Flow()
+    src = w.source(3600, cycle=now, until=end)
+    w.source(7200, cycle=now, until=end, lineage=src)
+    g, h = w.grant(src, 2500, until=end), w.grant(src, 2500, "bob", until=end)
+    both, top = w.grant(src, 3000, until=later, lineage=g, yes=False), w.grant(src, 2500, "bob", ceiling=60, until=end, lineage=h, yes=False)
+    new = w.grant(src, 1000, "carol", until=end, yes=False)
+    told = says(w, both, top, new)
+    check("FQ28 a share is told of what its source has now, not of what it began with; `as before` is said of an end that stays where the share does not, and of no other change",
+          ["0h36m a week, 30%" in told[0], "until" in told[0], "as before" in told[0], told[1], ": 0h12m a week, 10%" in told[2]] == [True, True, False, "change 'the aim': at most nothing -> 0h01m", True], told)
+    w = Flow()
+    src = w.source(3600, cycle=now, until=end)
+    g = w.grant(src, 10000, until=end)
+    took = w.spend(g, 3600, cycle=now)
+    Repo(w.root).file("dave", KEYS["dave"], [R.record("challenge", "dave", 0, {"target": took, "statement": "not what I saw"}, refs=[took])])
+    try:
+        f = w.figure(now)
+        seen = f["changed"], F.words(f)
+    except KeyError as no:                                # the page fell on a record of what was spent, which holds none of a share's members
+        seen = repr(no), []
+    check("FQ29 an objection to what was measured is no change of what was agreed; what is used up to the last second has nothing left, and not more than it had",
+          seen[0] == [] and any("1h00m of 1h00m, 0h00m left" in x for x in seen[1]), seen)
+    w = Flow()
+    src = w.source(3600, cycle=now, until=end)
+    w.grant(src, 10000, until=end)
+    only = w.purpose("a wish", "named")
+    wish = F.words(w.figure(now))
+    dead = w.source(3600, cycle=past, until=past)
+    lost = w.grant(dead, 5000, until=past, yes=False)
+    f = w.figure(now)
+    page = F.words(f)
+    at = page.index("There is no yes to give yet, for this is what it would do:") if "There is no yes to give yet, for this is what it would do:" in page else -1
+    check("FQ30 what would give nothing is told under a sentence of its own, with who can mend it, and no yes is offered; a full source is not called too full; a yes that moves no share tells of none",
+          f["asks"]["short"] == [] and at > 0 and page[at + 1].startswith("  'the aim' would get nothing: ") and page[at + 2] == "  An agent files what is missing, or you say no to one of them" and page[at - 3] == "Asked for:"
+          and not any("flow.py yes" in x or "With your yes" in x for x in page) and only and lost
+          and "Waits for your yes:" in wish and any("flow.py yes" in x for x in wish) and not any("nothing ->" in x for x in wish), (page, wish))
+    w.grant(src, 1000, "bob", until=end, yes=False)
+    full = F.words(w.figure(now))
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        codes = [F.main(["show", "--root", str(w.root), "--json"])]
+    got = json.loads(out.getvalue())
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        codes.append(F.main(["show", "--root", str(w.root), "--cycle", past, "--json"]))
+    gone = json.loads(out.getvalue())
+    check("FQ31 who has to speak to the others is said where too much is given out; `--json` is the whole figure and nothing beside it, of the week that is named",
+          "  You have to tell them yourself. Once they have asked, this page offers the yes to all of it" in full and codes == [0, 0] and (got["cycle"], gone["cycle"]) == (now, past) and got["asks"]["short"] != [], (full, codes))
+
+
 def sentence_cases():
     """What the sentences say where a part of the figure is missing, empty or over (every line of them that no case had asked for, 2027-01-01)."""
     w = Flow()
@@ -1171,4 +1226,4 @@ def launch_cases():
 
 
 if __name__ == "__main__":
-    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, person_cases, one_question_cases, one_question_edges_cases, sentence_cases, hostile_cases, launch_cases]))
+    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, person_cases, one_question_cases, one_question_edges_cases, page_truth_cases, sentence_cases, hostile_cases, launch_cases]))

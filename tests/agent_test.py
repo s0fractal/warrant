@@ -438,8 +438,11 @@ def operations():
                                     "body": {"state": "open", "statement": 7, "serves": []}})
     check("A06 prepare refuses a body that does not fit its schema", err(bad) == "INVALID_RECORD", bad)
     aim = repo.entity("alice", "goal@1", {"state": "open", "key": "G7", "text": "t"})
-    told = [ok(api.call(cfg, "prepare", {"workspace": "w", "kind": "entity", "schema": "obligation@1", "body": {"state": "open", "statement": "s", **x}})).get("note") for x in ({"serves": [aim]}, {"serves": [], "answers": aim})]
-    check("A06b prepare says of an obligation that answers no goal where its goal is named, and nothing of one that does", "G7 stands in `serves`" in str(told[0]) and told[1] is None, told)
+    told = [ok(api.call(cfg, "prepare", {"workspace": "w", "kind": "entity", "schema": "obligation@1", "body": {"state": "open", "statement": "s", **x}})).get("note") for x in ({"serves": [aim]}, {"serves": [], "answers": aim}, {"serves": [], "statement": "begun"})]
+    begun = repo.entity("bob", "obligation@1", {"state": "open", "statement": "begun", "serves": []})
+    later = ok(api.call(cfg, "prepare", {"workspace": "w", "kind": "entity", "schema": "obligation@1", "lineage": begun, "body": {"state": "open", "statement": "next", "serves": []}}))
+    told.append(later.get("note") if "record" in later else "refused")
+    check("A06b prepare says of an obligation that answers no goal where its goal is named, and nothing of one that does, or of a next version", "G7 stands in `serves`" in str(told[0]) and "one of G7" in str(told[2]) and told[1::2] == [None, None], told)
     succ = api.call(cfg, "prepare", {"workspace": "w", "kind": "entity", "schema": "obligation@1", "lineage": done,
                                      "body": {"state": "open", "statement": "taken over", "serves": []}})
     check("A07 prepare refuses a successor the lineage rule excludes (not the root's actor)",
