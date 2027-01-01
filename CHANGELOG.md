@@ -9,6 +9,11 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 Read first. **3.0.0a18 was not published:** before its tag a reviewer found that its merge gate took back less than 3.0.0a17's (the first entry here). Whoever comes from 3.0.0a17 gets
 both entries, this one and the next; `rely` and `verify` answer as that entry says.
 
+- **A stranger who connects the MCP server from the registry is told what to do next.** A fresh agent with the server alone and nothing configured answered whether a release may be relied on
+  in one call, and stopped where it wanted records of its own. `warrant_workspace` gives the seven commands now, in order, and a test runs them in an empty home; a tool that needs a workspace
+  names it. `warrant_find` and `warrant_remote op=find` take `standing=true`, the list behind `challenges_standing`, and say of each challenge whether it `stands`. Two questions came back
+  empty and read as if nothing were objected to: `warrant_across` with no workspace says that no store was read, and `find` refuses `state` or `leaves` for a challenge or an attest.
+  `warrant_context` says when state and reliance are of another version than the one asked about, and `warrant_explain` knows the words `rely` answers with.
 - **The gate keeps the brake of a change that waited for its guard.** Under `brake: "after"`, a constitutional change of two families whose guard asks for more acceptances than it has
   waits its solo window. The one row of waits that 3.0.0a18 was to bring left it no brake after the merge, where 3.0.0a17 left one, and the comparison that should have shown it
   counted the loss as a longer wait. No policy of ours asks for a second acceptance. Case E133, mutants G393M and G394M; `experiments/one-rule` tells the two apart now (Codex).

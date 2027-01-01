@@ -39,6 +39,7 @@ from warrant import shapes as S
 from warrant.repo import Failed, Repo
 from warrant.store import Refused, Snapshot
 
+from .config import COLD
 from .errors import AgentError, need
 
 ACTS = ("review-open", "review-head", "close", "accept")
@@ -61,10 +62,17 @@ def _lineages(rep):
     return {v: root for root, lin in rep["lineages"].items() for v in lin["versions"]}
 
 
+def _stands(rep, i):
+    """Whether record `i` is a challenge that counts under these rules and that nothing has settled: what `challenges_standing` counts."""
+    return rep["challenges"].get(i, {}).get("stands", False)       # the engine lets none stand that does not count
+
+
 def _row(rep, lin_of, i, r):
     row = {"id": i, "kind": r["kind"], "schema": r.get("schema"), "actor": r["actor"], "at": r["at"], "title": title(r)}
     if isinstance((r.get("body") or {}).get("target"), str):
         row["target"] = r["body"]["target"]
+    if i in rep["challenges"]:
+        row["stands"] = _stands(rep, i)
     root = lin_of.get(i)
     if root is not None:
         lin = rep["lineages"][root]
@@ -73,7 +81,7 @@ def _row(rep, lin_of, i, r):
 
 
 def find(api, cfg, req):
-    api._closed(req, ("workspace",), ("schema", "kind", "actor", "where", "text", "state", "leaves", "limit"))
+    api._closed(req, ("workspace",), ("schema", "kind", "actor", "where", "text", "state", "leaves", "standing", "limit"))
     ws = cfg.workspace(req["workspace"])
     ws.permit("context")
     _, view, _, _ = api._assess(ws)
@@ -87,6 +95,10 @@ def find(api, cfg, req):
     need(text is None or (isinstance(text, str) and 0 < len(text) <= 200), "BAD_REQUEST", "text is 1 to 200 characters")
     leaves = req.get("leaves")
     need(leaves is None or isinstance(leaves, bool), "BAD_REQUEST", "leaves is a boolean")
+    standing = req.get("standing")
+    need(standing is None or isinstance(standing, bool), "BAD_REQUEST", "standing is a boolean")
+    if req.get("kind") in ("attest", "challenge"):           # else no row, which reads as if nothing were objected to
+        need(req.get("state") is None and not leaves, "BAD_REQUEST", f"{'an' if req['kind'] == 'attest' else 'a'} {req['kind']} is in no lineage and has no state: `standing` asks for the challenges that stand")
     limit = req.get("limit", 50)
     need(isinstance(limit, int) and not isinstance(limit, bool) and 1 <= limit <= FIND_MAX, "BAD_REQUEST",
          f"limit is 1 to {FIND_MAX}")
@@ -95,6 +107,8 @@ def find(api, cfg, req):
     needle, lin_of, rows = text.lower() if text else None, _lineages(rep), []
     for i, r in view.recs.items():
         b = r.get("body") or {}
+        if standing is not None and (i not in rep["challenges"] or _stands(rep, i) != standing):
+            continue
         if any(req.get(k) is not None and r.get(k) != req[k] for k in ("schema", "kind", "actor")):
             continue
         if any(k not in b or type(b[k]) is not type(v) or b[k] != v for k, v in where.items()):
@@ -177,7 +191,7 @@ def inbox(api, cfg, req):
         total += sum(1 for x in items if x["do"] in ("attest", "answer", "back schema", "answer challenge"))
         out.append({"workspace": n, "actor": actor, "roles": f["roles"], "snapshot": rep["snapshot"], "items": items,
                     "challenges_on_replaced_versions": replaced})
-    return {"due": total, "workspaces": out, "unavailable": unavailable}
+    return {"due": total, "workspaces": out, "unavailable": unavailable, **({} if cfg.workspaces else {"note": COLD["note"]})}
 
 
 # ---------------------------------------------------------------- act

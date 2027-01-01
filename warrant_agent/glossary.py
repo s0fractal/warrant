@@ -64,6 +64,28 @@ TERMS = {
                   "under its own trust and profile.", "No store's verdict counts for another."),
     "UNAVAILABLE": ("No store read here holds what the record cites.", "It does not say it does not exist: an unregistered "
                     "or unreadable store may hold it, and completeness stays UNATTESTED."),
+    # what `rely` answers (warrant_agent/rely.py)
+    "RELY": ("The version in force is accepted as its guard requires, nothing counted stands against it, and the files its acceptances pin, if any, are the same bytes at this address.",
+             "It is the publisher's own rule met by the publisher's own actors: no audit, no permission to act, and nothing of a later release. " + NOT_TRUTH),
+    "RELY ON RECORDS": ("As RELY, but not all file bytes that its acceptances pin were compared here.", "It does not establish that those files are what was accepted: clone the store and run `warrant status`."),
+    "WAITING": ("The version's guard waits for somebody's word.", "Nothing is credited while it waits."),
+    "NOT DONE": ("The record stands, and its state is not one its schema closes: what it states is still to be done.", "It does not say that the work was refused."),
+    "SUPERSEDED": ("A later version of the same lineage is in force; the answer names it.", "It does not establish that this version was wrong."),
+    "DO NOT RELY": ("Something stands against it, or its acceptance cannot be read as one: `why` says which.", "It does not establish that the work is bad."),
+    "replayed": ("`reliance_basis`: among those who accepted it is a checker, an actor that runs tests and signs what they gave.", "It does not say what the tests cover."),
+    "retold": ("`reliance_basis`: accepted by word alone. Actors read it and said yes; no checker that runs tests is among them.", "It does not say what they looked at; an acceptance that names files at a commit says that much."),
+    "sensitivity": ("Of each actor whose word this rests on: how often it was seen to miss a planted fault, where the reader gave such a measurement. `measured` null: nobody gave one.",
+                    "No measurement is no sign that the actor is good or bad."),
+    # what stands beside a record in find, context and status
+    "standing": ("Of a challenge: it counts under these rules, and no later version of what it is against is in force. `stands` true in a row; "
+                 "`challenges_standing` is their number; find with standing=true lists them.",
+                 "It does not establish that the fault is still there. A later version may answer it and wait for acceptance, or the repair may have been made elsewhere."),
+    "lineage": ("All versions of one thing, each naming the one before. `root` is the first, `leaf` the latest filed, `effective` the one in force: the latest whose guard is met.",
+                "State and reliance are of the version in force, not of the latest."),
+    "guard": ("What a version waits for before it is in force: how many acceptances, by holders of which roles, and which other lineages closed.", "Its author's own acceptance never counts."),
+    "grounded": ("The version and everything it rests on, each in force and ELIGIBLE. `failing` names what is not, and why.", NOT_TRUTH),
+    "horizons": ("For each acceptance, the store its signer said they had seen (`root`) and the counted challenges against the version that it does not list (`unseen`). null: it names nothing it saw.",
+                 "It does not say that they read what they had seen."),
     # refusals of the interface (warrant_agent/errors.py)
     "BAD_REQUEST": ("The request is not one this interface reads.", "Nothing was read or written."),
     "UNSUPPORTED_VERSION": ("The configuration declares another agent_api.", "Nothing was read."),

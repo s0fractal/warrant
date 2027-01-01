@@ -67,6 +67,70 @@ def err(out):
     return out.get("error")
 
 
+def from_registry_cases():
+    """What a fresh agent met that had this server from the MCP registry, with nothing configured and no documents (experiments/flow, 2027-01-01)."""
+    from warrant_agent.config import SETUP
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(os.path.realpath(tmp))
+        root, bin_ = home / "repo", home / "bin"
+        root.mkdir(), bin_.mkdir()
+        (bin_ / "warrant").write_text(f'#!/bin/sh\nexec "{sys.executable}" -B -m warrant "$@"\n'), (bin_ / "warrant").chmod(0o755)
+        env = {"HOME": str(home), "PATH": f"{bin_}:{Path(sys.executable).parent}:{os.environ['PATH']}", "PYTHONPATH": str(Path(api.__file__).resolve().parents[1]), "PYTHONDONTWRITEBYTECODE": "1"}
+        cold = Config.from_home(H.empty())
+        said = ok(api.call(cold, "workspace", {}))
+        steps = said.get("setup", [])
+        ran = subprocess.run(["bash", "--noprofile", "--norc", "-eu", "-c", "git init -q\n" + "\n".join(steps[1:])], cwd=root, env=env, capture_output=True, text=True)
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            os.environ.pop("WARRANT_HOME", None)
+            try:
+                mine = Config.load(None)
+                has = ok(api.call(mine, "workspace", {}))
+                w = (has.get("workspaces") or [{}])[0]
+                p = ok(api.call(mine, "prepare", {"workspace": w.get("workspace"), "kind": "entity", "schema": "goal@1", "body": {"state": "open", "key": "G1", "text": "the first goal"}}))
+                filed = ok(api.call(mine, "commit", {"workspace": w.get("workspace"), "record": p.get("record")}))
+            except ER.AgentError as e:
+                has, w, filed = {}, {}, repr(e)
+    check("SR1 a server with no workspace gives the steps to records of one's own, which run as given in a new repository and a home with nothing in it: the server then holds it, signs as `me` and files a goal",
+          steps == list(SETUP) and "warrant-graph[mcp]" in steps[0] and ran.returncode == 0 and w.get("signer") == "me" and "goal@1" in w.get("schemas", {}) and "id" in filed
+          and "setup" not in has, (steps, ran.returncode, ran.stderr[-500:], w, filed))
+    empty = [ok(api.call(cold, op, q)) for op, q in (("across", {"query": "challenges"}), ("inbox", {}))]
+    wants = api.call(cold, "prepare", {"workspace": "mine", "kind": "entity", "schema": "goal@1", "body": {}})
+    check("SR2 where there is no workspace, an empty answer about one's stores says that none was read, and a tool that needs one says which tool tells how it is made",
+          all("no store of yours was read" in x.get("note", "") for x in empty) and err(wants) == "UNKNOWN_WORKSPACE" and "warrant_workspace" in wants["message"], (empty, wants))
+
+    repo = Repo()
+    cfg = cfg_of(repo)
+    o = repo.entity("alice", "obligation@1", {"state": "open", "statement": "s", "serves": []})
+    done = repo.entity("alice", "obligation@1", {"state": "done", "statement": "s", "serves": []}, lineage=o)
+    first = repo.put("bob", "challenge", {"target": done, "statement": "one"}, refs=[done])
+    idle = repo.put("eve", "challenge", {"target": done, "statement": "of nobody's role"}, refs=[done])
+
+    def found(**q):
+        got = api.call(cfg, "find", dict(q, workspace="w"))
+        return {x["id"]: x.get("stands") for x in ok(got).get("records", [])} if "ok" in got else (err(got), got["message"])
+
+    def refused(**q):
+        got = found(**q)
+        return got if isinstance(got, tuple) else ("answered", str(got))
+    before = found(standing=True), found(standing=False), found(kind="challenge"), found(standing=True, text="nobody"), found(kind="entity", standing=True)
+    seen = ok(api.call(cfg, "context", {"workspace": "w", "targets": [done, o]}))["targets"]
+    again = repo.entity("alice", "obligation@1", {"state": "done", "statement": "s2", "serves": []}, lineage=done)
+    repo.attest("bob", again)
+    after = found(standing=True), found(kind="challenge"), ok(api.call(cfg, "context", {"workspace": "w", "targets": [again]}))["targets"][again]
+    check("SR3 find lists the challenges that stand, and says of each challenge whether it does: one whose filer's word does not count, and one that a later version in force followed, do not",
+          before == ({first: True}, {idle: False}, {first: True, idle: False}, {}, {}) and after[:2] == ({}, {first: False, idle: False}), (before, after[:2]))
+    odd = [refused(kind="challenge", state="open"), refused(kind="attest", leaves=True), refused(standing=1)]
+    check("SR4 a question no challenge or attest can answer is refused, where it gave no row and read as if nothing were objected to", [x[0] for x in odd] == ["BAD_REQUEST"] * 3
+          and "`standing`" in odd[0][1] and found(kind="attest", leaves=False) != odd[1], odd)
+    check("SR5 context says that state and reliance are of the version in force where that is not the one asked about, and not otherwise",
+          o in seen[done].get("not_in_force", "") and "not_in_force" not in seen[o] and "not_in_force" not in after[2], (seen[done].get("lineage"), seen[done].get("not_in_force")))
+    from warrant_agent import rely as RLY
+    words = {*RLY.WHY, *RLY.WORDS.values(), "NOT DONE", "SUPERSEDED", "DO NOT RELY", "retold", "replayed", "standing", "sensitivity", "horizons", "lineage", "guard", "grounded"}
+    lost = api.call(cfg, "explain", {"word": "lens"})
+    check("SR6 every word that `rely`, find and context answer with is explained; of another word the refusal lists those that are",
+          all("means" in ok(api.call(cfg, "explain", {"word": w})) for w in words) and err(lost) == "NOT_FOUND" and "ELIGIBLE" in lost["message"] and "https://" in lost["message"], lost)
+
+
 def horizon_cases():
     """An acceptance names what its signer saw (Qwen's wish 2, voice 0a29cc85): `seen` {root, challenges}, filled by
     prepare and `warrant attest`; context reads its horizon, the challenges against the target it did not see."""
@@ -5759,5 +5823,6 @@ if __name__ == "__main__":
         contract_cases,
         page_contract_cases,
         voices_cases,
+        from_registry_cases,
         harvest_cases,
     ]))

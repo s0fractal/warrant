@@ -54,6 +54,21 @@ def repository_config(repo):
     return doc["trust"], doc["profile"], doc["repository"]
 
 
+# What a server with no workspace answers to whoever asks for one: from nothing to records of one's own (agent_test A45e runs these lines).
+SETUP = ("python3 -m pip install --pre 'warrant-graph[mcp]'",
+         "warrant init",
+         "warrant key --out ~/.warrant/me.seed",
+         "warrant trust --bind me=~/.warrant/me.seed --role schema/author=me",
+         "warrant bootstrap --actor me --key ~/.warrant/me.seed",
+         "warrant home identity me --seed ~/.warrant/me.seed",
+         "warrant home add . --signer me")
+COLD = {"note": "No workspace is configured, so no store of yours was read: an empty answer here says nothing. warrant_remote reads any public store by its address and needs none "
+                "(op=status, then find, context or rely). To keep records of your own, whoever started this server runs `setup` in a terminal, in the directory of their git repository, "
+                "and starts the server again. `init` writes .warrant/, a block in AGENTS.md and .mcp.json: commit first and read the diff. `key` makes the private key, which stays "
+                "outside every repository and is kept nowhere else: back it up. No tool here can do these steps: they say whose key counts.",
+        "setup": list(SETUP)}
+
+
 class Workspace:
     def __init__(self, name, doc, legacy=False):
         need(isinstance(doc, dict), "BAD_REQUEST", f"workspace {name!r} is an object")
@@ -183,5 +198,5 @@ class Config:
 
     def workspace(self, name):
         if not (isinstance(name, str) and name in self.workspaces):
-            raise AgentError("UNKNOWN_WORKSPACE", "workspace is not configured")
+            raise AgentError("UNKNOWN_WORKSPACE", "workspace is not configured" + ("" if self.workspaces else ": none is. warrant_workspace says how one is made; warrant_remote needs none"))
         return self.workspaces[name]

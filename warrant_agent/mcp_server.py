@@ -218,8 +218,9 @@ def build(cfg):
     @server.tool(name="warrant_find", annotations=reads, description=(
         "Records by what they say, newest first: every filter given must hold. schema, kind, actor; where {field: value} "
         "compares top-level body fields exactly (e.g. {\"pr\": 523}); text is a case-insensitive substring of the body; "
-        "state is the lineage's state (open, done, ...); leaves keeps only each lineage's latest version. Each row: the "
-        "full id, a title, the target of an attest or challenge, the lineage's root, state and reliance."))
+        "state is the lineage's state (open, done, ...); leaves keeps only each lineage's latest version; standing=true keeps only "
+        "the challenges that count and that nothing has settled, false the others. Each row: the "
+        "full id, a title, the target of an attest or challenge, whether a challenge stands, the lineage's root, state and reliance."))
     def warrant_find(workspace: Workspace,
                      schema: Annotated[str | None, Field(description="e.g. obligation@1, pr-head@1.")] = None,
                      kind: Annotated[Literal["entity", "attest", "challenge", "schema"] | None, Field(description="Record kind.")] = None,
@@ -228,10 +229,11 @@ def build(cfg):
                      text: Annotated[str | None, Field(description="A substring of the body, any case.")] = None,
                      state: Annotated[str | None, Field(description="The lineage's state.")] = None,
                      leaves: Annotated[StrictBool | None, Field(description="Only the latest version of each lineage.")] = None,
+                     standing: Annotated[StrictBool | None, Field(description="true: only challenges that stand; false: only those that do not.")] = None,
                      limit: Annotated[StrictInt | None, Field(description="At most this many rows (default 50, at most 500).")] = None
                      ) -> dict[str, Any]:
         return run("find", _req(workspace=workspace, schema=schema, kind=kind, actor=actor, where=where, text=text,
-                                state=state, leaves=leaves, limit=limit))
+                                state=state, leaves=leaves, standing=standing, limit=limit))
 
     @server.tool(name="warrant_inbox", annotations=reads, description=(
         "What waits for an actor (default: each workspace's signer) in every workspace at once: `attest` versions whose "
@@ -282,7 +284,7 @@ def build(cfg):
         "and .warrant/records.jsonl), assessed here and never "
         "executed. Without `under`, under the publisher's own rules; with `under` (one of your workspaces), under yours: "
         "a record counts only when your trust and profile say so. op=status: its identity, lineages by state, reliance, "
-        "challenges standing and the sources it declares that this read does not take in; op=find: as warrant_find; "
+        "how many challenges stand (find standing=true lists them) and the sources it declares that this read does not take in; op=find: as warrant_find; "
         "op=context {targets}: as warrant_context; op=rely {text, action?}: RELY or not on what text names, under the "
         "publisher's rules, which permits nothing; with action, whether your operator's policy allows it (`may`, and `note` in words). No checkout beside it: a pinned lineage reads PINS_NOT_CHECKED."))
     def warrant_remote(url: Annotated[str, Field(description="github.com/OWNER/NAME (optionally /tree/BRANCH), or the HTTPS root that serves the store.")],
@@ -295,13 +297,14 @@ def build(cfg):
                        text: Annotated[str | None, Field(description="find: a substring of the body; rely: a record id, or a name such as pkg==1.0.")] = None,
                        state: Annotated[str | None, Field(description="find: the lineage's state.")] = None,
                        leaves: Annotated[StrictBool | None, Field(description="find: only each lineage's latest version.")] = None,
+                       standing: Annotated[StrictBool | None, Field(description="find: true: only the challenges that stand.")] = None,
                        limit: Annotated[StrictInt | None, Field(description="find: at most this many rows.")] = None,
                        targets: Annotated[list[str] | None, Field(description="context: record ids or prefixes.")] = None,
                        action: Annotated[str | None, Field(description="rely: the action of the operator's policy you are about to take.")] = None,
                        identity: Annotated[str | None, Field(description="The store's identity as you know it (status gives it): another store is refused.")] = None
                        ) -> dict[str, Any]:
         return run("remote", _req(url=url, op=op, under=under, identity=identity, schema=schema, kind=kind, actor=actor, where=where,
-                                  text=text, state=state, leaves=leaves, limit=limit, targets=targets, action=action))
+                                  text=text, state=state, leaves=leaves, standing=standing, limit=limit, targets=targets, action=action))
 
     @server.tool(name="warrant_whatif", annotations=reads, description=(
         "What would follow, before you act; nothing is filed. With `without` (record ids) and/or `accept` (versions): the "
