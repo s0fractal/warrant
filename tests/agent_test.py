@@ -437,6 +437,9 @@ def operations():
     bad = api.call(cfg, "prepare", {"workspace": "w", "kind": "entity", "schema": "obligation@1",
                                     "body": {"state": "open", "statement": 7, "serves": []}})
     check("A06 prepare refuses a body that does not fit its schema", err(bad) == "INVALID_RECORD", bad)
+    aim = repo.entity("alice", "goal@1", {"state": "open", "key": "G7", "text": "t"})
+    told = [ok(api.call(cfg, "prepare", {"workspace": "w", "kind": "entity", "schema": "obligation@1", "body": {"state": "open", "statement": "s", **x}})).get("note") for x in ({"serves": [aim]}, {"serves": [], "answers": aim})]
+    check("A06b prepare says of an obligation that answers no goal where its goal is named, and nothing of one that does", "G7 stands in `serves`" in str(told[0]) and told[1] is None, told)
     succ = api.call(cfg, "prepare", {"workspace": "w", "kind": "entity", "schema": "obligation@1", "lineage": done,
                                      "body": {"state": "open", "statement": "taken over", "serves": []}})
     check("A07 prepare refuses a successor the lineage rule excludes (not the root's actor)",

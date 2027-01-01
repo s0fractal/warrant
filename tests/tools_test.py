@@ -8342,6 +8342,17 @@ def newcomer_cases():
         stateless = run("show", r.put("dave", "schema", {"name": "note@1", "fields": {"text": "str"}, "states": None, "closed": [], "successors": {}}))
         first = run("show", ob)[1]
         wrong = roadmap("close", "--obligation", aim, "--established", "e", *mine)
+        by_hand = {k: run("put", "--kind", "entity", "--schema", s, json.dumps(b), *more, *mine) for k, s, b, more in (
+            ("in serves", "obligation@1", {"state": "open", "statement": "s", "serves": [aim]}, ()), ("nowhere", "obligation@1", {"state": "open", "statement": "s2", "serves": [ob]}, ()),
+            ("in answers", "obligation@1", {"state": "open", "statement": "s3", "serves": [], "answers": aim}, ()), ("another thing", "goal@1", {"state": "open", "key": "G2", "text": "t"}, ()))}
+        lone = json.loads(by_hand["nowhere"][1])["record"]
+        by_hand["a next version"] = run("put", "--kind", "entity", "--schema", "obligation@1", json.dumps({"state": "open", "statement": "s4", "serves": [ob]}), "--lineage", lone, *mine)
+    bare = Repo()
+    with mock.patch.dict(os.environ, {"HOME": str(bare.home)}):
+        alone = cli(bare.root, "put", "--kind", "entity", "--schema", "obligation@1", '{"state": "open", "statement": "s", "serves": []}', "--actor", "alice", "--key", str(bare.seed("alice"))), cli.err
+    check("NC9 an obligation filed by hand that answers no goal is filed, and it says so: which member names the goal, where it was put in `serves`, or which goals there are; not of one that answers a goal, a next "
+          "version, another schema, or in a store with no goal", all(x[0] == 0 for x in by_hand.values()) and "G1 stands in `serves`" in by_hand["in serves"][2] and "one of G1" in by_hand["nowhere"][2]
+          and not any("no goal" in by_hand[k][2] for k in ("in answers", "a next version", "another thing")) and alone[0][0] == 0 and "no goal" not in alone[1], (by_hand, alone))
     ids = ["ab" * 32, "cd" * 32, "cd" * 31 + "00"]
     begun = [SHP.whole_of(w, ids) for w in ("ab" * 4, "ab" * 4 + "a", "ab" * 3 + "a", "ab" * 32, "cd" * 5)]
     names = "names none, so no later edit"

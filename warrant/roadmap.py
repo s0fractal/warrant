@@ -58,6 +58,17 @@ def goals(rep):
     return {v: recs[L]["body"]["key"] for L, lin in rep["lineages"].items() if lin["schema"] == GOAL for v in lin["versions"]}
 
 
+def of_no_goal(rep, schema, body):
+    """What to say of an obligation begun with `body` that answers no goal of a store that has some, or None: the roadmap lists it under none of them. Filed by hand
+    it was given the goal in `serves`, a word that looks right and says something else (the first newcomers, 2027-01-01)."""
+    keys = goals(rep)
+    if schema not in OBLIGATIONS or not keys or body.get("answers") in keys:
+        return None
+    meant = [keys[x] for x in body.get("serves") or () if isinstance(x, str) and x in keys] if isinstance(body.get("serves"), list) else []
+    return ("it belongs to no goal: " + (f"{', '.join(sorted(set(meant)))} stands in `serves`, which names other work it helps; a goal goes in `answers`" if meant else
+            f"`answers` names the goal, one of {', '.join(sorted(set(keys.values()))[:8])}{' ...' if len(set(keys.values())) > 8 else ''}"))
+
+
 def due(rep, profile, actor):
     recs, keys = rep["_recs"], goals(rep)
     out = []

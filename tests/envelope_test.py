@@ -11,6 +11,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import strangers as ST
@@ -144,6 +145,11 @@ def grounding_horizon_cases():
           and env_h["horizon"]["active_count"] == 1
           and a1 != a2 and ch2 in rep_h["challenges"],
           env_h["horizon"])
+    told = [EV.render_envelope(dict(env_h, horizon=dict(env_h["horizon"], **x))) for x in ({}, {"earliest_until": 10 ** 30}, {"earliest_until": None}, {"earliest_until": None, "expired_count": 0, "active_count": 0})]
+    told = [next(x for x in (t if isinstance(t, list) else t.splitlines()) if "bounds" in x).strip() for t in told]
+    check("EV18 the card says in words what bounds its acceptances and when the first ends; a time no calendar holds is shown as it is", told == [
+        "bounds on its acceptances: 1 passed, 1 in force; the first ends " + time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(past_until)), f"bounds on its acceptances: 1 passed, 1 in force; the first ends {10 ** 30}",
+        "bounds on its acceptances: 1 passed, 1 in force", "bounds on its acceptances: none named"], told)
 
 
     # EV16 (antigravity's findings on #871, 2026-12-24): the guard's match, not the word accept, says which attests count; and the clock

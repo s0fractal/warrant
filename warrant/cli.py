@@ -190,6 +190,13 @@ def bare(a, body):
     return "note: it names no file, so no later edit of one makes it STALE. To accept it as the code is now, file it again with --file PATH for each file you read"
 
 
+def _as_read(a):
+    """The report of the store an act just wrote to, its sources read too, under the receiver that act names."""
+    store = store_dir(a)
+    trust, profile = receiver(a, store)[:2]
+    return G.reported(E.View(_sourced(store, Store(store).snapshot(), trust, profile)[0], trust, profile))
+
+
 def unheard(a, body):
     """Why the acceptance `body`, now filed by a.actor, moves nothing, or None: the guard of its target counts nobody's acceptance
     of their own version, nor one by an actor that holds none of its roles (docs/V3.md §4). Said, not refused: the record is as
@@ -1164,7 +1171,10 @@ def main(argv=None):
         elif a.cmd == "bootstrap":
             out = {"schemas": [put(a, "schema", s) for s in B.SCHEMAS]}
         elif a.cmd == "put":
+            from . import roadmap as RO
             out = {"record": put(a, a.kind, a.body, a.schema, a.lineage, a.ref, a.guard)}
+            if a.kind == "entity" and not a.lineage and a.schema in RO.OBLIGATIONS and (why := RO.of_no_goal(_as_read(a), a.schema, a.body)):
+                print(PL.line(f"note: {why}"), file=sys.stderr)
         elif a.cmd == "join":
             out = {"joined": join(a)}
         elif a.cmd == "attest":

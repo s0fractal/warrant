@@ -447,6 +447,14 @@ def check_provenance(env, min_tier="retold", min_families=1):
     }
 
 
+def _when(at):
+    """A time a record names, for a person: any integer may stand there, and one no calendar holds is shown as it is."""
+    try:
+        return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(at))
+    except (OverflowError, ValueError, OSError):
+        return str(at)
+
+
 def render_envelope(env):
     """Render a Lifecycle Envelope card in concise human-readable text."""
     lines = [f"{env['id'][:12]}  {env['kind']}"]
@@ -469,7 +477,8 @@ def render_envelope(env):
     )
     hrz = env["horizon"]
     lines.append(
-        f"  horizon: active={hrz['active_count']}  expired={hrz['expired_count']}  earliest_until={hrz['earliest_until']}"
+        "  bounds on its acceptances: " + (f"{hrz['expired_count']} passed, {hrz['active_count']} in force" + (
+            "" if hrz["earliest_until"] is None else f"; the first ends {_when(hrz['earliest_until'])}") if hrz["expired_count"] or hrz["active_count"] else "none named")
     )
     drf = env["drift"]
     lines.append(f"  drift: {drf['status']}  changed={len(drf['changed_files'])}  moved={len(drf['moved_files'])}")

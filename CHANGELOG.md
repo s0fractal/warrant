@@ -24,6 +24,8 @@ both entries, this one and the next; `rely` and `verify` answer as that entry sa
 - **Four findings of Codex on the first part of this release.** `attest --file` compares the bytes that lie there, not what Git's status says of them: a file the index is told not to look at could be accepted
   as HEAD's. An empty `signer` in a configuration is refused. A merge by silence names who wrote the version and the families behind it. The flow experiment gives new grants and changes one order.
 - `warrant init --as NAME` at a terminal no longer ends by advising itself.
+- **An obligation filed by hand that belongs to no goal says so.** Two newcomers gave the goal in `serves`; the record was filed and the roadmap listed it under no goal. `warrant put` and `warrant_prepare` now name the
+  member that holds it. `warrant envelope` says what bounds an acceptance and until when, in words and a date, in place of `expired=1 earliest_until=1798816777`.
 - **The flow experiment asks a person one question.** A second outsider set it up for a small team: the person signed ids that did not say what they were, and one yes, given as it was offered, stopped everybody.
   `show` now tells what waits in words, with who asks, why, and what everybody would have; `flow.py yes CODE` agrees to all of it or to none, `flow.py no ID --why` declines one thing, and what does not add up is not
   offered. A week says what was changed in it and why, a Monday opens on the week before, and a start that is refused says what may be done.
