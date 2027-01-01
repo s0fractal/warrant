@@ -1,0 +1,62 @@
+"""WAR-23 at 7b187b587c40ca16fd402a2ea289ae02aafa7491.
+Run from the repository root with python3 <this file>. Uses temporary test stores.
+The schema forces every null-pin root to inherit an impossible requirement.
+Object pins require another actor's acceptance. Only Alice can file successors
+in done. Alice alone holds any role when Bob lacks v. Bob can still begin in
+done with {} and Alice's acceptance. Hence the missing row should say
+begins=true and waiting=2. Giving v to Bob allows the object-pin successor.
+"""
+import sys, json
+sys.path.insert(0, "tests")
+from tools_test import Repo, cli, R, JCS
+
+mismatches = 0
+for holders in ([], ["alice"], ["bob"], ["alice", "bob"]):
+    r = Repo(roles={"schema/author": ["alice"], "v": holders}, git_init=True)
+    r.trust["keys"] = {a:r.trust["keys"][a] for a in ("alice","bob")}
+    r.write_config()
+    r.put("alice", "schema", {"name":"never@1", "fields":{"state":"str"},
+          "states":{"open":None}, "closed":[], "successors":{}})
+    blocked = r.put("alice", "entity", {"state":"open"}, "never@1")
+    req = R.guard(requires=[blocked])
+    ref = r.schemas["goal@1"]
+    values = {f"r{i}":ref for i in range(200)}
+    pad = "p" * (R.BODY_MAX - len(JCS.canon(dict(values, state="done", pin={}, **{"":""}))))
+    fields = {k:"ref" for k in values}
+    fields.update({"state":"str", "pin":"obj", pad:"str"})
+    values[pad] = ""
+    def body(state, pin):
+        return dict(values, state=state, pin=pin)
+    assert [len(JCS.canon(body(s,p))) for s,p in
+            [("o",None),("done",None),("done",{}),("done",0)]] == [16383,16386,16384,16383]
+    name = "edge@1"
+    r.put("alice", "schema", {"name":name, "fields":fields, "pinned":"pin",
+          "states":{"o":req,"done":None}, "closed":["done"],
+          "successors":{"done":["schema/author"]}})
+    def put(who, state, pin, prev=None, g=None):
+        return r.put(who, "entity", body(state,pin), name, prev, refs=[ref], guard=g)
+    accept = R.guard(1, ["schema/author","v"], {"verdict":"accept"})
+    root = put("bob","o",None,g=req)
+    later = put("alice","done",0,root)
+    first = put("bob","done",{},g=accept)
+    r.attest("alice",first)
+    other = put("alice","done",0,first,accept)
+    r.attest("bob",other)
+    permits = "bob" in holders
+    rep = r.report()
+    assert not rep["problems"] and not rep["rejected"]
+    assert rep["versions"][later]["guard"] == "PENDING"
+    assert rep["versions"][other]["guard"] == ("MET" if permits else "PENDING")
+    assert rep["versions"][later]["open"] == [blocked]
+    assert rep["versions"][first]["guard"] == "MET"
+    assert (rep["lineages"][first]["effective"] == other) == permits
+    rc, output = cli(r.root,"status","--json")
+    assert rc == 0, cli.err
+    got = [(x["begins"],x["waiting"]) for x in json.loads(output)["out_of_reach"]
+           if x["schema"] == name and x["state"] == "done"]
+    want = [] if permits else [(True,2)]
+    print("v",holders,"first, null successor, object successor",
+          [rep["versions"][x]["guard"] for x in [first,later,other]],
+          "expected",want,"got",got,"ok" if got==want else "MISMATCH")
+    mismatches += int(got != want)
+assert not mismatches, f"{mismatches}/4 reachability predictions disagree with the engine"
