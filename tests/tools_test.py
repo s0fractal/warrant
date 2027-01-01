@@ -10092,6 +10092,18 @@ def init_as_cases():
             check("IA2 it is refused, and nothing is written, in a store that has begun, for a name that is no plain word, with a flag that asks for less, and where the store would be another directory's",
                   [x[0] for x in (*odd, inner)] == [2] * 9 and "has begun" in odd[0][1] and "a name is" in odd[1][1] and "no other flag" in odd[4][1] and "run it in the directory" in inner[1]
                   and sorted(str(p) for p in base.rglob("*")) == before, (odd, inner))
+            begun = {}
+            for d, v3, records in (("plain", None, None), ("bound", {"trust": {"keys": {"zed": ["00" * 32]}}}, ""), ("filed", {"trust": {"keys": {}}}, "{}\n"), ("torn", "{", ""), ("odd", [], ""), ("less", {}, "")):
+                (base / "s" / d).mkdir(parents=True)
+                if v3 is None:
+                    cli(base / "s" / d, "init")
+                else:
+                    (base / "s" / d / ".warrant").mkdir()
+                    (base / "s" / d / ".warrant/v3.json").write_text(v3 if isinstance(v3, str) else json.dumps(v3))
+                    (base / "s" / d / ".warrant/records.jsonl").write_text(records)
+                begun[d] = begin("s/" + d, "--as", "me")
+            check("IA4 a store has begun when its rules bind a key or a record lies in it; one a plain `init` made is taken from there, and rules that cannot be read are refused by the step that reads them",
+                  begun["plain"][0] == 0 and [d for d, x in begun.items() if "has begun" in str(x[1])] == ["bound", "filed"] and all(begun[d][0] == 2 and "stopped there" in begun[d][1] for d in ("torn", "odd", "less")), begun)
             (base / "home/.warrant/kept.seed").write_text("%064x\n" % 7)
             os.chmod(base / "home/.warrant/kept.seed", 0o600)
             stopped, kept = begin("x/one", "--as", "me"), begin("three", "--as", "kept")
