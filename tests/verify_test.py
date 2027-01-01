@@ -1099,14 +1099,24 @@ def seen_and_gone_cases():
         a.put("alice", "schema", SN.SCHEMA)
         base = a.store.lines()
         x = a.entity("bob", "obligation@1", {"state": "open", "statement": "x", "serves": []})
-        a.commit("x is seen")
-        seen = git(a.root, "rev-parse", "HEAD")
-        AN.witness(rb, a.root, "carol", KEYS["carol"])
         file, lines = a.dot / "records.jsonl", a.store.lines()
         mine = [ln for ln in lines if R.rid(json.loads(ln)["record"]) == x]
         rest = [ln for ln in lines if ln not in mine]
         env = json.loads(mine[0])
-        if what in ("spoiled", "taken off"):
+        bare = b"".join(C.canon(dict(env, sig=None)) + b"\n" if ln in mine else ln for ln in lines)
+        if what == "signed later, taken off":       # the same ids, first without the signature, then with it (Codex 5f5d19bc)
+            file.write_bytes(bare)
+            a.commit("x before it was signed")
+            file.write_bytes(b"".join(lines))
+        a.commit("x is seen")
+        seen = git(a.root, "rev-parse", "HEAD")
+        AN.witness(rb, a.root, "carol", KEYS["carol"])
+        if what == "taken off as another left":     # the ids seen come back after others were there, and x without its signature
+            a.entity("bob", "obligation@1", {"state": "open", "statement": "y", "serves": []})
+            a.commit("another came")
+        if what in ("signed later, taken off", "taken off as another left"):
+            file.write_bytes(bare)
+        elif what in ("spoiled", "taken off"):
             env["sig"] = spoiled(env["sig"]) if what == "spoiled" else None
             file.write_bytes(b"".join(C.canon(env) + b"\n" if ln in mine else ln for ln in lines))
         elif what in ("source", "source, unsigned here"):
@@ -1130,12 +1140,14 @@ def seen_and_gone_cases():
         there = RV.at(a.root, now, SN.at_commit(a.root, now), doc)
         return [x in AN.check(rb, a.root)["anchors"][0]["missing"], x in PA.against_history(repo, {root["records"]: None})[root["records"]]["missing"],
                 x in [g["id"] for g in history["records"]], x in there.told([x], lambda: SN.at_commit(a.root, seen))["missing"]], there.where([x])[x]
-    worlds = {w: world(w) for w in ("nothing", "deleted", "spoiled", "taken off", "archive", "source", "source, unsigned here")}
+    worlds = {w: world(w) for w in ("nothing", "deleted", "spoiled", "taken off", "archive", "source", "source, unsigned here",
+                                    "signed later, taken off", "taken off as another left")}
     got = {w: answers(*of) for w, of in worlds.items()}
     check("AN11 an anchor, a stamp, the checkout's history and a witness's snapshot say the same of a record they saw: lost when it was deleted, or its "
           "signature spoiled or taken off since; held when it lies in the store's own archive or moved to a source, also when a copy without its signature stayed",
           got == {"nothing": ([False] * 4, RV.HELD), "deleted": ([True] * 4, RV.GONE), "spoiled": ([True] * 4, RV.UNSIGNED),
-                  "taken off": ([True] * 4, RV.UNSIGNED), "archive": ([False] * 4, RV.ARCHIVED), "source": ([False] * 4, RV.MOVED), "source, unsigned here": ([False] * 4, RV.MOVED)}, got)
+                  "taken off": ([True] * 4, RV.UNSIGNED), "archive": ([False] * 4, RV.ARCHIVED), "source": ([False] * 4, RV.MOVED), "source, unsigned here": ([False] * 4, RV.MOVED),
+                  "signed later, taken off": ([True] * 4, RV.UNSIGNED), "taken off as another left": ([True] * 4, RV.UNSIGNED)}, got)
 
     rep, blob, trust = rb.report(), rb.read().blob, rb.config()[0]
     told = {}
@@ -1167,7 +1179,7 @@ def seen_and_gone_cases():
     check("AN13 a witness signs no store that lacks what its anchors hold, a signature spoiled or taken off among it; one whose record "
           "moved is refused too, for its lineage makes the root of the store's own records, and is told where the record went; a copy left here keeps that root whole",
           codes == {"nothing": "filed", "archive": "ANCHOR_REWRITTEN", "source": "ANCHOR_REWRITTEN moved", "source, unsigned here": "filed",
-                    **dict.fromkeys(("deleted", "spoiled", "taken off"), "ANCHOR_REWRITTEN")}, codes)
+                    **dict.fromkeys(("deleted", "spoiled", "taken off", "signed later, taken off", "taken off as another left"), "ANCHOR_REWRITTEN")}, codes)
 
 
 def anchor_rely_cases():

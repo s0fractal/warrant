@@ -17,6 +17,7 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   lineage nobody here can close, every later version owes the same, and the state was not named (Codex). Case NW11, mutants NW35M and NW36M.
 - **`warrant review open` says that a head is still owed.** It filed the opening and nothing more, and four pull requests of ours stood where no reviewer was asked about them.
 - **`rely` names a later release only where it would tell you to rely on it.** Asked about 3.0.0a17 it said that 3.0.0a18 stands in the same store; 18 was never tagged, its newest record waits, and `rely` asked about it said so.
+- **A stamp misses a signature that came later and was taken off.** A stamped root names ids and no signatures, and the check asked only the first commit that held them; it now asks every commit that did, as the anchor, the history and a log's proof already answered (Codex on G24).
 - **What is left when nobody who holds a key is.** Tried on a clone with two new actors (experiments/silent-keys) and told in docs/TRUST.md; `warrant trust` names that page where it refuses to change signed rules.
 - **`find` refuses filters that no record can meet at once.** Asked for the standing challenges of `obligation@2`, or with `state`, `leaves` or another `kind`, it counted none in a store where 252 stood. It says now
   which filter to leave out.

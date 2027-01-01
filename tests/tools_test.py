@@ -6032,7 +6032,8 @@ def imports_in(files):
                 inside = [f"{base}.{a.name}" for a in n.names]                  # `from . import engine` takes a module, and nothing from the package itself
                 names = [*([] if all(x in files for x in inside) else [base]), *inside]
             else:
-                names = [a.name for a in n.names] if isinstance(n, ast.Import) else []
+                # `import p.gate` binds p, so whatever is read of p is read through it; `import p.gate as g` binds the module alone
+                names = [x for a in n.names for x in (a.name, *([] if a.asname else [a.name.split(".")[0]]))] if isinstance(n, ast.Import) else []
             for x in names:
                 if x in files and x != m:
                     out[m].setdefault(x, n.lineno)
@@ -6070,6 +6071,9 @@ def layer_cases():
     back = imports_in({"p": ("from .api import call as call\n", True), "p.api": ("from . import VERSION\n", False), "p.x": ("from . import api\n", False)})
     check("LY2 a package's own __init__ is a module like another: what it takes from a module of its own that reads the package closes a circle",
           circle(back) == ["p:1", "p.api:1", "p"] and back["p.x"] == {"p.api": 1}, back)
+    bound = imports_in({"p": ("from .config import C\n", True), "p.config": ("import p.gate\n", False), "p.gate": ("", False), "p.y": ("import p.gate as G\n", False)})
+    check("LY3 `import p.gate` binds the package p and closes a circle with what p itself takes; `import p.gate as G` takes the module alone",
+          circle(bound) == ["p:1", "p.config:1", "p"] and bound["p.y"] == {"p.gate": 1}, bound)
     check("LY1 no modules import each other in a circle, also inside a function; the kernel imports nothing above it, nor the core the agent's side",
           len(graph) > 60 and circle(graph) == [] and up == [] and circle(late) == ["a:1", "b:2", "c:3", "a"],
           {"circle": circle(graph), "up": up})
