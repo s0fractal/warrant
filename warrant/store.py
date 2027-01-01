@@ -204,7 +204,7 @@ class Snapshot:
         whose reading (Reading) this one goes on with."""
         self.reading = Reading() if known is None else known.reading
         self.blobs = dict(blobs)
-        self.own = None                     # the ids of the store's own records, set where others' were read beside them
+        self.own = None                     # {id: [envelope]} of the store's own lines, set where others' were read beside them
         self.rejected, self.lines, seen = {}, {}, set()
         lines = list(lines)
         envs, keys = {}, {}

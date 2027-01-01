@@ -167,10 +167,10 @@ class Now:
         return {_signed(self.snap, self.trust, raw) for raw in raws if _named(raw) in ids and (actors is None or actor_of(raw) in actors)} - {None}
 
     def where(self, ids):
-        """{id: HELD, signed among its own; MOVED, signed in a source or a source's archive; ARCHIVED, signed in its own archive, which
+        """{id: HELD, signed by a line of its own; MOVED, signed in a source or a source's archive; ARCHIVED, signed in its own archive, which
         no reader assesses; UNSIGNED, a line here holds it and no signature on it counts; GONE}."""
         own = self.snap.lines if self.snap.own is None else self.snap.own
-        out = {i: HELD if i in own else MOVED for i in set(ids) & self.signed()}
+        out = {i: HELD if own is self.snap.lines or any(_bears(self.snap, self.trust, i, e) for e in own.get(i, ())) else MOVED for i in set(ids) & self.signed()}
         left = set(ids) - set(out)
         if left:
             there = set().union(*(self.among(archive_at(self.root, commit), left, actors) for commit, actors, *_ in self.sources))
@@ -343,10 +343,12 @@ def _signed(snap, trust, raw):
     """The id of the record this very line holds signed, or None: an unsigned copy that came and went says nothing of when the
     record did, and one in an archive keeps nothing."""
     env, key, _ = snap.reading.line(raw)
-    if env is None or env["sig"] is None:
-        return None
-    i, r = key[0], env["record"]
-    return i if any(snap.reading.verifies(r, i, env["sig"], k) for k in E.signers(trust, r, i)) else None
+    return key[0] if env is not None and _bears(snap, trust, key[0], env) else None
+
+
+def _bears(snap, trust, i, env):
+    """Whether the envelope `env` of record `i` carries a signature that counts."""
+    return env["sig"] is not None and any(snap.reading.verifies(env["record"], i, env["sig"], k) for k in E.signers(trust, env["record"], i))
 
 
 def rows(got):

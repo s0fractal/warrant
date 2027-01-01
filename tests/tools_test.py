@@ -4284,6 +4284,8 @@ def differential_cases():
 def silence_cases(here):
     """A pre-release whose reviewer is away (warrant/differential.py `silent`): a day unanswered on the base branch."""
     from warrant import differential as DF
+    from warrant import graph as G
+    from warrant import repo as RP
     r, hour, t0 = Repo(git_init=True), 3600, 1_790_000_000
     (r.dot / "merge.json").write_text(json.dumps({"base": "master"}))
     base = "refs/remotes/origin/master"
@@ -4394,6 +4396,20 @@ def silence_cases(here):
           "requires is met: a pending guard alone is not a reviewer who is away",
           nobody == {what: ("PENDING", what == "a reviewer is asked") for what in nobody} and len(nobody) == 5
           and met == "closures", (nobody, met))
+    open_ = r.entity("alice", "obligation@1", {"state": "open", "statement": "release 7.0a1", "serves": []})
+    leaf = r.entity("alice", "obligation@1", {"state": "done", "statement": "release 7.0a1", "serves": [], "refs": ["warrant-graph==7.0a1"]}, lineage=open_)
+    r.attest("bob", leaf, verdict="decline")
+    r.profile["roles"]["roadmap/acceptor"] = ["bob"]
+    old_key = r.trust["keys"]["bob"][0]
+    said = {}
+    for k, ended in enumerate(({}, {"ended": {old_key: []}})):           # the key that signed it ends, and nothing keeps what it signed
+        r.trust = dict(r.trust, keys=dict(r.trust["keys"], bob=sorted({old_key, K.Key.from_seed_hex("0e" * 32).public})), **ended)
+        r.write_config()
+        git(r.root, "update-ref", base, commit(f"rules {k}", 72 + k))
+        rep = RP.Repo(r.root).report()
+        said[bool(ended)] = isinstance(ask("7.0a1", at=300), dict), [x["version"] for x in G.due(rep, r.profile, "bob", ("obligation@1",), rep["_recs"])].count(leaf)
+    check("D18 what a key signed that has ended is no answer: the release counts the reviewer as asked where `roadmap due` asks them, and not where they have answered",
+          said == {False: (False, 0), True: (True, 1)}, said)
     quiet, seen = {"closure": closure, "since": 1}, []
     same = {"verdict": "SAME", "differs": []}
     old = DF.published_version, DF.rewritten, DF.release_duties, DF.silent
@@ -5975,13 +5991,19 @@ KERNEL = {"jcs", "keys", "shapes", "records", "store", "engine"}
 
 def imports_of(packages):
     """{module: {module it imports: the line}} of the packages' own modules, every import statement read wherever it stands."""
-    files = {p.relative_to(ROOT).with_suffix("").as_posix().replace("/", "."): p for k in packages for p in sorted((ROOT / k).rglob("*.py"))}
+    files = {p.relative_to(ROOT).with_suffix("").as_posix().replace("/", ".").removesuffix(".__init__"): p for k in packages for p in sorted((ROOT / k).rglob("*.py"))}
+    return imports_in({m: (p.read_text(encoding="utf-8"), p.name == "__init__.py") for m, p in files.items()})
+
+
+def imports_in(files):
+    """imports_of, of {module: (its text, whether it is a package's own __init__)}: a package is named as who imports it names it."""
     out = {m: {} for m in files}
-    for m, p in files.items():
-        for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
+    for m, (text, package) in files.items():
+        for n in ast.walk(ast.parse(text)):
             if isinstance(n, ast.ImportFrom):
-                base = ".".join([*(m.split(".")[:-n.level] if n.level else []), *([n.module] if n.module else [])])
-                names = [base, *(f"{base}.{a.name}" for a in n.names)]
+                base = ".".join([*([*m.split("."), *(["__init__"] if package else [])][:-n.level] if n.level else []), *([n.module] if n.module else [])])
+                inside = [f"{base}.{a.name}" for a in n.names]                  # `from . import engine` takes a module, and nothing from the package itself
+                names = [*([] if all(x in files for x in inside) else [base]), *inside]
             else:
                 names = [a.name for a in n.names] if isinstance(n, ast.Import) else []
             for x in names:
@@ -6018,6 +6040,9 @@ def layer_cases():
                 if (m.startswith("warrant.") and x.startswith("warrant_agent"))
                 or (m in {f"warrant.{k}" for k in KERNEL} and x not in {f"warrant.{k}" for k in KERNEL}))
     late = {"a": {"b": 1}, "b": {"c": 2}, "c": {"a": 3}}
+    back = imports_in({"p": ("from .api import call as call\n", True), "p.api": ("from . import VERSION\n", False), "p.x": ("from . import api\n", False)})
+    check("LY2 a package's own __init__ is a module like another: what it takes from a module of its own that reads the package closes a circle",
+          circle(back) == ["p:1", "p.api:1", "p"] and back["p.x"] == {"p.api": 1}, back)
     check("LY1 no modules import each other in a circle, also inside a function; the kernel imports nothing above it, nor the core the agent's side",
           len(graph) > 60 and circle(graph) == [] and up == [] and circle(late) == ["a:1", "b:2", "c:3", "a"],
           {"circle": circle(graph), "up": up})

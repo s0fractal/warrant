@@ -39,7 +39,7 @@ DIGESTS = {
     "warrant/records.py": "368354238e82e640af9395195356bb6ded1bf3de2f0a3bc8ef07e6966dbd96bb",
     "warrant/engine.py": "7b0b5b2ae4a6395d748a691d60856ec2514fae1b18f4b8c590581568fae9e9b4",
     "warrant/graph.py": "c5da7d6cee4cdc46ec4ed964c4cdf12ac1ff9ed2e3746e51dda43db9f4cf8462",
-    "warrant/store.py": "c549729316a06a006c57de2484783daeb099847846f669983fa7625db0d91b67",
+    "warrant/store.py": "54786141f9e08e94f2186d6e0a4967ecd478df6fd55c1e22a6701fd51de03ab2",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "78dc29f78af1935fae0b35651ccbf1fa4f1c4ca7409c4721ec91f9a642282f6c",
 }
@@ -3014,7 +3014,7 @@ class Snapshot:
         whose reading (Reading) this one goes on with."""
         self.reading = Reading() if known is None else known.reading
         self.blobs = dict(blobs)
-        self.own = None                     # the ids of the store's own records, set where others' were read beside them
+        self.own = None                     # {id: [envelope]} of the store's own lines, set where others' were read beside them
         self.rejected, self.lines, seen = {}, {}, set()
         lines = list(lines)
         envs, keys = {}, {}
