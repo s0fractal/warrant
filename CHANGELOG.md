@@ -27,6 +27,8 @@ both entries, this one and the next; `rely` and `verify` answer as that entry sa
 - **The flow experiment asks a person one question.** A second outsider set it up for a small team: the person signed ids that did not say what they were, and one yes, given as it was offered, stopped everybody.
   `show` now tells what waits in words, with who asks, why, and what everybody would have; `flow.py yes CODE` agrees to all of it or to none, `flow.py no ID --why` declines one thing, and what does not add up is not
   offered. A week says what was changed in it and why, a Monday opens on the week before, and a start that is refused says what may be done.
+  Two fresh readers then read the page as the person it is for: each worked out by themselves what a yes leaves of this week, and neither could go on where it did not add up. It now tells both, and keeps the
+  table of ids for `show --all`.
 - **How many objections wait for a reply, and how many for an acceptance.** A second agent read `challenges_standing: 250` in this repository's store and could not tell the live ones: 5 had no reply,
   the others a reply no acceptance had put in force. `warrant_find` and `warrant_remote` say of each what it `waits_for` and who replied (`answered_by`), filter by it, and page with `offset`;
   `op=status` counts both. A row names its lineage's latest version and a challenge's severity. `rely` of a release names the later ones the same store stands behind, and says that an objection

@@ -3,7 +3,7 @@
 
     python3 experiments/flow/flow.py init DIR --name OWNER/NAME --owner ACTOR=PUBLIC --meter ACTOR=PUBLIC [--agent ACTOR=PUBLIC ...] --key SEED
     python3 experiments/flow/flow.py file SCHEMA JSON --root DIR --actor A --key SEED [--lineage ID]
-    python3 experiments/flow/flow.py show --root DIR [--cycle 2027-W02] [--beside CHECKOUT ...] [--json]
+    python3 experiments/flow/flow.py show --root DIR [--cycle 2027-W02] [--beside CHECKOUT ...] [--all | --json]
     python3 experiments/flow/flow.py yes CODE --root DIR --actor PERSON --key SEED [--why TEXT]
     python3 experiments/flow/flow.py no ID --why TEXT --root DIR --actor PERSON --key SEED
 
@@ -198,7 +198,7 @@ def _figure(rep, cycle, outside=None):
                 amount = amount if kb["ceiling"] is None else min(amount, kb["ceiling"])
                 if amount < kb["floor"]:
                     no, asleep = f"asleep: {amount} is under its floor of {kb['floor']}", True
-            nodes.append(dict(node(k, None if no else amount, no), asleep=asleep))
+            nodes.append(dict(node(k, None if no else amount, no), asleep=asleep, given=out[k] is None))
         mine = on.get(n, [])
         spent = sum(x["amount"] for x in mine if x["amount"] is not None)
         passed = sum(k["in"] for k in nodes)
@@ -270,8 +270,8 @@ def _told(rep, v, at):
     src = named(b["from"])
     cur, whole = src.get("currency"), src.get("amount")
     return named(b["serves"]).get("text", b["serves"][:12]), {
-        "share": f"{b['share_bp'] / 100:g}% of {src.get('text', b['from'][:12])!r}" + (f", {amount(whole * b['share_bp'] // WHOLE, cur)} a week" if type(whole) is int else ""),
-        "for": repr(named(b["serves"]).get("text", b["serves"][:12])), "through": b["to"], "until": day(b["until"]), "state": b["state"],
+        "share": (f"{amount(whole * b['share_bp'] // WHOLE, cur)} a week, " if type(whole) is int else "") + f"{b['share_bp'] / 100:g}% of {src.get('text', b['from'][:12])!r}",
+        "for": repr(named(b["serves"]).get("text", b["serves"][:12])), "worked on by": b["to"], "until": day(b["until"]), "state": b["state"],
         "at most": None if b.get("ceiling") is None else amount(b["ceiling"], cur), "nothing when under": amount(b["floor"], cur) if b["floor"] else None}
 
 
@@ -280,11 +280,12 @@ def _says(rep, v, old, at):
     what, new = _told(rep, v, at)
     if old is None:
         kind = rep["_recs"][v]["schema"].split("@")[0]
-        head = {"purpose": f"name {what!r} as something work is for", "source": f"put in {what!r}", "grant": f"give {what!r}"}[kind]
+        head = {"purpose": f"add {what!r} to what work is for", "source": f"put in {what!r}", "grant": f"give {what!r}"}[kind]
         rest = [x if k == "share" else f"{k} {x}" for k, x in new.items() if x is not None and k not in ("state", "text") and not (k == "for" and kind == "grant")]
         return head + (": " + ", ".join(rest) if rest else "")
     what, was = _told(rep, old, at)
-    return f"change {what!r}: " + ("; ".join(f"{k} {was[k] or 'nothing'} -> {new[k] or 'nothing'}" for k in new if new[k] != was[k]) or "nothing a person would see")
+    return f"change {what!r}: " + ("; ".join(("" if k == "share" else f"{k} ") + f"{was[k] or 'nothing'} -> {new[k] or 'nothing'}" for k in new if new[k] != was[k]) or "nothing a person would see") + (
+        f"; until {new['until']}, as before" if "share" in new and new["share"] != was["share"] and new["until"] == was["until"] else "")
 
 
 def _word(rep, v, who, verdict):
@@ -296,12 +297,12 @@ def _word(rep, v, who, verdict):
 
 def _asks(rep, cycle, outside, f):
     """What waits for a person's yes as one question: {items, declined, after, trouble, code}. One decision is often several records (a thing named, its share, the share it is taken
-    from), and said yes to one by one, or before the last of them was filed, they stopped everybody (an outsider's run, 2027-01-01). `after`: the figure with all of them
-    in force; `trouble`: why it does not add up; `code`: these versions and no other, which the yes names."""
+    from), and said yes to one by one, or before the last of them was filed, they stopped everybody (an outsider's run, 2027-01-01). `after`: what each thing has now and would have
+    with all of them in force, from the cycle `since`; `trouble`: why it does not add up; `short`: what is given out twice, and who could make room for it (`_short`); `code`: these versions and no other, which the yes names."""
     recs, lins = rep["_recs"], rep["lineages"]
     owners = set(rep["_profile"]["roles"].get(OWNER, []))
     of = {x["version"]: x["id"] for x in (*f["waiting"], *f["changes"])}
-    out = {"items": [], "declined": [], "after": [], "trouble": [], "code": None}
+    out = {"items": [], "declined": [], "after": [], "since": None, "trouble": [], "short": [], "code": None}
     if not of:
         return out
     no = {v: why for v in of if (why := _word(rep, v, owners, "decline")) is not None}
@@ -330,11 +331,14 @@ def _asks(rep, cycle, outside, f):
             n = here.get(of[v])
             if recs[v]["schema"] != "purpose@1" and not met.get(v, (False,))[0]:
                 met[v] = (bool(n and n["live"]), n["why"] if n else idle.get(of[v], f"nothing flows in {c}"))
-        out["after"] = [x for x in _shares(now)] or out["after"]
+        if told := _shares(was, now, c == cycle):
+            out["after"], out["since"] = told, c
+        out["short"] = out["short"] or _short(now, {of[v]: (v, recs[e]["body"]["share_bp"] if (e := lins[of[v]]["effective"]) else 0) for v in asked if recs[v]["schema"] == "grant@1"}, c == cycle)
     for v, (lives, why) in met.items():
         if not lives:
             trouble.setdefault(of[v], f"{_told(rep, v, at)[0]!r} would get nothing: {why}")
     out["trouble"] = [trouble[k] for k in sorted(trouble)]
+    out["short"] = out["short"] if trouble else []                                # it was so before any of this was asked, and a yes stops nobody more
     out["code"] = hashlib.sha256("\n".join(asked).encode()).hexdigest()[:12]
     return out
 
@@ -346,10 +350,43 @@ def _nodes(f):
     return todo
 
 
-def _shares(f):
-    """What each thing has of each source that flows, in words."""
-    return [f"{g['text']} {amount(g['in'], s['currency'])}" for s in f["sources"] for g in sorted(s["grants"], key=lambda g: (-g["in"], g["id"])) if g["live"]] + [
-        f"not given to anything {amount(s['meant'], s['currency'])}" for s in f["sources"] if s["live"] and s["meant"] > 0]
+def _shares(was, now, running):
+    """What each thing has in a cycle and would have, in words; `running`: the cycle is the one under way, so what is left of a changed share in it is told (two readers worked out by
+    themselves that a yes left somebody half an hour)."""
+    had, rows = {n["id"]: n for n in _nodes(was) if n["live"]}, []
+
+    def row(what, old, new, c, rest=None):
+        if old or new:
+            rows.append(f"{what}: " + (f"{amount(new, c)}, as now" if old == new else f"{amount(old, c) if old else 'nothing'} -> {amount(new, c)}"
+                                       + ("" if rest is None else f" ({amount(max(0, rest), c)} of it left this week)" if running else "")))
+    for s in now["sources"]:
+        for g in sorted(s["grants"], key=lambda g: (-g["in"], g["id"])):
+            if g["live"]:
+                row(g["text"], had.get(g["id"], {"in": 0})["in"], g["in"], s["currency"], None if g["held"] is None else g["in"] - _any(g, "spent") - g["held"])
+        if s["live"]:
+            row("given to nothing", max(0, had.get(s["id"], {"meant": 0})["meant"]), max(0, s["meant"]), s["currency"])
+    return rows
+
+
+def _short(f, asked, running):
+    """Where the shares taken from one thing come to more than it has: {text, has, over, ways}, each way one that makes room by itself: the holder of a share files it at less, or a person
+    says no to one that is asked for (`asked`: {id: (its version, the share it has now)}). Told only that it does not add up, two readers could not go on."""
+    out = []
+    for n in _nodes(f):
+        kids = [k for k in n["grants"] if k["given"]]
+        over = sum(k["share_bp"] for k in kids) - WHOLE
+        if not n["live"] or over <= 0:
+            continue
+        c, ways = n["currency"], []
+        for k in sorted(kids, key=lambda k: (-k["share_bp"], k["id"])):
+            if k["share_bp"] > over and k["id"] not in asked:
+                to = k["share_bp"] - over
+                ways.append(f"ask {k['to']} to file {k['text']!r} at {amount(n['in'] * to // WHOLE, c)} a week ({to / 100:g}%), not {amount(n['in'] * k['share_bp'] // WHOLE, c)}"
+                            + (f"; {amount(took, c)} of it is spent this week" if running and (took := _any(k, "spent")) else ""))
+            elif k["id"] in asked and k["share_bp"] - asked[k["id"]][1] >= over:
+                ways.append(f"say no to {asked[k['id']][0][:12]} ({k['text']!r})")
+        out.append({"text": n["text"], "has": amount(n["in"], c), "over": amount(-(-n["in"] * over // WHOLE), c), "ways": ways})
+    return out
 
 
 def _changed(rep, cycle):
@@ -504,22 +541,19 @@ def words(f, root="DIR"):
     rows = []
     for src in f["sources"]:
         c = src["currency"]
-        took = _any(src, "spent") + sum(x["amount"] or 0 for x in f["apart"] if x["currency"] == c)
-
-        def part(n, of):
-            return f"{round(100 * n / of)}%" if of > 0 else "0%"
         for g in sorted(src["grants"], key=lambda g: (-g["in"], g["id"])):
             went, did = _any(g, "spent"), g["did"][:3]
+            rest = g["in"] - went
             if g["live"] or went:
-                rows.append(f"{g['text']}: {amount(went, c)} of {amount(g['in'], c)}" + (f", {part(went, took)} of what was spent where {part(g['in'], src['in'])} was meant" if took and g["live"] else "")
-                            + (f" ({', '.join(PL.cut(x, 60) for x in did)}{' ...' if len(g['did']) > 3 else ''})" if did else "") + ("" if g["live"] else f". It gets no more: {g['why']}")
+                rows.append(f"{g['text']}: {amount(went, c)} of {amount(g['in'], c)}" + ((f", {amount(rest, c)} left" if rest >= 0 else f", {amount(-rest, c)} more than it had") if g["live"] and went else "")
+                            + (f" (worked on: {', '.join(PL.cut(x, 60) for x in did)}{' ...' if len(g['did']) > 3 else ''})" if did else "") + ("" if g["live"] else f". It gets no more: {g['why']}")
                             + (f". Up to {amount(g['held'], c)} more is held by what runs" if g["held"] else ""))
         if src["reserve"] > 0:
-            rows.append(f"Not given to anything: {amount(src['reserve'], c)} of {amount(src['in'], c)}")
+            rows.append(f"Given to nothing: {amount(src['reserve'], c)} of {amount(src['in'], c)}")
     for c in sorted({x["currency"] for x in f["apart"]}):
         mine = [x for x in f["apart"] if x["currency"] == c]
         names = sorted({x["what"] for x in mine})
-        rows.append(f"On nothing you named: {amount(sum(x['amount'] or 0 for x in mine), c)} ({', '.join(PL.cut(x, 60) for x in names[:3])}{' ...' if len(names) > 3 else ''})")
+        rows.append(f"Outside all you agreed to: {amount(sum(x['amount'] or 0 for x in mine), c)} ({', '.join(PL.cut(x, 60) for x in names[:3])}{' ...' if len(names) > 3 else ''})")
     if not f["sources"]:
         rows.append("Nothing was put in for this week")
     blind = sum(t["not_measured"] for t in f["totals"].values())
@@ -531,12 +565,29 @@ def words(f, root="DIR"):
     if not asks["items"]:
         return [*rows, "Nothing waits for you"]
     rows.append("Waits for your yes, as one:" if len(asks["items"]) > 1 else "Waits for your yes:")
-    rows += [f"  {x['version'][:12]}  {x['by']} asks to {x['says']}" + (f", because {x['because']}" if x["because"] else "") for x in asks["items"]]
-    if asks["trouble"]:
-        rows += [f"It does not add up, so there is no yes to give: {'; '.join(asks['trouble'])}. An agent files what is missing, or you say no to one of them"]
+    rows += [f"  {x['version'][:12]}  {x['by']} asks to {x['says']}" + (f", because {x['because']}" if x["because"] else "" if x["says"].startswith("add ") else ". Why is not said") for x in asks["items"]]
+    if asks["short"]:
+        for x in asks["short"]:
+            rows += [f"There is no yes to give yet: all this takes {x['over']} a week more than the {x['has']} of {x['text']!r}. Somebody has to get less, and " + ("any one of these is enough:" if x["ways"] else "no one of them alone is enough."), *(f"  {w}" for w in x["ways"]),
+                     "  (this page tells nobody: who is to file something hears it from you)"]
+        rows += [f"  And {x}" for x in asks["trouble"] if "more is given out than there is" not in x]
+    elif asks["trouble"]:
+        rows += ["There is no yes to give yet, for this is what it would do:", *(f"  {x}" for x in asks["trouble"]), "  An agent files what is missing, or you say no to one of them"]
     else:
-        rows += ([f"With your yes: {', '.join(asks['after'])}"] if asks["after"] else []) + [f"  flow.py yes {asks['code']} {mine}"]
-    return rows + [f"  flow.py no {'ID' if len(asks['items']) > 1 else asks['items'][0]['version'][:12]} --why TEXT {mine}"]
+        if asks["after"]:
+            rows += [f"With your yes, a week{'' if asks['since'] == f['cycle'] else ' from ' + day(asks['since'], False)}:", *(f"  {x}" for x in asks["after"])]
+        rows.append(f"To agree{' to all of it' if len(asks['items']) > 1 else ''}:  flow.py yes {asks['code']} {mine}")
+    return rows + ["To decline" + (" one of them, and be asked about the rest again:  flow.py no ID" if len(asks["items"]) > 1 else f":  flow.py no {asks['items'][0]['version'][:12]}") + f" --why TEXT {mine}"]
+
+
+def page(f, root="DIR"):
+    """What `show` gives a person: the sentences, and that there is more to read. Two readers of the whole called the rest of it bookkeeping, in a worse language."""
+    off = [f"{len(f[k])} {what}" for k, what in (("ignored", "not counted"), ("doubted", "in doubt")) if f[k]]
+    return PL.lines([*words(f, root), *([f"Of what was measured, {' and '.join(off)}: see --all"] if off else []), *_not_read(f), f"(every id and number: flow.py show --all --root {root})"]) + "\n"
+
+
+def _not_read(f):
+    return [f"NOT READ, so this may leave out what was given, taken or objected to: {x}" for x in f.get("not_read", ())]
 
 
 def text(f, root="DIR"):
@@ -561,18 +612,18 @@ def text(f, root="DIR"):
         back = "nothing was spent" if not took else f"{amount(t['back'], c)} came back for {amount(took, c)} spent"
         rows.append(f"{c}: in {amount(t['in'], c)} = spent {amount(t['spent'], c)} + left {amount(t['reserve'], c)}; on no grant {amount(t['apart'], c)}; {back}"
                     + (f"; {t['not_measured']} not measured, so more was spent than this says" if t["not_measured"] else ""))
-    rows += [f"NOT READ, so this may leave out what was given, taken or objected to: {x}" for x in f.get("not_read", ())]
+    rows += _not_read(f)
     return PL.lines(rows) + "\n"
 
 
-def last_week(rep, cycle, outside, f):
+def last_week(rep, cycle, outside, f, root="DIR"):
     """What the week before came to, where nothing was done yet in this one: on a Monday the page was empty, and did not say that there is another."""
     before = cycle_of(ends(cycle) - 7 * 86400 - 1)
     was = _figure(rep, before, outside)
     if any(_any(n, k) for n in f["sources"] for k in ("spent", "not_measured")) or f["apart"] or not (was["apart"] or any(_any(n, "spent") or _any(n, "not_measured") for n in was["sources"])):
         return ""
     was = dict(was, changed=_changed(rep, before), asks=dict(f["asks"], items=[], declined=[]))
-    return PL.lines([f"Last week, to {day(before)} (all of it: --cycle {before}):", *(f"  {x}" for x in words(was)[:-1]), "", "This week nothing was done yet:"]) + "\n"
+    return PL.lines([f"Last week, {day(before, False)} to {day(before)} (what was left is not carried over; more: flow.py show --cycle {before} --root {root}):", *(f"  {x}" for x in words(was)[:-1]), "", f"This week, from {day(cycle, False)}, nothing was done yet:"]) + "\n"
 
 
 def start(root, name, roles, keys, key):
@@ -711,6 +762,7 @@ def main(argv=None):
     s.add_argument("--cycle")
     s.add_argument("--beside", action="append", default=[])
     s.add_argument("--json", action="store_true")
+    s.add_argument("--all", action="store_true", help="every id, what was meant beside what was, and why each thing counts or does not")
     for x in (f, e, y, n, s):
         x.add_argument("--root", required=True)
     a = p.parse_args(argv)
@@ -732,7 +784,7 @@ def main(argv=None):
             missed = [f"{a.root}: {w}" for w in own]
             outside, cycle = beside(a.beside, missed), a.cycle or cycle_of(time.time())
             got = dict(flow(rep, cycle, outside), not_read=missed)
-            sys.stdout.write(json.dumps(got, indent=1, ensure_ascii=False) + "\n" if a.json else ("" if a.cycle else last_week(rep, cycle, outside, got)) + text(got, a.root))
+            sys.stdout.write(json.dumps(got, indent=1, ensure_ascii=False) + "\n" if a.json else ("" if a.cycle else last_week(rep, cycle, outside, got, a.root)) + (text if a.all else page)(got, a.root))
     except (Refused, Failed, R.Invalid, ValueError) as e:
         print(PL.lines([f"REFUSED {e}"]), file=sys.stderr)
         return 2

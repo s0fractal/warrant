@@ -13,7 +13,7 @@ of it is in `warrant/` or `warrant_agent/`, and its records live in a store of t
 | `spend@1` | what was taken, in which cycle, on which grant, or why on none | the signature of a meter |
 
 An agent drafts and the person says yes: nobody's acceptance of their own record counts. `show` puts what waits as one question, in words, with what everybody would have if it is agreed to, and gives the one command
-that agrees to all of it, whole or not at all. Where it does not add up (more would be given out than there is, or somebody at work would be stopped) it says so and offers no yes.
+that agrees to all of it, whole or not at all. Where it does not add up it offers no yes, and says by how much, and who could make room by taking less.
 
 ## The nine rules
 
@@ -49,7 +49,7 @@ source@1   {"state": "flowing", "text": "agents' hours", "currency": "s", "amoun
 ```
 
 The launcher measures seconds and calls them `s`: 36000 is ten hours, in every week from `cycle` to `until`. `show` says first, in sentences, where the time went, beside where it was meant to go,
-what a person changed in that week and why, and what waits for them. To move a share from one grant to another, the holder of each files a next version of it (`--lineage ID`); until the last of them is filed
+what a person changed in that week and why, and what waits for them; `--all` adds every id and number. To move a share from one grant to another, the holder of each files a next version of it (`--lineage ID`); until the last of them is filed
 the question does not add up. On a Monday, before anything was done, `show` opens on the week before; `--cycle` reads any other.
 `flow.py stop ID --why TEXT --actor PERSON --key SEED --root STORE` ends a purpose, a source or a grant, whoever filed it.
 
