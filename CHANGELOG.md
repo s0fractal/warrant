@@ -24,6 +24,9 @@ both entries, this one and the next; `rely` and `verify` answer as that entry sa
 - **Four findings of Codex on the first part of this release.** `attest --file` compares the bytes that lie there, not what Git's status says of them: a file the index is told not to look at could be accepted
   as HEAD's. An empty `signer` in a configuration is refused. A merge by silence names who wrote the version and the families behind it. The flow experiment gives new grants and changes one order.
 - `warrant init --as NAME` at a terminal no longer ends by advising itself.
+- **The flow experiment asks a person one question.** A second outsider set it up for a small team: the person signed ids that did not say what they were, and one yes, given as it was offered, stopped everybody.
+  `show` now tells what waits in words, with who asks, why, and what everybody would have; `flow.py yes CODE` agrees to all of it or to none, `flow.py no ID --why` declines one thing, and what does not add up is not
+  offered. A week says what was changed in it and why, a Monday opens on the week before, and a start that is refused says what may be done.
 - **How many objections wait for a reply, and how many for an acceptance.** A second agent read `challenges_standing: 250` in this repository's store and could not tell the live ones: 5 had no reply,
   the others a reply no acceptance had put in force. `warrant_find` and `warrant_remote` say of each what it `waits_for` and who replied (`answered_by`), filter by it, and page with `offset`;
   `op=status` counts both. A row names its lineage's latest version and a challenge's severity. `rely` of a release names the later ones the same store stands behind, and says that an objection

@@ -787,6 +787,19 @@ def one_question_edges_cases():
     plain = [r for r in Repo(w.root).report()["_recs"].values() if r["kind"] == "attest" and r["actor"] == "alice"]
     check("FQ18 a no takes the first 8 digits of an id, and no fewer; what is filed with no why has no word beside it", short == [None, True] and left == [None, []] and plain == [], (short, left, plain))
 
+    w = Flow()
+    src = w.source(7200, cycle=now, until=end)
+    more = w.source(14400, cycle=now, until=end, lineage=src, yes=False)
+    half = w.grant(src, 5000, until=end, yes=False)
+    asked = says(w, half)
+    word(w, "dave", more, "decline", "no")
+    without = says(w, half)
+    last = w.source(3600, cycle=now, until=end, lineage=more, yes=False)
+    word(w, "dave", last, "accept", "less of it"), word(w, "alice", last, "accept", "mine"), word(w, "dave", last, "because", "a note"), word(w, "dave", last, "decline", "too late")
+    told = w.figure(now)["changed"]
+    check("FQ22 a share is told of the amount that is asked for beside it, or of the one in force once that is declined", [x[0].split(", ")[1] for x in (asked, without)] == ["2h00m a week", "1h00m a week"], (asked, without))
+    check("FQ23 a change is told once, by the yes of a person that made it, whatever was said of it after", told == ["'an example': every week 2h00m -> 1h00m (less of it)"], told)
+
     weeks = {}
     for how in ("nothing", "apart", "running", "now apart", "now running"):
         w = Flow()
