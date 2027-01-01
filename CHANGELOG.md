@@ -17,6 +17,10 @@ both entries, this one and the next; `rely` and `verify` answer as that entry sa
 - **`warrant init --as NAME`: from an empty repository to a first record in one command.** It makes the store, a key in `~/.warrant/NAME.seed` (or takes the one this machine has for that name), binds it in the
   store's rules, files the kinds of record and registers the repository, by the commands a person would type, and prints them. Before this it was six commands, which every newcomer had to order
   themselves. A step that is refused stops it and says what is left.
+- **Whoever accepted a file that changed since is told.** A fourth agent took an empty repository to accepted work and back to `STALE`; only who thought of looking saw the last step. `warrant roadmap due`,
+  `warrant status --actor` and the inbox name what one accepted, the files that changed and the command that accepts it again. `warrant attest` beside a checkout says when an acceptance names no file;
+  `warrant show` gives the author's `established`, `residual` and `refs`, and the changed files; `warrant drift` says which files were edited and not committed; `due` prints whole ids.
+- **An MCP server that reads Home sees a repository registered after it started**, at its next call.
 - **How many objections wait for a reply, and how many for an acceptance.** A second agent read `challenges_standing: 250` in this repository's store and could not tell the live ones: 5 had no reply,
   the others a reply no acceptance had put in force. `warrant_find` and `warrant_remote` say of each what it `waits_for` and who replied (`answered_by`), filter by it, and page with `offset`;
   `op=status` counts both. A row names its lineage's latest version and a challenge's severity. `rely` of a release names the later ones the same store stands behind, and says that an objection

@@ -284,7 +284,26 @@ def gate(rep, root, at="HEAD"):
         lin["drift"] = x["verdict"]
         if x["verdict"] != "UNCHANGED" and lin["reliance"] == "ELIGIBLE":
             lin["reliance"] = STALE
+    rep["_drift"] = d                            # which files: for `changed` below, never part of the answer
     return d
+
+
+def changed(rep, L):
+    """The files of lineage `L` that are not what its acceptance read, as the gate found them; [] where it found none."""
+    return [f["path"] for f in rep.get("_drift", {}).get(L, {}).get("files", []) if f["verdict"] not in ("UNCHANGED", "MOVED")]
+
+
+def again(rep, actor):
+    """[{version, lineage, schema, files}]: what `actor` accepted that reads STALE now, in order. Nothing waited for them in `due`,
+    `status` or the inbox, so whoever had to read it again was not told (experiments/flow, 2027-01-01)."""
+    return [{"version": lin["effective"], "lineage": L, "schema": lin["schema"], "files": changed(rep, L)}
+            for L, lin in sorted(rep["lineages"].items())
+            if lin["reliance"] == STALE and actor in rep["versions"][lin["effective"]]["accepted_by"]]
+
+
+def read_again(x):
+    """What to do about one row of `again`, as a command."""
+    return f"warrant attest {x['version']}" + "".join(f" --file {p}" for p in x["files"])
 
 
 def lines(d):

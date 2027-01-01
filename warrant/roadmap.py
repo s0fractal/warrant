@@ -455,6 +455,10 @@ def run(argv=None):
         if why := G.stranger(rep, trust, profile, a.actor):      # beside the answer: a waker asks many stores, some of which do not know its reviewer
             print(f"NOTE {PL.line(why)}", file=sys.stderr)
         _print_due(due(rep, profile, a.actor), a.json)
+        for x in D.again(rep, a.actor):
+            b = rep["_recs"][x["version"]]["body"]
+            print(f"NOTE accepted by {a.actor}, and {PL.line(', '.join(x['files']) or 'what it names')} changed since: {x['schema']} {PL.cut(PL.line(str(b.get('statement') or b.get('text') or '')), 100)}. "
+                  f"Read it again, then: {PL.line(D.read_again(x))}", file=sys.stderr)
         if met := sorted(L for L, lin in rep["lineages"].items() if lin["schema"] in SCHEMAS and lin["actor"] == a.actor and lin["reliance"] == "CHALLENGED"):
             print(f"NOTE objected to, and {a.actor}'s to answer: {', '.join(x[:12] for x in met)} (`warrant show ID` says why)", file=sys.stderr)
         return 0
@@ -504,7 +508,7 @@ def _print_due(got, as_json):
     if as_json:
         dump({"due": got})
     for x in [] if as_json else got:
-        print(PL.line(f"DUE {x['closure'][:12]} {x['schema']} {x['goal']}: {PL.cut(x['statement'], 100)}"))
+        print(PL.line(f"DUE {x['closure']} {x['schema']} {x['goal']}: {PL.cut(x['statement'], 100)}"))
 
 
 def _obligation(rep, a):

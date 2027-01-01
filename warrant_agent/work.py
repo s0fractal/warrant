@@ -28,6 +28,7 @@ import time
 from types import SimpleNamespace
 
 from warrant import chains as CH
+from warrant import drift as D
 from warrant import engine as E
 from warrant import graph as G
 from warrant import jcs as C
@@ -212,7 +213,8 @@ def inbox(api, cfg, req):
             continue
         f = G.frontier(rep, profile, actor, view.recs)
         items, replaced = _waiting_items(rep, view.recs, f, actor, _lineages(rep))
-        total += sum(1 for x in items if x["do"] in ("attest", "answer", "back schema", "answer challenge"))
+        items += [{"do": "accept again", "id": x["version"], "schema": x["schema"], "title": title(view.recs[x["version"]]), "changed": x["files"]} for x in D.again(rep, actor)]
+        total += sum(1 for x in items if x["do"] in ("attest", "answer", "back schema", "answer challenge", "accept again"))
         out.append({"workspace": n, "actor": actor, "roles": f["roles"], "snapshot": rep["snapshot"], "items": items,
                     "challenges_on_replaced_versions": replaced})
     return {"due": total, "workspaces": out, "unavailable": unavailable, **({} if cfg.workspaces else {"note": COLD["note"]})}

@@ -10059,6 +10059,53 @@ def rebuild_cases():
 
 
 
+def accepted_again_cases():
+    """Who accepted work on a file that changed since is told of it, and what a reader of the work is shown (experiments/flow, 2027-01-01)."""
+
+    def cmd(repo, *argv):
+        with mock.patch.dict(os.environ, {"HOME": str(repo.root.parent)}):
+            return cli(repo.root, *argv)
+    r = Repo(git_init=True)
+    (r.root / "one.py").write_text("a = 1\n"), (r.root / "two.py").write_text("b = 1\n")
+    r.commit("code")
+    goal = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "g"})
+    o = r.entity("alice", "obligation@1", {"state": "open", "statement": "one is right", "serves": [], "answers": goal})
+    d = r.entity("alice", "obligation@1", {"state": "done", "statement": "one is right", "serves": [], "answers": goal, "established": ["one is 1"], "residual": ["two was not read"], "refs": ["one.py"]}, lineage=o)
+    r.commit("records")
+    seed = str(r.seed("bob"))
+    waits = cmd(r, "roadmap", "due", "--actor", "bob")[1]
+    unnamed = cmd(r, "attest", d, "--actor", "bob", "--key", seed), cli.err
+    named = cmd(r, "attest", d, "--file", "one.py", "--file", "two.py", "--actor", "bob", "--key", seed), cli.err
+    r.commit("accepted")
+    before = [cmd(r, "roadmap", "due", "--actor", "bob"), cli.err, cmd(r, "status", "--actor", "bob")[1], cmd(r, "show", d)[1]]
+    (r.root / "one.py").write_text("a = 2\n")
+    edited = cmd(r, "drift"), cli.err
+    r.commit("edit")
+    due, said = cmd(r, "roadmap", "due", "--actor", "bob"), cli.err
+    other = cmd(r, "roadmap", "due", "--actor", "carol"), cli.err
+    status, shown, calm = cmd(r, "status", "--actor", "bob")[1], cmd(r, "show", d)[1], (cmd(r, "drift"), cli.err)
+    old = cmd(r, "show", o)[1]
+    command = said.split("then: warrant ")[-1].split()
+    again = cmd(r, *command, "--actor", "bob", "--key", seed)[0], cmd(r, "roadmap", "due", "--actor", "bob"), cli.err
+    check("AG1 whoever accepted work on files that changed since is told so by `roadmap due` and `status`, with the files and the command that accepts it again, which runs as given; nobody else is, nor they before the change or after it",
+          "changed since" not in before[1] + before[2] and due[0] == 0 and "accepted by bob, and one.py changed since" in said and d in said and "two.py" not in said and "changed since" not in other[1]
+          and "accepted by bob, changed since: one.py" in status and again[0] == 0 and "changed since" not in again[2], (before[1], said, other, status, again))
+    check("AG2 `show` gives who reads the work what its author says holds and is left open, and where to look; and, once stale, which files changed, of the version in force alone",
+          "holds now, says alice: one is 1" in shown and "left open, says alice: two was not read" in shown and "see: one.py" in shown and "files changed since it was accepted: one.py" in shown
+          and "files changed" not in before[3] + old, (shown, old))
+    check("AG3 an acceptance beside a checkout that names no file is filed and says that no later edit will make it stale; one that names them says nothing", unnamed[0][0] == 0 and "names no file" in unnamed[1]
+          and named[0][0] == 0 and named[1] == "", (unnamed, named))
+    check("AG4 `drift` compares HEAD and says which of the files were edited and not committed; `due` gives the whole id, which the commands that write take",
+          "edited and not committed: one.py" in edited[1] and "two.py" not in edited[1] and edited[0][0] == 0 and calm[0][0] == 1 and "not committed" not in calm[1] and f"DUE {d} " in waits, (edited, calm, waits))
+    pull = r.entity("alice", "pr-head@1", {"state": "head", "pr": 7, "commit": "a" * 40})
+    quiet = [(cmd(r, "attest", x, "--actor", "bob", "--key", seed, *more)[0], cli.err) for x, more in ((pull, ()), (d, ("--body", '{"verdict": "decline", "reason": "no time"}')))]
+    lone = Repo()
+    at = lone.entity("alice", "obligation@1", {"state": "done", "statement": "s", "serves": []})
+    quiet.append((cmd(lone, "attest", at, "--actor", "bob", "--key", str(lone.seed("bob")))[0], cli.err))
+    check("AG5 nothing of files is said of a pull request's head, which names its commit, of a word that is no acceptance, or where no checkout lies beside the store",
+          [x[0] for x in quiet] == [0, 0, 0] and not any("names no file" in x[1] for x in quiet), quiet)
+
+
 def init_as_cases():
     """`warrant init --as NAME`: everything between an empty repository and a first record, in one command (experiments/flow, 2027-01-01)."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -10081,7 +10128,7 @@ def init_as_cases():
             check("IA1 `init --as` in an empty repository makes the store, the key, its name in the rules, the kinds of record and Home's entry by the commands it names, and a goal can be filed; "
                   "in a second repository the same name signs with the same key, made once",
                   first[0] == second[0] == 0 and [r.split()[1] for r in runs[0]] == ["init", "key", "trust", "bootstrap", "home", "home"] and [r.split()[1] for r in runs[1]] == ["init", "trust", "bootstrap", "home"]
-                  and goal[0] == 0 and seed.stat().st_mode & 0o777 == 0o600 and len(keys) == 1 and doc["profile"]["roles"]["schema/author"] == ["me"] and all(x["why"] for x in first[1]["did"]),
+                  and goal[0] == 0 and any("roadmap close" in x for x in first[1]["next"]) and "files nothing" in first[1]["agents"] and seed.stat().st_mode & 0o777 == 0o600 and len(keys) == 1 and doc["profile"]["roles"]["schema/author"] == ["me"] and all(x["why"] for x in first[1]["did"]),
                   (first, second, goal, cli.err))
             before = sorted(str(p) for p in base.rglob("*"))
             odd = [again, begin("three", "--as", "../me"), begin("three", "--as", "Me Too"), begin("three", "--as", ""), begin("three", "--as", "me", "--voices"), begin("three", "--as", "me", "--store", "s"),
@@ -10189,4 +10236,5 @@ if __name__ == "__main__":
         intoto_cases, native_envelope_cases,
         rebuild_cases,
         init_as_cases,
+        accepted_again_cases,
     ]))

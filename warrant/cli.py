@@ -171,6 +171,19 @@ def read_at_head(a):
     return {"commit": head, "files": out}
 
 
+def bare(a, body):
+    """What to say to who accepts work beside a checkout and names no file, or None: the acceptance stands whatever becomes of the
+    code. `show` told it only to those who asked afterwards. A pull request's head names its commit, so it needs no file."""
+    from . import drift as D
+    from .review import PR_HEAD
+    store = Path(store_dir(a))
+    held = Store(str(store)).snapshot().lines.get(body.get("target"))
+    if body.get("verdict") != "accept" or body.get("files") or not held or held[0]["record"]["kind"] != "entity" or held[0]["record"].get("schema") == PR_HEAD \
+            or store.name != ".warrant" or not D._own_checkout(store.parent):
+        return None
+    return "note: it names no file, so no later edit of one makes it STALE. To accept it as the code is now, file it again with --file PATH for each file you read"
+
+
 def unheard(a, body):
     """Why the acceptance `body`, now filed by a.actor, moves nothing, or None: the guard of its target counts nobody's acceptance
     of their own version, nor one by an actor that holds none of its roles (docs/V3.md §4). Said, not refused: the record is as
@@ -337,6 +350,7 @@ def show(a):
         g = G.grounded(rep, i, view.recs)
         out["grounded"] = g["grounded"]
         # what who accepted it says they checked and left open: their words, which nothing here checks (ACC-9)
+        out["changed"] = D.changed(rep, root) if lin["effective"] == i and lin["reliance"] == D.STALE else []
         out["said"] = [{"actor": x["actor"], **_said(x["body"])}
                        for _, x in sorted(view.recs.items(), key=lambda e: (e[1]["at"], e[0]))
                        if x["kind"] == "attest" and x["body"].get("target") == i and x["body"].get("verdict") == "accept" and D.counted(rep, x)]
@@ -406,6 +420,8 @@ def show_text(x):
     for k in ("statement", "text", "title", "verdict", "reason"):
         if isinstance(b.get(k), str):
             rows.append(f"  {k}: {b[k]}")
+    for k, w in (("established", "holds now, says " + str(x["actor"])), ("residual", "left open, says " + str(x["actor"])), ("refs", "see"), ("evidence", "evidence")):
+        rows += [f"  {w}: {s}" for s in (b.get(k) if isinstance(b.get(k), list) else []) if isinstance(s, str)]
     if x["kind"] == "schema":
         rows += [f"  name: {b.get('name')}", "  members: " + ", ".join(f"{k} ({t})" for k, t in sorted(b["fields"].items())),
                  *(["  states: " + ", ".join(sorted(b["states"]))] if isinstance(b.get("states"), dict) else [])]
@@ -419,6 +435,8 @@ def show_text(x):
         rows.append(f"  grounded: {'yes' if x['grounded'] else 'no: it, or something it rests on, is not yet effective and ELIGIBLE'}")
         if g["accepted_by"] and lin["reliance"] == "ELIGIBLE" and x["envelope"]["drift"]["status"] == EV._UNPINNED:
             rows.append("  files: its acceptance names none, so no later edit of a file makes it STALE (`warrant attest --file PATH` names one)")
+        if x["changed"]:
+            rows.append(f"  files changed since it was accepted: {', '.join(x['changed'])}")
     for y in x.get("said", []):
         for k, w in (("checked", "says it checked"), ("residual", "says it left open")):
             rows += [f"  {y['actor']} {w}: {s}" for s in y.get(k, [])]
@@ -708,6 +726,7 @@ def status(a):
             "lineages": {k: dict(sorted(v.items())) for k, v in sorted(lineages.items())},
             "reliance": dict(sorted(reliance.items())), "ungrounded": G.ungrounded(rep, view.recs), "out_of_reach": out_of_reach(rep, trust, profile, view.recs),
             "frontier": G.frontier(rep, profile, a.actor, view.recs) if a.actor else None,
+            "read_again": D.again(rep, a.actor) if a.actor else [],
             "stranger": G.stranger(rep, trust, profile, a.actor, view.recs) if a.actor else None, "brakes": brakes, "removed": gone, "shown": shown,
             "sources": srcs}
 
@@ -921,6 +940,7 @@ def render(st):
                                  f" · roles {', '.join(f['roles']) or 'none'}"))
         rows += [("", f"{x['version'][:12]}  {x['schema']}  {'; '.join(x['waiting'])}") for x in f["attest"]]
         rows += [("", f"{x['version'][:12]}  {x['schema']}  asked of {f['actor']}") for x in f["asked"]]
+        rows += [("", f"{x['version'][:12]}  {x['schema']}  accepted by {f['actor']}, changed since: {', '.join(x['files']) or 'what it names'}") for x in st["read_again"]]
     return PL.lines(f"{k.ljust(12)}{v}" for k, v in rows) + "\n"
 
 
@@ -958,9 +978,15 @@ def begin(a):
             raise Refused(f"stopped there, with {n} of {len(steps)} steps done. Left to run by hand once that is mended: {left}")
         done.append({"run": "warrant " + " ".join(argv), "why": why})
     return {"actor": a.actor_, "key": seed, "store": str(store), "did": done,
-            "next": "read the diff and commit it; start the agent's server again, or file a first goal: "
-                    f"warrant put --kind entity --schema goal@1 --actor {a.actor_} --key {seed} "
-                    "'{\"key\": \"G1\", \"state\": \"open\", \"text\": \"what is to be reached\"}'"}
+            "next": ["read the diff and commit it. Then, from a goal to work somebody else accepted:",
+                     f"warrant put --kind entity --schema goal@1 --actor {a.actor_} --key {seed} "
+                     "'{\"key\": \"G1\", \"state\": \"open\", \"text\": \"what is to be reached\"}'",
+                     f"warrant roadmap oblige --goal G1 --statement \"what is owed\" --actor {a.actor_} --key {seed}",
+                     f"do the work and commit it; then: warrant roadmap close --obligation ID --ref FILE --established \"what holds now\" --actor {a.actor_} --key {seed}",
+                     "nobody accepts their own work, so a second person, once: warrant key --out ~/.warrant/THEM.seed; warrant trust --bind THEM=~/.warrant/THEM.seed --role roadmap/acceptor=THEM",
+                     "they read it and accept it on the files it is about: warrant roadmap due --actor THEM; warrant attest ID --file FILE --actor THEM --key ~/.warrant/THEM.seed",
+                     "does that still cover what is there? warrant status; warrant drift"],
+            "agents": "the server in .mcp.json reads this store and files nothing; `warrant-agent-mcp` with no arguments signs as you, for every repository in Home"}
 
 
 def _bound(store):
@@ -1139,7 +1165,7 @@ def main(argv=None):
                 raise Refused(f"the target is a whole id, 64 hex digits, not {a.target[:40]!r}" + S.whole_of(a.target, Store(store_dir(a)).snapshot().lines))
             body = seen_body(a, dict(a.body, target=a.target, **(read_at_head(a) if a.file else {})))
             out = {"record": put(a, "attest", body, refs=[a.target])}
-            if why := unheard(a, body):
+            if why := unheard(a, body) or bare(a, body):
                 print(why, file=sys.stderr)
         elif a.cmd == "blob":
             out = {"blob": Store(store_dir(a)).put_blob(Path(here(a.file)).read_bytes())}

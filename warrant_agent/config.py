@@ -60,8 +60,8 @@ SETUP = (("python3 -m pip install --pre 'warrant-graph[mcp]'", "the program itse
                                   "repository and kept nowhere else: back it up. Your name (`me`, or another) and key in .warrant/v3.json, the kinds of record, and this server told of both. "
                                   "It prints each command it ran"))
 COLD = {"note": "No workspace is configured, so no store of yours was read: an empty answer here says nothing. warrant_remote reads any public store by its address and needs none "
-                "(op=status, then find, context or rely). To keep records of your own, whoever started this server runs `setup` in a terminal, in the directory of their git repository, "
-                "and starts the server again. No tool here can do these steps: they say whose key counts.",
+                "(op=status, then find, context or rely). To keep records of your own, whoever started this server runs `setup` in a terminal, in the directory of their git repository; "
+                "this server sees it at the next call. No tool here can do these steps: they say whose key counts.",
         "setup": [{"run": run, "why": why} for run, why in SETUP],
         "then": "File a first goal with warrant_prepare {workspace, kind: entity, schema: goal@1, body: {state: open, key: G1, text: what you want}} and warrant_commit. Nobody accepts their own "
                 "work, so a second actor is needed to close anything: in the same repository they run `warrant key` and `warrant trust --bind them=THEIR_SEED_FILE --role roadmap/acceptor=them`."}
@@ -156,6 +156,15 @@ def bounds(cfg):
     return {k: min([ws.limits[k] for ws in cfg.workspaces.values()] or [n]) for k, n in DEFAULT_LIMITS.items()}
 
 
+def _stamp():
+    """What tells one state of the Home's file from another."""
+    try:
+        st = os.stat(H.path())
+    except OSError:
+        return (0, 0, 0)
+    return st.st_ino, st.st_size, st.st_mtime_ns
+
+
 class Config:
     def __init__(self, doc, bare=False):
         api = doc.get("agent_api") if isinstance(doc, dict) else None
@@ -169,6 +178,7 @@ class Config:
              "remote is {allow_hosts?: [host names this server may read a store from over a non-public address]}")
         self.remote = {"allow_hosts": list(rem.get("allow_hosts", []))}
         self.gate = GT.files(doc.get("gate"), "gate")
+        self.home = None                         # what Home was when this was read from it
         self.workspaces = {}
         for name, w in doc["workspaces"].items():
             need(HANDLE.match(name) is not None, "BAD_REQUEST", "workspace names are local handles")
@@ -178,8 +188,20 @@ class Config:
     def load(cls, path):
         """The configuration at `path`; the operator's Home when `path` is None."""
         if path is None:
-            return cls.from_home(H.load())
+            cfg = cls.from_home(H.load())
+            cfg.home = _stamp()
+            return cfg
         return cls(C.parse(Path(path).read_text()))  # NOSONAR S8707: the operator's --config, read before any request
+
+    def fresh(self):
+        """This configuration, or, where it is the operator's Home and that changed since, the Home as it is now: a repository
+        registered after the server started was not seen by it, and an agent cannot start its own server again (experiments/flow,
+        2027-01-01). What the command line gave (the gate) stays."""
+        if self.home is None or self.home == (now := _stamp()):
+            return self
+        cfg = type(self).from_home(H.load())
+        cfg.home, cfg.gate, cfg.remote = now, self.gate, self.remote
+        return cfg
 
     @classmethod
     def from_home(cls, home):

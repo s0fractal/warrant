@@ -210,6 +210,9 @@ def run(argv=None):
             sys.stdout.write(impact_lines(m, res))
         return 1 if m["stale"] else 0
     d = drift(Repo(root).report(), root)
+    edited = git(root, "diff-index", "-z", "--name-only", "HEAD", "--", *sorted({f["path"] for x in d.values() for f in x["files"]}), raw=True).decode().split("\0")[:-1] if d else []
+    if edited:
+        print(PL.line(f"note: HEAD is what was compared; edited and not committed: {', '.join(edited)}"), file=sys.stderr)
     if a.json:
         dump(d)
     else:

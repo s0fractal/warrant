@@ -9,7 +9,7 @@ warrant_workspace, warrant_context, warrant_read, warrant_graph, warrant_across,
 warrant_commit, warrant_explain, warrant_find, warrant_inbox, warrant_blocked, warrant_act, warrant_remote, warrant_whatif,
 warrant_batch. An argument left out is left out of the request. A tool's structured
 result is the object the CLI prints; a typed refusal is a tool error whose text is that refusal's
-JSON. The configuration (workspaces, signer, limits) is the operator's and is fixed at start; no tool
+JSON. The configuration (workspaces, signer, limits) is the operator's; a Home is read again when its file changes; no tool
 argument chooses a signer, a key, a path or code to run. stdout carries only MCP messages.
 Requires the optional dependency `mcp` (the official Python SDK).
 """
@@ -96,8 +96,14 @@ def build(cfg):
     reads = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
     local = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
 
+    now = [cfg]
+
     def run(op, req):
-        out = api.call(cfg, op, req)
+        try:
+            now[0] = now[0].fresh()
+        except ValueError as e:                  # the operator is writing it, or broke it: what was read before stands for nothing
+            raise ToolError(json.dumps({"error": "BAD_REQUEST", "message": f"the operator's Home cannot be read: {e}"})) from None
+        out = api.call(now[0], op, req)
         if "ok" in out:
             return out["ok"]
         raise ToolError(json.dumps(out, sort_keys=True))

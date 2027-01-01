@@ -13,10 +13,9 @@ TERMS = {
                  "It does not establish that the source is complete (completeness stays UNATTESTED). " + NOT_TRUTH),
     "CHALLENGED": ("A challenge this receiver counts stands against the lineage's effective version.",
                    "It does not establish that the challenge is right; it holds reliance until a successor is effective."),
-    "STALE": ("In a repository's checkout: the lineage is a claim whose every claims checker acceptance names a commit "
-              "where its witness or mutant files are not the bytes at this checkout's HEAD (warrant.drift, G14). It is "
-              "not ELIGIBLE until the checker accepts it again at a commit holding those bytes.",
-              "It does not establish that the claim is false: only that what was checked is not what is here."),
+    "STALE": ("In a repository's checkout: it was accepted on files at a commit, and HEAD holds other bytes of them now. It is not ELIGIBLE until it is accepted again on these bytes "
+              "(`warrant drift` names the files).",
+              "It does not establish that the work is wrong: only that what was accepted is not what is here. A changed comment does it as a changed rule does."),
     "PINS_NOT_CHECKED": ("Read with no checkout beside the store: the lineage's effective version has a pinned "
                          "acceptance (one naming files at a commit, warrant.drift pinned), and nobody compared those "
                          "files with a tree, so it is not shown ELIGIBLE (docs/V3.md §10).",

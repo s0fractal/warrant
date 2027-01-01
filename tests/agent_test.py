@@ -109,6 +109,32 @@ def from_registry_cases():
     check("SR2 where there is no workspace, an empty answer about one's stores says that none was read, and a tool that needs one says which tool tells how it is made",
           all("no store of yours was read" in x.get("note", "") for x in empty) and err(wants) == "UNKNOWN_WORKSPACE" and "warrant_workspace" in wants["message"], (empty, wants))
 
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"WARRANT_HOME": str(Path(os.path.realpath(tmp)) / "h" / "home.json"), "HOME": os.path.dirname(os.path.realpath(tmp))}):
+        mine = Repo(git_init=True)
+        (mine.root / "f.py").write_text("1\n")
+        x = mine.entity("alice", "obligation@1", {"state": "done", "statement": "s", "serves": []})
+        mine.commit("work")
+        early = Config.load(None)
+        gated = early.gate = {"policy": "p", "operators": "o"}
+        none = early.fresh() is early
+        seed = mine.seed("bob")
+        os.chmod(seed, 0o600)
+        H.update(lambda d: H.add_repository(H.add_identity(d, "bob", str(seed)), str(mine.root), "mine", "bob"))
+        late = early.fresh()
+        kept = late.gate == gated and late.fresh() is late and Config.from_home(H.load()).fresh().home is None
+        late.gate = None
+        with contextlib.chdir(mine.root), contextlib.redirect_stdout(io.StringIO()):
+            took = WCLI.main(["attest", x, "--file", "f.py", "--actor", "bob", "--key", str(seed)])
+        mine.commit("accepted")
+        boxes = [ok(api.call(late, "inbox", {}))]
+        (mine.root / "f.py").write_text("2\n")
+        mine.commit("edit")
+        boxes.append(ok(api.call(late, "inbox", {})))
+    check("SR16 a server that started before a repository was registered sees it at its next call, signer and all, and keeps what its command line gave it; a Home that did not change is not read again",
+          none and sorted(early.workspaces) == [] and sorted(late.workspaces) == ["mine"] and late.workspace("mine").signer[0] == "bob" and kept, (none, sorted(late.workspaces), kept))
+    what = [[(i["do"], i["id"], i.get("changed")) for b in box["workspaces"] for i in b["items"] if i["do"] == "accept again"] for box in boxes]
+    check("SR17 the inbox asks who accepted a file's bytes to read them again once they changed, names the file and counts it as due", took == 0 and what == [[], [("accept again", x, ["f.py"])]] and [b["due"] for b in boxes] == [0, 1], (took, boxes))
+
     repo = Repo()
     cfg = cfg_of(repo)
     o = repo.entity("alice", "obligation@1", {"state": "open", "statement": "s", "serves": []})
