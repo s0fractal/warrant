@@ -2691,6 +2691,8 @@ MUTANTS = [
     ("G343", "warrant/gate.py", 'gate.get(BRAKE_WHEN) == AFTER_MERGE and not enough', 'gate.get(BRAKE_WHEN) == AFTER_MERGE', GATE, ["E129"]),
     ("G345", "warrant/gate.py", '"waited": wait}', '"waited": 0}', GATE, ["E130"]),
     ("G346", "warrant/gate.py", '"waited": w["solo_window_hours"] if short else None}', '"waited": None}', GATE, ["E130"]),
+    ("G393M", "warrant/gate.py", '"brake": w["window_hours"] if present and families else 0,', '"brake": 0,', GATE, ["E133"]),
+    ("G394M", "warrant/gate.py", '"brake": w["window_hours"] if present and families else 0,', '"brake": w["window_hours"] if present else 0,', GATE, ["E133"]),
     ("G390M", "warrant/gate.py", '_terms(b.gate, tier, met and accepted, met,', '_terms(b.gate, tier, met, met,', GATE, ["E132"]),
     ("G348", "warrant/gate.py", "    if gone:\n        out.append((", "    if False:\n        out.append((", GATE, ["SI1"]),
     ("G349", "warrant/gate.py", "    if left:\n        out.append((\"FINDING_UNANSWERED\"", "    if False:\n        out.append((\"FINDING_UNANSWERED\"", GATE, ["SI2"]),

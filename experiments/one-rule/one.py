@@ -95,7 +95,8 @@ def compare(job):
         if old != new:
             touched, author, by, met, _, h = s
             fam = {FAMILY[p] for p in {author, *by} & HOLD}
-            stricter = touched and len(fam) >= 2 and not met and gate.get("brake") == "after"   # E132: more was asked than was there
+            kept = new[1].get("brake_hours", 0) >= old[1].get("brake_hours", 0)          # more is asked before the merge, and no less is left after it
+            stricter = kept and touched and len(fam) >= 2 and not met and gate.get("brake") == "after"   # E132: more was asked than was there
             differ["the guard asks for more, two families stand behind it, under the brake `after`" if stricter else f"OTHER {s}: {old} -> {new}"] += 1
     return name, present, count, differ
 

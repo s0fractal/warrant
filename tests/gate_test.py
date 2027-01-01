@@ -2843,6 +2843,14 @@ def witness_cases():
     def asks_two(s):                             # the head's author asks for two acceptances; bob gives one, and with alice that is two families
         core(s)
         s.head_guard = {"guard": R.guard(quorum=2, roles=["pr/acceptor"], match={"verdict": "accept"})}
+    def asks_two_more(s):
+        rules(s)
+        s.head_guard = {"guard": R.guard(quorum=2, roles=["pr/acceptor"], match={"verdict": "accept"})}
+    both_ways = [read(PR(merge=HOUR, before_x=f, before_base=setup), h=999) for f in (asks_two, asks_two_more)]
+    lone = read(PR(merge=HOUR, before_x=rules, accept=False, before_base=setup), h=999)
+    check("E133 the brake `after`: a change of two families that waited because its guard asks for more keeps its brake after the merge, a constitutional one as a watched one; one family's "
+          "constitutional change waited in place of it", [(x.eligible, x.facts.get("solo"), x.facts.get("brake_hours")) for x in both_ways] == [(True, True, 24), (True, True, 72)] and lone.eligible and not lone.facts.get("brake_hours"),
+          [(x.reasons, x.facts) for x in (*both_ways, lone)])
     strict = PR(merge=HOUR, before_x=asks_two, before_base=setup)
     soon, later = read(strict, h=0), read(strict, h=1)
     check("E132 the brake `after`: a head whose guard asks for more acceptances than it has is not merged at once because two "

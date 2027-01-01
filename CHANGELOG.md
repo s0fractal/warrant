@@ -4,7 +4,14 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 2.0.0a1 was Warrant 2. **[protocol]** marks a change of the record format or of the assessment rules
 (docs/V3.md).
 
-## Unreleased
+## 3.0.0a19 — what a newcomer meets
+
+Read first. **3.0.0a18 was not published:** before its tag a reviewer found that its merge gate took back less than 3.0.0a17's (the first entry here). Whoever comes from 3.0.0a17 gets
+both entries, this one and the next; `rely` and `verify` answer as that entry says.
+
+- **The gate keeps the brake of a change that waited for its guard.** Under `brake: "after"`, a constitutional change of two families whose guard asks for more acceptances than it has
+  waits its solo window. The one row of waits that 3.0.0a18 was to bring left it no brake after the merge, where 3.0.0a17 left one, and the comparison that should have shown it
+  counted the loss as a longer wait. No policy of ours asks for a second acceptance. Case E133, mutants G393M and G394M; `experiments/one-rule` tells the two apart now (Codex).
 
 - **What a newcomer without the documents needs next is said where they stop.** A fresh agent with the package alone was sent to a first closure: `oblige` for a goal that is not there now gives the
   command that files one; an act given the beginning of an id is refused with the whole id; `show` says of accepted work whose acceptance names no files that no edit makes it STALE, and
@@ -34,7 +41,7 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   the one asked for. The refusal names the argument and those the tool takes, and each tool's schema says `"additionalProperties": false`.
 - **`warrant status` is faster over a long history:** 3.2 s in place of 5.2 s on this repository's store, with the same answer.
 
-## 3.0.0a18 — what a stranger can start
+## 3.0.0a18 — what a stranger can start (not published; all of it is in 3.0.0a19)
 
 Read first. Upgrade if several sessions of one actor write to one store: under 3.0.0a17 and earlier two of them could each file the next version of one obligation, which then had two heads
 and no way back. `rely` and `verify` answer as before for every store the last release could read; a trust that ends a key, and a line signed as an in-toto statement, are read by this

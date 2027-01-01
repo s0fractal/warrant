@@ -1191,7 +1191,8 @@ def _terms(gate, tier, enough, families, present):
     merges what one family stands behind, `brake`, how long after a merge it can be taken back, and `waited`, what the merge
     says it waited (None: it says nothing). With the owner present, or under `brake`, the brake acts after the merge in place
     of a window before it; under `brake` a change without enough still waits, a constitutional one the tier's solo window,
-    any other the solo rule's, as a change to no listed path does. `families`: the tier's number stands behind it."""
+    any other the solo rule's, as a change to no listed path does; the brake is none the shorter for it, but that one family's
+    constitutional change has none. `families`: the tier's number stands behind it."""
     solo = gate.get(SOLO, {}).get("window_hours", 0)
     if tier is None:
         return {"both": 0, "alone": solo, "brake": 0, "waited": None}
@@ -1199,7 +1200,8 @@ def _terms(gate, tier, enough, families, present):
     if present and not (short and tier == CONSTITUTIONAL):
         wait = solo if short else 0
         return {"both": 0, "alone": wait, "brake": w["window_hours"] if families else w["solo_window_hours"], "waited": wait}
-    return {"both": w["window_hours"], "alone": w["solo_window_hours"], "brake": 0, "waited": w["solo_window_hours"] if short else None}
+    return {"both": w["window_hours"], "alone": w["solo_window_hours"], "brake": w["window_hours"] if present and families else 0,
+            "waited": w["solo_window_hours"] if short else None}
 
 
 def _waits(a, b, rep, lin, touched, checks, head, now):
