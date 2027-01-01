@@ -1,0 +1,56 @@
+"""G24, obligation 8bbbb40a107a, version 915a1c42e2e4. Run with python3 PATH_TO_THIS_BLOB at the repository root.
+
+At 84221ce6cbc59c7c689606d72ada0fd30f54bde5 and 32b80353b346a94534722d3a28a3e1afded311d1
+the unsigned row gives held / filed. It should give moved / SNAPSHOT_SHRANK and name the move,
+just like the absent row. The only signed copy in both rows is in Bob's declared source.
+
+sources.with_sources keeps the set of local IDs in own. removed.Now.where (lines 170-171)
+checks signatures over the union, then uses membership in that ID set to attribute a signature
+to the store. snapshot.holds (lines 94-98) therefore omits this move and snapshot.witness
+files a new snapshot. The HELD decision needs a signature that counts on a local line.
+"""
+import json
+import sys
+
+sys.path.insert(0, "tests")
+from verify_test import C, KEYS, R, RP, SN, anchored_store
+from world import moved_to_source
+from warrant import removed as RV
+
+
+def compare(copy):
+    a = anchored_store("s0fractal/test-a")
+    a.put("alice", "schema", SN.SCHEMA)
+    x = a.entity("bob", "obligation@1", {"state": "open", "statement": "x", "serves": []})
+    a.commit("seen")
+    repo = RP.Repo(a.root)
+    SN.witness(repo, "carol", KEYS["carol"])
+    rows = a.store.lines()
+    line, = [ln for ln in rows if R.rid(json.loads(ln)["record"]) == x]
+    moved_to_source(a, [ln for ln in rows if ln != line], "bob")
+    if copy != "absent":
+        bare = C.canon(dict(json.loads(line), sig=None)) + b"\n"
+        a.store.add_lines([bare if copy == "unsigned" else line])
+    commit = a.commit(copy)
+    own = SN.at_commit(a.root, commit)
+    doc = json.loads((a.dot / "v3.json").read_text())
+    now = RV.at(a.root, commit, own, doc)
+    assert now.names([x]) == {"bob": [x]}
+    local = RV.Now(own, doc["trust"]).where([x])[x]
+    place = now.where([x])[x]
+    try:
+        sid = SN.witness(repo, "carol", KEYS["carol"])
+        assert repo.report()["_recs"][sid]["body"]["commit"] == commit
+        result = "filed"
+    except RP.Failed as e:
+        result = e.code
+        assert "moved to a source" in str(e)
+    print(copy, local, place, result)
+    return local, place, result
+
+
+assert [compare(c) for c in ("absent", "unsigned", "signed")] == [
+    ("gone", "moved", "SNAPSHOT_SHRANK"),
+    ("unsigned", "moved", "SNAPSHOT_SHRANK"),
+    ("held", "held", "filed"),
+]
