@@ -93,7 +93,7 @@ class Workspace:
             self.repo, self.store = None, Path(doc["store"])
             self.trust_path, self.profile_path = Path(doc["trust"]), Path(doc["profile"])
         signer = doc.get("signer")
-        if signer:
+        if "signer" in doc and not (legacy and signer is None):      # an empty one is no signer left out: the workspace would sign nothing, in silence
             need(isinstance(signer, dict) and (legacy or set(signer) == {"actor", "key"}) and S.is_actor(signer.get("actor")) and isinstance(signer.get("key"), str),
                  "BAD_REQUEST", f"workspace {name!r}: signer is {{actor, key}} with an actor id")
         self.signer = (signer["actor"], Path(signer["key"])) if signer else None
@@ -161,7 +161,7 @@ def _stamp():
     try:
         st = os.stat(H.path())
     except OSError:
-        return (0, 0, 0)
+        return None, 0, 0
     return st.st_ino, st.st_size, st.st_mtime_ns
 
 
@@ -188,8 +188,9 @@ class Config:
     def load(cls, path):
         """The configuration at `path`; the operator's Home when `path` is None."""
         if path is None:
+            at = _stamp()                        # before it is read: what changes while it is being read is read again
             cfg = cls.from_home(H.load())
-            cfg.home = _stamp()
+            cfg.home = at
             return cfg
         return cls(C.parse(Path(path).read_text()))  # NOSONAR S8707: the operator's --config, read before any request
 
@@ -199,7 +200,10 @@ class Config:
         2027-01-01). What the command line gave (the gate) stays."""
         if self.home is None or self.home == (now := _stamp()):
             return self
-        cfg = type(self).from_home(H.load())
+        try:
+            cfg = type(self).from_home(H.load())
+        except ValueError as e:                  # what was read before stands for nothing
+            raise AgentError("BAD_REQUEST", f"the operator's Home cannot be read: {e}") from None
         cfg.home, cfg.gate, cfg.remote = now, self.gate, self.remote
         return cfg
 

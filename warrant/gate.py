@@ -1090,7 +1090,7 @@ def _review(a, root, b, pr, head, rep, checks=None, now=None):
             a.facts["solo_ready"], a.facts["solo_from"] = False, None
         else:                               # the waiting for an acceptance or a second family ends
             a.reasons = [r for r in a.reasons if r[0] not in SILENCE_WAIVES]
-            a.facts["solo"] = True
+            a.facts["solo"], a.facts["author"] = True, rep["_recs"][lin["leaf"]]["actor"]
             a.accept = a.accept or (rep["_recs"][lin["leaf"]]["actor"], lin["leaf"], x)
 
 
@@ -2184,6 +2184,13 @@ def source_tips(b, gh):
     return out
 
 
+def _solo_by(a):
+    """(author, families) as a merge by silence says them: who wrote the head version, not who gave one of the acceptances it still lacks, and how
+    many families stand behind it, for a guard that asks for more may have got some (Codex on #964)."""
+    who = a.facts.get("families") or ()
+    return a.facts["author"], f"{len(who)} model families ({', '.join(who)}) and not all it asks for" if len(who) > 1 else "one model family"
+
+
 def merge_one(b, a, gh):
     """Merge eligible Assessment `a` at the head it assessed, after reading the pull request and the base branch
     again (the pull request rules at the same head, the base at the same commit); then dispatch the required
@@ -2208,13 +2215,15 @@ def merge_one(b, a, gh):
         message = (f"merge-on-acceptance: revert of {rid}: the change it reverts was vetoed in its brake window; head {head}; "
                    f"base {base}.\n\nwarrant-gate revert of {a.facts['revert']}\n")
     elif a.facts.get("solo") and a.facts.get("present") and hours:
+        actor, behind = _solo_by(a)
         why = "the brake after the merge" if BRAKE_WHEN in b.gate else "the owner present: the brake after the merge"
         title = f"Merge pull request #{n} (solo: {actor}, {why})"
-        message = (f"merge-on-acceptance: solo: head version {rid} by {actor} at {x}, one model family, merged {_waited(a)} "
+        message = (f"merge-on-acceptance: solo: head version {rid} by {actor} at {x}, {behind}, merged {_waited(a)} "
                    f"({why}); head {head}; base {base}.")
     elif a.facts.get("solo"):
+        actor, behind = _solo_by(a)
         title = f"Merge pull request #{n} (solo: {actor}, the window passed)"
-        message = (f"merge-on-acceptance: solo: head version {rid} by {actor} at {x}, one model family, its window passed "
+        message = (f"merge-on-acceptance: solo: head version {rid} by {actor} at {x}, {behind}, its window passed "
                    f"since {a.facts.get('solo_from')} with no veto; head {head}; base {base}.")
     elif a.facts.get("verdicts"):
         title = f"Merge pull request #{n} (verdicts by {actor})"

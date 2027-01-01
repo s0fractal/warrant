@@ -96,14 +96,8 @@ def build(cfg):
     reads = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
     local = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
 
-    now = [cfg]
-
     def run(op, req):
-        try:
-            now[0] = now[0].fresh()
-        except ValueError as e:                  # the operator is writing it, or broke it: what was read before stands for nothing
-            raise ToolError(json.dumps({"error": "BAD_REQUEST", "message": f"the operator's Home cannot be read: {e}"})) from None
-        out = api.call(now[0], op, req)
+        out = api.call(cfg, op, req)
         if "ok" in out:
             return out["ok"]
         raise ToolError(json.dumps(out, sort_keys=True))

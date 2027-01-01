@@ -2851,6 +2851,17 @@ def witness_cases():
     check("E133 the brake `after`: a change of two families that waited because its guard asks for more keeps its brake after the merge, a constitutional one as a watched one; one family's "
           "constitutional change waited in place of it", [(x.eligible, x.facts.get("solo"), x.facts.get("brake_hours")) for x in both_ways] == [(True, True, 24), (True, True, 72)] and lone.eligible and not lone.facts.get("brake_hours"),
           [(x.reasons, x.facts) for x in (*both_ways, lone)])
+    says = {}
+    for name, before, accept in (("two", asks_two_more, True), ("one", core, False)):
+        for brake in ("after", None):
+            p = PR(merge={k: v for k, v in HOUR.items() if k != "brake" or brake}, before_x=before, accept=accept, before_base=setup)
+            x, gh = read(p, h=999), mock.Mock()
+            gh.pull.return_value, gh.tip.return_value = dict(x.pr), x.base
+            gh.merge.return_value, gh.parents.return_value = {"merged": True, "sha": "c" * 40}, [x.base, x.pr["head"]]
+            GT.merge_one(GT.Base(p.r.root, p.base), x, gh)
+            says[name, brake] = (gh.merge.call_args or mock.call(0, 0, "", "")).args[2:4]
+    check("E134 a merge by silence names who wrote the head version, not who gave one of the acceptances it still lacks, and the families that stand behind it where they are more than one",
+          all("solo: alice" in t and "by alice at" in m and ("2 model families (alice, bob) and not all it asks for" if k[0] == "two" else "one model family") in m for k, (t, m) in says.items()), says)
     strict = PR(merge=HOUR, before_x=asks_two, before_base=setup)
     soon, later = read(strict, h=0), read(strict, h=1)
     check("E132 the brake `after`: a head whose guard asks for more acceptances than it has is not merged at once because two "

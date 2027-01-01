@@ -8401,6 +8401,16 @@ def own_repository_cases():
             bare.mkdir(), git(bare, "init", "-q"), shutil.copytree(root / ".warrant", bare / ".warrant"), (bare / "a").write_text("a")
             bad["no commit"] = cli(bare, "attest", done, "--file", "a", *you)[0], cli.err
             same = (root / ".warrant" / "records.jsonl").read_bytes() == lines
+            unseen = {}
+            for name, flag in (("other.py", "assume-unchanged"), ("notes.py", "skip-worktree")):     # an index told not to look calls the file clean
+                was = (root / "src" / name).read_text()
+                git(root, "update-index", f"--{flag}", f"src/{name}"), (root / "src" / name).write_text("z = 9\n")
+                unseen[flag] = git(root, "status", "--porcelain"), run("attest", done, "--file", f"src/{name}", *you)[0]
+                (root / "src" / name).write_text(was), git(root, "update-index", f"--no-{flag}", f"src/{name}")
+            unseen["nothing filed"] = ("", 2 if (root / ".warrant" / "records.jsonl").read_bytes() == lines else 0)
+            os.symlink("other.py", root / "src" / "way"), (root / "src" / "crlf.txt").write_bytes(b"a\r\n"), (root / ".gitattributes").write_text("*.txt text eol=crlf\n")
+            git(root, "add", "-A"), git(root, "commit", "-qm", "3")
+            odd = run("attest", done, "--file", "src/way", "--file", "src/crlf.txt", *you)
             code, out = cli(root / "src", "attest", done, "--file", "notes.py", "--file", "other.py", "--id", *you)
             again = Store(root / ".warrant").snapshot().lines.get(out.strip(), [{"record": {"body": {}}}])[0]["record"]["body"]
             fresh = show(done)
@@ -8420,6 +8430,8 @@ def own_repository_cases():
     check("OR3 a file whose bytes lie here uncommitted, a path HEAD has not, and a body that is no acceptance or has files of its own are refused, and nothing is filed",
           unsaved[1][0] == 2 and "commit it first" in unsaved[1][1] and {k: c for k, (c, _) in bad.items()} == dict.fromkeys(bad, 2) and "src/none.py" in bad["no such"][1] and same
           and "no repository's" in bad["a store alone"][1] and "no commit to read" in bad["no commit"][1], (unsaved, bad, same))
+    check("OR6 `--file` reads the bytes that lie here, not what Git's status says of them: one that the index is told not to look at is refused when it was edited, and nothing is filed; "
+          "a link, and a file that Git keeps with other line ends, are accepted as they are", [c for _, c in unseen.values()] == [2, 2, 2] and not any("src/" in s for s, _ in unseen.values()) and odd[0] == 0, (unseen, odd))
     check("OR4 a closure nobody accepted is not called ELIGIBLE: `show` and `envelope` say that the answer is of the version in force, and that this one is not",
           f"open, ELIGIBLE (of version {more[:12]}, the one in force; this version is not)" in pending[0] and f"ELIGIBLE (of version {more[:12]}, not this one)" in pending[1]
           and not any("not this one" in x for x in (stands, unheard, followed)), (pending, unheard, followed))
@@ -10085,11 +10097,17 @@ def accepted_again_cases():
     other = cmd(r, "roadmap", "due", "--actor", "carol"), cli.err
     status, shown, calm = cmd(r, "status", "--actor", "bob")[1], cmd(r, "show", d)[1], (cmd(r, "drift"), cli.err)
     old = cmd(r, "show", o)[1]
+    git(r.root, "mv", "one.py", "uno.py"), r.commit("moved")
+    moved = cli(r.root, "drift")[1]
+    (r.root / "two.py").rename(r.root / "dos.py"), r.commit("moved alone")
+    cmd(r, "roadmap", "due", "--actor", "bob")
+    after_move = cli.err
+    git(r.root, "revert", "--no-edit", "HEAD", "HEAD~1")
     command = said.split("then: warrant ")[-1].split()
     again = cmd(r, *command, "--actor", "bob", "--key", seed)[0], cmd(r, "roadmap", "due", "--actor", "bob"), cli.err
     check("AG1 whoever accepted work on files that changed since is told so by `roadmap due` and `status`, with the files and the command that accepts it again, which runs as given; nobody else is, nor they before the change or after it",
-          "changed since" not in before[1] + before[2] and due[0] == 0 and "accepted by bob, and one.py changed since" in said and d in said and "two.py" not in said and "changed since" not in other[1]
-          and "accepted by bob, changed since: one.py" in status and again[0] == 0 and "changed since" not in again[2], (before[1], said, other, status, again))
+          "changed since" not in before[1] + before[2] and due[0] == 0 and "accepted by bob, and one.py changed since" in said and d in said and "two.py" not in said and "changed since" not in other[1] and "two.py" not in after_move and "one.py" in after_move
+          and "accepted by bob, changed since: one.py" in status and again[0] == 0 and "changed since" not in again[2], (before[1], said, other, status, again, moved, after_move))
     check("AG2 `show` gives who reads the work what its author says holds and is left open, and where to look; and, once stale, which files changed, of the version in force alone",
           "holds now, says alice: one is 1" in shown and "left open, says alice: two was not read" in shown and "see: one.py" in shown and "files changed since it was accepted: one.py" in shown
           and "files changed" not in before[3] + old, (shown, old))
@@ -10128,7 +10146,7 @@ def init_as_cases():
             check("IA1 `init --as` in an empty repository makes the store, the key, its name in the rules, the kinds of record and Home's entry by the commands it names, and a goal can be filed; "
                   "in a second repository the same name signs with the same key, made once",
                   first[0] == second[0] == 0 and [r.split()[1] for r in runs[0]] == ["init", "key", "trust", "bootstrap", "home", "home"] and [r.split()[1] for r in runs[1]] == ["init", "trust", "bootstrap", "home"]
-                  and goal[0] == 0 and any("roadmap close" in x for x in first[1]["next"]) and "files nothing" in first[1]["agents"] and seed.stat().st_mode & 0o777 == 0o600 and len(keys) == 1 and doc["profile"]["roles"]["schema/author"] == ["me"] and all(x["why"] for x in first[1]["did"]),
+                  and goal[0] == 0 and all(any(w in x for x in first[1]["next"]) for w in ("commit it. Then", "goal@1", "roadmap oblige", "roadmap close", "--role roadmap/acceptor=THEM", "attest ID --file FILE", "warrant drift")) and "files nothing" in first[1]["agents"] and seed.stat().st_mode & 0o777 == 0o600 and len(keys) == 1 and doc["profile"]["roles"]["schema/author"] == ["me"] and all(x["why"] for x in first[1]["did"]),
                   (first, second, goal, cli.err))
             before = sorted(str(p) for p in base.rglob("*"))
             odd = [again, begin("three", "--as", "../me"), begin("three", "--as", "Me Too"), begin("three", "--as", ""), begin("three", "--as", "me", "--voices"), begin("three", "--as", "me", "--store", "s"),

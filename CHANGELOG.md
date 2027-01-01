@@ -21,6 +21,8 @@ both entries, this one and the next; `rely` and `verify` answer as that entry sa
   `warrant status --actor` and the inbox name what one accepted, the files that changed and the command that accepts it again. `warrant attest` beside a checkout says when an acceptance names no file;
   `warrant show` gives the author's `established`, `residual` and `refs`, and the changed files; `warrant drift` says which files were edited and not committed; `due` prints whole ids.
 - **An MCP server that reads Home sees a repository registered after it started**, at its next call.
+- **Four findings of Codex on the first part of this release.** `attest --file` compares the bytes that lie there, not what Git's status says of them: a file the index is told not to look at could be accepted
+  as HEAD's. An empty `signer` in a configuration is refused. A merge by silence names who wrote the version and the families behind it. The flow experiment gives new grants and changes one order.
 - **How many objections wait for a reply, and how many for an acceptance.** A second agent read `challenges_standing: 250` in this repository's store and could not tell the live ones: 5 had no reply,
   the others a reply no acceptance had put in force. `warrant_find` and `warrant_remote` say of each what it `waits_for` and who replied (`answered_by`), filter by it, and page with `offset`;
   `op=status` counts both. A row names its lineage's latest version and a challenge's severity. `rely` of a release names the later ones the same store stands behind, and says that an objection

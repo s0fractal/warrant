@@ -122,16 +122,21 @@ def from_registry_cases():
         H.update(lambda d: H.add_repository(H.add_identity(d, "bob", str(seed)), str(mine.root), "mine", "bob"))
         late = early.fresh()
         kept = late.gate == gated and late.fresh() is late and Config.from_home(H.load()).fresh().home is None
-        late.gate = None
+        late.gate = early.gate = None
         with contextlib.chdir(mine.root), contextlib.redirect_stdout(io.StringIO()):
             took = WCLI.main(["attest", x, "--file", "f.py", "--actor", "bob", "--key", str(seed)])
         mine.commit("accepted")
-        boxes = [ok(api.call(late, "inbox", {}))]
+        boxes = [ok(api.call(early, "inbox", {}))]
         (mine.root / "f.py").write_text("2\n")
         mine.commit("edit")
-        boxes.append(ok(api.call(late, "inbox", {})))
-    check("SR16 a server that started before a repository was registered sees it at its next call, signer and all, and keeps what its command line gave it; a Home that did not change is not read again",
-          none and sorted(early.workspaces) == [] and sorted(late.workspaces) == ["mine"] and late.workspace("mine").signer[0] == "bob" and kept, (none, sorted(late.workspaces), kept))
+        boxes.append(ok(api.call(early, "inbox", {})))
+        more = Repo(git_init=True)
+        H.update(lambda d: H.add_repository(d, str(more.root), "more", "bob"))
+        twice = late.fresh()
+        H.path().write_text("{")
+        broken = api.call(late, "inbox", {})
+    check("SR16 a server that started before a repository was registered sees it at its next call, signer and all, and keeps what its command line gave it; a Home that did not change is not read again; one it cannot read is a refusal, never the Home of before",
+          sorted(twice.workspaces) == ["mine", "more"] and err(broken) == "BAD_REQUEST" and "Home cannot be read" in broken["message"] and none and sorted(early.workspaces) == [] and sorted(late.workspaces) == ["mine"] and late.workspace("mine").signer[0] == "bob" and kept, (none, sorted(late.workspaces), kept, sorted(twice.workspaces), broken))
     what = [[(i["do"], i["id"], i.get("changed")) for b in box["workspaces"] for i in b["items"] if i["do"] == "accept again"] for box in boxes]
     check("SR17 the inbox asks who accepted a file's bytes to read them again once they changed, names the file and counts it as due", took == 0 and what == [[], [("accept again", x, ["f.py"])]] and [b["due"] for b in boxes] == [0, 1], (took, boxes))
 
@@ -451,10 +456,10 @@ def operations():
              "profil": refused({"store": "s", "trust": "t", "profile": "p", "profil": "p"}), "kye": refused(dict(whole, signer={"actor": "bob", "key": "k", "kye": "k"})),
              "gates": refused(whole, gates={"policy": "p"})}
     key = {"actor": "bob", "key": "k"}
-    shapes = [refused(x) for x in (["repo"], "repo", 7, None, dict(whole, signer="bob"), dict(whole, signer=["actor", "key"]), dict(whole, signer=dict(key, actor="b\tb")), dict(whole, signer=dict(key, key=7)))]
+    shapes = [refused(x) for x in (["repo"], "repo", 7, None, dict(whole, signer="bob"), dict(whole, signer=["actor", "key"]), dict(whole, signer=dict(key, actor="b\tb")), dict(whole, signer=dict(key, key=7)), *(dict(whole, signer=x) for x in ([], {}, "", False, 0, None)))]
     check("CF1 a member that a configuration does not have is refused by its name: a misspelled `operations` left the workspace every operation, a commit among them, and a "
           "`trust` beside `repo` was not the one that counted", refused(whole) is None and all(x and x[0] == "BAD_REQUEST" and (k in x[1] or k == "kye") for k, x in slips.items()), slips)
-    check("CF2 a workspace or a signer of another shape than a configuration has is refused, never a traceback", all(x and x[0] == "BAD_REQUEST" for x in shapes) and refused(dict(whole, signer=key)) is None, shapes)
+    check("CF2 a workspace or a signer of another shape than a configuration has is refused, never a traceback; so is an empty one, which would leave the workspace to sign nothing in silence", all(x and x[0] == "BAD_REQUEST" for x in shapes) and refused(dict(whole, signer=key)) is None, shapes)
     v2 = Config({"agent_api": "warrant-agent/1", "state": str(repo.home / "state"), "workspaces": {"w": {
         "store": str(repo.dot / "store"), "trust": {"bindings": "x", "roles": "y"}, "profile": "p",
         "signer": {"actor": "bob", "key": str(repo.seed("bob")), "note": "its own"}, "operations": ["context", "read", "prepare", "commit", "compute"]}}})

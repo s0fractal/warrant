@@ -624,6 +624,16 @@ def sentence_cases():
     check("FL46 before anything is spent no share of it is told; a grant that was ended is named only if something was spent on it, with why it gets no more and no share",
           fresh[0] == "gone: 0h00m of 0h30m" and ended[0].startswith("gone: 0h01m of ") and "what was spent" not in ended[0] and "(work). It gets no more: " in ended[0]
           and not any("never begun" in x for x in ended), (fresh, ended))
+    z = Flow()
+    whole = z.source(10000)
+    had = z.grant(whole, 10000)
+    less = z.grant(whole, 6000, lineage=had, yes=False)
+    more = z.grant(whole, 4000, "bob", yes=False)
+    order, live = [x.split()[2] for x in F.words(z.figure()) if x.startswith("  warrant attest ")], []
+    for v in order:
+        Repo(z.root).file("dave", KEYS["dave"], [R.record("attest", "dave", 0, {"target": v, "verdict": "accept"}, refs=[v])])
+        live.append(z.node(had)["live"])
+    check("FL48 a share moved from a grant to a new one is accepted in the order given with the old one flowing at every step", order == [less, more] and live == [True, True], (order == [more, less], live))
     one = w.grant(src, 100, yes=False)
     first = F.words(w.figure())
     two = w.source(5, lineage=src, yes=False)

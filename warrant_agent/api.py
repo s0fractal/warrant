@@ -754,6 +754,6 @@ assert set(GL.TERMS) >= set(CODES) | set(A.REFERENCE_STATES)
 def call(cfg, op, req):
     try:
         need(op in OPERATIONS_, "BAD_REQUEST", f"operation is one of {sorted(OPERATIONS_)}")
-        return {"ok": OPERATIONS_[op](cfg, req if req is not None else {})}
+        return {"ok": OPERATIONS_[op](cfg.fresh(), req if req is not None else {})}
     except AgentError as e:
         return e.to_json()

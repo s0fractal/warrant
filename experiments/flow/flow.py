@@ -223,17 +223,22 @@ def flow(rep, cycle, outside=None):
         if b["back"] == cycle and not why and b["state"] == "flowing" and not _unsound(b):       # what can flow in no week brings nothing back
             totals.setdefault(b["currency"], dict(_ZERO))["back"] += b["amount"]
     return {"cycle": cycle, "sources": figure, "apart": apart, "ignored": ignored, "doubted": doubted,
+            "order": _order(rep, recs, waiting, optional),
             "waiting": [{"id": L, "schema": rep["lineages"][L]["schema"], "version": rep["lineages"][L]["leaf"] or L} for L in sorted(waiting)],
-            "changes": [{"id": L, "schema": lin["schema"], "version": lin["leaf"]} for L, lin in sorted(rep["lineages"].items(), key=lambda x: (_wider(recs, x[1]), x[0]))       # what is in force stays so until its next version is accepted
+            "changes": [{"id": L, "schema": lin["schema"], "version": lin["leaf"]} for L, lin in sorted(rep["lineages"].items())       # what is in force stays so until its next version is accepted
                         if lin["schema"] in optional and lin["leaf"] and lin["effective"] and lin["leaf"] != lin["effective"]],
             "idle": [{"id": g, "why": w} for g, w in sorted(idle.items())], "totals": dict(sorted(totals.items()))}
 
 
-def _wider(recs, lin):
-    """By how much the version that waits asks for more than the one in force: the least first, so that shares moved from one to another, accepted in this
-    order, never come to more than the whole on the way."""
-    a, b = (recs[v]["body"].get("share_bp") if v else None for v in (lin["effective"], lin["leaf"]))
-    return 0 if a is None else b - a
+def _order(rep, recs, waiting, schemas):
+    """The versions that wait for a yes, by how much each asks for beyond what is in force, all of it for a new grant: the least first, so that shares moved
+    from one to another, or to a new one, accepted in this order never come to more than the whole on the way (Codex on #964)."""
+    def wider(L, v):
+        now, then = (recs[x]["body"].get("share_bp", 0) if x else 0 for x in (rep["lineages"][L]["effective"], v))
+        return then - now
+    asked = [(L, rep["lineages"][L]["leaf"] or L) for L in waiting] + [(L, lin["leaf"]) for L, lin in rep["lineages"].items()
+                                                                     if lin["schema"] in schemas and lin["leaf"] and lin["effective"] and lin["leaf"] != lin["effective"]]
+    return [v for _, _, v in sorted((wider(L, v), L, v) for L, v in asked)]
 
 
 def _unsound(b):
@@ -389,6 +394,7 @@ def words(f):
     if blind:
         rows.append(f"Still running, or never came back: {blind}. What that takes is not in these numbers")
     asks = [(x, f"{x['schema'].split('@')[0]}") for x in f["waiting"]] + [(x, f"a change of the {x['schema'].split('@')[0]} {x['id'][:12]}") for x in f["changes"]]
+    asks.sort(key=lambda a: f["order"].index(a[0]["version"]))
     rows.append("Waits for your yes" + (", in this order" if len(asks) > 1 else "") + " (in the store's directory):" if asks else "Nothing waits for you")
     return rows + [f"  warrant attest {x['version']} --actor YOU --key YOUR_SEED     # {what}" for x, what in asks]
 

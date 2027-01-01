@@ -165,7 +165,12 @@ def read_at_head(a):
         path = os.path.relpath(os.path.join(os.path.realpath(os.path.dirname(f)), os.path.basename(f)), os.path.realpath(top))
         if path not in tree:
             raise Refused(f"--file {f}: no file of that path in HEAD ({head[:12]}): commit it first")
-        if P.git(top, "status", "--porcelain", "--", path):
+        here, held = Path(top) / path, None
+        if here.is_symlink():
+            held = "link:" + P.git(top, "hash-object", "--stdin", stdin=os.fsencode(os.readlink(here)))
+        elif here.is_file():
+            held = P.git(top, "hash-object", "--path", path, "--", str(here))
+        if held != tree[path]:       # the bytes themselves: Git's status is silent of a file its index is told not to look at (Codex on #964)
             raise Refused(f"--file {f}: what lies here is not what HEAD ({head[:12]}) holds: commit it first")
         out[path] = tree[path]
     return {"commit": head, "files": out}
