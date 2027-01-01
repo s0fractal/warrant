@@ -233,7 +233,7 @@ def _wider(recs, lin):
     """By how much the version that waits asks for more than the one in force: the least first, so that shares moved from one to another, accepted in this
     order, never come to more than the whole on the way."""
     a, b = (recs[v]["body"].get("share_bp") if v else None for v in (lin["effective"], lin["leaf"]))
-    return b - a if isinstance(a, int) and isinstance(b, int) else 0
+    return 0 if None in (a, b) else b - a
 
 
 def _unsound(b):
@@ -377,8 +377,6 @@ def words(f):
             if g["live"] or went:
                 rows.append(f"{g['text']}: {amount(went, c)} of {amount(g['in'], c)}" + (f", {part(went, took)} of what was spent where {part(g['in'], src['in'])} was meant" if took and g["live"] else "")
                             + (f" ({', '.join(PL.cut(x, 60) for x in did)}{' ...' if len(g['did']) > 3 else ''})" if did else "") + ("" if g["live"] else f". It gets no more: {g['why']}"))
-        if src["spent"]:
-            rows.append(f"{src['text']}, on none of these: {amount(src['spent'], c)}")
         if src["live"] and src["reserve"] > 0:
             rows.append(f"Not given to anything: {amount(src['reserve'], c)} of {amount(src['in'], c)}")
     for c in sorted({x["currency"] for x in f["apart"]}):
@@ -507,7 +505,7 @@ def main(argv=None):
             roles = {"schema/author": list(named["owner"])[:1], OWNER: list(named["owner"]), METER: list(named["meter"]), "challenger": list(named["owner"])}
             start(a.dir, a.name, roles, {k: v for w in named.values() for k, v in w.items()}, load_key(a.key, a.dir))
         elif a.cmd == "file":
-            print(put(a.root, a.actor, load_key(a.key, a.root), a.schema, json.loads(a.json), a.lineage and newest(Repo(a.root).report(), a.lineage)))
+            print(put(a.root, a.actor, load_key(a.key, a.root), a.schema, json.loads(a.json), newest(Repo(a.root).report(), a.lineage)))
         elif a.cmd == "stop":
             print(stop(a.root, a.actor, load_key(a.key, a.root), a.id, a.why))
         else:

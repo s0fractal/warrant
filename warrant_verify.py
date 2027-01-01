@@ -31,7 +31,7 @@ import types
 # Built by tools/build_verify.py from the files below, each byte for byte; edit those and build again.
 DIGESTS = {
     "warrant/jcs.py": "afce4231857793db15d854d0e6f2258591d305c6b2287cb8e6217c36beb4f9b0",
-    "warrant/shapes.py": "cf17ecacec36c0ac7b3a9ca4acad88826bf5b39cfb0d95ff1c6f0bd17063e87e",
+    "warrant/shapes.py": "aef6b7f7750f76f4d671cf7a9655cd69533e8910a4926e72fc0636464849e04a",
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "c8ebbcb9cacacf4a4b7d712e17daaacac469d8fe161db76ad158c5d4415e8130",
     "warrant/ots.py": "29632b5a395621128305aeea09a2a4d94e8ab44cf071a9c8c25c828a37b17f67",
@@ -365,7 +365,7 @@ def citation(v):
 def whole_of(word, ids):
     """What to say after an id that is not whole: the whole id it begins, when one of `ids` alone does; '' otherwise. An act names its record by the whole
     id: a few digits can be met by a record made to begin with them."""
-    met = [i for i in ids if i.startswith(word)] if isinstance(word, str) and len(word) >= 8 and not hex64(word) else []
+    met = [i for i in ids if i.startswith(word)] if len(word) >= 8 and not hex64(word) else []
     return f"; it begins one id here, {met[0]}" if len(met) == 1 else ""
 
 

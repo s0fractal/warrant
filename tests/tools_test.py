@@ -47,6 +47,7 @@ from warrant import records as R
 from warrant import repo as RP
 from warrant import review as RV
 from warrant import roadmap as RM
+from warrant import shapes as SHP
 from warrant import tlog as TL
 from warrant.store import Args, Refused, Snapshot, Store
 
@@ -8262,12 +8263,19 @@ def first_signer_cases():
             made = [run("trust", "--bind", f"alice={seeds / 'alice'}", "--role", "schema/author=alice"), run("bootstrap", *sign),
                     run("trust", "--bind", f"bob={seeds / 'bob'}", "--role", "schema/author=bob", "--role", "roadmap/acceptor=bob"),
                     run("trust", "--bind", f"bob={seeds / 'carol'}")]          # a second key of bob's
+            said, held = cli(root, "trust", "--bind", f"bob={seeds / 'carol'}")[1], json.loads(rules.read_bytes())
+            alone = run("trust", "--trust", "alone.json", "--bind", f"bob={seeds / 'bob'}"), run("attest", "0" * 64, "--trust", "alone.json", *sign)
             doc = json.loads(rules.read_bytes())
             before = rules.read_bytes()
             bad = {"no key": run("trust", "--role", "roadmap/acceptor=ghost"), "in the repository": run("trust", "--bind", f"bob={root / 'inside'}"),
                    "nothing": run("trust"), "no actor": run("trust", "--role", "roadmap/acceptor"),
                    "a role in a trust file": run("trust", "--trust", "t.json", "--bind", f"bob={seeds / 'bob'}", "--role", "r=bob"),
-                   "no keys in a trust file": run("trust", "--trust", "t.json")}
+                   "no keys in a trust file": run("trust", "--trust", "t.json"), "a role alone in a trust file": run("trust", "--trust", "t.json", "--role", "r=bob"),
+                   "no role": run("trust", "--role", "=bob"), "no name of an actor": run("trust", "--bind", f"b\tb={seeds / 'bob'}")}
+            try:                                        # no option of `trust` names one; its own guard is asked
+                bad["a store alone"] = CLI._enrol(str(shutil.copytree(root / ".warrant", home / "alone")), {"bob": {KEYS["bob"].public}}, {}), ""
+            except Refused as e:
+                bad["a store alone"] = 2, str(e)
             kept = rules.read_bytes() == before and not (root / "t.json").exists()
         r = Repo()
         doc3 = json.loads((r.dot / "v3.json").read_text())
@@ -8275,14 +8283,24 @@ def first_signer_cases():
         with mock.patch.dict(os.environ, {"HOME": str(r.home)}):
             signed = cli(r.root, "trust", "--bind", f"bob={r.seed('alice')}")[0], cli.err
         same = json.loads((r.dot / "v3.json").read_text()) == doc3
+        broken = Repo()
+        (broken.dot / "v3.json").write_text(json.dumps(dict(doc3, trust={"keys": []})))
+        was = (broken.dot / "v3.json").read_bytes()
+        with mock.patch.dict(os.environ, {"HOME": str(broken.home)}):
+            broke = cli(broken.root, "trust", "--bind", f"bob={broken.seed('alice')}")[0], cli.err, (broken.dot / "v3.json").read_bytes() == was
     check("FS1 `warrant trust` without --trust adds a key and a role to this repository's v3.json, and takes out none that is there; the store it says is ready takes the schemas",
           [c for c, _ in made] == [0] * 4 and doc["trust"]["keys"] == {"alice": [KEYS["alice"].public], "bob": sorted(KEYS[w].public for w in ("bob", "carol"))}
           and doc["profile"]["roles"] == {"roadmap/acceptor": ["bob"], "schema/author": ["alice", "bob"]}, (made, doc))
     check("FS2 a role for whom no key is bound, a seed kept in the repository, half an option and an empty call are refused, and nothing is written",
           {k: c for k, (c, _) in bad.items()} == dict.fromkeys(bad, 2) and kept and "ghost" in bad["no key"][1] and "outside the repository" in bad["in the repository"][1]
-          and "nothing to write" in bad["nothing"][1], (bad, kept))
+          and "nothing to write" in bad["nothing"][1] and "--role ROLE=ACTOR" in bad["nothing"][1] and "nothing to write" in bad["a role alone in a trust file"][1]
+          and "--role" not in bad["a role alone in a trust file"][1] and all("ROLE=ACTOR" in bad[k][1] and "no key" not in bad[k][1] for k in ("no actor", "no role"))
+          and "--role goes into" in bad["a role in a trust file"][1] and "for a store alone" in bad["a store alone"][1], (bad, kept))
     check("FS3 a store whose rules are signed records takes no key this way, nor does a directory with no store, where none is made",
           signed[0] == 2 and "rules@1" in signed[1] and same and "`warrant init`" in early[0] and not early[1], (signed, early))
+    check("FS5 `trust` prints the rules as they now stand, or the trust file it wrote; rules that are not well formed take no key and stay as they are; who signs under a trust file of their own is "
+          "not told to change a store", said and json.loads(said) == {k: held[k] for k in ("trust", "profile")} and alone[0][0] == 0 and broke[0] == 2 and "Traceback" not in broke[1] and broke[2]
+          and alone[1][0] == 2 and "does not bind this key" in alone[1][1] and "whoever owns" not in alone[1][1], (said, alone, broke))
     check("FS4 a signer whom the store does not know is told how they come in; `unread` of a repository with no commit says so",
           unbound[0] == 2 and "warrant trust --bind" in unbound[1] and nothing_merged[0] == 2 and "NO_COMMIT" in nothing_merged[1], (unbound, nothing_merged))
 
@@ -8315,9 +8333,17 @@ def newcomer_cases():
         stands = run("show", done)[1]
         quiet = roadmap("due", "--actor", "alice")
         r.put("bob", "challenge", {"target": done, "statement": "it is not so"}, refs=[done])
+        claim = r.entity("alice", "claim@1", {"id": "C", "state": "backed", "source": "s", "section": "s", "text": "t", "witnesses": [], "mutants": []})
+        r.attest("carol", claim), r.put("carol", "challenge", {"target": claim, "statement": "not backed"}, refs=[claim])
+        aim = next(L for L, lin in r.report()["lineages"].items() if lin["schema"] == RM.GOAL)
         told, others = roadmap("due", "--actor", "alice"), roadmap("due", "--actor", "bob")
         fell = run("show", done)[1]
         schema = run("show", r.report()["schemas"][RM.GOAL])[1]
+        stateless = run("show", r.put("dave", "schema", {"name": "note@1", "fields": {"text": "str"}, "states": None, "closed": [], "successors": {}}))
+        first = run("show", ob)[1]
+        wrong = roadmap("close", "--obligation", aim, "--established", "e", *mine)
+    ids = ["ab" * 32, "cd" * 32, "cd" * 31 + "00"]
+    begun = [SHP.whole_of(w, ids) for w in ("ab" * 4, "ab" * 4 + "a", "ab" * 3 + "a", "ab" * 32, "cd" * 5)]
     names = "names none, so no later edit"
     check("NC1 the refusal of a goal that is not there gives the command that files one, and that command as printed files it",
           none[0] != 0 and made and made[0] == 0 and owed[0] == 0, (none, made, owed))
@@ -8325,8 +8351,12 @@ def newcomer_cases():
           all(x[0] != 0 and ob in x[2] for x in short) and ob not in few[2] and half[0] == 2 and done in half[2], (short, few, half))
     check("NC3 `show` says of accepted work whose acceptance names no files that no edit makes it STALE, and says it of nothing that is not relied on",
           names in stands and names not in waiting and names not in fell, (waiting, stands, fell))
-    check("NC4 `due` tells an actor of their own work that somebody objected to, and nobody else",
-          ob[:12] in told[2] and "objected" not in quiet[2] + others[2], (quiet, told, others))
+    check("NC4 `due` tells an actor of their own goals and obligations that somebody objected to, and nobody else",
+          ob[:12] in told[2] and r.report()["lineages"][claim]["reliance"] == "CHALLENGED" and claim[:12] not in told[2] and "objected" not in quiet[2] + others[2], (quiet, told, others))
+    check("NC6 eight digits are enough to be told the whole id, seven are not; nor is anything said of an id that is whole, or that begins two",
+          [bool(x) for x in begun] == [True, True, False, False, False] and "begins" not in wrong[2] and "is not an obligation" in wrong[2], (begun, wrong))
+    check("NC7 `show` of a version that a later one followed names the later", f"leaf {done[:12]}" in first and "this version" not in first, first)
+    check("NC8 `show` of a schema that has no states names none", stateless[0] == 0 and "members: text (str)" in stateless[1] and "states" not in stateless[1], stateless)
     check("NC5 `show` of a schema gives its name, its members and its states", all(w in schema for w in ("name: goal@1", "key (", "states: ", "open")), schema)
 
 
@@ -8363,7 +8393,13 @@ def own_repository_cases():
             stale = show(done)
             lines = (root / ".warrant" / "records.jsonl").read_bytes()
             bad = {"no such": run("attest", done, "--file", "src/none.py", *you), "objects": run("attest", done, "--file", "src/notes.py", "--body", '{"verdict": "reject"}', *you),
-                   "two lists": run("attest", done, "--file", "src/notes.py", "--body", '{"verdict": "accept", "files": {}}', *you)}
+                   "two lists": run("attest", done, "--file", "src/notes.py", "--body", '{"verdict": "accept", "files": {}}', *you),
+                   "two commits": run("attest", done, "--file", "src/notes.py", "--body", '{"verdict": "accept", "commit": "x"}', *you)}
+            shutil.copytree(root / ".warrant", home / "alone" / "store"), (home / "alone" / "a").write_text("a")
+            bad["a store alone"] = cli(home / "alone", "attest", done, "--store", "store", "--file", "a", *you)[0], cli.err
+            bare = home / "bare"
+            bare.mkdir(), git(bare, "init", "-q"), shutil.copytree(root / ".warrant", bare / ".warrant"), (bare / "a").write_text("a")
+            bad["no commit"] = cli(bare, "attest", done, "--file", "a", *you)[0], cli.err
             same = (root / ".warrant" / "records.jsonl").read_bytes() == lines
             code, out = cli(root / "src", "attest", done, "--file", "notes.py", "--file", "other.py", "--id", *you)
             again = Store(root / ".warrant").snapshot().lines.get(out.strip(), [{"record": {"body": {}}}])[0]["record"]["body"]
@@ -8373,17 +8409,21 @@ def own_repository_cases():
             closed = run("roadmap", "close", "--obligation", more, "--established", "e", *me)[1]
             waits = json.loads(closed)["filed"][0] if closed.startswith("{") else "0" * 64
             pending = show(waits), run("envelope", waits)[1]
+            unheard, followed = run("envelope", more)[1], run("envelope", work)[1] + run("envelope", done)[1]
+            new = run("key", "--out", str(home / "new" / "x.seed")), stat.S_IMODE((home / "new" / "x.seed").stat().st_mode)
             slip = run("key", "--out", str(home / "no" / "such" / "x.seed"))
+            made_slip = (home / "no").exists()
     check("OR1 the walk docs/AGENT.md gives for a repository of one's own runs as written, from a home directory with nothing in it, to work that may be relied on; the seeds' folder is the owner's alone",
           ran.returncode == 0 and "done, ELIGIBLE (this version)" in stands and "names none" not in stands and kept == 0o700, (ran.returncode, ran.stdout[-600:], ran.stderr[-600:], stands, kept))
     check("OR2 `attest --file` names the bytes HEAD holds at each path, from whatever directory it is asked: with other bytes committed there the work reads STALE, until it is accepted on them",
           "STALE" in stale and code == 0 and sorted(again.get("files", {})) == ["src/notes.py", "src/other.py"] and len(again.get("commit", "")) == 40 and "done, ELIGIBLE" in fresh, (stale, code, out, again, fresh))
     check("OR3 a file whose bytes lie here uncommitted, a path HEAD has not, and a body that is no acceptance or has files of its own are refused, and nothing is filed",
-          unsaved[1][0] == 2 and "commit it first" in unsaved[1][1] and {k: c for k, (c, _) in bad.items()} == dict.fromkeys(bad, 2) and "src/none.py" in bad["no such"][1] and same, (unsaved, bad, same))
+          unsaved[1][0] == 2 and "commit it first" in unsaved[1][1] and {k: c for k, (c, _) in bad.items()} == dict.fromkeys(bad, 2) and "src/none.py" in bad["no such"][1] and same
+          and "no repository's" in bad["a store alone"][1] and "no commit to read" in bad["no commit"][1], (unsaved, bad, same))
     check("OR4 a closure nobody accepted is not called ELIGIBLE: `show` and `envelope` say that the answer is of the version in force, and that this one is not",
           f"open, ELIGIBLE (of version {more[:12]}, the one in force; this version is not)" in pending[0] and f"ELIGIBLE (of version {more[:12]}, not this one)" in pending[1]
-          and "not this one" not in stands, pending)
-    check("OR5 `key --out` makes the one folder that a new machine lacks, and no path that is a slip", slip[0] == 2 and not (home / "no").exists(), slip)
+          and not any("not this one" in x for x in (stands, unheard, followed)), (pending, unheard, followed))
+    check("OR5 `key --out` makes the one folder that a new machine lacks, and no path that is a slip; the seed is its owner's alone to read", slip[0] == 2 and not made_slip and new[0][0] == 0 and new[1] == 0o600, (slip, new))
 
 
 def unheard_acceptance_cases():
@@ -8401,6 +8441,10 @@ def unheard_acceptance_cases():
             code, out = cli(r.root, "attest", "--actor", who, "--key", str(r.seed(who)), *more, target)
         return code, len(json.loads(out)["record"]) if out else out, cli.err
     (r.root / "trust.json").write_text(json.dumps(doc["trust"]))
+    (r.root / "trust.json").write_text(json.dumps(doc["trust"]))
+    on_none, on_an_act = told("carol", "0" * 64), told("carol", r.attest("carol", goal))
+    (r.root / "alone").mkdir(), shutil.copy(r.dot / "records.jsonl", r.root / "alone")
+    unruled = told("carol", done, "--trust", "trust.json", "--store", "alone")
     own, other, no = told("alice", done), told("carol", done), told("carol", done, "--body", '{"verdict": "refuse"}')
     bare = told("alice", done, "--trust", "trust.json")
     free, heard = told("alice", goal), told("bob", done)
@@ -8409,6 +8453,8 @@ def unheard_acceptance_cases():
           and "carol holds none of its roles" in other[2] and "waits for 1 attest(s) by roadmap/acceptor" in own[2], (own, other, bare))
     check("UH2 nothing is said of an acceptance that counts, of another verdict, or of a version that waits for nobody",
           heard == free == no == (0, 64, ""), (heard, free, no))
+    check("UH4 nor of one whose target is not here or is no version, or where only a trust is given, which names no roles",
+          on_none == on_an_act == unruled == (0, 64, ""), (on_none, on_an_act, unruled))
     empty = Path(tempfile.mkdtemp())
     code, _ = cli(empty, "status", "--store", ".warrant")
     check("UH3 where there is no store yet, status names the command that makes one", code == 2 and "`warrant init`" in cli.err, cli.err)
@@ -8427,7 +8473,8 @@ def named_by_bytes_cases():
     now = RMV.Now(Store(r.dot).snapshot(), JCS.parse((r.dot / "v3.json").read_bytes())["trust"])
     check("RM22 a record's id read from its line's bytes is the one the parser gives, whatever members of the record are called",
           len(raws) >= 3 and all(RMV._named(raw) == RMV._named(raw + b"\n") == i for raw, i in want.items())
-          and now.among(raws, {g}) == now.among(raws, {g}, {"alice"}) == {g} and now.among(raws, {g}, {"bob"}) == set(), want)
+          and now.among(raws, {g}) == now.among(raws, {g}, {"alice"}) == {g} and now.among(raws, {g}, {"bob"}) == set()
+          and RMV._signed(now.snap, now.trust, raws[0]) == g and RMV._signed(now.snap, now.trust, raws[0][:-9]) is None, want)
 
 
 def removed_records_cases():

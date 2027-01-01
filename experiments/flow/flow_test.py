@@ -585,6 +585,72 @@ def person_cases():
           "text, serves, elsewhere" in str(bad["a member"]) and "flowing or stopped" in str(bad["a state"]) and '"amount": 36000' in str(bad["a unit"]) and "purpose@1" in str(bad["a schema"]), bad)
 
 
+def sentence_cases():
+    """What the sentences say where a part of the figure is missing, empty or over (every line of them that no case had asked for, 2027-01-01)."""
+    w = Flow()
+    none = F.words(w.figure())
+
+    def beside(what, amount, currency="s"):
+        return w.put("carol", "spend@1", {"state": "running" if amount is None else "measured", "grant": None, "cycle": W1, "currency": currency, "amount": amount,
+                                          "limit": None, "what": what, "by": "alice", "unplanned": "asked"})
+    beside("a", 60), beside("b", None), beside("c", 5, "tok")
+    bare = F.words(w.figure())
+    check("FL44 a week for which nothing was put in says so, and what was spent in it is told in each currency by itself",
+          none == ["Nothing was put in for this week", "Nothing waits for you"] and bare[:2] == ["On nothing you named: 0h01m (a, b)", "On nothing you named: 5 tok (c)"]
+          and "Nothing was put in for this week" in bare and any("never came back: 1." in x for x in bare), (none, bare))
+    w = Flow()
+    zero = w.source(0)
+    a = w.grant(zero, 5000)
+    w.grant(zero, 5000, "bob", w.purpose("idle", "named", yes=True))
+    for what in "abcd":
+        w.put("carol", "spend@1", {"state": "measured", "grant": a, "cycle": W1, "currency": "s", "amount": 60, "limit": None, "what": what, "by": "alice", "unplanned": None})
+    for what in "xyzw":
+        beside(what, 1)
+    said = F.words(w.figure())
+    check("FL45 a source of nothing breaks no sentence and has nothing to give; the first three things done are named, of a grant and beside one, and that there were more is said",
+          said[0].startswith("the aim: 0h04m of 0h00m, 98% of what was spent where 0% was meant (") and said[0].endswith(" ...)") and said[0].count(", ") == 3
+          and said[1] == "idle: 0h00m of 0h00m, 0% of what was spent where 0% was meant" and not any("Not given" in x for x in said) and any(x.endswith("(w, x, y ...)") for x in said), said)
+    w = Flow()
+    src = w.source(3600)
+    gone, kept = w.purpose("gone", "named", yes=True), w.purpose("never begun", "named", yes=True)
+    a, b = w.grant(src, 5000, "alice", gone), w.grant(src, 1000, "bob", kept)
+    w.spend(None, None, unplanned="still running"), w.spend(None, 5, unplanned="in another currency", currency="tok")
+    fresh = F.words(w.figure())
+    w.spend(a, 60)
+    for g, aim, bp in ((a, gone, 5000), (b, kept, 1000)):
+        w.grant(src, bp, "alice" if g == a else "bob", aim, state="withdrawn", lineage=g, yes=True)
+    ended = F.words(w.figure())
+    check("FL46 before anything is spent no share of it is told; a grant that was ended is named only if something was spent on it, with why it gets no more and no share",
+          fresh[0] == "gone: 0h00m of 0h30m" and ended[0].startswith("gone: 0h01m of ") and "what was spent" not in ended[0] and "(work). It gets no more: " in ended[0]
+          and not any("never begun" in x for x in ended), (fresh, ended))
+    one = w.grant(src, 100, yes=False)
+    first = F.words(w.figure())
+    two = w.source(5, lineage=src, yes=False)
+    both = F.words(w.figure())
+    check("FL47 one thing that waits is given with no order, two with one", any(x == "Waits for your yes (in the store's directory):" for x in first) and one in first[-1]
+          and any(x == "Waits for your yes, in this order (in the store's directory):" for x in both) and two in "".join(both), (first, both))
+    w.put("alice", "source@1", {"state": "stopped", "text": "an example", "currency": "s", "amount": 3600, "cycle": W1, "until": W3}, two, yes=True)
+    off = F.words(w.figure())
+    check("FL48 of a source that was stopped nothing is said to be free to give", not any("Not given" in x for x in off), off)
+    w = Flow()
+    spent, waits = w.spend(None, 5, unplanned="x"), w.purpose("not agreed to", "named")
+    bad = {}
+    for k, i in {"a spend": spent, "never in force": waits, "nothing": "0" * 64}.items():
+        try:
+            bad[k] = F.stop(w.root, "dave", KEYS["dave"], i, "why")
+        except Refused as e:
+            bad[k] = str(e)
+    units = {}
+    for u in F.TIME:
+        try:
+            units[u] = F.entity("source@1", {"state": "flowing", "text": "t", "currency": u, "amount": 1, "cycle": W1, "until": W1}) and None
+        except Refused as e:
+            units[u] = str(e)
+    check("FL49 what is no purpose, source or grant in force is not stopped; every word for a span of time but `s` is refused as a currency",
+          all("is no purpose, source or grant in force" in str(x) for x in bad.values()) and len(units) == 15 and all(units.values())
+          and F.newest(Repo(w.root).report(), "0" * 64) == "0" * 64, (bad, units))
+
+
 def hostile_cases():
     w = Flow()
     S = w.source(100)
@@ -808,4 +874,4 @@ def launch_cases():
 
 
 if __name__ == "__main__":
-    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, person_cases, hostile_cases, launch_cases]))
+    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, person_cases, sentence_cases, hostile_cases, launch_cases]))

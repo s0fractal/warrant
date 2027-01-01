@@ -68,8 +68,8 @@ class Workspace:
             doc = {"repo": str(store.parent.parent), "signer": doc.get("signer"),
                    "operations": ops + ["graph"] * ("read" in ops)}
         else:                        # a member dropped in silence is a bound that nobody holds: `operatons` left the workspace every operation
-            named = {"repo"} if isinstance(doc, dict) and "repo" in doc else {"store", "trust", "profile"}
-            odd = sorted(set(doc) - named - {"signer", "operations", "limits"}) if isinstance(doc, dict) else ["what is no object"]
+            named = {"repo"} if "repo" in doc else {"store", "trust", "profile"}
+            odd = sorted(set(doc) - named - {"signer", "operations", "limits"})
             need(not odd, "BAD_REQUEST", f"workspace {name!r}: {', '.join(odd)} is not read beside {' and '.join(sorted(named))}; signer, operations and limits are")
         if "repo" in doc:
             self.repo = Path(doc["repo"])

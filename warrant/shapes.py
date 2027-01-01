@@ -82,7 +82,7 @@ def citation(v):
 def whole_of(word, ids):
     """What to say after an id that is not whole: the whole id it begins, when one of `ids` alone does; '' otherwise. An act names its record by the whole
     id: a few digits can be met by a record made to begin with them."""
-    met = [i for i in ids if i.startswith(word)] if isinstance(word, str) and len(word) >= 8 and not hex64(word) else []
+    met = [i for i in ids if i.startswith(word)] if len(word) >= 8 and not hex64(word) else []
     return f"; it begins one id here, {met[0]}" if len(met) == 1 else ""
 
 

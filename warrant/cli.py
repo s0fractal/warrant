@@ -160,7 +160,7 @@ def read_at_head(a):
     except subprocess.CalledProcessError:
         raise Refused(f"--file: {root} has no commit to read a file at") from None
     for f in a.file:
-        path = os.path.relpath(os.path.join(os.path.realpath(os.path.dirname(f) or "."), os.path.basename(f)), os.path.realpath(top))
+        path = os.path.relpath(os.path.join(os.path.realpath(os.path.dirname(f)), os.path.basename(f)), os.path.realpath(top))
         if path not in tree:
             raise Refused(f"--file {f}: no file of that path in HEAD ({head[:12]}): commit it first")
         if P.git(top, "status", "--porcelain", "--", path):
@@ -185,7 +185,7 @@ def unheard(a, body):
         pass
     held = snap.lines.get(body.get("target"))
     r = held[0]["record"] if held else None
-    if r is None or r["kind"] != "entity":
+    if r is None:
         return None
     guard = r["guard"] or R.guard()
     if not guard["quorum"]:
@@ -404,7 +404,7 @@ def show_text(x):
     for k in ("statement", "text", "title", "verdict", "reason"):
         if isinstance(b.get(k), str):
             rows.append(f"  {k}: {b[k]}")
-    if x["schema"] is None and x["kind"] == "schema" and isinstance(b.get("fields"), dict):
+    if x["kind"] == "schema":
         rows += [f"  name: {b.get('name')}", "  members: " + ", ".join(f"{k} ({t})" for k, t in sorted(b["fields"].items())),
                  *(["  states: " + ", ".join(sorted(b["states"]))] if isinstance(b.get("states"), dict) else [])]
     if "lineage" in x:
