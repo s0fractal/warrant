@@ -173,12 +173,13 @@ def read_at_head(a):
 
 def bare(a, body):
     """What to say to who accepts work beside a checkout and names no file, or None: the acceptance stands whatever becomes of the
-    code. `show` told it only to those who asked afterwards. A pull request's head names its commit, so it needs no file."""
+    code. `show` told it only to those who asked afterwards. A pull request's head names its commit and needs none; what waits for
+    nobody is not accepted by it."""
     from . import drift as D
     from .review import PR_HEAD
     store = Path(store_dir(a))
     held = Store(str(store)).snapshot().lines.get(body.get("target"))
-    if body.get("verdict") != "accept" or body.get("files") or not held or held[0]["record"]["kind"] != "entity" or held[0]["record"].get("schema") == PR_HEAD \
+    if body.get("verdict") != "accept" or body.get("files") or not held or not (held[0]["record"]["guard"] or R.guard())["quorum"] or held[0]["record"].get("schema") == PR_HEAD \
             or store.name != ".warrant" or not D._own_checkout(store.parent):
         return None
     return "note: it names no file, so no later edit of one makes it STALE. To accept it as the code is now, file it again with --file PATH for each file you read"

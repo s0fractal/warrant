@@ -8451,8 +8451,8 @@ def unheard_acceptance_cases():
     check("UH1 an acceptance of one's own version, or by an actor with no role in its guard, is filed and said to count for nothing",
           all(x[:2] == (0, 64) for x in (own, other, bare)) and "their own version" in own[2] and "their own version" in bare[2]
           and "carol holds none of its roles" in other[2] and "waits for 1 attest(s) by roadmap/acceptor" in own[2], (own, other, bare))
-    check("UH2 nothing is said of an acceptance that counts, of another verdict, or of a version that waits for nobody",
-          heard == free == no == (0, 64, ""), (heard, free, no))
+    check("UH2 nothing is said of another verdict or of a version that waits for nobody, and of an acceptance that counts only that it names no file",
+          free == no == (0, 64, "") and heard[:2] == (0, 64) and heard[2].startswith("note: it names no file"), (heard, free, no))
     check("UH4 nor of one whose target is not here or is no version, or where only a trust is given, which names no roles",
           on_none == on_an_act == unruled == (0, 64, ""), (on_none, on_an_act, unruled))
     empty = Path(tempfile.mkdtemp())
