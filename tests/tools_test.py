@@ -16,6 +16,7 @@ import json
 import os
 import random
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -8260,6 +8261,49 @@ def first_signer_cases():
           unbound[0] == 2 and "warrant trust --bind" in unbound[1] and nothing_merged[0] == 2 and "NO_COMMIT" in nothing_merged[1], (unbound, nothing_merged))
 
 
+def newcomer_cases():
+    """What a fresh agent with the package and no documents met on its way to a first closure (experiments/flow's first run, 2027-01-01)."""
+    r = Repo(git_init=True)
+    acc = ("--actor", "bob", "--key", str(r.seed("bob")))
+    mine = ("--actor", "alice", "--key", str(r.seed("alice")))
+
+    def run(*argv):
+        code, out = cli(r.root, *argv)
+        return code, out, cli.err
+
+    def roadmap(*argv):
+        return run("roadmap", *argv)
+    with mock.patch.dict(os.environ, {"HOME": str(r.home)}):
+        none = roadmap("oblige", "--goal", "G1", "--statement", "s", *mine)
+        words = shlex.split(none[2].partition("a goal is a record: warrant ")[2])
+        made = run(*[{"ACTOR": "alice", "SEED": str(r.seed("alice"))}.get(w, w) for w in words]) if words else None
+        owed = roadmap("oblige", "--goal", "G1", "--statement", "s", *mine)
+        ob = next((L for L, lin in r.report()["lineages"].items() if lin["schema"] in RM.OBLIGATIONS), "0" * 64)
+        short = roadmap("close", "--obligation", ob[:12], "--established", "e", *mine), roadmap("close", "--obligation", ob, "--evidence", ob[:12], *mine)
+        few = roadmap("close", "--obligation", ob[:7], "--established", "e", *mine)
+        roadmap("close", "--obligation", ob, "--ref", "src/notes.py", "--established", "e", *mine)
+        done = r.report()["lineages"].get(ob, {"leaf": "0" * 64})["leaf"]
+        waiting = run("show", done)[1]
+        half = run("attest", done[:12], *acc)
+        run("attest", done, *acc)
+        stands = run("show", done)[1]
+        quiet = roadmap("due", "--actor", "alice")
+        r.put("bob", "challenge", {"target": done, "statement": "it is not so"}, refs=[done])
+        told, others = roadmap("due", "--actor", "alice"), roadmap("due", "--actor", "bob")
+        fell = run("show", done)[1]
+        schema = run("show", r.report()["schemas"][RM.GOAL])[1]
+    names = "names none, so no later edit"
+    check("NC1 the refusal of a goal that is not there gives the command that files one, and that command as printed files it",
+          none[0] != 0 and made and made[0] == 0 and owed[0] == 0, (none, made, owed))
+    check("NC2 an act given the beginning of an id is refused with the whole id it begins; fewer than 8 digits are told none",
+          all(x[0] != 0 and ob in x[2] for x in short) and ob not in few[2] and half[0] == 2 and done in half[2], (short, few, half))
+    check("NC3 `show` says of accepted work whose acceptance names no files that no edit makes it STALE, and says it of nothing that is not relied on",
+          names in stands and names not in waiting and names not in fell, (waiting, stands, fell))
+    check("NC4 `due` tells an actor of their own work that somebody objected to, and nobody else",
+          ob[:12] in told[2] and "objected" not in quiet[2] + others[2], (quiet, told, others))
+    check("NC5 `show` of a schema gives its name, its members and its states", all(w in schema for w in ("name: goal@1", "key (", "states: ", "open")), schema)
+
+
 def unheard_acceptance_cases():
     """An acceptance that moves nothing is filed as any other, and `warrant attest` says so: a newcomer who accepted their own work
     saw an id and exit code 0, and nothing more."""
@@ -9905,7 +9949,7 @@ if __name__ == "__main__":
         status_brakes_cases,
         shown_store_cases,
         end_key_cases,
-        first_signer_cases, unheard_acceptance_cases, named_by_bytes_cases, removed_records_cases,
+        first_signer_cases, newcomer_cases, unheard_acceptance_cases, named_by_bytes_cases, removed_records_cases,
         removed_records_review_cases,
         odd_names_cases,
         random_history_cases,

@@ -233,6 +233,7 @@ def put(a, kind, body, schema=None, lineage=None, refs=(), guard=None):
                                joined=lambda *terms: _sourced(store, *terms)[0])
 
 
+WALK = "https://github.com/s0fractal/warrant/blob/master/QUICKSTART.md"          # the package holds no documents: a name alone led nowhere
 LOOP_HELP = {
     "review": "the pull request review loop as records: open, head, a finding's replay",
     "gate": "the merge gate: which pull requests a recorded acceptance makes mergeable",
@@ -249,7 +250,7 @@ HELP = {
     "trust": "say whose key is whose, and who holds a role, in this repository's .warrant/v3.json (--bind ACTOR=SEED --role ROLE=ACTOR), or in a trust file (--trust FILE)",
     "end": "end a key in the store's v3.json: what it signed until now still counts, but --except ID and what followed it; nothing it signs later",
     "bootstrap": "file the five schemas (claim, goal, obligation, pull request head, finding) as --actor",
-    "put": "file one record (--kind entity|schema|attest|challenge); the schema's guard for its state by default",
+    "put": "file one record (--kind entity|schema|attest|challenge); the schema's guard for its state by default. An objection: --kind challenge --ref ID '{\"target\": \"ID\", \"statement\": \"why\"}'",
     "attest": "file an attest on a record, an acceptance by default (--body '{\"verdict\": ...}')",
     "blob": "store a file's bytes by their hash, for records to cite",
     "assess": "the whole report as JSON: every lineage, version, guard and challenge under this receiver",
@@ -379,6 +380,9 @@ def show_text(x):
     for k in ("statement", "text", "title", "verdict", "reason"):
         if isinstance(b.get(k), str):
             rows.append(f"  {k}: {b[k]}")
+    if x["schema"] is None and x["kind"] == "schema" and isinstance(b.get("fields"), dict):
+        rows += [f"  name: {b.get('name')}", "  members: " + ", ".join(f"{k} ({t})" for k, t in sorted(b["fields"].items())),
+                 *(["  states: " + ", ".join(sorted(b["states"]))] if isinstance(b.get("states"), dict) else [])]
     if "lineage" in x:
         lin, g = x["lineage"], x["guard"]
         here = "this version" if lin["leaf"] == x["id"] else f"leaf {str(lin['leaf'])[:12]}"
@@ -386,6 +390,8 @@ def show_text(x):
         rows.append(f"  guard: {g['guard']}" + (f", waits for {'; '.join(g['waiting'])}" if g["waiting"] else "")
                     + (f"; accepted by {', '.join(g['accepted_by'])}" if g["accepted_by"] else ""))
         rows.append(f"  grounded: {'yes' if x['grounded'] else 'no: it, or something it rests on, is not yet effective and ELIGIBLE'}")
+        if g["accepted_by"] and lin["reliance"] == "ELIGIBLE" and x["envelope"]["drift"]["status"] == EV._UNPINNED:
+            rows.append("  files: its acceptance names none, so no later edit of a file makes it STALE")
     for y in x.get("said", []):
         for k, w in (("checked", "says it checked"), ("residual", "says it left open")):
             rows += [f"  {y['actor']} {w}: {s}" for s in y.get(k, [])]
@@ -406,7 +412,7 @@ def _parser():
         "Warrant keeps work as signed records: what a thing is, who accepted it, who objected. Each reader judges "
         "the same bytes under its own trust and profile and gets one answer: what may be relied on now, and what "
         "still waits, for whom. May I rely on a record of someone else's store? `warrant-agent rely ADDRESS ID`. "
-        "Start: `warrant init`, then QUICKSTART.md."))
+        f"Start: `warrant init`, then {WALK}."))
     sub = p.add_subparsers(dest="cmd", required=True)
     cmds = {n: sub.add_parser(n, help=h) for n, h in HELP.items()}
     for n in LOOP:
@@ -1045,6 +1051,8 @@ def main(argv=None):
         elif a.cmd == "join":
             out = {"joined": join(a)}
         elif a.cmd == "attest":
+            if not S.hex64(a.target):
+                raise Refused(f"the target is a whole id, 64 hex digits, not {a.target[:40]!r}" + S.whole_of(a.target, Store(store_dir(a)).snapshot().lines))
             body = seen_body(a, dict(a.body, target=a.target))
             out = {"record": put(a, "attest", body, refs=[a.target])}
             if why := unheard(a, body):
@@ -1077,7 +1085,7 @@ def main(argv=None):
     print(json.dumps(out, indent=1, sort_keys=True))
     if a.cmd == "init" and not a.voices and sys.stderr.isatty():
         print("next: `warrant key --out me.key`, bind it in .warrant/v3.json (`warrant trust`), `warrant bootstrap`, "
-              "then `warrant put` and `warrant show ID`; the 15-minute walk: QUICKSTART.md", file=sys.stderr)
+              "then `warrant put` and `warrant show ID`; the 15-minute walk: " + WALK, file=sys.stderr)
     return 0
 
 

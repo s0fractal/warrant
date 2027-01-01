@@ -79,6 +79,13 @@ def citation(v):
     return isinstance(v, str) and CITATION.match(v) is not None
 
 
+def whole_of(word, ids):
+    """What to say after an id that is not whole: the whole id it begins, when one of `ids` alone does; '' otherwise. An act names its record by the whole
+    id: a few digits can be met by a record made to begin with them."""
+    met = [i for i in ids if i.startswith(word)] if isinstance(word, str) and len(word) >= 8 and not hex64(word) else []
+    return f"; it begins one id here, {met[0]}" if len(met) == 1 else ""
+
+
 def actor_problem(v):
     """None if `v` is an actor id (SPEC §3), else the reason it is not, phrased to follow the
     member's name. An actor id is a non-empty string of at most 200 code points, each assigned in
