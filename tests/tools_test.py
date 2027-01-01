@@ -5699,6 +5699,43 @@ def observer_cases():
           now == OWNER_ROLES["third"] and witness == third, (now, [L for L in third[0] if third[0][L] != witness[0].get(L)][:5]))
 
 
+def finding_brings_work_cases():
+    """Work that a finding brought names it: the command that files the work offers the findings its author answered last (CONE-2)."""
+    from warrant import graph as GR
+    r = Repo(git_init=True)
+    g = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "goal"})
+    a, b = (r.entity("alice", "obligation@1", {"state": "open", "statement": s, "answers": g, "serves": []}) for s in "ab")
+    ca, cb, cn = (r.put("bob", "challenge", {"target": t, "statement": f"no to {s}"}, refs=[t]) for t, s in ((a, "a"), (b, "b"), (g, "the goal")))
+    who = ("--actor", "alice", "--key", str(r.seed("alice")))
+
+    def says(*argv):
+        with mock.patch("time.time", return_value=r.t + 9.0):          # this world's own clock
+            code, out = cli(r.root, *argv, *who)
+        return code, [x for x in (ca, cb, cn) if x in cli.err], json.loads(out)["filed"][0] if code == 0 else cli.err
+    oblige = ("roadmap", "oblige", "--goal", "G1", "--statement")
+    before = says(*oblige, "first")[:2]
+    for x in (a, b):
+        says("roadmap", "close", "--obligation", x, "--established", "met")
+    then = RP.Repo(r.root).report()
+    at = then["_recs"][then["lineages"][b]["leaf"]]["at"]
+    code, offered, work = says(*oblige, "second")
+    named = says(*oblige, "third", "--serves", ca)[:2]
+    opened = says("review", "open", "--pr", "7", "--title", "t")[:2], says("review", "open", "--pr", "8", "--title", "t", "--serves", work)[:2]
+    nothing = says("roadmap", "revise", "--obligation", work)
+    _, _, more = says("roadmap", "revise", "--obligation", work, "--serves", cb)
+    rep = RP.Repo(r.root).report()
+    body = rep["_recs"][more]["body"]
+    check("FB1 an obligation, or a pull request that serves nothing, filed after its author answered findings names those no work names yet; one that names "
+          "a finding is asked nothing, nor is a finding offered that nobody answered",
+          (before, code, sorted(offered), named, opened) == ((0, []), 0, sorted((ca, cb)), (0, []), ((0, [cb]), (0, []))), (before, offered, named, opened))
+    check("FB2 revise --serves adds what an obligation serves and keeps its words; with neither words nor ids it is refused",
+          (body["statement"], body["serves"], body["state"], cb in rep["_recs"][more]["refs"]) == ("second", [cb], "open", True)
+          and nothing[0] == 2 and "REFUSED REVISE" in nothing[2], (body, nothing))
+    check("FB3 what was answered more than a day ago, or by another, is offered no more, and what some work names never",
+          ([sorted(GR.unnamed(then, "alice", at + n)) for n in (1, GR.ANSWERED_WITHIN + 9)], GR.unnamed(then, "bob", at + 1), GR.unnamed(rep, "alice", at + 1))
+          == ([sorted((ca, cb)), []], [], []))
+
+
 def roadmap_render_stale_cases():
     """The generated ROADMAP.md reads reliance as `status` does (G14): an accepted obligation whose
     acceptance names a file's bytes the checkout's HEAD no longer holds reads STALE there, never ELIGIBLE (Codex
@@ -10306,7 +10343,7 @@ if __name__ == "__main__":
         bridge_cases,
         bridge_step_cases,
         receipt_cases,
-        roadmap_render_stale_cases,
+        finding_brings_work_cases, roadmap_render_stale_cases,
         roadmap_reader_cases,
         review_snapshot_view_cases,
         read_beside_cases,

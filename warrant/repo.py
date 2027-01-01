@@ -172,6 +172,15 @@ class Repo:
         return ids
 
 
+def offer(rep, actor, serves, how):
+    """Say on stderr which findings `actor` answered last, where the work just filed names none: whether findings bring findings is
+    counted from these links, and nobody but who files the work knows what brought it (experiments/cone, CONE-2)."""
+    got = [] if any(x in rep["challenges"] for x in serves) else G.unnamed(rep, actor, int(time.time()))[:3]
+    if got:
+        what = "; ".join(f"{c} ({PL.cut(PL.line(str(rep['_recs'][c]['body'].get('statement') or '')), 80)})" for c in got)
+        print(f"NOTE {actor} answered these last, and no work names them: {what}. If one of them brought this work, say so: {how}", file=sys.stderr)
+
+
 def least_guard(rep, schema, state):
     """The guard the schema in force asks at least of a version in `state`; None where it asks for none: of that state, of any, or no schema of the
     name is counted, and then the write says so (docs/V3.md §4)."""

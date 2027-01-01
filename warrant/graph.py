@@ -8,6 +8,7 @@ call the same ones. Every state shown is the report's, never recomputed.
   why(rep, id)             what rests on a record (edges in, transitively)
   frontier(rep, profile, actor)   what waits for the actor: versions it may attest, its own pending
                            versions and its challenged lineages
+  unnamed(rep, actor, now)   the findings the actor answered last that no work names as what brought it
   delta(rep0, rep1)        nodes added and removed, lineages whose state or reliance changed
   impact(rep0, rep1)       the lineages the changed records bear on, and what rests on those
   ledger(rep, recs, blobs) the witness ledger: per actor, acceptances later refuted, challenges that replayed, canaries
@@ -28,6 +29,26 @@ from . import shapes as S
 
 WALK = ("lineage", "requires", "ref", "attest", "challenge")       # `prev` orders a writer's chain; it is no dependency
 MAX_NODES = 2000
+
+
+ANSWERED_WITHIN = 86400          # seconds: how long an answered challenge is offered as what brought a new piece of work (unnamed)
+
+
+def unnamed(rep, actor, now):
+    """[id] of the challenges `actor` answered in the last day that no work names in `serves` yet, the last answered first. An answer
+    is a later version by `actor` of what was challenged, or a pull request's head that names the challenge."""
+    recs, on, when = rep["_recs"], {}, {}
+    for c, x in rep["challenges"].items():
+        on.setdefault(x["target"], []).append(c)
+    named = {x for r in recs.values() if r["kind"] == "entity" and isinstance(r["body"].get("serves"), list) for x in r["body"]["serves"] if isinstance(x, str)}
+    for r in recs.values():
+        if r["kind"] != "entity" or r["actor"] != actor or not r["lineage"] or not 0 <= now - r["at"] <= ANSWERED_WITHIN:
+            continue
+        said = r["body"].get("answers")
+        for c in {*on.get(r["lineage"], ()), *(x for x in (said if isinstance(said, list) else ()) if isinstance(x, str))} & rep["challenges"].keys() - named:
+            if recs[c]["at"] <= r["at"]:
+                when[c] = max(when.get(c, 0), r["at"])
+    return sorted(when, key=lambda c: (-when[c], c))
 
 
 def index(rep):
