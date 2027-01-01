@@ -356,7 +356,8 @@ pull request's address, in a store of its own on the branch `receipts`.
 `.github/workflows/merge-on-acceptance.yml` runs master's `tools/gate.py` (warrant/gate.py): it
 merges a pull request whose head version a `pr/acceptor` accepted, whose tail after the reviewed
 commit is record lines and blobs only, whose required checks are green, and which changes no owner
-path (docs/V3.md §14). Holds: the label `hold`, the repository variable `WARRANT_MERGE_GATE=hold`.
+path (docs/V3.md §14). GitHub starts a schedule once in hours, so a run that sees a window end within the hour waits for its end in a job of its own
+(`later`) and starts the gate once more. Holds: the label `hold`, the repository variable `WARRANT_MERGE_GATE=hold`.
 An owner path covers what the interpreter could load in a listed module's place (a package or an extension
 module of its name, the `__pycache__` beside it), and the two directories the gate's interpreter searches
 before the standard library, the root and `tools/`, take nothing new from the gate: a new tool script, a new

@@ -16,10 +16,12 @@ from unittest import mock
 import types
 import os
 import py_compile
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -2920,6 +2922,28 @@ def witness_cases():
           and "hold_label" not in here and not holds, (sorted(here), holds))
 
 
+def window_end_cases():
+    """What the workflow reads of the gate's answer to start it again when a window ends (GitHub kept its schedule once in hours, 2027-01-01): its own lines, run as it runs them."""
+    flow = (ROOT / ".github" / "workflows" / "merge-on-acceptance.yml").read_text()
+    code = textwrap.dedent(" " * 10 + flow.split("<<'PY'\n", 1)[1].split("\n          PY\n", 1)[0].lstrip())
+
+    def wait(*ends, text="", lead="#1 is WAITING\nNOTICE #1: {\n"):
+        found = [SimpleNamespace(pr={"number": n, "head": "a" * 40, "title": "{\n{"}, base="b", eligible=False, due=False, reasons=[], not_due=[], accept=None, facts=f) for n, f in enumerate(ends)]
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as file:
+            file.write(text or lead + json.dumps({"base": "b", "assessments": [GT.as_json(x) for x in found], "merge": None}, indent=1) + "\n"), file.flush()
+            ran = subprocess.run([sys.executable, "-", file.name], input=code, capture_output=True, text=True)
+        return ran.stdout.strip() if ran.returncode == 0 else ran.stderr[-300:]
+    now = int(time.time())
+    soon = wait({"solo_from": now + 3000}, {"solo_from": now + 1200}, {"solo_from": now - 50}, {"solo_from": None}, {})
+    none = [wait({"solo_from": now + 86400}), wait({"solo_from": now - 5}), wait({"solo_from": now + 86400}, {"solo_ready": True}), wait(lead=""), wait({}), wait(text="REFUSED BASE_MOVED the base moved\n")]
+    check("GW1 of the windows open now the gate waits for the one that ends first, and half a minute more; for none that ended, that is more than an hour or so away, or that the answer does not name",
+          soon.isdigit() and 1190 <= int(soon) <= 1230 and none == [""] * 6, (soon, none))
+    jobs = {x.split(":", 1)[0]: x for x in re.split(r"(?m)^  (?=[a-z-]+:\n)", flow.split("\njobs:\n", 1)[1])[1:]}
+    check("GW2 who waits holds one permission, to start a workflow, checks nothing out and keeps no gate from running meanwhile; a later wait takes its place",
+          re.findall(r"(?m)^      ([a-z-]+): write", jobs["later"]) == ["actions"] and "uses:" not in jobs["later"] and "cancel-in-progress: true" in jobs["later"]
+          and "cancel-in-progress: false" in jobs["gate"] and "\nconcurrency:" not in flow, sorted(jobs))
+
+
 def crossed_cases():
     """Two branches that took each other in have two merge bases, and git names one (myc#60, 2026-12-24: the owner's own
     change, held by main and by the pull request alike, was read as the pull request's, and the gate waited for him)."""
@@ -3119,5 +3143,5 @@ if __name__ == "__main__":
         prerelease_cases,
         revert_pending_cases, take_back_cases,
         selection_gate_cases,
-        witness_cases, crossed_cases,
+        witness_cases, crossed_cases, window_end_cases,
     ]))

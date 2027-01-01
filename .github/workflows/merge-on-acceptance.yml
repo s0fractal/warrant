@@ -35,17 +35,17 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: merge-on-acceptance
-  cancel-in-progress: false
-
 jobs:
   gate:
     if: github.ref == 'refs/heads/master'
+    concurrency:                # one gate at a time; of the job, for the job `later` outlives it by an hour
+      group: merge-on-acceptance
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
       receipt: ${{ steps.assess.outputs.receipt }}
+      wait: ${{ steps.assess.outputs.wait }}
     permissions:
       contents: write          # the merge
       pull-requests: write     # the merge
@@ -92,10 +92,46 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH="$GITHUB_WORKSPACE" python tools/gate.py gate --base "$BASE" --merge \
-            --gate-var "$GATE_VAR" --summary "$GITHUB_STEP_SUMMARY" --receipt "$RUNNER_TEMP/receipt.json"
+            --gate-var "$GATE_VAR" --summary "$GITHUB_STEP_SUMMARY" --receipt "$RUNNER_TEMP/receipt.json" \
+            --json | tee "$RUNNER_TEMP/answer.txt"
           if [ -s "$RUNNER_TEMP/receipt.json" ]; then
             echo "receipt=$(cat "$RUNNER_TEMP/receipt.json")" >> "$GITHUB_OUTPUT"   # one line: the gate writes it with no newline
           fi
+          # the seconds to the end of the window that ends first, when one ends within the hour or so the job `later` may sleep
+          wait=$(python - "$RUNNER_TEMP/answer.txt" <<'PY'
+          import json, sys, time
+          said = open(sys.argv[1], encoding="utf-8").read().partition("\n{\n")
+          ends = [x["facts"].get("solo_from") for x in json.loads("{" + said[2])["assessments"]] if said[1] else []
+          left = [int(t - time.time()) + 30 for t in ends if isinstance(t, int)]
+          print(min((n for n in left if 30 < n <= 3900), default=""))
+          PY
+          ) || wait=""        # no answer to read a time from is no reason to fail a run that may have merged
+          echo "wait=$wait" >> "$GITHUB_OUTPUT"
+
+  # A window that passed in silence merges nothing until the gate runs again, and GitHub starts the schedule above once in hours, not twice an hour
+  # (2027-01-01: at 06:37 and then at 15:23 UTC; an hour's window took up to nine). So the run that saw a window open waits for its end and starts
+  # the gate once more. One sleeper at a time: a later run has read every open pull request again, and its wait takes the place of this one. It
+  # holds no content of any branch and decides nothing: the gate it starts reads all anew.
+  later:
+    needs: gate
+    if: needs.gate.outputs.wait != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    concurrency:
+      group: merge-on-acceptance-later
+      cancel-in-progress: true
+    permissions:
+      actions: write
+    steps:
+      - name: Wait for the end of the window, then start the gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAIT: ${{ needs.gate.outputs.wait }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          [[ "$WAIT" =~ ^[0-9]{1,4}$ ]]
+          sleep "$WAIT"
+          gh workflow run merge-on-acceptance.yml --repo "$GITHUB_REPOSITORY" --ref "$BASE"
 
   # The receipt of the merge the job `gate` made. Its code is the default branch's, as this workflow's (workflow_run
   # and schedule run the default branch; the job `gate` refuses any other ref); the merge is read again from GitHub and filed only when the three accounts agree (warrant/receipt.py). The seed is in
