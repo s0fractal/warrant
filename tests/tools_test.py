@@ -10058,6 +10058,48 @@ def rebuild_cases():
           and answer(folder, unix(stat.S_IFDIR, "w/", b"x"))[0] == 1, got)
 
 
+
+def init_as_cases():
+    """`warrant init --as NAME`: everything between an empty repository and a first record, in one command (experiments/flow, 2027-01-01)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(os.path.realpath(tmp))
+        for d in ("home", "one", "two", "three", "x/one", "sub/in"):
+            (base / d).mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"HOME": str(base / "home")}):
+            for k in ("WARRANT_HOME", "WARRANT_REPO_ROOT", "XDG_CONFIG_HOME"):
+                os.environ.pop(k, None)
+
+            def begin(d, *argv):
+                rc, out = cli(base / d, "init", *argv)
+                return rc, json.loads(out) if rc == 0 else cli.err
+            first, again, second = begin("one", "--as", "me"), begin("one", "--as", "you"), begin("two", "--as", "me")
+            runs = [[x["run"] for x in r[1]["did"]] if r[0] == 0 else r for r in (first, second)]
+            goal = cli(base / "one", "put", "--kind", "entity", "--schema", "goal@1", "--actor", "me", "--key", str(base / "home/.warrant/me.seed"), '{"key": "G1", "state": "open", "text": "t"}')
+            doc = json.loads((base / "one/.warrant/v3.json").read_text())
+            seed = base / "home/.warrant/me.seed"
+            keys = {json.dumps(json.loads((base / d / ".warrant/v3.json").read_text())["trust"]["keys"]) for d in ("one", "two")}
+            check("IA1 `init --as` in an empty repository makes the store, the key, its name in the rules, the kinds of record and Home's entry by the commands it names, and a goal can be filed; "
+                  "in a second repository the same name signs with the same key, made once",
+                  first[0] == second[0] == 0 and [r.split()[1] for r in runs[0]] == ["init", "key", "trust", "bootstrap", "home", "home"] and [r.split()[1] for r in runs[1]] == ["init", "trust", "bootstrap", "home"]
+                  and goal[0] == 0 and seed.stat().st_mode & 0o777 == 0o600 and len(keys) == 1 and doc["profile"]["roles"]["schema/author"] == ["me"] and all(x["why"] for x in first[1]["did"]),
+                  (first, second, goal, cli.err))
+            before = sorted(str(p) for p in base.rglob("*"))
+            odd = [again, begin("three", "--as", "../me"), begin("three", "--as", "Me Too"), begin("three", "--as", ""), begin("three", "--as", "me", "--voices"), begin("three", "--as", "me", "--store", "s"),
+                   begin("three", "--as", "me", "--no-mcp"), begin("three", "--as", "me", "--no-entry")]
+            said = io.StringIO()
+            with mock.patch.dict(os.environ, {"WARRANT_REPO_ROOT": str(base / "sub")}), contextlib.chdir(base / "sub/in"), contextlib.redirect_stderr(said), contextlib.redirect_stdout(io.StringIO()):
+                inner = CLI.main(["init", "--as", "me"]), said.getvalue()
+            check("IA2 it is refused, and nothing is written, in a store that has begun, for a name that is no plain word, with a flag that asks for less, and where the store would be another directory's",
+                  [x[0] for x in (*odd, inner)] == [2] * 9 and "has begun" in odd[0][1] and "a name is" in odd[1][1] and "no other flag" in odd[4][1] and "run it in the directory" in inner[1]
+                  and sorted(str(p) for p in base.rglob("*")) == before, (odd, inner))
+            (base / "home/.warrant/kept.seed").write_text("%064x\n" % 7)
+            os.chmod(base / "home/.warrant/kept.seed", 0o600)
+            stopped, kept = begin("x/one", "--as", "me"), begin("three", "--as", "kept")
+            check("IA3 a step that is refused stops it, and what is left to run is told; a key already there under that name is used and not replaced",
+                  stopped[0] == 2 and "registered as 'one'" in stopped[1] and "3 of 4 steps" in stopped[1] and "warrant home add . --signer me" in stopped[1] and kept[0] == 0
+                  and not any(" key " in x["run"] for x in kept[1]["did"]) and (base / "home/.warrant/kept.seed").read_text() == "%064x\n" % 7, (stopped, kept))
+
+
 if __name__ == "__main__":
     sys.exit(run_sections([unread_cases, 
         claims_cases,
@@ -10131,4 +10173,5 @@ if __name__ == "__main__":
         envelope_cases,
         intoto_cases, native_envelope_cases,
         rebuild_cases,
+        init_as_cases,
     ]))

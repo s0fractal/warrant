@@ -11,6 +11,8 @@ it is set; `init` creates it in the current directory). The trust and the profil
 else that store's `v3.json` (docs/REPOSITORY.md): a repository is assessed under its own receiver configuration
 with no flag. A seed is read from --key FILE (in the current directory or the operator's home, never through a
 path that leaves both) or from WARRANT_KEY; every other file named is inside the current directory."""
+import contextlib
+import io
 import json
 import os
 import re
@@ -460,6 +462,9 @@ def _parser():
                               help="a repository's store without .warrant/README.md, the AGENTS.md block and CLAUDE.md import (warrant.entry)")
     cmds["init"].add_argument("--no-mcp", action="store_true",
                               help="a repository's store without .warrant/agent.json and the MCP server `warrant` in .mcp.json")
+    cmds["init"].add_argument("--as", dest="actor_", metavar="NAME",
+                              help="and everything after it, in one go: your key in ~/.warrant/NAME.seed (or the one this machine has for NAME), your name in "
+                                   "the store's rules, the kinds of record, and this repository in Home")
     cmds["init"].add_argument("--voices", action="store_true",
                               help="a store of voices: it trusts nobody and gives nobody a role (warrant say files into it)")
     x = sub.add_parser("across", help="one read over every repository registered in Home (docs/HOME.md); output is JSON")
@@ -919,6 +924,53 @@ def render(st):
     return PL.lines(f"{k.ljust(12)}{v}" for k, v in rows) + "\n"
 
 
+def first_steps(actor, seed, known, there):
+    """[(the command, what it does)] from nothing to a store `actor` signs in: what `warrant init --as` runs, each as written."""
+    return [(x, why) for x, why, needed in (
+        (["init"], "an empty store in .warrant/, a block in AGENTS.md, .mcp.json for agents", True),
+        (["key", "--out", seed], "your private key. It stays outside every repository and is kept nowhere else: back it up", not there),
+        (["trust", "--bind", f"{actor}={seed}", "--role", f"schema/author={actor}"], f"writes into .warrant/v3.json that this key is `{actor}`, who may say which kinds of record there are", True),
+        (["bootstrap", "--actor", actor, "--key", seed], "files those kinds: goals, obligations, claims, pull requests", True),
+        (["home", "identity", actor, "--seed", seed], "tells the agent's server of this machine where the key is", not known),
+        (["home", "add", ".", "--signer", actor], "and where the repository is", True)) if needed]
+
+
+def begin(a):
+    """`warrant init --as ACTOR`: first_steps, one after another, by the commands a person would type. An actor this
+    machine's Home knows signs here with the key they have. The first step refused stops it, and says what is left."""
+    if a.store is not None or a.voices or a.no_entry or a.no_mcp:
+        raise Refused("--as makes a repository's store whole, in the current directory: it goes with no other flag")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", a.actor_):       # it names a file and stands in commands
+        raise Refused(f"{a.actor_!r}: for --as a name is letters, digits, `.`, `_` and `-`")
+    store = Path(store_dir(a))
+    if os.path.realpath(store.parent) != os.path.realpath("."):
+        raise Refused(f"the store found from here is {store}: run it in the directory the store is to be in")
+    if (store / "records.jsonl").exists() and (store / "records.jsonl").stat().st_size or _bound(store):
+        raise Refused(f"{store} has begun already: another actor is added with `warrant trust --bind NAME=SEED --role ROLE=NAME`")
+    known = H.load()["identities"].get(a.actor_)
+    seed = known["seed"] if known else f"~/.warrant/{a.actor_}.seed"
+    steps, done = first_steps(a.actor_, seed, known, os.path.exists(os.path.expanduser(seed))), []
+    for n, (argv, why) in enumerate(steps):
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = main(argv)
+        if rc:
+            left = "; ".join("warrant " + " ".join(x) for x, _ in steps[n:])
+            raise Refused(f"stopped there, with {n} of {len(steps)} steps done. Left to run by hand once that is mended: {left}")
+        done.append({"run": "warrant " + " ".join(argv), "why": why})
+    return {"actor": a.actor_, "key": seed, "store": str(store), "did": done,
+            "next": "read the diff and commit it; start the agent's server again, or file a first goal: "
+                    f"warrant put --kind entity --schema goal@1 --actor {a.actor_} --key {seed} "
+                    "'{\"key\": \"G1\", \"state\": \"open\", \"text\": \"what is to be reached\"}'"}
+
+
+def _bound(store):
+    """Whether the store's rules bind a key already."""
+    try:
+        return bool(json.loads((store / "v3.json").read_text())["trust"]["keys"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def home_cmd(a):
     """`warrant home [list|add DIR|identity ACTOR --seed FILE|remove NAME]`: the operator's registry (warrant.home)."""
     if a.action == "list":
@@ -1040,7 +1092,9 @@ def main(argv=None):
         sys.stdout.write(json.dumps(st, indent=1, sort_keys=True) + "\n" if a.json else human)
         return 0
     try:
-        if a.cmd == "init" and a.voices:
+        if a.cmd == "init" and a.actor_ is not None:
+            out = begin(a)
+        elif a.cmd == "init" and a.voices:
             from . import commons as CM
             store = store_dir(a)
             if Path(store).name != ".warrant":
@@ -1113,8 +1167,8 @@ def main(argv=None):
         print(out["record"])                # --id: the new record's id alone, for a shell to keep
         return 0
     print(json.dumps(out, indent=1, sort_keys=True))
-    if a.cmd == "init" and not a.voices and sys.stderr.isatty():
-        print("next: `warrant key --out me.key`, bind it in .warrant/v3.json (`warrant trust`), `warrant bootstrap`, "
+    if a.cmd == "init" and not a.voices and a.actor_ is None and sys.stderr.isatty():
+        print("next: `warrant init --as NAME` does all of this for you in an empty store; by hand, `warrant key --out me.key`, bind it in .warrant/v3.json (`warrant trust`), `warrant bootstrap`, "
               "then `warrant put` and `warrant show ID`; the 15-minute walk: " + WALK, file=sys.stderr)
     return 0
 

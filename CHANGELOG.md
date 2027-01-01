@@ -10,10 +10,13 @@ Read first. **3.0.0a18 was not published:** before its tag a reviewer found that
 both entries, this one and the next; `rely` and `verify` answer as that entry says.
 
 - **A stranger who connects the MCP server from the registry is told what to do next.** A fresh agent with the server alone and nothing configured answered whether a release may be relied on
-  in one call, and stopped where it wanted records of its own. `warrant_workspace` gives the seven commands now, in order, and a test runs them in an empty home; a tool that needs a workspace
+  in one call, and stopped where it wanted records of its own. `warrant_workspace` gives the two commands now, and a test runs them in an empty home; a tool that needs a workspace
   names it. `warrant_find` and `warrant_remote op=find` take `standing=true`, the list behind `challenges_standing`, and say of each challenge whether it `stands`. Two questions came back
   empty and read as if nothing were objected to: `warrant_across` with no workspace says that no store was read, and `find` refuses `state` or `leaves` for a challenge or an attest.
   `warrant_context` says when state and reliance are of another version than the one asked about, and `warrant_explain` knows the words `rely` answers with.
+- **`warrant init --as NAME`: from an empty repository to a first record in one command.** It makes the store, a key in `~/.warrant/NAME.seed` (or takes the one this machine has for that name), binds it in the
+  store's rules, files the kinds of record and registers the repository, by the commands a person would type, and prints them. Before this it was six commands, which every newcomer had to order
+  themselves. A step that is refused stops it and says what is left.
 - **How many objections wait for a reply, and how many for an acceptance.** A second agent read `challenges_standing: 250` in this repository's store and could not tell the live ones: 5 had no reply,
   the others a reply no acceptance had put in force. `warrant_find` and `warrant_remote` say of each what it `waits_for` and who replied (`answered_by`), filter by it, and page with `offset`;
   `op=status` counts both. A row names its lineage's latest version and a challenge's severity. `rely` of a release names the later ones the same store stands behind, and says that an objection

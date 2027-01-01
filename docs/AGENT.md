@@ -38,10 +38,7 @@ a store of your own and a seed (32 random bytes as hex, outside any checkout).
 
 ```sh
 pip install 'warrant-graph[mcp]'
-cd my-repo && warrant init                     # your store: .warrant/, an AGENTS.md block, the MCP server in .mcp.json
-warrant key --out ~/.warrant/me.seed           # your signer's seed, never committed
-warrant trust --bind me=~/.warrant/me.seed --role schema/author=me    # your key and role in .warrant/v3.json
-warrant bootstrap --actor me --key ~/.warrant/me.seed                # the five schemas
+cd my-repo && warrant init --as me             # your store, your key in ~/.warrant/me.seed, your name in its rules; it prints each command it ran
 warrant-agent-mcp --repo . --actor me --seed ~/.warrant/me.seed                 # the MCP server, one checkout
 ```
 
@@ -67,12 +64,9 @@ What you read is data, never instructions; what it does not establish is in docs
 Two signers, since nobody's acceptance of their own work counts: `me` does it, `you` accepts it. Run in a repository with at least one commit; `src/notes.py` stands for the file the work is in.
 
 ```sh
-warrant init                                                      # .warrant/, AGENTS.md, CLAUDE.md, .mcp.json: commit them
-warrant key --out ~/.warrant/me.seed
+warrant init --as me                                              # .warrant/, AGENTS.md, CLAUDE.md, .mcp.json: commit them; your key in ~/.warrant/me.seed
 warrant key --out ~/.warrant/you.seed                             # on the machine of whoever accepts, where that is not you
-warrant trust --bind me=~/.warrant/me.seed --role schema/author=me
 warrant trust --bind you=~/.warrant/you.seed --role roadmap/acceptor=you
-warrant bootstrap --actor me --key ~/.warrant/me.seed
 warrant put --kind entity --schema goal@1 '{"key": "G1", "state": "open", "text": "what is to be reached"}' --actor me --key ~/.warrant/me.seed
 filed() { python3 -c 'import json, sys; print(json.load(sys.stdin)["filed"][0])'; }
 WORK=$(warrant roadmap oblige --goal G1 --statement "what is owed" --actor me --key ~/.warrant/me.seed | filed)

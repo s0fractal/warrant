@@ -56,12 +56,9 @@ def repository_config(repo):
 
 # What a server with no workspace answers to whoever asks for one: from nothing to records of one's own (agent_test SR1 runs these lines).
 SETUP = (("python3 -m pip install --pre 'warrant-graph[mcp]'", "the program itself"),
-         ("warrant init", "an empty store in .warrant/, a block in AGENTS.md and .mcp.json: commit first, then read the diff"),
-         ("warrant key --out ~/.warrant/me.seed", "your private key. It stays outside every repository and is kept nowhere else: back it up"),
-         ("warrant trust --bind me=~/.warrant/me.seed --role schema/author=me", "writes into .warrant/v3.json that this key is `me`, and that `me` may say which kinds of record there are"),
-         ("warrant bootstrap --actor me --key ~/.warrant/me.seed", "files those kinds: goals, obligations, claims, pull requests"),
-         ("warrant home identity me --seed ~/.warrant/me.seed", "tells this server where the key is"),
-         ("warrant home add . --signer me", "tells this server of the repository"))
+         ("warrant init --as me", "an empty store in .warrant/, a block in AGENTS.md and .mcp.json: commit first, then read the diff. Your private key in ~/.warrant/me.seed, outside every "
+                                  "repository and kept nowhere else: back it up. Your name (`me`, or another) and key in .warrant/v3.json, the kinds of record, and this server told of both. "
+                                  "It prints each command it ran"))
 COLD = {"note": "No workspace is configured, so no store of yours was read: an empty answer here says nothing. warrant_remote reads any public store by its address and needs none "
                 "(op=status, then find, context or rely). To keep records of your own, whoever started this server runs `setup` in a terminal, in the directory of their git repository, "
                 "and starts the server again. No tool here can do these steps: they say whose key counts.",
