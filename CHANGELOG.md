@@ -18,7 +18,7 @@ both entries, this one and the next; `rely` and `verify` answer as that entry sa
   store's rules, files the kinds of record and registers the repository, by the commands a person would type, and prints them. Before this it was six commands, which every newcomer had to order
   themselves. A step that is refused stops it and says what is left.
 - **Whoever accepted a file that changed since is told.** A fourth agent took an empty repository to accepted work and back to `STALE`; only who thought of looking saw the last step. `warrant roadmap due`,
-  `warrant status --actor` and the inbox name what one accepted, the files that changed and the command that accepts it again. `warrant attest` beside a checkout says when an acceptance names no file;
+  `warrant status --actor` and the inbox name what one accepted, the files that changed and the command that accepts it again, on every file it named. `warrant attest` beside a checkout says when an acceptance names no file;
   `warrant show` gives the author's `established`, `residual` and `refs`, and the changed files; `warrant drift` says which files were edited and not committed; `due` prints whole ids.
 - **An MCP server that reads Home sees a repository registered after it started**, at its next call.
 - **Four findings of Codex on the first part of this release.** `attest --file` compares the bytes that lie there, not what Git's status says of them: a file the index is told not to look at could be accepted
