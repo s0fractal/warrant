@@ -1,0 +1,12 @@
+ok   verifies  a merge that another approved, as a control  
+ok   refused   a merge nobody else approved  ['Error: verifying Git namespace policies failed, gittuf policy verification failed']
+ok   refused   an approval by a key with no role  ['Error: verifying Git namespace policies failed, gittuf policy verification failed']
+ok   refused   an approval by the author alone  ['Error: verifying Git namespace policies failed, gittuf policy verification failed']
+ok   refused   an approval taken back before the merge  ['Error: verifying Git namespace policies failed, gittuf policy verification failed']  [what was said: exit 0 ]
+ok   refused   other bytes than were approved  ['Error: verifying Git namespace policies failed, gittuf policy verification failed']
+ok   refused   an owner's path changed without the owner  ['Error: verifying file namespace policies failed, gittuf policy verification failed']
+ok   refused   a push that the log does not hold  ['Error: current state of Git reference does not match latest RSL entry']
+ok   verifies  a branch moved on, as a control  
+ok   refused   a branch rewritten by force  ['Error: verifying Git namespace policies failed, gittuf policy verification failed']
+ok   verifies  a reader with a role objects to an approved merge    [what was said: exit 0 ]
+gittuf version 0.19.0

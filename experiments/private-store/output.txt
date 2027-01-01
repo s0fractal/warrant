@@ -1,0 +1,8 @@
+ok   1 what is published names the record by its hash and holds none of its words
+ok   2 a reader of the open store alone is told that nobody holds it here, not that it does not exist
+ok   3 and reads the open record itself as before
+ok   4 one who may read both stores sees the record and what rests on it
+ok   5 one record handed over: its SHA-256 is the name in the open store, with no tool of ours
+ok   6 a changed word is another name
+ok   7 a first record with nothing random under it is found by trying
+ok   8 the same record over 32 random bytes is not

@@ -20,6 +20,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **A write from the command line takes about half the time.** `warrant put` and `attest` parsed every record three or four times; the steps of one command now share what was read, as the agent interface's do: 2.8 s to 1.55 s over 4842 records.
 - **Work says which finding brought it.** `warrant roadmap oblige` and a `warrant review open` that serves nothing name the findings their author answered in the last day and no work names yet; `warrant roadmap revise --serves ID` adds one to an obligation filed without it.
 - **A stamp misses a signature that came later and was taken off.** A stamped root names ids and no signatures, and the check asked only the first commit that held them; it now asks every commit that did, as the anchor, the history and a log's proof already answered (Codex on G24).
+- **Who did it before, and what need not be public.** docs/PRIOR.md names the older work each idea is close to, and when to take that instead; gittuf was tried against the merge gate (experiments/gittuf). docs/HOME.md says how a public
+  record rests on one in a store that not everybody may read, and why such a record wants something random under it (experiments/private-store).
 - **What is left when nobody who holds a key is.** Tried on a clone with two new actors (experiments/silent-keys) and told in docs/TRUST.md; `warrant trust` names that page where it refuses to change signed rules.
 - **`find` refuses filters that no record can meet at once.** Asked for the standing challenges of `obligation@2`, or with `state`, `leaves` or another `kind`, it counted none in a store where 252 stood. It says now
   which filter to leave out.

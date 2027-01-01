@@ -283,6 +283,7 @@ builds a published tag again and compares every member with PyPI's wheel and sdi
 - [docs/HOME.md](https://github.com/s0fractal/warrant/blob/master/docs/HOME.md): one machine, many repositories (`warrant home`)
 - [docs/REPOSITORY.md](https://github.com/s0fractal/warrant/blob/master/docs/REPOSITORY.md): how this repository builds and checks Warrant with Warrant: its claims, roadmap, review loop and merge gate
 - [docs/LAYOUT.md](https://github.com/s0fractal/warrant/blob/master/docs/LAYOUT.md): what is where; [docs/HISTORY.md](https://github.com/s0fractal/warrant/blob/master/docs/HISTORY.md): earlier generations
+- [docs/PRIOR.md](https://github.com/s0fractal/warrant/blob/master/docs/PRIOR.md): who did it before: the older work each idea is close to, and when to take that instead
 - [docs/ECOSYSTEM.md](https://github.com/s0fractal/warrant/blob/master/docs/ECOSYSTEM.md): the picture behind the project, and its sibling repositories
 
 The review loop's commands ship in the package (`warrant review|gate|claims|roadmap|unread`), so another repository runs
