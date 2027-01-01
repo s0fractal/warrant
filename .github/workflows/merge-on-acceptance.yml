@@ -98,7 +98,7 @@ jobs:
             echo "receipt=$(cat "$RUNNER_TEMP/receipt.json")" >> "$GITHUB_OUTPUT"   # one line: the gate writes it with no newline
           fi
           # the seconds to the end of the window that ends first, when one ends within the hour or so the job `later` may sleep
-          wait=$(python - "$RUNNER_TEMP/answer.txt" <<'PY'
+          wait=$(python -I - "$RUNNER_TEMP/answer.txt" <<'PY'
           import json, sys, time
           said = open(sys.argv[1], encoding="utf-8").read().partition("\n{\n")
           ends = [x["facts"].get("solo_from") for x in json.loads("{" + said[2])["assessments"]] if said[1] else []
