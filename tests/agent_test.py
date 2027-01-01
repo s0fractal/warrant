@@ -214,6 +214,8 @@ def from_registry_cases():
           and {"left", "right", "the root's words"} <= {x["title"] for x in rows} and row[doubt].get("waits_for") == "answer" and full["more"] is False, rows)
     odd = [err(api.call(cfg, "find", {"workspace": "w", "offset": x})) for x in ("1", True)] + [api.call(cfg, "find", {"workspace": "nobody's"})["message"], ok(api.call(cfg, "inbox", {})).get("note")]
     check("SR14 an offset is a number; with a workspace configured nothing says that there is none", odd == ["BAD_REQUEST", "BAD_REQUEST", "workspace is not configured", None], odd)
+    bare = [err(api.call(cfg, "explain", {"word": ["RELY"]})), err(api.call(far, "remote", {"op": "status"})), err(api.call(far, "remote", {"url": url}))]
+    check("SR15 a word that is no text, a read of no address and one that asks nothing are refused in words", bare == ["NOT_FOUND", "BAD_REQUEST", "BAD_REQUEST"], bare)
     words = {*RLY.WHY, *RLY.WORDS.values(), "NOT DONE", "SUPERSEDED", "DO NOT RELY", "retold", "replayed", "standing", "sensitivity", "horizons", "lineage", "guard", "grounded", "stands", "waits_for", "later", "obligation", "goal", "solo", "brake"}
     lost = api.call(cfg, "explain", {"word": "lens"})
     check("SR6 every word that `rely`, find and context answer with is explained; of another word the refusal lists those that are",

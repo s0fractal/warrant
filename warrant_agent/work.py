@@ -89,7 +89,7 @@ def _row(rep, lin_of, i, r, recs, waits):
            "date": time.strftime("%Y-%m-%d", time.gmtime(r["at"])), "title": title(r) or (title(recs[root]) if root else None)}
     if isinstance((r.get("body") or {}).get("target"), str):
         row["target"] = r["body"]["target"]
-    if isinstance((r.get("body") or {}).get("severity"), str):
+    if isinstance(r["body"].get("severity"), str):
         row["severity"] = r["body"]["severity"]
     if i in rep["challenges"]:
         row.update({"stands": _stands(rep, i)}, **waits.get(i, {}))
