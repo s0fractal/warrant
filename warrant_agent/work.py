@@ -120,13 +120,20 @@ def find(api, cfg, req):
     need(req.get("waits_for") in (None, "answer", "acceptance"), "BAD_REQUEST", "waits_for is answer or acceptance")
     offset = req.get("offset", 0)
     need(isinstance(offset, int) and not isinstance(offset, bool) and offset >= 0, "BAD_REQUEST", "offset is 0 or more")
-    if req.get("kind") in ("attest", "challenge"):           # else no row, which reads as if nothing were objected to
-        need(req.get("state") is None and not leaves, "BAD_REQUEST", f"{'an' if req['kind'] == 'attest' else 'a'} {req['kind']} is in no lineage and has no state: `standing` asks for the challenges that stand")
     limit = req.get("limit", 50)
     need(isinstance(limit, int) and not isinstance(limit, bool) and 1 <= limit <= FIND_MAX, "BAD_REQUEST",
          f"limit is 1 to {FIND_MAX}")
     for k in ("schema", "kind", "actor", "state"):
         need(req.get(k) is None or isinstance(req[k], str), "BAD_REQUEST", f"{k} is a string")
+    objects = standing is not None or req.get("waits_for") is not None
+    kind = "challenge" if objects else req.get("kind")       # filters that no record can meet at once gave no row, which reads as if nothing were objected to
+    need(not objects or req.get("kind") in (None, kind), "BAD_REQUEST", "only a challenge stands or waits for a reply: leave `kind` out, or ask for kind=challenge")
+    need(standing is not False or req.get("waits_for") is None, "BAD_REQUEST", "only a challenge that stands waits for something: standing=false goes without waits_for")
+    if kind in ("attest", "challenge"):
+        one, of = ("an attest" if kind == "attest" else "a challenge"), rep["schemas"].get(req.get("schema"))
+        need(req.get("state") is None and not leaves, "BAD_REQUEST", f"{one} is in no lineage and has no state: `standing` asks for the challenges that stand")
+        need(of is None or view.recs[of]["body"]["states"] is None, "BAD_REQUEST",
+             f"{req.get('schema')} is a schema of versions, and {one} is none: leave `schema` out, and see each row's `target` for what it is against")
     needle, lin_of, rows, waits = text.lower() if text else None, _lineages(rep), [], waiting_on(rep, view.recs)
     for i, r in view.recs.items():
         b = r.get("body") or {}

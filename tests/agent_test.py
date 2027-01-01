@@ -159,16 +159,19 @@ def from_registry_cases():
     def refused(**q):
         got = found(**q)
         return got if isinstance(got, tuple) else ("answered", str(got))
-    before = found(standing=True), found(standing=False), found(kind="challenge"), found(standing=True, text="nobody"), found(kind="entity", standing=True)
+    before = found(standing=True), found(standing=False), found(kind="challenge"), found(standing=True, text="nobody")
     seen = ok(api.call(cfg, "context", {"workspace": "w", "targets": [done, o]}))["targets"]
     again = repo.entity("alice", "obligation@1", {"state": "done", "statement": "s2", "serves": []}, lineage=done)
     repo.attest("bob", again)
     after = found(standing=True), found(kind="challenge"), ok(api.call(cfg, "context", {"workspace": "w", "targets": [again]}))["targets"][again]
     check("SR3 find lists the challenges that stand, and says of each challenge whether it does: one whose filer's word does not count, and one that a later version in force followed, do not",
-          before == ({first: True}, {idle: False}, {first: True, idle: False}, {}, {}) and after[:2] == ({}, {first: False, idle: False}), (before, after[:2]))
-    odd = [refused(kind="challenge", state="open"), refused(kind="attest", leaves=True), refused(standing=1)]
-    check("SR4 a question no challenge or attest can answer is refused, where it gave no row and read as if nothing were objected to", [x[0] for x in odd] == ["BAD_REQUEST"] * 3
-          and "`standing`" in odd[0][1] and found(kind="attest", leaves=False) != odd[1], odd)
+          before == ({first: True}, {idle: False}, {first: True, idle: False}, {}) and after[:2] == ({}, {first: False, idle: False}), (before, after[:2]))
+    odd = [refused(kind="challenge", state="open"), refused(kind="attest", leaves=True), refused(standing=1), refused(kind="entity", standing=True), refused(standing=False, state="done"),
+           refused(waits_for="answer", leaves=True), refused(waits_for="answer", kind="attest"), refused(standing=False, waits_for="answer"), refused(standing=True, schema="obligation@1"),
+           refused(kind="attest", schema="obligation@1")]
+    fine = [found(standing=True, schema=s) for s in ("finding@1", "nobody@1")] + [found(standing=True, waits_for="answer", kind="challenge")]
+    check("SR4 a question no challenge or attest can answer is refused, where it gave no row and read as if nothing were objected to", [x[0] for x in odd] == ["BAD_REQUEST"] * 10
+          and all(isinstance(x, dict) for x in fine) and "`standing`" in odd[0][1] and found(kind="attest", leaves=False) != odd[1], (odd, fine))
     check("SR5 context says that state and reliance are of the version in force where that is not the one asked about, and not otherwise",
           o in seen[done].get("not_in_force", "") and "not_in_force" not in seen[o] and "not_in_force" not in after[2], (seen[done].get("lineage"), seen[done].get("not_in_force")))
     three = [repo.entity("alice", "obligation@1", {"state": "done", "statement": n, "serves": []}) for n in ("silent", "answered", "stood by")]
