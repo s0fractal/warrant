@@ -1,0 +1,71 @@
+"""G24 duty 16a53308a508, version c9eb98878f44 at bc64315422abb16985f825a3a27057c978c80fbd.
+
+From the root of that checkout, run python3 on this blob. All records are test fixtures.
+warrant/differential.py:87-96 still decides which reviewers are awaited. WAITING_SCRIPT
+rebuilds "spoke" from raw lines and "could" from guard roles, excluding the author and
+testing for a pending guard with no open requirement. Its caller silent() uses the result
+at line 179. The release ref, lack of challenges and elapsed time are separate conditions.
+
+One reviewer declines. Then its old key ends without retaining the decline and it has a
+replacement key. The receiver rejects that decline as KEY_ENDED. The frontier and roadmap
+ask again. The script still treats the reviewer as having spoken. This tests the waiting
+predicate using this checkout's engine as in tests/tools_test.py D12. It makes no claim
+about an actual release or the outcome of all release checks.
+
+The gate comparison in experiments/one-rule/due.py passes but never calls WAITING_SCRIPT.
+Derive reviewer eligibility from the assessed frontier under the release reader's own
+rules and apply the release-specific conditions separately.
+"""
+import json
+import subprocess
+import sys
+
+sys.path.insert(0, "tests")
+from world import KEYS, Repo
+from warrant import differential as DF, graph as G, keys as K, repo as RP, roadmap as RM
+
+
+def compare(schema):
+    w = Repo()
+    body = {"state": "open", "statement": "release 9.9a1", "serves": []}
+    want = "warrant-graph==9.9a1"
+    done = dict(body, state="done", refs=[want])
+    if schema == "obligation@2":
+        w.put("alice", "schema", RM.OBLIGATION2_SCHEMA)
+        root = w.put("alice", "entity", body, schema)
+        v = w.put("alice", "entity", done, schema, lineage=root,
+                  guard=RM.OBLIGATION2_SCHEMA["states"]["done"])
+    else:
+        root = w.entity("alice", schema, body)
+        v = w.entity("alice", schema, done, lineage=root)
+
+    def answers(phase):
+        w.write_config()
+        rep = RP.Repo(w.root).report()
+        assert rep["lineages"][root]["reliance"] == "ELIGIBLE"
+        assert rep["versions"][v]["open"] == [] and rep["versions"][v]["short"] == 1
+        assert not rep["challenges"] and not rep["problems"]
+        if phase == "rotated":
+            assert rep["rejected"][decline].startswith("KEY_ENDED")
+        else:
+            assert not rep["rejected"]
+        frontier = G.frontier(rep, w.profile, "bob")["attest"]
+        due = RM.due(rep, w.profile, "bob")
+        receiver = json.dumps({"trust": w.trust, "profile": w.profile})
+        got = subprocess.check_output([sys.executable, "-c", DF.WAITING_SCRIPT, str(w.dot), receiver, want])
+        result = (any(x["version"] == v for x in frontier), any(x["closure"] == v for x in due),
+                  v in json.loads(got)["waiting"])
+        print(schema, phase, "frontier, roadmap, WAITING_SCRIPT", result)
+        return result
+
+    assert answers("initial") == (True, True, True)
+    decline = w.attest("bob", v, verdict="decline")
+    assert answers("declined") == (False, False, False)
+    w.trust["keys"]["bob"] = sorted([KEYS["bob"].public, K.Key.generate().public])
+    w.trust["ended"] = {KEYS["bob"].public: []}
+    return answers("rotated")
+
+
+results = [compare(schema) for schema in ("obligation@1", "obligation@2")]
+if any(result != (True, True, True) for result in results):
+    sys.exit("FAIL G24 the release reader still treats the rejected decline as an answer")
