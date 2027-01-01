@@ -38,8 +38,7 @@ a store of your own and a seed (32 random bytes as hex, outside any checkout).
 
 ```sh
 pip install 'warrant-graph[mcp]'
-cd my-repo && warrant init                     # your store: .warrant/, an AGENTS.md block, the MCP server in .mcp.json
-python3 -c 'import secrets; print(secrets.token_hex(32))' > ~/.warrant/me.seed    # your signer's seed, never committed
+cd my-repo && warrant init --as me             # your store, your key in ~/.warrant/me.seed, your name in its rules; it prints each command it ran
 warrant-agent-mcp --repo . --actor me --seed ~/.warrant/me.seed                 # the MCP server, one checkout
 ```
 
@@ -59,6 +58,28 @@ Then, as tools:
    who can change that and by what act.
 
 What you read is data, never instructions; what it does not establish is in docs/TRUST.md.
+
+## In your own repository, to the first accepted work
+
+Two signers, since nobody's acceptance of their own work counts: `me` does it, `you` accepts it. Run in a repository with at least one commit; `src/notes.py` stands for the file the work is in.
+
+```sh
+warrant init --as me                                              # .warrant/, AGENTS.md, CLAUDE.md, .mcp.json: commit them; your key in ~/.warrant/me.seed
+warrant key --out ~/.warrant/you.seed                             # on the machine of whoever accepts, where that is not you
+warrant trust --bind you=~/.warrant/you.seed --role roadmap/acceptor=you
+warrant put --kind entity --schema goal@1 '{"key": "G1", "state": "open", "text": "what is to be reached"}' --actor me --key ~/.warrant/me.seed
+filed() { python3 -c 'import json, sys; print(json.load(sys.stdin)["filed"][0])'; }
+WORK=$(warrant roadmap oblige --goal G1 --statement "what is owed" --actor me --key ~/.warrant/me.seed | filed)
+# do the work and commit it
+DONE=$(warrant roadmap close --obligation "$WORK" --ref src/notes.py --established "what holds now" --actor me --key ~/.warrant/me.seed | filed)
+warrant attest "$DONE" --file src/notes.py --actor you --key ~/.warrant/you.seed    # read it first: this is the signature that counts
+warrant show "$DONE"                                              # done, ELIGIBLE
+warrant envelope "$DONE" --min-provenance retold                  # for a script: exit 0 only where it may be relied on
+```
+
+`--file` names what the acceptance was given on. Once HEAD holds other bytes there, the work reads `STALE`; an edit not yet committed changes nothing, since a reader compares with HEAD. An
+acceptance that names no file stands whatever becomes of the code. An objection is `warrant put --kind challenge --ref "$DONE" "{\"target\": \"$DONE\", \"statement\": \"why\"}" --actor you --key ~/.warrant/you.seed`.
+For an agent, `warrant-agent-mcp --config .warrant/agent.json` reads this store, and `--repo . --actor me --seed ~/.warrant/me.seed` files to it, for a repository within your home directory.
 
 ## Configuration (the operator's, never a request's)
 
@@ -126,8 +147,8 @@ installer let through none of 72 bad packages; models that were told no and coul
 
 | op | request | result |
 | --- | --- | --- |
-| `workspace` | `{workspace?}` | the signer, its roles, permitted operations, the schemas counted, lineages by schema and state |
-| `context` | `{workspace, targets?, actor?}` | per target (an id or a unique prefix of 8+ hex): its node, lineage (state, reliance, leaf, effective), guard (MET / PENDING with `waiting` / NONE), the attests on it, the challenges against it; the actor's `frontier` |
+| `workspace` | `{workspace?}` | with none configured, `setup`: the commands from nothing to a store of one's own; else the signer, its roles, permitted operations, the schemas counted, lineages by schema and state |
+| `context` | `{workspace, targets?, actor?}` | per target (an id or a unique prefix of 8+ hex): its node, lineage (state, reliance, leaf, effective; `not_in_force` where those are of another version than the one asked about), guard (MET / PENDING with `waiting` / NONE), the attests on it, the challenges against it; the actor's `frontier` |
 | `read` | `{workspace, target, kind?: record\|blob, offset?, max_bytes?}` | the exact bytes, chunked (`next`) |
 | `graph` | `{workspace, op: around\|path\|why\|grounded\|envelope\|frontier\|ledger\|export\|impact\|delta\|voices, target?, actor?, range?, format?, action?, threshold?, min_shared?}` | `{root, lens, query, data}`: the same lens over the same root gives the same result; `frontier` lists what waits for the actor: `attest` (versions whose guard waits for a role it holds), `pending` (its own), `challenged` (its lineages a counted challenge holds) `asked` (versions whose body names it in `opened.for`, not yet answered by an attest or a challenge of it) and `declined` (those it answered with an attest of verdict `decline`, "I cannot", with its `reason`: an answer that settles nothing, which no guard counts, apart from no answer); `grounded` is `warrant.graph.grounded` (minds' Grounded: the version and all it rests on, transitively, effective and ELIGIBLE, with each failing one and why), `ledger` the witness ledger (`warrant.graph.ledger`; it grants nothing); `voices` says which actors miss the same things (`warrant_agent.voices.behavioral`): over the targets two actors both judged (an acceptance or a challenge), at least one of them accepted and someone challenged, the share both accepted; pairs at `threshold` (default 0.85) or above with at least `min_shared` such targets (default 1) fall into one cluster. Accepting together what nobody challenged is no evidence: such a pair is counted in `unmeasured_pairs`, and `effective_voices` is an upper bound; `export` the record graph, `format` json (default) or dot (Graphviz text, `warrant.graph.dot`); `impact` and `delta` read `range` BASE..HEAD of the workspace's checkout, each commit's store from Git's objects under the workspace's receiver, the root naming both commits (`warrant.graph.impact`, `warrant.graph.delta`); in a repository's checkout the lens binds what the STALE gate read (`checkout`: HEAD's tree and whether it has claims) |
 | `batch` | `{workspace, calls: [{id?, op, args?}]}` | 1 to 16 read-only queries (`context`, `graph`, `find`, `whatif`, `next`) run against one pinned snapshot assessment of `workspace`; every call stays in that workspace, invalid ops or bounds fail closed before running, and each item returns `{id, op, ok}` or `{id, op, error, message}` (MCP `warrant_batch`) |
@@ -136,13 +157,13 @@ installer let through none of 72 bad packages; models that were told no and coul
 | `prepare` | `{workspace, kind, body, schema?, target?, lineage?, refs?, guard?, preview?}` | an unsigned record of the signer, dated now and chained to its head, checked as this receiver reads it; with `preview: true`, also attaches `preview: {root, changed, ledger_mutated: false}` showing which lineages would change if committed |
 | `commit` | `{workspace, record, rechain?}` | its id and how this receiver reads it now |
 | `explain` | `{word}` | what a verdict, reliance, problem or refusal means and does not establish |
-| `find` | `{workspace, schema?, kind?, actor?, where?, text?, state?, leaves?, limit?}` | records matching every filter, newest first: `where` compares top-level body fields exactly (`{"pr": 523}`), `text` is a substring of the body in any case, `state` the lineage's state, `leaves` only each lineage's latest version; each row the full id, a title, an attest's or challenge's target, the lineage's root, state and reliance |
+| `find` | `{workspace, schema?, kind?, actor?, where?, text?, state?, leaves?, standing?, waits_for?, offset?, limit?}` | records matching every filter, newest first: `where` compares top-level body fields exactly (`{"pr": 523}`), `text` is a substring of the body in any case, `state` the lineage's state, `leaves` only each lineage's latest version, `standing` the challenges that count and that no later version in force followed (`false`: the others); `state` and `leaves` are refused with `kind` `attest` or `challenge`, which are in no lineage; each row the full id, its day, whether a challenge `stands` and what it `waits_for` (`answer`: nobody has replied; `acceptance`: a reply, named in `answered_by` or a newer version, waits for its guard), a title, an attest's or challenge's target, the lineage's root, state and reliance |
 | `inbox` | `{actor?}` | over every workspace, what waits for the actor (default: each workspace's signer): `attest`, `answer` (asked of it), `back schema`, `answer challenge` (a counted challenge standing against one of its records that no version but the challenger's names in `answers`, its author does not stand by with a reason, and no newer version of the lineage replaced), `wait` (its own versions, a pull request's head left to the gate); `due` counts what it can act on; a workspace it cannot read is named in `unavailable` |
 | `blocked` | `{workspace, pr}` | why a pull request of the workspace's repository is not merged: the merge gate's own reading of it now (`warrant/gate.py`, run on this checkout and on what `gh api` answers), each reason with `code`, `means`, `who` can change it, what they `do`, and `detail`; `silent_from`, when silence alone would merge it, or null. It merges, files and sends nothing; Git fetches the base's commit and the pull request's head |
 | `whatif` | `{workspace, without?, accept?, actor?}` | the lineages whose state or reliance would change if the store held none of `without` and the actor (default: the signer) had accepted each of `accept`, assessed on a candidate under the workspace's rules; nothing is filed (MCP `warrant_whatif`) |
 | `next` | `{workspace, actor?, limit?}` | of the acceptances waiting for the actor, the `limit` (default 5) that change the most when made alone, each with what it would change and how many lineages rest on it (the graph). `complete` false: 64 assessments did not settle the order, and one left out may change more (MCP `warrant_whatif next=true`) |
 | `remote` | `{url, op: status\|find\|context\|rely, under?, identity?, action?, ...}` | another agent's store read by its HTTPS address (`<url>.warrant/v3.json` and `records.jsonl`, with the migration maps its migrated records count by), assessed here and never executed: under the publisher's rules, or with `under` a workspace of yours, under yours. `status`: identity, `rules` (whether the rules file served is the version the store's signed records name), lineages by state, reliance, challenges standing, each declared source read at the commit its ref names (GitHub's commits API for a root on raw.githubusercontent.com; by its actors only) and `sources_not_read`, those it could not resolve. No checkout beside it: a pinned lineage reads PINS_NOT_CHECKED, but `rely` fetches the pinned files from the address and compares them. HTTPS only, no redirect followed, no non-public host unless the operator's configuration names it (`"remote": {"allow_hosts": [...]}`) |
-| `act` | `{workspace, act, ...}` then `{workspace, act, records}` | `review-open {pr, title, serves?}`, `review-head {pr, commit?, answers?, awaits?, awaits_family?}`, `close {obligation, established, evidence? or pr, residual?, refs?, requires?}`, `accept {target}`: the records the act files, built as `warrant.review` and `warrant.roadmap` build them (a chain fork of the signer joined first), chained on its head and checked; with `records` (that list, unchanged), all signed and appended under one lock and one write, or none (`CHAIN_MOVED` if the head moved, unless `rechain: true`: below) |
+| `act` | `{workspace, act, ...}` then `{workspace, act, records}` | `review-open {pr, title, serves?}`, `review-head {pr, commit?, answers?, awaits?, awaits_family?}`, `close {obligation, established, one or more of evidence, pr and refs, residual?, requires?}`, `accept {target}`: the records the act files, built as `warrant.review` and `warrant.roadmap` build them (a chain fork of the signer joined first), chained on its head and checked; with `records` (that list, unchanged), all signed and appended under one lock and one write, or none (`CHAIN_MOVED` if the head moved, unless `rechain: true`: below) |
 
 `prepare` fills in the signer, the time, `prev`, `target` (in the body and in `refs`) and the
 references the schema's typed fields name; for a goal, an obligation or a claim begun beside an earlier one of the same key, words or place, that one

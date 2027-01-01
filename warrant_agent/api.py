@@ -49,6 +49,7 @@ from warrant import jcs as C
 from warrant import keys as K
 from warrant import records as R
 from warrant import review as RV
+from warrant import __version__
 from warrant import rules as RU
 from warrant import shapes as S
 from warrant import sources as SRC
@@ -66,7 +67,7 @@ from . import remote as RM
 from . import voices as VO
 from . import whatif as WI
 from . import work as W
-from .config import OPERATIONS, STORE_DIR, bounds, repository_config
+from .config import COLD, OPERATIONS, STORE_DIR, bounds, repository_config
 from .errors import CODES, AgentError, need
 from .reading import _assess, _budget, _closed, _header, _PinnedWorkspace, _report, _resolve, context
 
@@ -117,9 +118,8 @@ def workspace(cfg, req):
                     "schemas": rep["schemas"], "lineages": dict(sorted(counts.items())),
                     "sources_not_read": view.sources_not_read, **_header(rep)})
     gate = getattr(cfg, "gate", None)
-    return {"workspaces": out, "actions": GT.rules(gate)[0] if gate else None,
-            **({} if cfg.workspaces else {"note": "No workspace is configured: warrant_remote reads any public store by its address (op=status, then find, context or rely). "
-                                                  "To keep records of your own, the operator runs `warrant init` in a repository and `warrant home add`, or `warrant-agent-mcp init`."})}
+    return {"version": __version__, "workspaces": out, "actions": GT.rules(gate)[0] if gate else None,
+            **({} if cfg.workspaces else COLD)}
 
 
 def read(cfg, req):
@@ -258,7 +258,7 @@ def across(cfg, req):
     try:
         if isinstance(req, dict) and req.get("query") == "leans":            # an agent's word, so read here and not in the core
             return LN.answer(readings, req, int(time.time()), budget, adapter_id())
-        return A.answer(readings, req, budget, adapter_id())
+        return dict(A.answer(readings, req, budget, adapter_id()), **({} if cfg.workspaces else {"note": COLD["note"]}))
     except A.Refusal as e:
         raise AgentError(e.code, str(e)) from None
 
@@ -622,7 +622,7 @@ def commit(cfg, req):
 
 def explain(cfg, req):
     _closed(req, ("word",))
-    need(isinstance(req["word"], str) and req["word"] in GL.TERMS, "NOT_FOUND", "not a status word this interface answers with; the project's other words (lens, scene, overlay, commons, voice, fragile, desk, horizon, ...) are in docs/GLOSSARY.md")
+    need(isinstance(req["word"], str) and req["word"] in GL.TERMS, "NOT_FOUND", "not a word this interface explains; the project's other words (lens, scene, overlay, commons, voice, fragile, desk, ...) are in https://github.com/s0fractal/warrant/blob/master/docs/GLOSSARY.md. It explains: " + ", ".join(sorted(GL.TERMS)))
     return GL.explain(req["word"])
 
 
@@ -643,7 +643,7 @@ def act(cfg, req):
 
 
 def remote(cfg, req):
-    _closed(req, ("url", "op"), ("under", "identity", "schema", "kind", "actor", "where", "text", "state", "leaves", "limit",
+    _closed(req, ("url", "op"), ("under", "identity", "schema", "kind", "actor", "where", "text", "state", "leaves", "standing", "waits_for", "offset", "limit",
                                      "targets", "action"))
     need(req["op"] in RM.OPS, "BAD_REQUEST", f"op is one of {list(RM.OPS)}")
     need(req.get("identity") is None or S.hex64(req["identity"]), "BAD_REQUEST", "identity is the store's, 64 hex (op=status gives it)")
@@ -667,16 +667,18 @@ def remote(cfg, req):
     _closed(rest, (), ())
     snap, view, _, _ = _assess(ws)
     rep = _report(ws, view)
-    counts, challenges = {}, sum(1 for x in rep["challenges"].values() if x["counted"] and x.get("stands", True))
+    waits = [x["waits_for"] for x in W.waiting_on(rep, view.recs).values()]
+    counts = {}
     for lin in rep["lineages"].values():
         key = f"{lin['schema']} {lin['state']}"
         counts[key] = counts.get(key, 0) + 1
     reliance = {}
     for lin in rep["lineages"].values():
         reliance[lin["reliance"]] = reliance.get(lin["reliance"], 0) + 1
-    return _budget({**_header(rep), "url": url, "under": req.get("under"), "repository": ws.doc.get("repository"),
+    return _budget({**_header(rep), "url": url, "under": req.get("under"), "read_by": f"warrant-graph {__version__}", "repository": ws.doc.get("repository"),
             "identity": G.identity(rep, snap), "rules": rules, "records": len(snap.lines), "lineages": dict(sorted(counts.items())),
-            "reliance": dict(sorted(reliance.items())), "challenges_standing": challenges,
+            "reliance": dict(sorted(reliance.items())), "challenges_standing": len(waits),
+            "challenges_waiting_for": {w: waits.count(w) for w in ("answer", "acceptance")},
             "trusted": sorted(ws.receiver()[0].get("keys", {})),
             # the sources it declares, each read at the commit its ref names, by its actors only; and those this
             # read could not take in, whose records do not count here
@@ -752,6 +754,6 @@ assert set(GL.TERMS) >= set(CODES) | set(A.REFERENCE_STATES)
 def call(cfg, op, req):
     try:
         need(op in OPERATIONS_, "BAD_REQUEST", f"operation is one of {sorted(OPERATIONS_)}")
-        return {"ok": OPERATIONS_[op](cfg, req if req is not None else {})}
+        return {"ok": OPERATIONS_[op](cfg.fresh(), req if req is not None else {})}
     except AgentError as e:
         return e.to_json()

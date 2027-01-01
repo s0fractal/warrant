@@ -27,11 +27,11 @@ FRESH = ("UNCHANGED", "MOVED")
 RULES = ("imports/1", "alone/1")
 
 
-def git(root, *a, raw=False):
+def git(root, *a, raw=False, stdin=None):
     # NOSONAR S8705: every option is a caller's literal; a commit or object id read from a record is checked as a full
     # hex id before it reaches Git (shapes.hex_of), and a path follows "--". A path is a name, never a pattern: Git takes a colon at the
     # head of one for a magic word, and a directory may be called so (Codex on #898)
-    out = subprocess.run(["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(root), *a], capture_output=True, check=True).stdout  # NOSONAR S8705
+    out = subprocess.run(["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(root), *a], input=stdin, capture_output=True, check=True).stdout  # NOSONAR S8705
     return out if raw else out.decode().strip()
 
 

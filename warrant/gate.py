@@ -1090,7 +1090,7 @@ def _review(a, root, b, pr, head, rep, checks=None, now=None):
             a.facts["solo_ready"], a.facts["solo_from"] = False, None
         else:                               # the waiting for an acceptance or a second family ends
             a.reasons = [r for r in a.reasons if r[0] not in SILENCE_WAIVES]
-            a.facts["solo"] = True
+            a.facts["solo"], a.facts["author"] = True, rep["_recs"][lin["leaf"]]["actor"]
             a.accept = a.accept or (rep["_recs"][lin["leaf"]]["actor"], lin["leaf"], x)
 
 
@@ -1191,7 +1191,8 @@ def _terms(gate, tier, enough, families, present):
     merges what one family stands behind, `brake`, how long after a merge it can be taken back, and `waited`, what the merge
     says it waited (None: it says nothing). With the owner present, or under `brake`, the brake acts after the merge in place
     of a window before it; under `brake` a change without enough still waits, a constitutional one the tier's solo window,
-    any other the solo rule's, as a change to no listed path does. `families`: the tier's number stands behind it."""
+    any other the solo rule's, as a change to no listed path does; the brake is none the shorter for it, but that one family's
+    constitutional change has none. `families`: the tier's number stands behind it."""
     solo = gate.get(SOLO, {}).get("window_hours", 0)
     if tier is None:
         return {"both": 0, "alone": solo, "brake": 0, "waited": None}
@@ -1199,7 +1200,8 @@ def _terms(gate, tier, enough, families, present):
     if present and not (short and tier == CONSTITUTIONAL):
         wait = solo if short else 0
         return {"both": 0, "alone": wait, "brake": w["window_hours"] if families else w["solo_window_hours"], "waited": wait}
-    return {"both": w["window_hours"], "alone": w["solo_window_hours"], "brake": 0, "waited": w["solo_window_hours"] if short else None}
+    return {"both": w["window_hours"], "alone": w["solo_window_hours"], "brake": w["window_hours"] if present and families else 0,
+            "waited": w["solo_window_hours"] if short else None}
 
 
 def _waits(a, b, rep, lin, touched, checks, head, now):
@@ -2182,6 +2184,13 @@ def source_tips(b, gh):
     return out
 
 
+def _solo_by(a):
+    """(author, families) as a merge by silence says them: who wrote the head version, not who gave one of the acceptances it still lacks, and how
+    many families stand behind it, for a guard that asks for more may have got some (Codex on #964)."""
+    who = a.facts.get("families") or ()
+    return a.facts["author"], f"{len(who)} model families ({', '.join(who)}) and not all it asks for" if len(who) > 1 else "one model family"
+
+
 def merge_one(b, a, gh):
     """Merge eligible Assessment `a` at the head it assessed, after reading the pull request and the base branch
     again (the pull request rules at the same head, the base at the same commit); then dispatch the required
@@ -2206,13 +2215,15 @@ def merge_one(b, a, gh):
         message = (f"merge-on-acceptance: revert of {rid}: the change it reverts was vetoed in its brake window; head {head}; "
                    f"base {base}.\n\nwarrant-gate revert of {a.facts['revert']}\n")
     elif a.facts.get("solo") and a.facts.get("present") and hours:
+        actor, behind = _solo_by(a)
         why = "the brake after the merge" if BRAKE_WHEN in b.gate else "the owner present: the brake after the merge"
         title = f"Merge pull request #{n} (solo: {actor}, {why})"
-        message = (f"merge-on-acceptance: solo: head version {rid} by {actor} at {x}, one model family, merged {_waited(a)} "
+        message = (f"merge-on-acceptance: solo: head version {rid} by {actor} at {x}, {behind}, merged {_waited(a)} "
                    f"({why}); head {head}; base {base}.")
     elif a.facts.get("solo"):
+        actor, behind = _solo_by(a)
         title = f"Merge pull request #{n} (solo: {actor}, the window passed)"
-        message = (f"merge-on-acceptance: solo: head version {rid} by {actor} at {x}, one model family, its window passed "
+        message = (f"merge-on-acceptance: solo: head version {rid} by {actor} at {x}, {behind}, its window passed "
                    f"since {a.facts.get('solo_from')} with no veto; head {head}; base {base}.")
     elif a.facts.get("verdicts"):
         title = f"Merge pull request #{n} (verdicts by {actor})"

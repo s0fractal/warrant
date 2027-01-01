@@ -23,10 +23,12 @@ from warrant import records as R            # noqa: E402
 from warrant import sources as SRC          # noqa: E402
 from warrant.graph import reported         # noqa: E402
 from warrant.repo import Failed, Repo, load_key       # noqa: E402
+from warrant.shapes import whole_of         # noqa: E402
 from warrant.store import Refused, Store    # noqa: E402
 
 OWNER, METER = "flow/owner", "flow/meter"
 WHOLE, DEEPEST = 10_000, 64                 # a share is in basis points of what its grantor was given
+TIME = {"second", "seconds", "sec", "secs", "minute", "minutes", "min", "m", "hour", "hours", "h", "hr", "hrs", "day", "days"}      # a source in one of these no launched work could take from
 CYCLE = re.compile(r"[0-9]{4}-W[0-9]{2}\Z")
 _BY_OWNER = R.guard(1, [OWNER], {"verdict": "accept"})
 SCHEMAS = [
@@ -199,7 +201,7 @@ def flow(rep, cycle, outside=None):
         return {"id": n, "text": purposes[P][0]["body"]["text"] if P in purposes else b.get("text", ""), "currency": currency[n], "live": given is not None,
                 "why": why, "to": b.get("to"), "share_bp": b.get("share_bp"), "until": b["until"], "in": inflow, "passed": passed, "meant": inflow - passed,
                 "spent": spent, "reserve": inflow - passed - spent, "not_measured": len(blind),
-                "held": None if None in held else sum(held), "grants": nodes}
+                "held": None if None in held else sum(held), "did": sorted({x["what"] for x in mine}), "grants": nodes}
     figure = []
     for S in sorted(sources):
         why = not_flowing(S)
@@ -221,10 +223,22 @@ def flow(rep, cycle, outside=None):
         if b["back"] == cycle and not why and b["state"] == "flowing" and not _unsound(b):       # what can flow in no week brings nothing back
             totals.setdefault(b["currency"], dict(_ZERO))["back"] += b["amount"]
     return {"cycle": cycle, "sources": figure, "apart": apart, "ignored": ignored, "doubted": doubted,
+            "order": _order(rep, recs, waiting, optional),
             "waiting": [{"id": L, "schema": rep["lineages"][L]["schema"], "version": rep["lineages"][L]["leaf"] or L} for L in sorted(waiting)],
             "changes": [{"id": L, "schema": lin["schema"], "version": lin["leaf"]} for L, lin in sorted(rep["lineages"].items())       # what is in force stays so until its next version is accepted
                         if lin["schema"] in optional and lin["leaf"] and lin["effective"] and lin["leaf"] != lin["effective"]],
             "idle": [{"id": g, "why": w} for g, w in sorted(idle.items())], "totals": dict(sorted(totals.items()))}
+
+
+def _order(rep, recs, waiting, schemas):
+    """The versions that wait for a yes, by how much each asks for beyond what is in force, all of it for a new grant: the least first, so that shares moved
+    from one to another, or to a new one, accepted in this order never come to more than the whole on the way (Codex on #964)."""
+    def wider(L, v):
+        now, then = (recs[x]["body"].get("share_bp", 0) if x else 0 for x in (rep["lineages"][L]["effective"], v))
+        return then - now
+    asked = [(L, rep["lineages"][L]["leaf"] or L) for L in waiting] + [(L, lin["leaf"]) for L, lin in rep["lineages"].items()
+                                                                     if lin["schema"] in schemas and lin["leaf"] and lin["effective"] and lin["leaf"] != lin["effective"]]
+    return [v for _, _, v in sorted((wider(L, v), L, v) for L, v in asked)]
 
 
 def _unsound(b):
@@ -353,9 +367,41 @@ def amount(n, currency):
     return f"{sign}{n // 3600}h{n % 3600 // 60:02d}m" + (f"{n % 60:02d}s" if n % 60 else "")
 
 
+def words(f):
+    """The figure in sentences, for who reads it between two other things: where it went, beside where it was meant to go, and what waits for them. No ids but in
+    what is to be pasted (an outsider's reading, 2027-01-01: the numbers were all there, and no sentence said them)."""
+    rows = []
+    for src in f["sources"]:
+        c = src["currency"]
+        took = _any(src, "spent") + sum(x["amount"] or 0 for x in f["apart"] if x["currency"] == c)
+
+        def part(n, of):
+            return f"{round(100 * n / of)}%" if of > 0 else "0%"
+        for g in sorted(src["grants"], key=lambda g: (-g["in"], g["id"])):
+            went, did = _any(g, "spent"), g["did"][:3]
+            if g["live"] or went:
+                rows.append(f"{g['text']}: {amount(went, c)} of {amount(g['in'], c)}" + (f", {part(went, took)} of what was spent where {part(g['in'], src['in'])} was meant" if took and g["live"] else "")
+                            + (f" ({', '.join(PL.cut(x, 60) for x in did)}{' ...' if len(g['did']) > 3 else ''})" if did else "") + ("" if g["live"] else f". It gets no more: {g['why']}"))
+        if src["reserve"] > 0:
+            rows.append(f"Not given to anything: {amount(src['reserve'], c)} of {amount(src['in'], c)}")
+    for c in sorted({x["currency"] for x in f["apart"]}):
+        mine = [x for x in f["apart"] if x["currency"] == c]
+        names = sorted({x["what"] for x in mine})
+        rows.append(f"On nothing you named: {amount(sum(x['amount'] or 0 for x in mine), c)} ({', '.join(PL.cut(x, 60) for x in names[:3])}{' ...' if len(names) > 3 else ''})")
+    if not f["sources"]:
+        rows.append("Nothing was put in for this week")
+    blind = sum(t["not_measured"] for t in f["totals"].values())
+    if blind:
+        rows.append(f"Still running, or never came back: {blind}. What that takes is not in these numbers")
+    asks = [(x, f"{x['schema'].split('@')[0]}") for x in f["waiting"]] + [(x, f"a change of the {x['schema'].split('@')[0]} {x['id'][:12]}") for x in f["changes"]]
+    asks.sort(key=lambda a: f["order"].index(a[0]["version"]))
+    rows.append("Waits for your yes" + (", in this order" if len(asks) > 1 else "") + " (in the store's directory):" if asks else "Nothing waits for you")
+    return rows + [f"  warrant attest {x['version']} --actor YOU --key YOUR_SEED     # {what}" for x, what in asks]
+
+
 def text(f):
-    """The figure for a person: what was meant beside what was."""
-    rows = [f"cycle {f['cycle']}", f"{'meant':>10} {'spent':>10} {'left':>10}"]
+    """The figure for a person: in words, then what was meant beside what was."""
+    rows = [*words(f), "", f"cycle {f['cycle']}", f"{'meant':>10} {'spent':>10} {'left':>10}"]
 
     def lines(n, deep):
         c = n["currency"]
@@ -369,8 +415,6 @@ def text(f):
         lines(n, 0)
     for name, what in (("apart", "spent on no grant"), ("ignored", "not counted"), ("doubted", "counted, and in doubt")):
         rows += [f"{what}: {'not measured' if x['amount'] is None else amount(x['amount'], x['currency'])}  {x['spend'][:12]} {x['what']} ({x['why']})" for x in f[name]]
-    rows += [f"waits for a person's yes: {x['schema'].split('@')[0]} {x['version']} (in the store's directory: warrant attest {x['version'][:12]})" for x in f["waiting"]]
-    rows += [f"waits for a person's yes: a change of the {x['schema'].split('@')[0]} {x['id'][:12]}, {x['version']} (in the store's directory: warrant attest {x['version'][:12]})" for x in f["changes"]]
     rows += [f"idle grant: {x['id'][:12]} ({x['why']})" for x in f["idle"]]
     for c, t in f["totals"].items():
         took = t["spent"] + t["apart"]
@@ -396,8 +440,13 @@ def start(root, name, roles, keys, key):
 
 def entity(schema, body, lineage=None):
     s = next((x for x in SCHEMAS if x["name"] == schema), None)
-    if s is None or body.get("state") not in s["states"]:
-        raise Refused(f"no schema {schema} here with the state {body.get('state')!r}")
+    if s is None:
+        raise Refused(f"no schema {schema} here: {', '.join(x['name'] for x in SCHEMAS)}")
+    if body.get("state") not in s["states"] or set(body) - set(s["fields"]):
+        raise Refused(f"a {schema} has the state {' or '.join(s['states'])} and the members {', '.join(s['fields'])} (one with ? may be left out: "
+                      f"{', '.join(k for k, t in s['fields'].items() if t.endswith('?')) or 'none'}), not {json.dumps(body, ensure_ascii=False)[:200]}")
+    if str(body.get("currency")).lower() in TIME:
+        raise Refused(f"the launcher measures time in seconds and calls them s: 10 hours are \"currency\": \"s\", \"amount\": 36000, not {body['currency']!r}")
     body = {k: body.get(k) for k in s["fields"]} | body
     return R.record("entity", "x", 0, body, schema, lineage, sorted(R.body_refs(s["fields"], body)), s["states"][body["state"]])
 
@@ -409,6 +458,24 @@ def put(root, actor, key, schema, body, lineage=None):
     if r["guard"] and actor in repo.config()[1]["roles"].get(OWNER, []):
         raise Refused(f"{actor} is who accepts a {schema} here: let an agent file it")
     return repo.file(actor, key, [r])[0]
+
+
+def newest(rep, i):
+    """The last version of the lineage that `i` names, whichever of its versions, or `i` itself."""
+    return next((lin["leaf"] for L, lin in rep["lineages"].items() if i in lin["versions"] and lin["leaf"]), i)
+
+
+def stop(root, actor, key, i, why):
+    """A person ends what somebody else named or gave: only who filed a purpose closes it, and a person's objection stops it, with all under it (rule 8)."""
+    repo = Repo(root)
+    rep = repo.report()
+    if actor not in repo.config()[1]["roles"].get("challenger", []):
+        raise Refused(f"{actor}'s objection counts for nothing here: {' or '.join(repo.config()[1]['roles'].get('challenger', [])) or 'nobody'} stops a purpose, a source or a grant")
+    L = next((L for L, lin in rep["lineages"].items() if i in lin["versions"]), None)
+    if L is None or rep["lineages"][L]["schema"] == "spend@1" or not rep["lineages"][L]["effective"]:
+        raise Refused(f"{i[:12]} is no purpose, source or grant in force here" + whole_of(i, rep["lineages"]))
+    v = rep["lineages"][L]["effective"]
+    return repo.file(actor, key, [R.record("challenge", actor, 0, {"target": v, "statement": why}, refs=[v])])[0]
 
 
 def main(argv=None):
@@ -426,11 +493,16 @@ def main(argv=None):
     f.add_argument("--lineage")
     f.add_argument("--actor", required=True)
     f.add_argument("--key", required=True)
+    e = sub.add_parser("stop", help="a person ends a purpose, a source or a grant, whoever filed it")
+    e.add_argument("id")
+    e.add_argument("--why", required=True)
+    e.add_argument("--actor", required=True)
+    e.add_argument("--key", required=True)
     s = sub.add_parser("show")
     s.add_argument("--cycle")
     s.add_argument("--beside", action="append", default=[])
     s.add_argument("--json", action="store_true")
-    for x in (f, s):
+    for x in (f, e, s):
         x.add_argument("--root", required=True)
     a = p.parse_args(argv)
     try:
@@ -439,7 +511,9 @@ def main(argv=None):
             roles = {"schema/author": list(named["owner"])[:1], OWNER: list(named["owner"]), METER: list(named["meter"]), "challenger": list(named["owner"])}
             start(a.dir, a.name, roles, {k: v for w in named.values() for k, v in w.items()}, load_key(a.key, a.dir))
         elif a.cmd == "file":
-            print(put(a.root, a.actor, load_key(a.key, a.root), a.schema, json.loads(a.json), a.lineage))
+            print(put(a.root, a.actor, load_key(a.key, a.root), a.schema, json.loads(a.json), newest(Repo(a.root).report(), a.lineage)))
+        elif a.cmd == "stop":
+            print(stop(a.root, a.actor, load_key(a.key, a.root), a.id, a.why))
         else:
             rep, own = read(a.root)
             missed = [f"{a.root}: {w}" for w in own]

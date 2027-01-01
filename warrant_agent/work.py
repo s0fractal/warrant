@@ -28,6 +28,7 @@ import time
 from types import SimpleNamespace
 
 from warrant import chains as CH
+from warrant import drift as D
 from warrant import engine as E
 from warrant import graph as G
 from warrant import jcs as C
@@ -39,6 +40,7 @@ from warrant import shapes as S
 from warrant.repo import Failed, Repo
 from warrant.store import Refused, Snapshot
 
+from .config import COLD
 from .errors import AgentError, need
 
 ACTS = ("review-open", "review-head", "close", "accept")
@@ -61,19 +63,45 @@ def _lineages(rep):
     return {v: root for root, lin in rep["lineages"].items() for v in lin["versions"]}
 
 
-def _row(rep, lin_of, i, r):
-    row = {"id": i, "kind": r["kind"], "schema": r.get("schema"), "actor": r["actor"], "at": r["at"], "title": title(r)}
+def _stands(rep, i):
+    """Whether record `i` is a challenge that counts under these rules and that nothing has settled: what `challenges_standing` counts."""
+    return rep["challenges"].get(i, {}).get("stands", False)       # the engine lets none stand that does not count
+
+
+def waiting_on(rep, recs):
+    """{challenge that stands: {"waits_for", "answered_by"}}: an `answer` while nobody has replied, or an `acceptance` once
+    somebody has: a version that names it in `answers`, its author's stand with a reason, or a newer version of what it is
+    against. The reply is a word till the guard puts it in force, so the challenge stands all the same. The number alone
+    told a stranger of 249 objections in this repository where five had no reply (experiments/flow, 2027-01-01)."""
+    answered, lin_of, out = _answered(rep, recs), _lineages(rep), {}
+    on = {c: x["target"] for c, x in rep["challenges"].items() if _stands(rep, c)}
+    stood = {v: G.stood(rep, v, recs) for v in set(on.values())}
+    for c, v in on.items():
+        by = answered.get(c, []) + ([stood[v][c][0]] if c in stood[v] else [])
+        newer = v in lin_of and rep["lineages"][lin_of[v]]["leaf"] != v
+        out[c] = {"waits_for": "acceptance" if by or newer else "answer", "answered_by": sorted(by),
+                  **({"newer_version": rep["lineages"][lin_of[v]]["leaf"]} if newer else {})}
+    return out
+
+
+def _row(rep, lin_of, i, r, recs, waits):
+    root = lin_of.get(i)
+    row = {"id": i, "kind": r["kind"], "schema": r.get("schema"), "actor": r["actor"], "at": r["at"],
+           "date": time.strftime("%Y-%m-%d", time.gmtime(r["at"])), "title": title(r) or (title(recs[root]) if root else None)}
     if isinstance((r.get("body") or {}).get("target"), str):
         row["target"] = r["body"]["target"]
-    root = lin_of.get(i)
+    if isinstance(r["body"].get("severity"), str):
+        row["severity"] = r["body"]["severity"]
+    if i in rep["challenges"]:
+        row.update({"stands": _stands(rep, i)}, **waits.get(i, {}))
     if root is not None:
         lin = rep["lineages"][root]
-        row["lineage"] = {"root": root, "state": lin["state"], "reliance": lin["reliance"], "leaf": lin["leaf"] == i}
+        row["lineage"] = {"root": root, "state": lin["state"], "reliance": lin["reliance"], "leaf": lin["leaf"] == i, **({} if lin["leaf"] in (None, i) else {"latest": lin["leaf"]})}
     return row
 
 
 def find(api, cfg, req):
-    api._closed(req, ("workspace",), ("schema", "kind", "actor", "where", "text", "state", "leaves", "limit"))
+    api._closed(req, ("workspace",), ("schema", "kind", "actor", "where", "text", "state", "leaves", "standing", "waits_for", "offset", "limit"))
     ws = cfg.workspace(req["workspace"])
     ws.permit("context")
     _, view, _, _ = api._assess(ws)
@@ -87,28 +115,39 @@ def find(api, cfg, req):
     need(text is None or (isinstance(text, str) and 0 < len(text) <= 200), "BAD_REQUEST", "text is 1 to 200 characters")
     leaves = req.get("leaves")
     need(leaves is None or isinstance(leaves, bool), "BAD_REQUEST", "leaves is a boolean")
+    standing = req.get("standing")
+    need(standing is None or isinstance(standing, bool), "BAD_REQUEST", "standing is a boolean")
+    need(req.get("waits_for") in (None, "answer", "acceptance"), "BAD_REQUEST", "waits_for is answer or acceptance")
+    offset = req.get("offset", 0)
+    need(isinstance(offset, int) and not isinstance(offset, bool) and offset >= 0, "BAD_REQUEST", "offset is 0 or more")
+    if req.get("kind") in ("attest", "challenge"):           # else no row, which reads as if nothing were objected to
+        need(req.get("state") is None and not leaves, "BAD_REQUEST", f"{'an' if req['kind'] == 'attest' else 'a'} {req['kind']} is in no lineage and has no state: `standing` asks for the challenges that stand")
     limit = req.get("limit", 50)
     need(isinstance(limit, int) and not isinstance(limit, bool) and 1 <= limit <= FIND_MAX, "BAD_REQUEST",
          f"limit is 1 to {FIND_MAX}")
     for k in ("schema", "kind", "actor", "state"):
         need(req.get(k) is None or isinstance(req[k], str), "BAD_REQUEST", f"{k} is a string")
-    needle, lin_of, rows = text.lower() if text else None, _lineages(rep), []
+    needle, lin_of, rows, waits = text.lower() if text else None, _lineages(rep), [], waiting_on(rep, view.recs)
     for i, r in view.recs.items():
         b = r.get("body") or {}
+        if standing is not None and (i not in rep["challenges"] or _stands(rep, i) != standing):
+            continue
+        if req.get("waits_for") is not None and waits.get(i, {}).get("waits_for") != req["waits_for"]:
+            continue
         if any(req.get(k) is not None and r.get(k) != req[k] for k in ("schema", "kind", "actor")):
             continue
         if any(k not in b or type(b[k]) is not type(v) or b[k] != v for k, v in where.items()):
             continue
         if needle and needle not in json.dumps(b, ensure_ascii=False).lower():
             continue
-        row = _row(rep, lin_of, i, r)
+        row = _row(rep, lin_of, i, r, view.recs, waits)
         lin = row.get("lineage")
         if (req.get("state") is not None and (lin is None or lin["state"] != req["state"])) or \
                 (leaves and (lin is None or not lin["leaf"])):
             continue
         rows.append(row)
     rows.sort(key=lambda x: (-x["at"], x["id"]))
-    out = {**api._header(rep), "count": len(rows), "records": rows[:limit], "more": len(rows) > limit}
+    out = {**api._header(rep), "count": len(rows), "records": rows[offset:offset + limit], "more": len(rows) > offset + limit}
     return api._budget(out, ws.limits["context_bytes"])
 
 
@@ -145,13 +184,13 @@ def _waiting_items(rep, recs, f, actor, lin_of):
 def _answered(rep, recs):
     """The challenges some version says it answers: a body's `answers`, one id or a list (a pull request head's --answers).
     Another actor's version counts, for work is taken over: the fix of one's change may land in another's. The challenger's
-    own does not, and an attest answers only as graph.stood reads it."""
-    out = set()
-    for r in recs.values():
+    own does not, and an attest answers only as graph.stood reads it. With each, the versions that say so."""
+    out = {}
+    for i, r in recs.items():
         a = r["body"].get("answers") if r["kind"] == "entity" else None
         for c in [a] if isinstance(a, str) else a if isinstance(a, list) else []:
             if isinstance(c, str) and c in rep["challenges"] and recs[c]["actor"] != r["actor"]:
-                out.add(c)
+                out.setdefault(c, []).append(i)
     return out
 
 
@@ -174,10 +213,11 @@ def inbox(api, cfg, req):
             continue
         f = G.frontier(rep, profile, actor, view.recs)
         items, replaced = _waiting_items(rep, view.recs, f, actor, _lineages(rep))
-        total += sum(1 for x in items if x["do"] in ("attest", "answer", "back schema", "answer challenge"))
+        items += [{"do": "accept again", "id": x["version"], "schema": x["schema"], "title": title(view.recs[x["version"]]), "changed": x["files"], "read": x["read"]} for x in D.again(rep, actor)]
+        total += sum(1 for x in items if x["do"] in ("attest", "answer", "back schema", "answer challenge", "accept again"))
         out.append({"workspace": n, "actor": actor, "roles": f["roles"], "snapshot": rep["snapshot"], "items": items,
                     "challenges_on_replaced_versions": replaced})
-    return {"due": total, "workspaces": out, "unavailable": unavailable}
+    return {"due": total, "workspaces": out, "unavailable": unavailable, **({} if cfg.workspaces else {"note": COLD["note"]})}
 
 
 # ---------------------------------------------------------------- act
@@ -225,13 +265,14 @@ def _built(api, ws, repo, rep, view, snap, actor, req):
                 L = RV.lineage_of(rep, name, pr)
                 need(L is not None, "NOT_FOUND", f"#{pr} has no review lineage here: act review-open first")
                 evidence.append(L)
-            need(evidence, "BAD_REQUEST", "a closure names its evidence: evidence ids, or pr")
             est = req.get("established")
             need(isinstance(est, list) and est and all(isinstance(x, str) and x.strip() for x in est), "BAD_REQUEST",
                  "established is a list of what the closure establishes")
             for k in ("residual", "refs"):
                 need(req.get(k) is None or (isinstance(req[k], list) and all(isinstance(x, str) for x in req[k])),
                      "BAD_REQUEST", f"{k} is a list of strings")
+            need(evidence or any(x.strip() for x in req.get("refs") or []), "BAD_REQUEST",
+                 "a closure says where to look: evidence (ids of records or blobs here), pr (a pull request with a review here), or refs (a place in words: a commit, a file, an address)")
             a = SimpleNamespace(actor=actor, obligation=ob, evidence=sorted(set(evidence)), ref=req.get("refs") or [],
                                 established=est, residual=req.get("residual"),
                                 requires=[api._resolve(snap, x) for x in req.get("requires") or []])

@@ -67,6 +67,197 @@ def err(out):
     return out.get("error")
 
 
+def ok_of(repo):
+    """What rely's `_open` reads of a store, from one on this disk."""
+    from warrant import envelope as EV
+    ws = cfg_of(repo).workspace("w")
+    _, view, _, _ = api._assess(ws)
+    rep = api._report(ws, view)
+    return {"rep": rep, "view": view, "closed": {name: EV.closes(view.recs[sid]["body"]) for name, sid in rep["schemas"].items()}}
+
+
+def from_registry_cases():
+    """What a fresh agent met that had this server from the MCP registry, with nothing configured and no documents (experiments/flow, 2027-01-01)."""
+    import functools
+    import http.server
+    from warrant_agent.config import SETUP
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(os.path.realpath(tmp))
+        root, bin_ = home / "repo", home / "bin"
+        root.mkdir(), bin_.mkdir()
+        (bin_ / "warrant").write_text(f'#!/bin/sh\nexec "{sys.executable}" -B -m warrant "$@"\n'), (bin_ / "warrant").chmod(0o755)
+        env = {"HOME": str(home), "PATH": f"{bin_}:{Path(sys.executable).parent}:{os.environ['PATH']}", "PYTHONPATH": str(Path(api.__file__).resolve().parents[1]), "PYTHONDONTWRITEBYTECODE": "1"}
+        cold = Config.from_home(H.empty())
+        said = ok(api.call(cold, "workspace", {}))
+        steps = [x["run"] for x in said.get("setup", [])]
+        ran = subprocess.run(["bash", "--noprofile", "--norc", "-eu", "-c", "git init -q\n" + "\n".join(steps[1:])], cwd=root, env=env, capture_output=True, text=True)
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            os.environ.pop("WARRANT_HOME", None), os.environ.pop("XDG_CONFIG_HOME", None)       # a CI runner sets one
+            try:
+                mine = Config.load(None)
+                has = ok(api.call(mine, "workspace", {}))
+                w = (has.get("workspaces") or [{}])[0]
+                p = ok(api.call(mine, "prepare", {"workspace": w.get("workspace"), "kind": "entity", "schema": "goal@1", "body": {"state": "open", "key": "G1", "text": "the first goal"}}))
+                filed = ok(api.call(mine, "commit", {"workspace": w.get("workspace"), "record": p.get("record")}))
+            except ER.AgentError as e:
+                has, w, filed = {}, {}, repr(e)
+    check("SR1 a server with no workspace gives the steps to records of one's own, which run as given in a new repository and a home with nothing in it: the server then holds it, signs as `me` and files a goal",
+          steps == [run for run, _ in SETUP] and all(x["why"] for x in said["setup"]) and "warrant-graph[mcp]" in steps[0] and ran.returncode == 0 and w.get("signer") == "me" and "goal@1" in w.get("schemas", {}) and "id" in filed
+          and "setup" not in has, (steps, ran.returncode, ran.stderr[-500:], w, filed))
+    empty = [ok(api.call(cold, op, q)) for op, q in (("across", {"query": "challenges"}), ("inbox", {}))]
+    wants = api.call(cold, "prepare", {"workspace": "mine", "kind": "entity", "schema": "goal@1", "body": {}})
+    check("SR2 where there is no workspace, an empty answer about one's stores says that none was read, and a tool that needs one says which tool tells how it is made",
+          all("no store of yours was read" in x.get("note", "") for x in empty) and err(wants) == "UNKNOWN_WORKSPACE" and "warrant_workspace" in wants["message"], (empty, wants))
+
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"WARRANT_HOME": str(Path(os.path.realpath(tmp)) / "h" / "home.json"), "HOME": os.path.dirname(os.path.realpath(tmp))}):
+        mine = Repo(git_init=True)
+        (mine.root / "f.py").write_text("1\n")
+        x = mine.entity("alice", "obligation@1", {"state": "done", "statement": "s", "serves": []})
+        mine.commit("work")
+        early = Config.load(None)
+        gated = early.gate = {"policy": "p", "operators": "o"}
+        none = early.fresh() is early
+        seed = mine.seed("bob")
+        os.chmod(seed, 0o600)
+        H.update(lambda d: H.add_repository(H.add_identity(d, "bob", str(seed)), str(mine.root), "mine", "bob"))
+        late = early.fresh()
+        kept = late.gate == gated and late.fresh() is late and Config.from_home(H.load()).fresh().home is None
+        late.gate = early.gate = None
+        with contextlib.chdir(mine.root), contextlib.redirect_stdout(io.StringIO()):
+            took = WCLI.main(["attest", x, "--file", "f.py", "--actor", "bob", "--key", str(seed)])
+        mine.commit("accepted")
+        boxes = [ok(api.call(early, "inbox", {}))]
+        (mine.root / "f.py").write_text("2\n")
+        mine.commit("edit")
+        boxes.append(ok(api.call(early, "inbox", {})))
+        more = Repo(git_init=True)
+        H.update(lambda d: H.add_repository(d, str(more.root), "more", "bob"))
+        twice = late.fresh()
+        (mine.root / "f.py").write_text("1\n"), mine.commit("back")
+        each = [{"do": k} for k in ("attest", "answer", "back schema", "answer challenge", "wait")]
+        with mock.patch("warrant_agent.work._waiting_items", lambda *a: (each, 0)):
+            count = ok(api.call(cfg_of(mine, "bob"), "inbox", {})).get("due")
+        check("SR18 what the inbox counts as due is all that asks the actor for something, and not what they wait for", count == 4, count)
+        H.path().write_text("{")
+        broken = api.call(late, "inbox", {})
+    check("SR16 a server that started before a repository was registered sees it at its next call, signer and all, and keeps what its command line gave it; a Home that did not change is not read again; one it cannot read is a refusal, never the Home of before",
+          sorted(twice.workspaces) == ["mine", "more"] and err(broken) == "BAD_REQUEST" and "Home cannot be read" in broken["message"] and none and sorted(early.workspaces) == [] and sorted(late.workspaces) == ["mine"] and late.workspace("mine").signer[0] == "bob" and kept, (none, sorted(late.workspaces), kept, sorted(twice.workspaces), broken))
+    what = [[(i["do"], i["id"], i.get("changed")) for b in box["workspaces"] for i in b["items"] if i["do"] == "accept again"] for box in boxes]
+    check("SR17 the inbox asks who accepted a file's bytes to read them again once they changed, names the file and counts it as due", took == 0 and what == [[], [("accept again", x, ["f.py"])]] and [b["due"] for b in boxes] == [0, 1], (took, boxes))
+
+    repo = Repo()
+    cfg = cfg_of(repo)
+    o = repo.entity("alice", "obligation@1", {"state": "open", "statement": "s", "serves": []})
+    done = repo.entity("alice", "obligation@1", {"state": "done", "statement": "s", "serves": []}, lineage=o)
+    first = repo.put("bob", "challenge", {"target": done, "statement": "one"}, refs=[done])
+    idle = repo.put("eve", "challenge", {"target": done, "statement": "of nobody's role"}, refs=[done])
+
+    def found(**q):
+        got = api.call(cfg, "find", dict(q, workspace="w"))
+        return {x["id"]: x.get("stands") for x in ok(got).get("records", [])} if "ok" in got else (err(got), got["message"])
+
+    def refused(**q):
+        got = found(**q)
+        return got if isinstance(got, tuple) else ("answered", str(got))
+    before = found(standing=True), found(standing=False), found(kind="challenge"), found(standing=True, text="nobody"), found(kind="entity", standing=True)
+    seen = ok(api.call(cfg, "context", {"workspace": "w", "targets": [done, o]}))["targets"]
+    again = repo.entity("alice", "obligation@1", {"state": "done", "statement": "s2", "serves": []}, lineage=done)
+    repo.attest("bob", again)
+    after = found(standing=True), found(kind="challenge"), ok(api.call(cfg, "context", {"workspace": "w", "targets": [again]}))["targets"][again]
+    check("SR3 find lists the challenges that stand, and says of each challenge whether it does: one whose filer's word does not count, and one that a later version in force followed, do not",
+          before == ({first: True}, {idle: False}, {first: True, idle: False}, {}, {}) and after[:2] == ({}, {first: False, idle: False}), (before, after[:2]))
+    odd = [refused(kind="challenge", state="open"), refused(kind="attest", leaves=True), refused(standing=1)]
+    check("SR4 a question no challenge or attest can answer is refused, where it gave no row and read as if nothing were objected to", [x[0] for x in odd] == ["BAD_REQUEST"] * 3
+          and "`standing`" in odd[0][1] and found(kind="attest", leaves=False) != odd[1], odd)
+    check("SR5 context says that state and reliance are of the version in force where that is not the one asked about, and not otherwise",
+          o in seen[done].get("not_in_force", "") and "not_in_force" not in seen[o] and "not_in_force" not in after[2], (seen[done].get("lineage"), seen[done].get("not_in_force")))
+    three = [repo.entity("alice", "obligation@1", {"state": "done", "statement": n, "serves": []}) for n in ("silent", "answered", "stood by")]
+    against = [repo.put("bob", "challenge", {"target": v, "statement": "no", "severity": "P2"}, refs=[v]) for v in three]
+    own = repo.entity("bob", "obligation@1", {"state": "open", "statement": "the challenger's own word", "serves": [], "answers": against[0]})
+    reply = repo.entity("carol", "obligation@1", {"state": "open", "statement": "the fix, elsewhere", "serves": [], "answers": against[1]})
+    word = repo.put("alice", "attest", {"target": three[2], "verdict": "stand", "answers": against[2], "reason": "as meant"}, refs=[three[2], against[2]])
+    grown = repo.entity("alice", "obligation@1", {"state": "done", "statement": "first", "serves": []})
+    old = repo.put("bob", "challenge", {"target": grown, "statement": "no"}, refs=[grown])
+    second = repo.entity("alice", "obligation@1", {"state": "done", "statement": "second", "serves": []}, lineage=grown)
+
+    def waits(**q):
+        return {x["id"]: (x["waits_for"], x["answered_by"], *([x["newer_version"]] if "newer_version" in x else [])) for x in ok(api.call(cfg, "find", dict(q, workspace="w"))).get("records", [])}
+    told = waits(waits_for="answer"), waits(waits_for="acceptance"), err(api.call(cfg, "find", {"workspace": "w", "waits_for": "nobody"}))
+    check("SR7 of the challenges that stand, find tells those nobody replied to from those whose reply waits for an acceptance, and who replied: a version that names it, its author's stand, a newer version; the challenger's own version is no reply",
+          told == ({against[0]: ("answer", [])}, {against[1]: ("acceptance", [reply]), against[2]: ("acceptance", [word]), old: ("acceptance", [], second)}, "BAD_REQUEST") and own, told)
+    pages = [ok(api.call(cfg, "find", {"workspace": "w", "standing": True, "limit": 3, "offset": n})) for n in (0, 3)]
+    whole = ok(api.call(cfg, "find", {"workspace": "w", "standing": True}))["records"]
+    check("SR8 find is read a page at a time, each row with its day", [p["records"] for p in pages] == [whole[:3], whole[3:]] and [p["more"] for p in pages] == [True, False] and len(whole) == 4
+          and err(api.call(cfg, "find", {"workspace": "w", "offset": -1})) == "BAD_REQUEST" and whole[0]["date"] == time.strftime("%Y-%m-%d", time.gmtime(whole[0]["at"])), pages)
+    by_id = {x["id"]: x for x in ok(api.call(cfg, "find", {"workspace": "w", "limit": 100}))["records"]}
+    check("SR10 a row names its lineage's latest version where it is not that itself, and a challenge the severity it was filed with; the server says its version",
+          by_id[grown]["lineage"].get("latest") == second and "latest" not in by_id[second]["lineage"] and by_id[against[0]].get("severity") == "P2" and "severity" not in by_id[old]
+          and re.match(r"\d+\.\d+", said.get("version", "")), (by_id[grown], by_id[against[0]], said.get("version")))
+    from warrant_agent import rely as RLY
+    shop = Repo()
+    for v, state, who in (("1.0", "done", "bob"), ("1.1", "done", "bob"), ("1.2", "done", None), ("1.10", "done", "bob"), ("2.0", "open", None), ("1.30", "done", "bob")):
+        x = shop.entity("alice", "obligation@1", {"state": state, "statement": f"Release {v}", "serves": [], "refs": [f"pkg=={v}", f"kit=={v}9"]})
+        if who:
+            shop.attest(who, x)
+    shop.put("bob", "challenge", {"target": x, "statement": "1.30 loses data"}, refs=[x])
+    shop.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "a kind of record whose schema says of no state that it closes"})
+    sv = ok_of(shop)
+    sv["closed"]["goal@1"] = None
+    try:
+        asked = [RLY.later(sv, x) for x in ("pkg==1.0", "pkg==1.10", "pkg", "pkg==next")]
+    except TypeError as e:
+        asked = repr(e)
+    check("SR9 rely names the newer releases of the same package that stand in the same store, the newest first: not one that waits for its acceptance, one objected to, one still owed, or another package's",
+          asked == [["pkg==1.10", "pkg==1.1"], [], [], []], asked)
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *_a):
+            pass
+    base = Path(shop.root).parent / f"served-{os.getpid()}"
+    shutil.copytree(shop.dot, base / "shop" / ".warrant"), shutil.copytree(repo.dot, base / "repo" / ".warrant")
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(base)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/"
+        far = Config({"agent_api": "warrant-agent/3", "remote": {"allow_hosts": ["127.0.0.1"]}, "workspaces": {"me": {"repo": str(repo.root)}}})
+        lines = {v: [x for x in RLY.text(RLY.answer(url + "shop/", f"pkg=={v}", allow={"127.0.0.1"})).splitlines() if "later" in x] for v in ("0.9", "1.0", "1.1", "1.10")}
+        st = ok(api.call(far, "remote", {"url": url + "repo/", "op": "status", "under": "me"}))
+        every = {"kind": "challenge", "standing": True, "waits_for": "answer", "offset": 0, "limit": 5, "actor": "bob", "text": "no", "where": {"severity": "P2"}}
+        there = [api.call(far, "remote", dict(q, url=url + "repo/", op="find")) for q in (every, {"schema": "obligation@1", "state": "open", "leaves": True}, {"colour": "red"})]
+        here = [api.call(far, "find", dict(q, workspace="me")) for q in (every, {"schema": "obligation@1", "state": "open", "leaves": True}, {"colour": "red"})]
+    finally:
+        srv.shutdown()
+        shutil.rmtree(base)
+    check("SR11 `rely` says in words that a later release stands in the store, and how many more, and nothing where there is none", [len(lines[v]) for v in ("1.0", "1.1", "1.10")] == [1, 1, 0]
+          and "pkg==1.10 (and 1 more)" in lines["1.0"][0] and lines["1.1"][0].endswith("pkg==1.10. Ask of it"), lines)
+    n = [len(x["ok"]["records"]) if "ok" in x else x.get("error") for x in there + here]
+    check("SR12 a store read by its address takes every filter of find and refuses an argument it does not have, as a workspace does; its status counts the challenges that stand and what they wait for, "
+          "and says what read it and under whose rules",
+          n[:3] == n[3:] and n[0] == 1 and n[1] > 0 and n[2] == "BAD_REQUEST" and st.get("challenges_standing") == 4 and st.get("challenges_waiting_for") == {"answer": 1, "acceptance": 3}
+          and st.get("read_by", "").startswith("warrant-graph ") and st.get("under") == "me" and "repository" in st, (n, st))
+    fork = Repo()
+    one = fork.entity("alice", "obligation@1", {"state": "open", "statement": "the root's words", "serves": []})
+    for w in ("left", "right"):
+        fork.entity("alice", "obligation@1", {"state": "done", "statement": w, "serves": []}, lineage=one)
+    pull = fork.entity("alice", "pr-head@1", {"state": "open", "pr": 7, "title": "the pull request's own title"})
+    fork.entity("alice", "pr-head@1", {"state": "head", "pr": 7, "commit": "a" * 40}, lineage=pull)
+    said_ = fork.put("carol", "attest", {"target": one, "verdict": "seen"}, refs=[one])
+    doubt = fork.put("carol", "challenge", {"target": said_, "statement": "I misread"}, refs=[said_])
+    rows = ok(api.call(cfg_of(fork), "find", {"workspace": "w", "limit": 50}))["records"]
+    row = {x["id"]: x for x in rows}
+    full = ok(api.call(cfg_of(fork), "find", {"workspace": "w", "limit": len(rows)}))
+    check("SR13 a row's title is the version's own, else its lineage's first; a fork has no latest version; what is no challenge does not stand or fall; a challenge against what is in no lineage waits for an answer",
+          "latest" not in row[one]["lineage"] and "stands" not in row[one] and {x["title"] for x in rows if x["schema"] == "pr-head@1"} == {"the pull request's own title"}
+          and {"left", "right", "the root's words"} <= {x["title"] for x in rows} and row[doubt].get("waits_for") == "answer" and full["more"] is False, rows)
+    odd = [err(api.call(cfg, "find", {"workspace": "w", "offset": x})) for x in ("1", True)] + [api.call(cfg, "find", {"workspace": "nobody's"})["message"], ok(api.call(cfg, "inbox", {})).get("note")]
+    check("SR14 an offset is a number; with a workspace configured nothing says that there is none", odd == ["BAD_REQUEST", "BAD_REQUEST", "workspace is not configured", None], odd)
+    bare = [err(api.call(cfg, "explain", {"word": ["RELY"]})), err(api.call(far, "remote", {"op": "status"})), err(api.call(far, "remote", {"url": url}))]
+    check("SR15 a word that is no text, a read of no address and one that asks nothing are refused in words", bare == ["NOT_FOUND", "BAD_REQUEST", "BAD_REQUEST"], bare)
+    words = {*RLY.WHY, *RLY.WORDS.values(), "NOT DONE", "SUPERSEDED", "DO NOT RELY", "retold", "replayed", "standing", "sensitivity", "horizons", "lineage", "guard", "grounded", "stands", "waits_for", "later", "obligation", "goal", "solo", "brake"}
+    lost = api.call(cfg, "explain", {"word": "lens"})
+    check("SR6 every word that `rely`, find and context answer with is explained; of another word the refusal lists those that are",
+          all("means" in ok(api.call(cfg, "explain", {"word": w})) for w in words) and err(lost) == "NOT_FOUND" and "ELIGIBLE" in lost["message"] and "https://" in lost["message"], lost)
+
+
 def horizon_cases():
     """An acceptance names what its signer saw (Qwen's wish 2, voice 0a29cc85): `seen` {root, challenges}, filled by
     prepare and `warrant attest`; context reads its horizon, the challenges against the target it did not see."""
@@ -209,6 +400,11 @@ def seen_bounds():
     check("A55 act's filing answer reads the filed records' lineage as context does: a replacement closure waiting, the "
           "pinned version effective, both read PINS_NOT_CHECKED with no checkout compared (Codex 9b2f3e1f: act said ELIGIBLE)",
           acted[0].get("lineage", {}).get("reliance") == "PINS_NOT_CHECKED" == ctx.get("reliance"), (acted[0].get("lineage"), ctx))
+    place = {k: v for k, v in req.items() if k != "evidence"}
+    said = [api.call(pc, "act", dict(place, **x)) for x in ({"refs": ["commit 1a2b3c4"]}, {}, {"refs": [" "]}, {"evidence": []})]
+    check("A55b a closure may name a place in words alone, as `warrant roadmap close --ref` does; one that names nowhere to look is refused, and told what would do",
+          [r["body"]["refs"] for r in ok(said[0]).get("records", [])] == [["commit 1a2b3c4"]]
+          and all(x.get("error") == "BAD_REQUEST" and "refs (a place in words" in x["message"] for x in said[1:]), said)
 
 
 def operations():
@@ -254,9 +450,24 @@ def operations():
     small = cfg_of(repo, limits={"store_bytes": 100, "context_bytes": 65536, "read_bytes": 4096})
     check("A09 a store beyond the workspace's bound is refused before it is read",
           err(api.call(small, "context", {"workspace": "w"})) == "RESOURCE_LIMIT")
+    whole = {"repo": str(repo.root), "operations": ["context"]}
+
+    def refused(ws, **top):
+        try:
+            Config({"agent_api": "warrant-agent/3", "workspaces": {"w": ws}, **top})
+        except ER.AgentError as e:
+            return e.code, e.message
+    slips = {"operatons": refused({"repo": whole["repo"], "operatons": ["context"]}), "trust": refused(dict(whole, trust="mine.json")),
+             "profil": refused({"store": "s", "trust": "t", "profile": "p", "profil": "p"}), "kye": refused(dict(whole, signer={"actor": "bob", "key": "k", "kye": "k"})),
+             "gates": refused(whole, gates={"policy": "p"})}
+    key = {"actor": "bob", "key": "k"}
+    shapes = [refused(x) for x in (["repo"], "repo", 7, None, dict(whole, signer="bob"), dict(whole, signer=["actor", "key"]), dict(whole, signer=dict(key, actor="b\tb")), dict(whole, signer=dict(key, key=7)), *(dict(whole, signer=x) for x in ([], {}, "", False, 0, None)))]
+    check("CF1 a member that a configuration does not have is refused by its name: a misspelled `operations` left the workspace every operation, a commit among them, and a "
+          "`trust` beside `repo` was not the one that counted", refused(whole) is None and all(x and x[0] == "BAD_REQUEST" and (k in x[1] or k == "kye") for k, x in slips.items()), slips)
+    check("CF2 a workspace or a signer of another shape than a configuration has is refused, never a traceback; so is an empty one, which would leave the workspace to sign nothing in silence", all(x and x[0] == "BAD_REQUEST" for x in shapes) and refused(dict(whole, signer=key)) is None, shapes)
     v2 = Config({"agent_api": "warrant-agent/1", "state": str(repo.home / "state"), "workspaces": {"w": {
         "store": str(repo.dot / "store"), "trust": {"bindings": "x", "roles": "y"}, "profile": "p",
-        "signer": {"actor": "bob", "key": str(repo.seed("bob"))}, "operations": ["context", "read", "prepare", "commit", "compute"]}}})
+        "signer": {"actor": "bob", "key": str(repo.seed("bob")), "note": "its own"}, "operations": ["context", "read", "prepare", "commit", "compute"]}}})
     p = ok(api.call(v2, "prepare", {"workspace": "w", "kind": "attest", "target": obl, "body": {"verdict": "v2 config"}}))
     check("A10 a configuration Warrant 2's init wrote is read as its repository, with its signer",
           v2.workspaces["w"].repo == repo.root and "ok" in api.call(v2, "commit", {"workspace": "w", "record": p.get("record")}))
@@ -1365,7 +1576,7 @@ def with_home(path, f):
         return f()
     finally:
         if env is None:
-            os.environ.pop("WARRANT_HOME", None)
+            os.environ.pop("WARRANT_HOME", None), os.environ.pop("XDG_CONFIG_HOME", None)       # a CI runner sets one
         else:
             os.environ["WARRANT_HOME"] = env
 
@@ -3290,6 +3501,10 @@ def mcp_cases():
                 held = [await s.call_tool("warrant_graph", {"workspace": "w", "op": "envelope", "target": obl, "action": a}) for a in ("merge", "fly")]
                 held.append(await s.call_tool("warrant_remote", {"url": "https://example.invalid/", "op": "rely", "text": "x==1", "action": "fly"}))
                 why = await s.call_tool("warrant_blocked", {"workspace": "nowhere", "pr": 7})
+                exact = [t.name for t in (await s.list_tools()).tools if t.input_schema.get("additionalProperties") is not False]
+                slip = [await s.call_tool(t.name, {"workspce": "w"}) for t in (await s.list_tools()).tools]
+                slip.append(await s.call_tool("warrant_context", {"workspace": "w", "targets": [obl], "actr": "bob"}))
+                unknown = await s.call_tool("warrant_nothing", {"a": 1})
                 act = {"workspace": "w", "act": "review-open"}
                 old = await s.call_tool("warrant_act", dict(act, pr=7, title="seven"))
                 act["records"] = (old.structured_content or {}).get("records")
@@ -3300,8 +3515,13 @@ def mcp_cases():
                 odd += [await s.call_tool("warrant_act", {"workspace": "w", "act": "review-open", "pr": x, "title": "t"}) for x in (True, 7.0)]
                 odd.append(await s.call_tool("warrant_graph", {"workspace": "w", "op": "voices", "threshold": True}))
                 strict = [x.is_error for x in odd], repo.store.file.read_bytes() == was, (await s.call_tool("warrant_act", dict(act, rechain=True))).is_error
-                return names, c, bad, pre, filed, box, found, held, strict, why
-    names, c, bad, pre, filed, box, found, held, strict, why = asyncio.run(run())
+                return names, c, bad, pre, filed, box, found, held, strict, why, exact, slip, unknown
+    names, c, bad, pre, filed, box, found, held, strict, why, exact, slip, unknown = asyncio.run(run())
+    said = ["".join(x.text for x in s.content) for s in slip]
+    check("M06 stdio MCP: an argument that a tool does not have is refused by its name, with those it takes, by every tool: a misspelled guard is not left out in silence",
+          exact == [] and len(slip) == 17 and all(s.is_error for s in slip) and all("BAD_REQUEST" in x and "workspce" in x for x in said[:-1])
+          and "actr" in said[-1] and "actor, targets, workspace" in said[-1], (exact, said))
+    check("M07 stdio MCP: a tool that is not there is an unknown tool, and the server goes on", unknown.is_error and "nknown tool" in "".join(x.text for x in unknown.content), unknown)
     check("M05 stdio MCP: warrant_blocked is asked as the Python API is, and refuses with its code", why.is_error and "UNKNOWN_WORKSPACE" in "".join(x.text for x in why.content), why)
     check("M04 stdio MCP: a value of another type is refused, as the Python API refuses it, not turned into one it takes: 1 and \"true\" are not true, true is not a number; "
           "nothing is written, and the same act with true is filed", strict == ([True] * 9, True, False), strict)
@@ -3344,7 +3564,7 @@ def home_cases():
             loaded = f"refused: {e}"
     finally:
         if env is None:
-            os.environ.pop("WARRANT_HOME", None)
+            os.environ.pop("WARRANT_HOME", None), os.environ.pop("XDG_CONFIG_HOME", None)       # a CI runner sets one
         else:
             os.environ["WARRANT_HOME"] = env
     check("A27 with no configuration named, the agent reads the operator's Home", loaded == ["one", "two"], loaded)
@@ -5730,5 +5950,6 @@ if __name__ == "__main__":
         contract_cases,
         page_contract_cases,
         voices_cases,
+        from_registry_cases,
         harvest_cases,
     ]))

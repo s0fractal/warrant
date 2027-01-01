@@ -13,7 +13,7 @@ render as a command that is not run, or run without being shown:
 
 The blocks run in order, in one `bash --noprofile --norc -eu -o pipefail` process, in a fresh
 empty directory, with the interpreter running this test first on PATH (its `warrant` and
-`python3`) and WARRANT_IMPL, when set, on PYTHONPATH (so a mutant copy is what runs). One
+`python3`) and on PYTHONPATH this checkout, or WARRANT_IMPL when set (so a mutant copy is what runs). One
 substitution is made before comparing, and the page states it: the 64-hex value of
 `"assessment"` reads `…`, since it names the installed engine's code. Standard error must be empty.
 
@@ -119,8 +119,7 @@ def run(steps):
         bindir = str(Path(sys.executable).parent)
         env = dict(os.environ, PATH=bindir + os.pathsep + os.environ.get("PATH", ""), PYTHONIOENCODING="utf-8",
                    PYTHONDONTWRITEBYTECODE="1")
-        if os.environ.get("WARRANT_IMPL"):
-            env["PYTHONPATH"] = os.environ["WARRANT_IMPL"]
+        env["PYTHONPATH"] = str(Path(os.environ.get("WARRANT_IMPL") or ROOT).resolve())     # else another checkout's, where that is what is installed
         if shutil.which("warrant", path=env["PATH"]) is None:
             sys.exit(f"no `warrant` command beside {sys.executable} or on PATH: install warrant-graph first")
         p = subprocess.run(["bash", "--noprofile", "--norc", "-eu", "-o", "pipefail", str(page)],

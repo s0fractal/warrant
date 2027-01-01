@@ -4,9 +4,63 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 2.0.0a1 was Warrant 2. **[protocol]** marks a change of the record format or of the assessment rules
 (docs/V3.md).
 
-## Unreleased
+## 3.0.0a19 — what a newcomer meets
 
-## 3.0.0a18 — what a stranger can start
+Read first. **3.0.0a18 was not published:** before its tag a reviewer found that its merge gate took back less than 3.0.0a17's (the first entry here). Whoever comes from 3.0.0a17 gets
+both entries, this one and the next; `rely` and `verify` answer as that entry says.
+
+- **A stranger who connects the MCP server from the registry is told what to do next.** A fresh agent with the server alone and nothing configured answered whether a release may be relied on
+  in one call, and stopped where it wanted records of its own. `warrant_workspace` gives the two commands now, and a test runs them in an empty home; a tool that needs a workspace
+  names it. `warrant_find` and `warrant_remote op=find` take `standing=true`, the list behind `challenges_standing`, and say of each challenge whether it `stands`. Two questions came back
+  empty and read as if nothing were objected to: `warrant_across` with no workspace says that no store was read, and `find` refuses `state` or `leaves` for a challenge or an attest.
+  `warrant_context` says when state and reliance are of another version than the one asked about, and `warrant_explain` knows the words `rely` answers with.
+- **`warrant init --as NAME`: from an empty repository to a first record in one command.** It makes the store, a key in `~/.warrant/NAME.seed` (or takes the one this machine has for that name), binds it in the
+  store's rules, files the kinds of record and registers the repository, by the commands a person would type, and prints them. Before this it was six commands, which every newcomer had to order
+  themselves. A step that is refused stops it and says what is left.
+- **Whoever accepted a file that changed since is told.** A fourth agent took an empty repository to accepted work and back to `STALE`; only who thought of looking saw the last step. `warrant roadmap due`,
+  `warrant status --actor` and the inbox name what one accepted, the files that changed and the command that accepts it again, on every file it named. `warrant attest` beside a checkout says when an acceptance names no file;
+  `warrant show` gives the author's `established`, `residual` and `refs`, and the changed files; `warrant drift` says which files were edited and not committed; `due` prints whole ids.
+- **An MCP server that reads Home sees a repository registered after it started**, at its next call.
+- **Four findings of Codex on the first part of this release.** `attest --file` compares the bytes that lie there, not what Git's status says of them: a file the index is told not to look at could be accepted
+  as HEAD's. An empty `signer` in a configuration is refused. A merge by silence names who wrote the version and the families behind it. The flow experiment gives new grants and changes one order.
+- `warrant init --as NAME` at a terminal no longer ends by advising itself.
+- **How many objections wait for a reply, and how many for an acceptance.** A second agent read `challenges_standing: 250` in this repository's store and could not tell the live ones: 5 had no reply,
+  the others a reply no acceptance had put in force. `warrant_find` and `warrant_remote` say of each what it `waits_for` and who replied (`answered_by`), filter by it, and page with `offset`;
+  `op=status` counts both. A row names its lineage's latest version and a challenge's severity. `rely` of a release names the later ones the same store stands behind, and says that an objection
+  to the work a release names stands on that work's own record. The server says which version it is. A third agent, given the same three questions, answered all of them.
+- **The gate keeps the brake of a change that waited for its guard.** Under `brake: "after"`, a constitutional change of two families whose guard asks for more acceptances than it has
+  waits its solo window. The one row of waits that 3.0.0a18 was to bring left it no brake after the merge, where 3.0.0a17 left one, and the comparison that should have shown it
+  counted the loss as a longer wait. No policy of ours asks for a second acceptance. Case E133, mutants G393M and G394M; `experiments/one-rule` tells the two apart now (Codex).
+
+- **What a newcomer without the documents needs next is said where they stop.** A fresh agent with the package alone was sent to a first closure: `oblige` for a goal that is not there now gives the
+  command that files one; an act given the beginning of an id is refused with the whole id; `show` says of accepted work whose acceptance names no files that no edit makes it STALE, and
+  gives a schema's members and states; `roadmap due` tells an actor of their own work that was objected to; the help gives the address of QUICKSTART.md, which the package does not hold.
+- **`warrant attest ID --file PATH` names the file an acceptance was given on,** as HEAD holds it: once HEAD holds other bytes there, the work reads STALE. It took a `--body` with a commit and
+  Git blob ids, written by hand, so accepted work stood whatever became of the code. A file whose bytes are not committed is refused.
+- **A closure that nobody has accepted is not called ELIGIBLE.** `show` and `envelope` gave the lineage's answer, which is of the version in force, beside the id of the version that waits; they
+  say now which version the answer is of.
+- **docs/AGENT.md walks from `warrant init` to the first accepted work** with two signers, and a test runs the page. `warrant key --out` makes the folder that a new machine lacks (0700).
+- **Three answers to objections by Codex.** A record whose signed copy lies only in a source, while an unsigned copy stays here, is said to have moved, and `snapshot` refuses it as it refuses any moved
+  one. The release gate asks the same rule as `warrant roadmap due` whether a reviewer still has to speak: a word signed by an ended key is no answer. The test of layers reads a package's `__init__` too.
+- **experiments/flow says its figure in sentences first:** what each thing took of what it was meant to have, what nobody named, and what waits for the person, as whole commands in an order that
+  stops nobody. `flow.py stop ID` lets a person end what an agent named; a wrong member, state or unit is answered with the right ones. The package does not hold it.
+- **`warrant attest` says when an acceptance counts for nothing:** one of the signer's own version, or by an actor who holds none of the roles that the version's guard counts. It filed a valid
+  record, printed its id and exited 0, and a newcomer took that for an acceptance. It still files it and exits 0; the reason goes to standard error. Where there is no store
+  yet, a refusal names `warrant init`.
+- **A configuration of the agent interface with a member it does not have is refused.** A misspelled `operations` in `.warrant/agent.json` left the workspace every operation, `commit` among them, and
+  `trust` or `profile` beside `repo` was read by nobody. Configurations that `warrant init` and `warrant-agent-mcp init` wrote are read as before.
+- **An agent closes an obligation with a place in words,** as `warrant roadmap close --ref` does: `act close {refs}` was refused for want of a record's id, which a repository with no review
+  loop does not have. The refusal of a closure that names nowhere to look says what would do.
+- **`warrant trust --bind ACTOR=SEED --role ROLE=ACTOR` brings the first signers into a repository's store.** `warrant init` leaves a `.warrant/v3.json` that trusts nobody, and only an
+  edit by hand changed it: docs/AGENT.md led from there to a server that refused the seed. Without `--trust FILE` the command adds to that file and takes nothing out; a store whose
+  rules are signed (`rules@1`) refuses it. `warrant unread` in a repository with no commit says so in place of a traceback.
+- **Of 543 mutants made on the lines changed since 3.0.0a18, 111 were noticed by no test;** read before the pull request opened, they led to cases for 76 and to the
+  removal of conditions that could never decide anything. Nothing a user sees changes by it.
+- **The MCP server refuses an argument that a tool does not have.** It dropped one without a word: `warrant_remote op=rely` with a misspelled `identity` answered `RELY` of a store that was not
+  the one asked for. The refusal names the argument and those the tool takes, and each tool's schema says `"additionalProperties": false`.
+- **`warrant status` is faster over a long history:** 3.2 s in place of 5.2 s on this repository's store, with the same answer.
+
+## 3.0.0a18 — what a stranger can start (not published; all of it is in 3.0.0a19)
 
 Read first. Upgrade if several sessions of one actor write to one store: under 3.0.0a17 and earlier two of them could each file the next version of one obligation, which then had two heads
 and no way back. `rely` and `verify` answer as before for every store the last release could read; a trust that ends a key, and a line signed as an in-toto statement, are read by this

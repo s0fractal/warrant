@@ -540,6 +540,128 @@ def promise_cases():
           "no source gives more than it has", bad == [] and all(x > 5 for x in seen.values()), (bad[:4], len(bad), seen))
 
 
+def person_cases():
+    """What an outsider met who set the experiment up for a small team (2027-01-01)."""
+    w = Flow()
+    src = w.source(36000)
+    news, bills = w.purpose("the newsletter", "named", yes=True), w.purpose("the invoices", "named", yes=True)
+    a, b = w.grant(src, 7000, "alice", news), w.grant(src, 2000, "bob", bills)
+    w.spend(a, 300), w.spend(b, 300), w.spend(None, 600, unplanned="asked in passing"), w.spend(a, None, limit=60)
+    said = F.words(w.figure())
+    check("FL39 the figure says first, in sentences, what each thing took of what it was meant to have, and of all that was spent beside the share meant; what nobody named, what was given to nothing, and what still runs",
+          said == ["the newsletter: 0h05m of 7h00m, 25% of what was spent where 70% was meant (work)", "the invoices: 0h05m of 2h00m, 25% of what was spent where 20% was meant (work)",
+                   "Not given to anything: 1h00m of 10h00m", "On nothing you named: 0h10m (work)", "Still running, or never came back: 1. What that takes is not in these numbers",
+                   "Nothing waits for you"] and F.text(w.figure()).startswith(said[0]), said)
+    wide, thin = w.grant(src, 6000, "bob", bills, lineage=b, yes=False), w.grant(src, 4000, "alice", news, lineage=a, yes=False)
+    f = w.figure()
+    acts = [x.split()[2] for x in F.words(f) if x.startswith("  warrant attest ")]
+    lives = []
+    for v in [x for x in acts if len(x) == 64]:
+        Repo(w.root).file("dave", KEYS["dave"], [R.record("attest", "dave", 0, {"target": v, "verdict": "accept"}, refs=[v])])
+        lives.append([w.node(g)["live"] for g in (a, b)])
+    check("FL40 what waits for the person is given as the command that does it, with the whole id; shares moved from one to another and accepted in that order stop nobody on the way",
+          acts == [thin, wide] and lives == [[True, True]] * 2 and [w.node(g)["in"] for g in (a, b)] == [14400, 21600], (acts, lives))
+    with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err, tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"HOME": os.path.realpath(home)}):
+        seeds = {}
+        for who in ("dave", "alice"):
+            seeds[who] = Path(os.path.realpath(home)) / who
+            seeds[who].write_text(KEYS[who].seed_hex())
+        by = lambda who: ("--actor", who, "--key", str(seeds[who]), "--root", str(w.root))   # noqa: E731
+        codes = [F.main(["stop", bills, "--why", "we stop this", *by("alice")]), F.main(["stop", bills[:12], "--why", "x", *by("dave")]), F.main(["stop", bills, "--why", "we stop this", *by("dave")]),
+                 F.main(["file", "grant@1", json.dumps({"state": "given", "from": src, "serves": news, "to": "alice", "share_bp": 5000, "floor": 0, "until": W3}), "--lineage", a, *by("alice")])]
+    told = err.getvalue()
+    check("FL41 a person ends what an agent named, and its grant gives no more; who is no person here ends nothing, and the beginning of an id is answered with the whole",
+          codes[:3] == [2, 2, 0] and "counts for nothing" in told and bills in told and "CHALLENGED" in str(w.node(b)["why"]) and w.node(a)["live"], (codes, told))
+    check("FL42 a next version is filed on the last one, whichever version of it was named", codes[3] == 0 and [x["id"] for x in w.figure()["changes"]] == [a]
+          and Repo(w.root).report()["_recs"][w.figure()["changes"][0]["version"]]["lineage"] == thin, (codes, out.getvalue(), told))
+    bad = {}
+    for k, (schema, body) in {"a member": ("purpose@1", {"state": "named", "name": "x"}), "a state": ("source@1", {"state": "given", "currency": "s", "amount": 1, "cycle": W1}),
+                              "a unit": ("source@1", {"state": "flowing", "text": "t", "currency": "Hours", "amount": 10, "cycle": W1, "until": W1}), "a schema": ("aim@1", {"state": "named"})}.items():
+        try:
+            bad[k] = F.entity(schema, body) and None
+        except Refused as e:
+            bad[k] = str(e)
+    check("FL43 a record with a member, a state, a schema or a unit that is not here is refused with those that are",
+          "text, serves, elsewhere" in str(bad["a member"]) and "flowing or stopped" in str(bad["a state"]) and '"amount": 36000' in str(bad["a unit"]) and "purpose@1" in str(bad["a schema"]), bad)
+
+
+def sentence_cases():
+    """What the sentences say where a part of the figure is missing, empty or over (every line of them that no case had asked for, 2027-01-01)."""
+    w = Flow()
+    none = F.words(w.figure())
+
+    def beside(what, amount, currency="s"):
+        return w.put("carol", "spend@1", {"state": "running" if amount is None else "measured", "grant": None, "cycle": W1, "currency": currency, "amount": amount,
+                                          "limit": None, "what": what, "by": "alice", "unplanned": "asked"})
+    beside("a", 60), beside("b", None), beside("c", 5, "tok")
+    bare = F.words(w.figure())
+    check("FL44 a week for which nothing was put in says so, and what was spent in it is told in each currency by itself",
+          none == ["Nothing was put in for this week", "Nothing waits for you"] and bare[:2] == ["On nothing you named: 0h01m (a, b)", "On nothing you named: 5 tok (c)"]
+          and "Nothing was put in for this week" in bare and any("never came back: 1." in x for x in bare), (none, bare))
+    w = Flow()
+    zero = w.source(0)
+    a = w.grant(zero, 5000)
+    w.grant(zero, 5000, "bob", w.purpose("idle", "named", yes=True))
+    for what in "abcd":
+        w.put("carol", "spend@1", {"state": "measured", "grant": a, "cycle": W1, "currency": "s", "amount": 60, "limit": None, "what": what, "by": "alice", "unplanned": None})
+    for what in "xyzw":
+        beside(what, 1)
+    said = F.words(w.figure())
+    said[:2] = sorted(said[:2], reverse=True)           # two that were given as much stand by their ids, which differ from run to run
+    check("FL45 a source of nothing breaks no sentence and has nothing to give; the first three things done are named, of a grant and beside one, and that there were more is said",
+          said[0].startswith("the aim: 0h04m of 0h00m, 98% of what was spent where 0% was meant (") and said[0].endswith(" ...)") and said[0].count(", ") == 3
+          and said[1] == "idle: 0h00m of 0h00m, 0% of what was spent where 0% was meant" and not any("Not given" in x for x in said) and any(x.endswith("(w, x, y ...)") for x in said), said)
+    w = Flow()
+    src = w.source(3600)
+    gone, kept = w.purpose("gone", "named", yes=True), w.purpose("never begun", "named", yes=True)
+    a, b = w.grant(src, 5000, "alice", gone), w.grant(src, 1000, "bob", kept)
+    w.spend(None, None, unplanned="still running"), w.spend(None, 5, unplanned="in another currency", currency="tok")
+    fresh = F.words(w.figure())
+    w.spend(a, 60)
+    for g, aim, bp in ((a, gone, 5000), (b, kept, 1000)):
+        w.grant(src, bp, "alice" if g == a else "bob", aim, state="withdrawn", lineage=g, yes=True)
+    ended = F.words(w.figure())
+    check("FL46 before anything is spent no share of it is told; a grant that was ended is named only if something was spent on it, with why it gets no more and no share",
+          fresh[0] == "gone: 0h00m of 0h30m" and ended[0].startswith("gone: 0h01m of ") and "what was spent" not in ended[0] and "(work). It gets no more: " in ended[0]
+          and not any("never begun" in x for x in ended), (fresh, ended))
+    z = Flow()
+    whole = z.source(10000)
+    had = z.grant(whole, 10000)
+    less = z.grant(whole, 6000, lineage=had, yes=False)
+    more = z.grant(whole, 4000, "bob", yes=False)
+    order, live = [x.split()[2] for x in F.words(z.figure()) if x.startswith("  warrant attest ")], []
+    for v in order:
+        Repo(z.root).file("dave", KEYS["dave"], [R.record("attest", "dave", 0, {"target": v, "verdict": "accept"}, refs=[v])])
+        live.append(z.node(had)["live"])
+    check("FL48 a share moved from a grant to a new one is accepted in the order given with the old one flowing at every step", order == [less, more] and live == [True, True], (order == [more, less], live))
+    one = w.grant(src, 100, yes=False)
+    first = F.words(w.figure())
+    two = w.source(5, lineage=src, yes=False)
+    both = F.words(w.figure())
+    check("FL47 one thing that waits is given with no order, two with one", any(x == "Waits for your yes (in the store's directory):" for x in first) and one in first[-1]
+          and any(x == "Waits for your yes, in this order (in the store's directory):" for x in both) and two in "".join(both), (first, both))
+    w.put("alice", "source@1", {"state": "stopped", "text": "an example", "currency": "s", "amount": 3600, "cycle": W1, "until": W3}, two, yes=True)
+    off = F.words(w.figure())
+    check("FL48 of a source that was stopped nothing is said to be free to give", not any("Not given" in x for x in off), off)
+    w = Flow()
+    spent, waits = w.spend(None, 5, unplanned="x"), w.purpose("not agreed to", "named")
+    bad = {}
+    for k, i in {"a spend": spent, "never in force": waits, "nothing": "0" * 64}.items():
+        try:
+            bad[k] = F.stop(w.root, "dave", KEYS["dave"], i, "why")
+        except Refused as e:
+            bad[k] = str(e)
+    units = {}
+    for u in F.TIME:
+        try:
+            units[u] = F.entity("source@1", {"state": "flowing", "text": "t", "currency": u, "amount": 1, "cycle": W1, "until": W1}) and None
+        except Refused as e:
+            units[u] = str(e)
+    check("FL49 what is no purpose, source or grant in force is not stopped; every word for a span of time but `s` is refused as a currency",
+          all("is no purpose, source or grant in force" in str(x) for x in bad.values()) and len(units) == 15 and all(units.values())
+          and F.newest(Repo(w.root).report(), "0" * 64) == "0" * 64, (bad, units))
+
+
 def hostile_cases():
     w = Flow()
     S = w.source(100)
@@ -763,4 +885,4 @@ def launch_cases():
 
 
 if __name__ == "__main__":
-    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, hostile_cases, launch_cases]))
+    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, person_cases, sentence_cases, hostile_cases, launch_cases]))

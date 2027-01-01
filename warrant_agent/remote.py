@@ -253,7 +253,7 @@ class Remote:
         # what acceptances pin, fetched from the address (the maps {path: blob} kept as blobs, the files), and what
         # warrant.drift.served made of them; `tree` is None until a comparison is asked for (fetch_files)
         self.pin_maps, self.tree, self.compared = {}, None, {}
-        self.own = set(self.snap.lines)          # the ids of its own records.jsonl, before any source's (an anchor's ground)
+        self.own = self.snap.lines               # {id: [envelope]} of its own records.jsonl, before any source's (an anchor's ground)
         self.sources, self.sources_not_read = [], []
         extra, bases, read = set(), [url], []
         for x in self._declared():               # each at the commit its ref names, by its actors only (sources.py)

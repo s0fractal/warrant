@@ -41,7 +41,7 @@ def check(name, ok, detail="", extra=None):
     check(ID, ok, what, detail) is the form with the id and its text apart."""
     if extra is not None:
         name, detail = f"{name} {detail}", extra
-    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f": {str(detail)[:300]}"), flush=True)
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f": {str(detail)[:2000]}"), flush=True)
     case = str(name).split()[0] if str(name).split() else ""
     if os.environ.get("WARRANT_CASE_MAP"):
         with open(os.environ["WARRANT_CASE_MAP"], "a", encoding="utf-8") as f:

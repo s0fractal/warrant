@@ -31,15 +31,15 @@ import types
 # Built by tools/build_verify.py from the files below, each byte for byte; edit those and build again.
 DIGESTS = {
     "warrant/jcs.py": "afce4231857793db15d854d0e6f2258591d305c6b2287cb8e6217c36beb4f9b0",
-    "warrant/shapes.py": "290685204b8457314661d2055ab973115a4c1356f6e03ed8b5cae2ad6f0a4761",
+    "warrant/shapes.py": "aef6b7f7750f76f4d671cf7a9655cd69533e8910a4926e72fc0636464849e04a",
     "warrant/keys.py": "1a1dcb743779d2f3488df87e7ddef9328312b6e5f9549ad639f2c28c8347ee3a",
     "warrant/merkle.py": "c8ebbcb9cacacf4a4b7d712e17daaacac469d8fe161db76ad158c5d4415e8130",
     "warrant/ots.py": "29632b5a395621128305aeea09a2a4d94e8ab44cf071a9c8c25c828a37b17f67",
-    "warrant/pins.py": "f99b4b0e036dbe20842baf88be962fa96f0d9d48cdae4844986359fb3ebc57ab",
+    "warrant/pins.py": "87f963874174e5b65446b357f799cadd37b2ad0e13eadd8386837061131cf24f",
     "warrant/records.py": "368354238e82e640af9395195356bb6ded1bf3de2f0a3bc8ef07e6966dbd96bb",
     "warrant/engine.py": "7b0b5b2ae4a6395d748a691d60856ec2514fae1b18f4b8c590581568fae9e9b4",
     "warrant/graph.py": "c5da7d6cee4cdc46ec4ed964c4cdf12ac1ff9ed2e3746e51dda43db9f4cf8462",
-    "warrant/store.py": "c549729316a06a006c57de2484783daeb099847846f669983fa7625db0d91b67",
+    "warrant/store.py": "54786141f9e08e94f2186d6e0a4967ecd478df6fd55c1e22a6701fd51de03ab2",
     "warrant/tlog.py": "78dc4a273a2e36f05c1059993387c22318ce2b00c59abd16acc671404cf4e279",
     "warrant/verify.py": "78dc29f78af1935fae0b35651ccbf1fa4f1c4ca7409c4721ec91f9a642282f6c",
 }
@@ -360,6 +360,13 @@ def qref(v):
 def citation(v):
     """True iff `v` is a citation (CITATION): the id names the record, the store part says where the citer saw it."""
     return isinstance(v, str) and CITATION.match(v) is not None
+
+
+def whole_of(word, ids):
+    """What to say after an id that is not whole: the whole id it begins, when one of `ids` alone does; '' otherwise. An act names its record by the whole
+    id: a few digits can be met by a record made to begin with them."""
+    met = [i for i in ids if i.startswith(word)] if len(word) >= 8 and not hex64(word) else []
+    return f"; it begins one id here, {met[0]}" if len(met) == 1 else ""
 
 
 def actor_problem(v):
@@ -1001,11 +1008,11 @@ FRESH = ("UNCHANGED", "MOVED")
 RULES = ("imports/1", "alone/1")
 
 
-def git(root, *a, raw=False):
+def git(root, *a, raw=False, stdin=None):
     # NOSONAR S8705: every option is a caller's literal; a commit or object id read from a record is checked as a full
     # hex id before it reaches Git (shapes.hex_of), and a path follows "--". A path is a name, never a pattern: Git takes a colon at the
     # head of one for a magic word, and a directory may be called so (Codex on #898)
-    out = subprocess.run(["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(root), *a], capture_output=True, check=True).stdout  # NOSONAR S8705
+    out = subprocess.run(["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(root), *a], input=stdin, capture_output=True, check=True).stdout  # NOSONAR S8705
     return out if raw else out.decode().strip()
 
 
@@ -3007,7 +3014,7 @@ class Snapshot:
         whose reading (Reading) this one goes on with."""
         self.reading = Reading() if known is None else known.reading
         self.blobs = dict(blobs)
-        self.own = None                     # the ids of the store's own records, set where others' were read beside them
+        self.own = None                     # {id: [envelope]} of the store's own lines, set where others' were read beside them
         self.rejected, self.lines, seen = {}, {}, set()
         lines = list(lines)
         envs, keys = {}, {}

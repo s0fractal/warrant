@@ -3,7 +3,7 @@
   "name": "io.github.s0fractal/warrant",
   "title": "Warrant",
   "description": "Who accepted a piece of agent work, who objected: signed records any reader can recompute.",
-  "version": "3.0.0a18",
+  "version": "3.0.0a19",
   "repository": {
     "url": "https://github.com/s0fractal/warrant",
     "source": "github"
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "warrant-graph",
-      "version": "3.0.0a18",
+      "version": "3.0.0a19",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

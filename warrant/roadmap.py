@@ -445,9 +445,9 @@ def run(argv=None):
         p.add_argument("--actor", required=True)
         p.add_argument("--key", required=True)
     a = ap.parse_args(argv)
-    _whole(a)
     repo = Repo(root)
     rep = repo.report()
+    _whole(a, rep)
     D.reading(rep, repo.root)        # reliance as status reads it: the gate beside a checkout, else PINS_NOT_CHECKED (Codex 2e8f6421)
     trust, profile, _ = repo.config()
     if a.cmd == "due":
@@ -455,6 +455,12 @@ def run(argv=None):
         if why := G.stranger(rep, trust, profile, a.actor):      # beside the answer: a waker asks many stores, some of which do not know its reviewer
             print(f"NOTE {PL.line(why)}", file=sys.stderr)
         _print_due(due(rep, profile, a.actor), a.json)
+        for x in D.again(rep, a.actor):
+            b = rep["_recs"][x["version"]]["body"]
+            print(f"NOTE accepted by {a.actor}, and {PL.line(', '.join(x['files']) or 'what it names')} changed since: {x['schema']} {PL.cut(PL.line(str(b.get('statement') or b.get('text') or '')), 100)}. "
+                  f"Read it again, then: {PL.line(D.read_again(x))}", file=sys.stderr)
+        if met := sorted(L for L, lin in rep["lineages"].items() if lin["schema"] in SCHEMAS and lin["actor"] == a.actor and lin["reliance"] == "CHALLENGED"):
+            print(f"NOTE objected to, and {a.actor}'s to answer: {', '.join(x[:12] for x in met)} (`warrant show ID` says why)", file=sys.stderr)
         return 0
     if a.cmd == "check":
         bad = check(rep, families(repo.root))
@@ -502,7 +508,7 @@ def _print_due(got, as_json):
     if as_json:
         dump({"due": got})
     for x in [] if as_json else got:
-        print(PL.line(f"DUE {x['closure'][:12]} {x['schema']} {x['goal']}: {PL.cut(x['statement'], 100)}"))
+        print(PL.line(f"DUE {x['closure']} {x['schema']} {x['goal']}: {PL.cut(x['statement'], 100)}"))
 
 
 def _obligation(rep, a):
@@ -513,18 +519,19 @@ def _obligation(rep, a):
         raise Failed("GOAL", f"{a.goal} names {len(named)} goals; give the id of one: {', '.join(L[:12] for L in sorted(named))}")
     g = rep["lineages"][named[0]]["leaf"] if named else None
     if g is None:
-        raise Failed("GOAL", f"{a.goal} is forked: no version of it is the last" if named else f"no goal {a.goal}")
+        raise Failed("GOAL", f"{a.goal} is forked: no version of it is the last" if named else f"no goal {a.goal}; a goal is a record: warrant put --kind entity --schema {GOAL} "
+                     """'{"key": "G1", "state": "open", "text": "what is to be reached"}' --actor ACTOR --key SEED""")
     schema = OBLIGATION2 if OBLIGATION2 in rep["schemas"] else OBLIGATION
     return R.record("entity", a.actor, 0, {"state": "open", "statement": a.statement, "answers": g, "serves": sorted(a.serves)},
                     schema, refs=[g, *a.serves], guard=least_guard(rep, schema, "open"))
 
 
-def _whole(a):
+def _whole(a, rep):
     """Refused where an option that takes ids was given a sentence or a prefix: the store would say it of `refs`, which nobody wrote."""
     for f in IDS:
         for x in getattr(a, f, None) or []:
             if not S.hex64(x):
-                raise Failed("ID", f"--{f} takes the whole id of a record, 64 hex digits, not {x[:40]!r}"
+                raise Failed("ID", f"--{f} takes the whole id of a record, 64 hex digits, not {x[:40]!r}" + S.whole_of(x, rep["_recs"])
                              + (". What is shown is said with --established, a place with --ref" if f == "evidence" else ""))
 
 
@@ -532,6 +539,8 @@ def _lineage(rep, a):
     """(lineage id, its leaf's body) of the obligation --obligation names; refused unless it is one without a fork."""
     L = a.obligation if a.obligation in rep["lineages"] else None
     if L is None or rep["lineages"][L]["schema"] not in OBLIGATIONS or not rep["lineages"][L]["leaf"]:
+        if not S.hex64(a.obligation):
+            raise Failed("OBLIGATION", f"--obligation takes the whole id of an obligation, 64 hex digits, not {a.obligation[:40]!r}" + S.whole_of(a.obligation, rep["lineages"]))
         raise Failed("OBLIGATION", f"{a.obligation[:12]} is not an obligation lineage without a fork")
     return L, rep["_recs"][rep["lineages"][L]["leaf"]]["body"]
 

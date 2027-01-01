@@ -11,6 +11,8 @@ it is set; `init` creates it in the current directory). The trust and the profil
 else that store's `v3.json` (docs/REPOSITORY.md): a repository is assessed under its own receiver configuration
 with no flag. A seed is read from --key FILE (in the current directory or the operator's home, never through a
 path that leaves both) or from WARRANT_KEY; every other file named is inside the current directory."""
+import contextlib
+import io
 import json
 import os
 import re
@@ -31,12 +33,13 @@ from . import sources as SRC
 from . import graph as G
 from . import home as H
 from . import jcs as C
+from . import pins as P
 from . import plain as PL
 from . import records as R
 from . import rules as RU
 from . import shapes as S
 from . import tlog as T
-from .store import Args, Refused, Store, confined, dot_of, read_inside, rules_file, shelved, views
+from .store import Args, Refused, Store, confined, dot_of, read_inside, replace_file, rules_file, shelved, views
 
 LOOP = ("review", "gate", "claims", "roadmap", "drift", "snapshot", "anchor", "unread")       # the review loop's commands, each its own module's parser
 RECEIVER = "v3.json"                                 # a repository's trust and profile, in its store directory
@@ -91,7 +94,7 @@ def receiver(a, store):
     if getattr(a, "trust", None) is None or getattr(a, "profile", None) is None:
         f = Path(store) / RECEIVER
         if not os.path.lexists(f):
-            raise Refused(f"no --trust/--profile and no {RECEIVER} in the store {store}")
+            raise Refused(f"no --trust/--profile and no {RECEIVER} in the store {store}: `warrant init` makes a store here")
         doc = rules_file(store)
     trust = C.parse(Path(here(a.trust)).read_text()) if getattr(a, "trust", None) is not None else doc["trust"]
     profile = C.parse(Path(here(a.profile)).read_text()) if getattr(a, "profile", None) is not None else doc["profile"]
@@ -108,7 +111,7 @@ def signer(a, kind=None):
     key = K.Key.from_seed_hex(seed)
     trust = C.parse(Path(here(a.trust)).read_text()) if a.trust is not None else receiver(a, store_dir(a))[0]
     if not E.may_sign(trust, a.actor, key.public) and not (kind == "challenge" and a.actor == f"key:{key.public}"):
-        raise Refused(f"the trust does not bind this key to {a.actor!r}")
+        raise Refused(f"the trust does not bind this key to {a.actor!r}" + ("" if a.trust is not None else ": whoever owns this store adds it with `warrant trust --bind ACTOR=SEED`"))
     return key, trust
 
 
@@ -143,6 +146,79 @@ def seen_body(a, body):
     except Refused:                  # no rules to read the store by (--trust alone): it names no horizon
         return body
     return G.with_seen(E.View(_sourced(store, Store(store).snapshot(), trust, profile)[0], trust, profile).report(), body)
+
+
+def read_at_head(a):
+    """The `commit` and `files` of an acceptance that names --file PATH ...: HEAD of the repository whose store this is, and what it holds at each path.
+    Refused for a file that HEAD does not hold as it lies here: the acceptance would be of bytes nobody has read."""
+    if a.body.get("verdict") != "accept" or {"commit", "files"} & set(a.body):
+        raise Refused("--file names what an acceptance was given on; a --body of another verdict, or one with its own commit or files, takes none")
+    root = SRC.checkout_of(store_dir(a))
+    if root is None:
+        raise Refused("--file compares with the repository whose own store this is, and this store is no repository's")
+    try:
+        head, top = P.git(root, "rev-parse", "HEAD^{commit}"), P.whole_path(root, "--show-toplevel")
+        tree, out = P.blobs(root, head), {}
+    except subprocess.CalledProcessError:
+        raise Refused(f"--file: {root} has no commit to read a file at") from None
+    for f in a.file:
+        path = os.path.relpath(os.path.join(os.path.realpath(os.path.dirname(f)), os.path.basename(f)), os.path.realpath(top))
+        if path not in tree:
+            raise Refused(f"--file {f}: no file of that path in HEAD ({head[:12]}): commit it first")
+        here, held = Path(top) / path, None
+        if here.is_symlink():
+            held = "link:" + P.git(top, "hash-object", "--stdin", stdin=os.fsencode(os.readlink(here)))
+        elif here.is_file():
+            held = P.git(top, "hash-object", "--path", path, "--", str(here))
+        if held != tree[path]:       # the bytes themselves: Git's status is silent of a file its index is told not to look at (Codex on #964)
+            raise Refused(f"--file {f}: what lies here is not what HEAD ({head[:12]}) holds: commit it first")
+        out[path] = tree[path]
+    return {"commit": head, "files": out}
+
+
+def bare(a, body):
+    """What to say to who accepts work beside a checkout and names no file, or None: the acceptance stands whatever becomes of the
+    code. `show` told it only to those who asked afterwards. A pull request's head names its commit and needs none; what waits for
+    nobody is not accepted by it."""
+    from . import drift as D
+    from .review import PR_HEAD
+    store = Path(store_dir(a))
+    held = Store(str(store)).snapshot().lines.get(body.get("target"))
+    if body.get("verdict") != "accept" or body.get("files") or not held or not (held[0]["record"]["guard"] or R.guard())["quorum"] or held[0]["record"].get("schema") == PR_HEAD \
+            or store.name != ".warrant" or not D._own_checkout(store.parent):
+        return None
+    return "note: it names no file, so no later edit of one makes it STALE. To accept it as the code is now, file it again with --file PATH for each file you read"
+
+
+def unheard(a, body):
+    """Why the acceptance `body`, now filed by a.actor, moves nothing, or None: the guard of its target counts nobody's acceptance
+    of their own version, nor one by an actor that holds none of its roles (docs/V3.md §4). Said, not refused: the record is as
+    valid as any, and another reader's profile may count it."""
+    if body.get("verdict") != "accept":
+        return None
+    store = store_dir(a)
+    snap, view = Store(store).snapshot(), None
+    try:
+        trust, profile = receiver(a, store)[:2]
+        snap = _sourced(store, snap, trust, profile)[0]
+        view = E.View(snap, trust, profile)
+    except Refused:                  # no rules to read the store by (--trust alone): who holds a role is not known
+        pass
+    held = snap.lines.get(body.get("target"))
+    r = held[0]["record"] if held else None
+    if r is None:
+        return None
+    guard = r["guard"] or R.guard()
+    if not guard["quorum"]:
+        return None
+    roles = guard["roles"]
+    if r["actor"] == a.actor:
+        why = "nobody's acceptance of their own version does"
+    elif view is not None and not view.holds(a.actor, *roles):
+        why = f"{a.actor} holds none of its roles here"
+    else:
+        return None
+    return f"filed, and it counts for nothing: {why}. {r['schema']} waits for {guard['quorum']} attest(s) by {', '.join(roles) or 'another actor'}"
 
 
 def schema_of(a, name):
@@ -202,6 +278,7 @@ def put(a, kind, body, schema=None, lineage=None, refs=(), guard=None):
                                joined=lambda *terms: _sourced(store, *terms)[0])
 
 
+WALK = "https://github.com/s0fractal/warrant/blob/master/QUICKSTART.md"          # the package holds no documents: a name alone led nowhere
 LOOP_HELP = {
     "review": "the pull request review loop as records: open, head, a finding's replay",
     "gate": "the merge gate: which pull requests a recorded acceptance makes mergeable",
@@ -215,11 +292,11 @@ LOOP_HELP = {
 HELP = {
     "init": "make a store here (.warrant/, with AGENTS.md and the MCP server for agents), or --store DIR",
     "key": "make a signing key (an Ed25519 seed) at --out",
-    "trust": "write a trust file binding each key to its actor (--bind ACTOR=SEED)",
+    "trust": "say whose key is whose, and who holds a role, in this repository's .warrant/v3.json (--bind ACTOR=SEED --role ROLE=ACTOR), or in a trust file (--trust FILE)",
     "end": "end a key in the store's v3.json: what it signed until now still counts, but --except ID and what followed it; nothing it signs later",
     "bootstrap": "file the five schemas (claim, goal, obligation, pull request head, finding) as --actor",
-    "put": "file one record (--kind entity|schema|attest|challenge); the schema's guard for its state by default",
-    "attest": "file an attest on a record, an acceptance by default (--body '{\"verdict\": ...}')",
+    "put": "file one record (--kind entity|schema|attest|challenge); the schema's guard for its state by default. An objection: --kind challenge --ref ID '{\"target\": \"ID\", \"statement\": \"why\"}'",
+    "attest": "file an attest on a record, an acceptance by default (--body '{\"verdict\": ...}'); --file PATH names a file it was given on",
     "blob": "store a file's bytes by their hash, for records to cite",
     "assess": "the whole report as JSON: every lineage, version, guard and challenge under this receiver",
     "fmt": "sort the store's records into canonical order",
@@ -279,6 +356,7 @@ def show(a):
         g = G.grounded(rep, i, view.recs)
         out["grounded"] = g["grounded"]
         # what who accepted it says they checked and left open: their words, which nothing here checks (ACC-9)
+        out["changed"] = D.changed(rep, root) if lin["effective"] == i and lin["reliance"] == D.STALE else []
         out["said"] = [{"actor": x["actor"], **_said(x["body"])}
                        for _, x in sorted(view.recs.items(), key=lambda e: (e[1]["at"], e[0]))
                        if x["kind"] == "attest" and x["body"].get("target") == i and x["body"].get("verdict") == "accept" and D.counted(rep, x)]
@@ -348,13 +426,23 @@ def show_text(x):
     for k in ("statement", "text", "title", "verdict", "reason"):
         if isinstance(b.get(k), str):
             rows.append(f"  {k}: {b[k]}")
+    for k, w in (("established", "holds now, says " + str(x["actor"])), ("residual", "left open, says " + str(x["actor"])), ("refs", "see"), ("evidence", "evidence")):
+        rows += [f"  {w}: {s}" for s in (b.get(k) if isinstance(b.get(k), list) else []) if isinstance(s, str)]
+    if x["kind"] == "schema":
+        rows += [f"  name: {b.get('name')}", "  members: " + ", ".join(f"{k} ({t})" for k, t in sorted(b["fields"].items())),
+                 *(["  states: " + ", ".join(sorted(b["states"]))] if isinstance(b.get("states"), dict) else [])]
     if "lineage" in x:
         lin, g = x["lineage"], x["guard"]
-        here = "this version" if lin["leaf"] == x["id"] else f"leaf {str(lin['leaf'])[:12]}"
+        here = f"leaf {str(lin['leaf'])[:12]}" if lin["leaf"] != x["id"] else "this version" if lin["effective"] in (None, x["id"]) \
+            else f"of version {lin['effective'][:12]}, the one in force; this version is not"
         rows.append(f"  lineage {lin['root'][:12]}: {lin['state'] or 'no effective version yet'}, {lin['reliance']} ({here})")
         rows.append(f"  guard: {g['guard']}" + (f", waits for {'; '.join(g['waiting'])}" if g["waiting"] else "")
                     + (f"; accepted by {', '.join(g['accepted_by'])}" if g["accepted_by"] else ""))
         rows.append(f"  grounded: {'yes' if x['grounded'] else 'no: it, or something it rests on, is not yet effective and ELIGIBLE'}")
+        if g["accepted_by"] and lin["reliance"] == "ELIGIBLE" and x["envelope"]["drift"]["status"] == EV._UNPINNED:
+            rows.append("  files: its acceptance names none, so no later edit of a file makes it STALE (`warrant attest --file PATH` names one)")
+        if x["changed"]:
+            rows.append(f"  files changed since it was accepted: {', '.join(x['changed'])}")
     for y in x.get("said", []):
         for k, w in (("checked", "says it checked"), ("residual", "says it left open")):
             rows += [f"  {y['actor']} {w}: {s}" for s in y.get(k, [])]
@@ -375,7 +463,7 @@ def _parser():
         "Warrant keeps work as signed records: what a thing is, who accepted it, who objected. Each reader judges "
         "the same bytes under its own trust and profile and gets one answer: what may be relied on now, and what "
         "still waits, for whom. May I rely on a record of someone else's store? `warrant-agent rely ADDRESS ID`. "
-        "Start: `warrant init`, then QUICKSTART.md."))
+        f"Start: `warrant init`, then {WALK}."))
     sub = p.add_subparsers(dest="cmd", required=True)
     cmds = {n: sub.add_parser(n, help=h) for n, h in HELP.items()}
     for n in LOOP:
@@ -398,6 +486,9 @@ def _parser():
                               help="a repository's store without .warrant/README.md, the AGENTS.md block and CLAUDE.md import (warrant.entry)")
     cmds["init"].add_argument("--no-mcp", action="store_true",
                               help="a repository's store without .warrant/agent.json and the MCP server `warrant` in .mcp.json")
+    cmds["init"].add_argument("--as", dest="actor_", metavar="NAME",
+                              help="and everything after it, in one go: your key in ~/.warrant/NAME.seed (or the one this machine has for NAME), your name in "
+                                   "the store's rules, the kinds of record, and this repository in Home")
     cmds["init"].add_argument("--voices", action="store_true",
                               help="a store of voices: it trusts nobody and gives nobody a role (warrant say files into it)")
     x = sub.add_parser("across", help="one read over every repository registered in Home (docs/HOME.md); output is JSON")
@@ -425,8 +516,12 @@ def _parser():
         if n != "join":                 # join swaps on the head it read the tips under
             c.add_argument("--expect-head").empty = True     # "": the actor has no signed record yet
     cmds["key"].add_argument("--out", required=True)
-    cmds["trust"].add_argument("--trust", required=True)
-    cmds["trust"].add_argument("--bind", action="append", required=True, metavar="ACTOR=SEED")
+    cmds["trust"].add_argument("--trust", help="write a trust file of this name here; without it, add to this repository's .warrant/v3.json")
+    cmds["trust"].add_argument("--bind", action="append", default=[], metavar="ACTOR=SEED", help="the actor and the file of their seed (repeatable)")
+    cmds["trust"].add_argument("--role", action="append", default=[], metavar="ROLE=ACTOR",
+                               help="a role in this repository's v3.json (repeatable): schema/author files schemas; roadmap/acceptor, pr/acceptor and claim/verifier accept "
+                                    "others' work, never their own")
+    cmds["trust"].set_defaults(store=None)
     cmds["end"].add_argument("key", metavar="PUBLIC", help="the public key, as v3.json names it")
     cmds["end"].add_argument("--except", action="append", default=[], dest="but", metavar="ID",
                              help="a record its owner did not sign (repeatable): neither it nor what the key signed after it in the chain counts")
@@ -442,6 +537,8 @@ def _parser():
     c = cmds["attest"]
     c.add_argument("target")
     c.add_argument("--body", type=json.loads, default={"verdict": "accept"})
+    c.add_argument("--file", action="append", default=[], metavar="PATH",
+                   help="a file the acceptance was given on, as HEAD holds it (repeat it): once HEAD holds other bytes there, the accepted work reads STALE")
     cmds["blob"].add_argument("file")
     for n in ("assess", "status"):
         c = cmds[n]
@@ -482,12 +579,53 @@ def _parser():
     return p
 
 
+def _enrol(store, binds, roles):
+    """Add keys and roles to the v3.json of the repository's store at `store`: how its first signers come in. Nothing is taken out, and
+    a store whose rules are signed (rules@1) is refused: there the next rules are a record that others accept, not one more line."""
+    if SRC.checkout_of(store) is None or not (Path(store) / RECEIVER).is_file():
+        raise Refused("keys are added to a repository's .warrant/v3.json; `warrant init` makes one here; for a store alone, name a trust file: --trust FILE")
+    held = Store(store)
+    with held.locked():
+        doc = rules_file(store)
+        if any(e["record"]["schema"] == RU.RULES for es in held.snapshot().lines.values() for e in es):
+            raise Refused("this store's rules are signed records (rules@1): a new key or role is their next version, filed and accepted, not an edit of v3.json")
+        trust, profile = doc["trust"], doc["profile"]
+        for why in (E.trust_problem(trust), E.profile_problem(profile)):
+            if why:
+                raise Refused(why)
+        for actor, keys in binds.items():
+            trust["keys"][actor] = sorted({*trust["keys"].get(actor, ()), *keys})
+        for role, actors in roles.items():
+            if unknown := sorted(set(actors) - set(trust["keys"])):
+                raise Refused(f"--role {role}: no key is bound to {', '.join(unknown)}")
+            profile["roles"][role] = sorted({*profile["roles"].get(role, ()), *actors})
+        for why in (E.trust_problem(trust), E.profile_problem(profile)):
+            if why:
+                raise Refused(why)
+        replace_file(Path(store) / RECEIVER, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode(), store, ".v3.")
+    return {"trust": trust, "profile": profile}
+
+
 def _trust(a):
-    """A trust/3 file binding each seed's public key to its actor, written whole in the current directory."""
-    keys = {}
+    """Each seed's public key bound to its actor: in a trust/3 file written whole in the current directory (--trust), else in this repository's v3.json."""
+    keys, roles, store = {}, {}, None if a.trust is not None else store_dir(a)
     for b in a.bind:
         actor, _, seed = b.partition("=")
-        keys.setdefault(actor, set()).add(K.Key.from_seed_hex(Path(home(seed)).read_text()).public)
+        path = Path(home(seed))
+        if store is not None and path.is_relative_to(os.path.realpath(Path(store).parent)):
+            raise Refused(f"{seed}: a seed lives outside the repository")
+        keys.setdefault(actor, set()).add(K.Key.from_seed_hex(path.read_text()).public)
+    for x in a.role:
+        role, _, actor = x.partition("=")
+        if not role or not actor:
+            raise Refused(f"--role {x}: ROLE=ACTOR")
+        roles.setdefault(role, set()).add(actor)
+    if not keys and (store is None or not roles):
+        raise Refused("nothing to write: --bind ACTOR=SEED" + ("" if store is None else ", --role ROLE=ACTOR"))
+    if store is not None:
+        return _enrol(store, keys, roles)
+    if roles:
+        raise Refused("--role goes into a repository's v3.json; a trust file holds keys alone")
     doc = {"warrant": "trust/3", "keys": {x: sorted(v) for x, v in sorted(keys.items())}}
     why = E.trust_problem(doc)
     if why:
@@ -594,6 +732,7 @@ def status(a):
             "lineages": {k: dict(sorted(v.items())) for k, v in sorted(lineages.items())},
             "reliance": dict(sorted(reliance.items())), "ungrounded": G.ungrounded(rep, view.recs), "out_of_reach": out_of_reach(rep, trust, profile, view.recs),
             "frontier": G.frontier(rep, profile, a.actor, view.recs) if a.actor else None,
+            "read_again": D.again(rep, a.actor) if a.actor else [],
             "stranger": G.stranger(rep, trust, profile, a.actor, view.recs) if a.actor else None, "brakes": brakes, "removed": gone, "shown": shown,
             "sources": srcs}
 
@@ -771,7 +910,7 @@ def render(st):
             ("receiver", (f"{len(st['trusted'])} trusted actor(s) · roles: " + "; ".join(f"{r} {', '.join(a)}" for r, a in st["roles"].items()))
                          if any(st["roles"].values()) else
                          f"{len(st['trusted'])} trusted actor(s) · no actor holds a role: no acceptance counts here yet "
-                         "(.warrant/v3.json: trust binds keys, the profile gives roles)"),
+                         "(`warrant trust --bind ACTOR=SEED --role ROLE=ACTOR` adds both to .warrant/v3.json)"),
             ("schemas", (", ".join(st["schemas"]) or "none: `warrant bootstrap` files them")
                         + (f" (pending: {', '.join(st['schemas_pending'])})" if st["schemas_pending"] else ""))]
     w = max([len(k) for k in st["lineages"]] or [0])
@@ -807,7 +946,62 @@ def render(st):
                                  f" · roles {', '.join(f['roles']) or 'none'}"))
         rows += [("", f"{x['version'][:12]}  {x['schema']}  {'; '.join(x['waiting'])}") for x in f["attest"]]
         rows += [("", f"{x['version'][:12]}  {x['schema']}  asked of {f['actor']}") for x in f["asked"]]
+        rows += [("", f"{x['version'][:12]}  {x['schema']}  accepted by {f['actor']}, changed since: {', '.join(x['files']) or 'what it names'}") for x in st["read_again"]]
     return PL.lines(f"{k.ljust(12)}{v}" for k, v in rows) + "\n"
+
+
+def first_steps(actor, seed, known, there):
+    """[(the command, what it does)] from nothing to a store `actor` signs in: what `warrant init --as` runs, each as written."""
+    return [(x, why) for x, why, needed in (
+        (["init"], "an empty store in .warrant/, a block in AGENTS.md, .mcp.json for agents", True),
+        (["key", "--out", seed], "your private key. It stays outside every repository and is kept nowhere else: back it up", not there),
+        (["trust", "--bind", f"{actor}={seed}", "--role", f"schema/author={actor}"], f"writes into .warrant/v3.json that this key is `{actor}`, who may say which kinds of record there are", True),
+        (["bootstrap", "--actor", actor, "--key", seed], "files those kinds: goals, obligations, claims, pull requests", True),
+        (["home", "identity", actor, "--seed", seed], "tells the agent's server of this machine where the key is", not known),
+        (["home", "add", ".", "--signer", actor], "and where the repository is", True)) if needed]
+
+
+def begin(a):
+    """`warrant init --as ACTOR`: first_steps, one after another, by the commands a person would type. An actor this
+    machine's Home knows signs here with the key they have. The first step refused stops it, and says what is left."""
+    if a.store is not None or a.voices or a.no_entry or a.no_mcp:
+        raise Refused("--as makes a repository's store whole, in the current directory: it goes with no other flag")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", a.actor_):       # it names a file and stands in commands
+        raise Refused(f"{a.actor_!r}: for --as a name is letters, digits, `.`, `_` and `-`")
+    store = Path(store_dir(a))
+    if os.path.realpath(store.parent) != os.path.realpath("."):
+        raise Refused(f"the store found from here is {store}: run it in the directory the store is to be in")
+    if (store / "records.jsonl").exists() and (store / "records.jsonl").stat().st_size or _bound(store):
+        raise Refused(f"{store} has begun already: another actor is added with `warrant trust --bind NAME=SEED --role ROLE=NAME`")
+    known = H.load()["identities"].get(a.actor_)
+    seed = known["seed"] if known else f"~/.warrant/{a.actor_}.seed"
+    steps, done = first_steps(a.actor_, seed, known, os.path.exists(os.path.expanduser(seed))), []
+    for n, (argv, why) in enumerate(steps):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:       # no terminal: `init` tells nobody what the next step does
+            rc = main(argv)
+        sys.stderr.write(said.getvalue())
+        if rc:
+            left = "; ".join("warrant " + " ".join(x) for x, _ in steps[n:])
+            raise Refused(f"stopped there, with {n} of {len(steps)} steps done. Left to run by hand once that is mended: {left}")
+        done.append({"run": "warrant " + " ".join(argv), "why": why})
+    return {"actor": a.actor_, "key": seed, "store": str(store), "did": done,
+            "next": ["read the diff and commit it. Then, from a goal to work somebody else accepted:",
+                     f"warrant put --kind entity --schema goal@1 --actor {a.actor_} --key {seed} "
+                     "'{\"key\": \"G1\", \"state\": \"open\", \"text\": \"what is to be reached\"}'",
+                     f"warrant roadmap oblige --goal G1 --statement \"what is owed\" --actor {a.actor_} --key {seed}",
+                     f"do the work and commit it; then: warrant roadmap close --obligation ID --ref FILE --established \"what holds now\" --actor {a.actor_} --key {seed}",
+                     "nobody accepts their own work, so a second person, once: warrant key --out ~/.warrant/THEM.seed; warrant trust --bind THEM=~/.warrant/THEM.seed --role roadmap/acceptor=THEM",
+                     "they read it and accept it on the files it is about: warrant roadmap due --actor THEM; warrant attest ID --file FILE --actor THEM --key ~/.warrant/THEM.seed",
+                     "does that still cover what is there? warrant status; warrant drift"],
+            "agents": "the server in .mcp.json reads this store and files nothing; `warrant-agent-mcp` with no arguments signs as you, for every repository in Home"}
+
+
+def _bound(store):
+    """Whether the store's rules bind a key already."""
+    try:
+        return bool(json.loads((store / "v3.json").read_text())["trust"]["keys"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def home_cmd(a):
@@ -931,7 +1125,9 @@ def main(argv=None):
         sys.stdout.write(json.dumps(st, indent=1, sort_keys=True) + "\n" if a.json else human)
         return 0
     try:
-        if a.cmd == "init" and a.voices:
+        if a.cmd == "init" and a.actor_ is not None:
+            out = begin(a)
+        elif a.cmd == "init" and a.voices:
             from . import commons as CM
             store = store_dir(a)
             if Path(store).name != ".warrant":
@@ -954,7 +1150,10 @@ def main(argv=None):
                 out["wrote"] = wrote
         elif a.cmd == "key":
             k = K.Key.generate()
-            fd = os.open(home(a.out), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            out = home(a.out)
+            if os.path.isdir(os.path.dirname(os.path.dirname(out))):        # ~/.warrant of a new machine; further up it is a slip in the path
+                os.makedirs(os.path.dirname(out), mode=0o700, exist_ok=True)
+            fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             os.write(fd, k.seed_hex().encode())
             os.close(fd)
             out = {"public": k.public}
@@ -969,7 +1168,12 @@ def main(argv=None):
         elif a.cmd == "join":
             out = {"joined": join(a)}
         elif a.cmd == "attest":
-            out = {"record": put(a, "attest", seen_body(a, dict(a.body, target=a.target)), refs=[a.target])}
+            if not S.hex64(a.target):
+                raise Refused(f"the target is a whole id, 64 hex digits, not {a.target[:40]!r}" + S.whole_of(a.target, Store(store_dir(a)).snapshot().lines))
+            body = seen_body(a, dict(a.body, target=a.target, **(read_at_head(a) if a.file else {})))
+            out = {"record": put(a, "attest", body, refs=[a.target])}
+            if why := unheard(a, body) or bare(a, body):
+                print(why, file=sys.stderr)
         elif a.cmd == "blob":
             out = {"blob": Store(store_dir(a)).put_blob(Path(here(a.file)).read_bytes())}
         elif a.cmd == "show":
@@ -996,9 +1200,9 @@ def main(argv=None):
         print(out["record"])                # --id: the new record's id alone, for a shell to keep
         return 0
     print(json.dumps(out, indent=1, sort_keys=True))
-    if a.cmd == "init" and not a.voices and sys.stderr.isatty():
-        print("next: `warrant key --out me.key`, bind it in .warrant/v3.json (`warrant trust`), `warrant bootstrap`, "
-              "then `warrant put` and `warrant show ID`; the 15-minute walk: QUICKSTART.md", file=sys.stderr)
+    if a.cmd == "init" and not a.voices and a.actor_ is None and sys.stderr.isatty():
+        print("next: `warrant init --as NAME` does all of this for you in an empty store; by hand, `warrant key --out me.key`, bind it in .warrant/v3.json (`warrant trust`), `warrant bootstrap`, "
+              "then `warrant put` and `warrant show ID`; the 15-minute walk: " + WALK, file=sys.stderr)
     return 0
 
 

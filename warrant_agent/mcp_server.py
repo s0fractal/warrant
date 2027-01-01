@@ -9,7 +9,7 @@ warrant_workspace, warrant_context, warrant_read, warrant_graph, warrant_across,
 warrant_commit, warrant_explain, warrant_find, warrant_inbox, warrant_blocked, warrant_act, warrant_remote, warrant_whatif,
 warrant_batch. An argument left out is left out of the request. A tool's structured
 result is the object the CLI prints; a typed refusal is a tool error whose text is that refusal's
-JSON. The configuration (workspaces, signer, limits) is the operator's and is fixed at start; no tool
+JSON. The configuration (workspaces, signer, limits) is the operator's; a Home is read again when its file changes; no tool
 argument chooses a signer, a key, a path or code to run. stdout carries only MCP messages.
 Requires the optional dependency `mcp` (the official Python SDK).
 """
@@ -73,7 +73,26 @@ def build(cfg):
 
     Workspace = Annotated[str, Field(description="The workspace handle the operator configured (warrant_workspace lists them).")]
     Id = Annotated[str, Field(description="A record or blob id: 64 lowercase hex, or a unique prefix of 8 or more.")]
-    server = MCPServer(name="warrant-agent", version=AGENT_API, instructions=INSTRUCTIONS)
+
+    class Exact(MCPServer):
+        """The SDK drops an argument that a tool does not have without a word, and a misspelled `identity`, `under` or `action` is a
+        guard that nobody holds: `rely` answered RELY of a store that was not the one asked for. Here it is refused by its name, and
+        each tool's schema says that it takes no other."""
+
+        async def list_tools(self):
+            tools = await super().list_tools()
+            for t in tools:
+                t.input_schema = {**t.input_schema, "additionalProperties": False}
+            return tools
+
+        async def call_tool(self, name, arguments, context=None):
+            takes = {t.name: sorted(t.input_schema["properties"]) for t in await self.list_tools()}.get(name)
+            if takes is not None and (odd := sorted(set(arguments) - set(takes))):
+                raise ToolError(json.dumps({"error": "BAD_REQUEST", "message": f"{name} has no argument {', '.join(odd)}; it takes {', '.join(takes)}"},
+                                           sort_keys=True))
+            return await super().call_tool(name, arguments, context)
+
+    server = Exact(name="warrant-agent", version=AGENT_API, instructions=INSTRUCTIONS)
     reads = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
     local = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
 
@@ -199,8 +218,10 @@ def build(cfg):
     @server.tool(name="warrant_find", annotations=reads, description=(
         "Records by what they say, newest first: every filter given must hold. schema, kind, actor; where {field: value} "
         "compares top-level body fields exactly (e.g. {\"pr\": 523}); text is a case-insensitive substring of the body; "
-        "state is the lineage's state (open, done, ...); leaves keeps only each lineage's latest version. Each row: the "
-        "full id, a title, the target of an attest or challenge, the lineage's root, state and reliance."))
+        "state is the lineage's state (open, done, ...); leaves keeps only each lineage's latest version; standing=true keeps only "
+        "the challenges that count and that nothing has settled, false the others; waits_for=answer keeps those nobody has replied to, "
+        "waits_for=acceptance those whose reply (`answered_by`, or a newer version) no acceptance has put in force. Each row: the "
+        "full id, a title, the target of an attest or challenge, whether a challenge stands, the lineage's root, state and reliance."))
     def warrant_find(workspace: Workspace,
                      schema: Annotated[str | None, Field(description="e.g. obligation@1, pr-head@1.")] = None,
                      kind: Annotated[Literal["entity", "attest", "challenge", "schema"] | None, Field(description="Record kind.")] = None,
@@ -209,10 +230,13 @@ def build(cfg):
                      text: Annotated[str | None, Field(description="A substring of the body, any case.")] = None,
                      state: Annotated[str | None, Field(description="The lineage's state.")] = None,
                      leaves: Annotated[StrictBool | None, Field(description="Only the latest version of each lineage.")] = None,
+                     standing: Annotated[StrictBool | None, Field(description="true: only challenges that stand; false: only those that do not.")] = None,
+                     waits_for: Annotated[Literal["answer", "acceptance"] | None, Field(description="Of the challenges that stand: those with no reply yet, or with one not in force.")] = None,
+                     offset: Annotated[StrictInt | None, Field(description="Skip this many rows, for the next page.")] = None,
                      limit: Annotated[StrictInt | None, Field(description="At most this many rows (default 50, at most 500).")] = None
                      ) -> dict[str, Any]:
         return run("find", _req(workspace=workspace, schema=schema, kind=kind, actor=actor, where=where, text=text,
-                                state=state, leaves=leaves, limit=limit))
+                                state=state, leaves=leaves, standing=standing, waits_for=waits_for, offset=offset, limit=limit))
 
     @server.tool(name="warrant_inbox", annotations=reads, description=(
         "What waits for an actor (default: each workspace's signer) in every workspace at once: `attest` versions whose "
@@ -235,7 +259,7 @@ def build(cfg):
         "chained on your head and checked as this receiver would read them (nothing is written). With `records` (that "
         "list, unchanged): all signed as your signer and appended under one lock, all or none; rechain=true when several sessions sign as you: they then go on from your present head, as commit's do. act=review-open {pr, title, "
         "serves?}; review-head {pr, commit?, answers?, awaits?, awaits_family?} (default commit: the checkout's HEAD); close {obligation, "
-        "established, evidence? or pr (its review lineage as evidence), residual?, refs?, requires?}; accept {target}."))
+        "established, and one of evidence, pr (its review lineage as evidence) or refs, residual?, requires?}; accept {target}."))
     def warrant_act(workspace: Workspace, act: Literal["review-open", "review-head", "close", "accept"],
                     records: Annotated[list[dict[str, Any]] | None, Field(description="To file: the records a preview returned.")] = None,
                     pr: Annotated[StrictInt | None, Field(description="review-*: the pull request; close: its review lineage is the evidence.")] = None,
@@ -263,7 +287,7 @@ def build(cfg):
         "and .warrant/records.jsonl), assessed here and never "
         "executed. Without `under`, under the publisher's own rules; with `under` (one of your workspaces), under yours: "
         "a record counts only when your trust and profile say so. op=status: its identity, lineages by state, reliance, "
-        "challenges standing and the sources it declares that this read does not take in; op=find: as warrant_find; "
+        "how many challenges stand, and how many of those nobody has replied to (find waits_for=answer lists them), and the sources it declares that this read does not take in; op=find: as warrant_find; "
         "op=context {targets}: as warrant_context; op=rely {text, action?}: RELY or not on what text names, under the "
         "publisher's rules, which permits nothing; with action, whether your operator's policy allows it (`may`, and `note` in words). No checkout beside it: a pinned lineage reads PINS_NOT_CHECKED."))
     def warrant_remote(url: Annotated[str, Field(description="github.com/OWNER/NAME (optionally /tree/BRANCH), or the HTTPS root that serves the store.")],
@@ -276,13 +300,16 @@ def build(cfg):
                        text: Annotated[str | None, Field(description="find: a substring of the body; rely: a record id, or a name such as pkg==1.0.")] = None,
                        state: Annotated[str | None, Field(description="find: the lineage's state.")] = None,
                        leaves: Annotated[StrictBool | None, Field(description="find: only each lineage's latest version.")] = None,
+                       standing: Annotated[StrictBool | None, Field(description="find: true: only the challenges that stand.")] = None,
+                       waits_for: Annotated[Literal["answer", "acceptance"] | None, Field(description="find: of those that stand, the ones with no reply yet (answer), or with one not in force (acceptance).")] = None,
+                       offset: Annotated[StrictInt | None, Field(description="find: skip this many rows.")] = None,
                        limit: Annotated[StrictInt | None, Field(description="find: at most this many rows.")] = None,
                        targets: Annotated[list[str] | None, Field(description="context: record ids or prefixes.")] = None,
                        action: Annotated[str | None, Field(description="rely: the action of the operator's policy you are about to take.")] = None,
                        identity: Annotated[str | None, Field(description="The store's identity as you know it (status gives it): another store is refused.")] = None
                        ) -> dict[str, Any]:
         return run("remote", _req(url=url, op=op, under=under, identity=identity, schema=schema, kind=kind, actor=actor, where=where,
-                                  text=text, state=state, leaves=leaves, limit=limit, targets=targets, action=action))
+                                  text=text, state=state, leaves=leaves, standing=standing, waits_for=waits_for, offset=offset, limit=limit, targets=targets, action=action))
 
     @server.tool(name="warrant_whatif", annotations=reads, description=(
         "What would follow, before you act; nothing is filed. With `without` (record ids) and/or `accept` (versions): the "
