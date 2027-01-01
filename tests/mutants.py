@@ -879,7 +879,7 @@ MUTANTS = [
     ("IAM1", "warrant/cli.py", "known, os.path.exists(os.path.expanduser(seed))), []", "known, False), []", TOOLS, ["IA3"]),
     ("IAM2", "warrant/cli.py", "r\"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\", a.actor_)", "r\".*\", a.actor_)", TOOLS, ["IA2"]),
     ("IAM3", "warrant/cli.py", "if os.path.realpath(store.parent) != os.path.realpath(\".\"):", "if False:", TOOLS, ["IA2"]),
-    ("IAM4", "warrant/cli.py", 'seed = known["seed"] if known else f"~/.warrant/{a.actor_}.seed"', 'seed = f"~/.warrant/{a.actor_}.seed"', TOOLS, ["IA1"]),
+    ("IAM4", "warrant/cli.py", 'seed = known["seed"] if known else f"~/.warrant/{a.actor_}.seed"', 'seed = f"~/.warrant/{a.actor_}.seed"', TOOLS, ["IA3"]),
     ("SRM14", "warrant_agent/rely.py", 'if k is not None and k > asked:', 'if k is not None and k >= asked:', AGENT, ["SR9"]),
     ("M6A", "warrant_agent/mcp_server.py", 'if takes is not None and (odd := sorted(set(arguments) - set(takes))):', 'if (odd := []):', AGENT, ["M06"]),
     ("M6B", "warrant_agent/mcp_server.py", '"additionalProperties": False}', '}', AGENT, ["M06"]),
