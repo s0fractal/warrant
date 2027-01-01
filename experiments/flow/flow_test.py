@@ -607,6 +607,7 @@ def sentence_cases():
     for what in "xyzw":
         beside(what, 1)
     said = F.words(w.figure())
+    said[:2] = sorted(said[:2], reverse=True)           # two that were given as much stand by their ids, which differ from run to run
     check("FL45 a source of nothing breaks no sentence and has nothing to give; the first three things done are named, of a grant and beside one, and that there were more is said",
           said[0].startswith("the aim: 0h04m of 0h00m, 98% of what was spent where 0% was meant (") and said[0].endswith(" ...)") and said[0].count(", ") == 3
           and said[1] == "idle: 0h00m of 0h00m, 0% of what was spent where 0% was meant" and not any("Not given" in x for x in said) and any(x.endswith("(w, x, y ...)") for x in said), said)

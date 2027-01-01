@@ -35,7 +35,7 @@ both entries, this one and the next; `rely` and `verify` answer as that entry sa
 - **`warrant trust --bind ACTOR=SEED --role ROLE=ACTOR` brings the first signers into a repository's store.** `warrant init` leaves a `.warrant/v3.json` that trusts nobody, and only an
   edit by hand changed it: docs/AGENT.md led from there to a server that refused the seed. Without `--trust FILE` the command adds to that file and takes nothing out; a store whose
   rules are signed (`rules@1`) refuses it. `warrant unread` in a repository with no commit says so in place of a traceback.
-- **Of 543 mutants made on the lines changed since 3.0.0a18, 111 were noticed by no test;** read before the pull request opened, they led to cases for 80 and to the
+- **Of 543 mutants made on the lines changed since 3.0.0a18, 111 were noticed by no test;** read before the pull request opened, they led to cases for 76 and to the
   removal of conditions that could never decide anything. Nothing a user sees changes by it.
 - **The MCP server refuses an argument that a tool does not have.** It dropped one without a word: `warrant_remote op=rely` with a misspelled `identity` answered `RELY` of a store that was not
   the one asked for. The refusal names the argument and those the tool takes, and each tool's schema says `"additionalProperties": false`.

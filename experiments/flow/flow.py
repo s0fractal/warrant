@@ -233,7 +233,7 @@ def _wider(recs, lin):
     """By how much the version that waits asks for more than the one in force: the least first, so that shares moved from one to another, accepted in this
     order, never come to more than the whole on the way."""
     a, b = (recs[v]["body"].get("share_bp") if v else None for v in (lin["effective"], lin["leaf"]))
-    return 0 if None in (a, b) else b - a
+    return 0 if a is None else b - a
 
 
 def _unsound(b):
@@ -377,7 +377,7 @@ def words(f):
             if g["live"] or went:
                 rows.append(f"{g['text']}: {amount(went, c)} of {amount(g['in'], c)}" + (f", {part(went, took)} of what was spent where {part(g['in'], src['in'])} was meant" if took and g["live"] else "")
                             + (f" ({', '.join(PL.cut(x, 60) for x in did)}{' ...' if len(g['did']) > 3 else ''})" if did else "") + ("" if g["live"] else f". It gets no more: {g['why']}"))
-        if src["live"] and src["reserve"] > 0:
+        if src["reserve"] > 0:
             rows.append(f"Not given to anything: {amount(src['reserve'], c)} of {amount(src['in'], c)}")
     for c in sorted({x["currency"] for x in f["apart"]}):
         mine = [x for x in f["apart"] if x["currency"] == c]

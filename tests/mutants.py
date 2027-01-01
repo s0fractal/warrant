@@ -1093,7 +1093,7 @@ MUTANTS = [
     ("FR9M", "experiments/flow/run.py", '    except (OSError, ValueError) as e:\n        raise', '    except OSError as e:\n        raise', FLOW, ["FR7"]),
     ("FR10M", "experiments/flow/run.py", '        file(repo, meter, key, dict(body, state="measured"', '        file(repo, meter, key, dict(body, state="running"', FLOW, ['FR1']),
     ('FLP1M', 'experiments/flow/flow.py', 'took = _any(src, "spent") + sum(x["amount"] or 0 for x in f["apart"] if x["currency"] == c)', 'took = _any(src, "spent")', FLOW, ['FL39']),
-    ('FLP2M', 'experiments/flow/flow.py', '        if src["live"] and src["reserve"] > 0:\n', '        if False:\n', FLOW, ['FL39']),
+    ('FLP2M', 'experiments/flow/flow.py', '        if src["reserve"] > 0:\n', '        if False:\n', FLOW, ['FL39']),
     ('FLP3M', 'experiments/flow/flow.py', "{amount(went, c)} of {amount(g['in'], c)}", "{amount(g['spent'], c)} of {amount(g['meant'], c)} at most", FLOW, ['FL39']),
     ('FLP4M', 'experiments/flow/flow.py', 'key=lambda x: (_wider(recs, x[1]), x[0])', 'key=lambda x: (-_wider(recs, x[1]), x[0])', FLOW, ['FL40']),
     ('FLP5M', 'experiments/flow/flow.py', "warrant attest {x['version']} --actor", "warrant attest {x['version'][:12]} --actor", FLOW, ['FL40']),
