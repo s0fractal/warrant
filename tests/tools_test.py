@@ -6105,6 +6105,7 @@ def imports_in(files):
                 # `import p.gate` binds p, so whatever is read of p is read through it; `import p.gate as g` binds the module alone
                 names = [x for a in n.names for x in (a.name, *([] if a.asname else [a.name.split(".")[0]]))] if isinstance(n, ast.Import) else []
             for x in names:
+                x = x.removesuffix(".__init__")                                     # written out, the package's own __init__ is the package (Codex on a2675533)
                 if x in files and x != m:
                     out[m].setdefault(x, n.lineno)
     return out
@@ -6144,6 +6145,10 @@ def layer_cases():
     bound = imports_in({"p": ("from .config import C\n", True), "p.config": ("import p.gate\n", False), "p.gate": ("", False), "p.y": ("import p.gate as G\n", False)})
     check("LY3 `import p.gate` binds the package p and closes a circle with what p itself takes; `import p.gate as G` takes the module alone",
           circle(bound) == ["p:1", "p.config:1", "p"] and bound["p.y"] == {"p.gate": 1}, bound)
+    plain = [imports_in({"p": ("from .config import C\n", True), "p.config": (line, False)}) for line in
+             ("from .__init__ import V\n", "from p.__init__ import V\n", "import p.__init__ as P\n", "from . import __init__ as P\n")]
+    check("LY4 a package named by its file, `from .__init__ import V`, is the package: the circle through it is seen in each way of writing it",
+          [circle(g) for g in plain] == [["p:1", "p.config:1", "p"]] * 4, plain)
     check("LY1 no modules import each other in a circle, also inside a function; the kernel imports nothing above it, nor the core the agent's side",
           len(graph) > 60 and circle(graph) == [] and up == [] and circle(late) == ["a:1", "b:2", "c:3", "a"],
           {"circle": circle(graph), "up": up})
