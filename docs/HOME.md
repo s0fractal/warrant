@@ -135,8 +135,8 @@ repository can read the store. Nothing else is needed, and a public record may s
   the record does not exist, and none of its words.
 - Whoever registers both stores in Home sees both ends of the edge.
 - To show one record to one person, hand over its bytes (`warrant intoto blob ID`). Their SHA-256 is the id the public
-  record names, so any tool that hashes can tell that this is the one. Their signature and its acceptances are records of
-  the private store and are handed over the same way.
+  record names, so any tool that hashes can tell that this is the one. Those bytes carry no signature, and an acceptance handed
+  over so says only what it says: who signed either is in the line of that store's `.warrant/records.jsonl` that holds it.
 
 **Before you cite a private record in public, let it rest on something random**: `head -c 32 /dev/urandom > salt`,
 `warrant blob salt`, and `--ref` with the hash it prints. A record's id is a hash of all it says; where the rest can be
