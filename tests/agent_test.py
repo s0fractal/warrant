@@ -185,6 +185,14 @@ def from_registry_cases():
 
     def waits(**q):
         return {x["id"]: (x["waits_for"], x["answered_by"], *([x["newer_version"]] if "newer_version" in x else [])) for x in ok(api.call(cfg, "find", dict(q, workspace="w"))).get("records", [])}
+    forked = Repo()
+    at = [forked.entity("alice", "obligation@1", {"state": "done", "statement": "first", "serves": []}, lineage=forked.entity("alice", "obligation@1", {"state": "open", "statement": "root", "serves": []}))]
+    at += [forked.entity("alice", "obligation@1", {"state": "done", "statement": w, "serves": []}, lineage=at[0]) for w in ("left", "right")]
+    no = [forked.put("bob", "challenge", {"target": v, "statement": "no"}, refs=[v]) for v in at]
+    split = {x["id"]: (x["waits_for"], x.get("newer_version")) for x in ok(api.call(cfg_of(forked), "find", {"workspace": "w", "standing": True}))["records"]}
+    owed = {i["challenge"] for b in ok(api.call(cfg_of(forked, "alice"), "inbox", {}))["workspaces"] for i in b["items"] if i["do"] == "answer challenge"}
+    check("SR19 an objection to one end of a fork waits for an answer, and its author is asked for it; one to the version the fork began at has the later end as its newer version",
+          [split[x][0] for x in no] == ["acceptance", "answer", "answer"] and split[no[0]][1] in at[1:] and split[no[1]][1] is None and owed == set(no[1:]), (split, no, owed))
     told = waits(waits_for="answer"), waits(waits_for="acceptance"), err(api.call(cfg, "find", {"workspace": "w", "waits_for": "nobody"}))
     check("SR7 of the challenges that stand, find tells those nobody replied to from those whose reply waits for an acceptance, and who replied: a version that names it, its author's stand, a newer version; the challenger's own version is no reply",
           told == ({against[0]: ("answer", [])}, {against[1]: ("acceptance", [reply]), against[2]: ("acceptance", [word]), old: ("acceptance", [], second)}, "BAD_REQUEST") and own, told)
@@ -207,13 +215,17 @@ def from_registry_cases():
     shop.attest("bob", again)               # accepted, and its author has said something else since, which waits
     shop.entity("alice", "obligation@1", {"state": "done", "statement": "Release 1.20, which was not tagged", "serves": [], "refs": ["pkg==1.20"]}, lineage=again)
     shop.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "a kind of record whose schema says of no state that it closes"})
+    for what in (["pkg==1.25"], ["pkg==1.25", "kit==1.0"]):         # one release named by two lineages, and one of them is objected to
+        x = shop.entity("alice", "obligation@1", {"state": "done", "statement": f"Release 1.25 of {len(what)}", "serves": [], "refs": what})
+        shop.attest("bob", x)
+    shop.put("bob", "challenge", {"target": x, "statement": "not with the kit"}, refs=[x])
     sv = ok_of(shop)
     sv["closed"]["goal@1"] = None
     try:
         asked = [RLY.later(sv, x) for x in ("pkg==1.0", "pkg==1.10", "pkg", "pkg==next")]
     except TypeError as e:
         asked = repr(e)
-    check("SR9 rely names the newer releases of the same package that stand in the same store, the newest first: not one that waits for its acceptance, one objected to, one still owed, one whose newest version waits (rely would say WAITING of it), or another package's",
+    check("SR9 rely names the newer releases of the same package that stand in the same store, the newest first: not one that waits for its acceptance, one objected to, one still owed, one whose newest version waits (rely would say WAITING of it), one that a second lineage names and something speaks against, or another package's",
           asked == [["pkg==1.10", "pkg==1.1"], [], [], []], asked)
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *_a):
@@ -225,6 +237,8 @@ def from_registry_cases():
     try:
         url = f"http://127.0.0.1:{srv.server_address[1]}/"
         far = Config({"agent_api": "warrant-agent/3", "remote": {"allow_hosts": ["127.0.0.1"]}, "workspaces": {"me": {"repo": str(repo.root)}}})
+        with mock.patch.object(RLY, "_broken", lambda rows: "its history was rewritten"):
+            torn = RLY.answer(url + "shop/", "pkg==1.0", allow={"127.0.0.1"})
         lines = {v: [x for x in RLY.text(RLY.answer(url + "shop/", f"pkg=={v}", allow={"127.0.0.1"})).splitlines() if "later" in x] for v in ("0.9", "1.0", "1.1", "1.10")}
         st = ok(api.call(far, "remote", {"url": url + "repo/", "op": "status", "under": "me"}))
         every = {"kind": "challenge", "standing": True, "waits_for": "answer", "offset": 0, "limit": 5, "actor": "bob", "text": "no", "where": {"severity": "P2"}}
@@ -235,6 +249,7 @@ def from_registry_cases():
         shutil.rmtree(base)
     check("SR11 `rely` says in words that a later release stands in the store, and how many more, and nothing where there is none", [len(lines[v]) for v in ("1.0", "1.1", "1.10")] == [1, 1, 0]
           and "pkg==1.10 (and 1 more)" in lines["1.0"][0] and lines["1.1"][0].endswith("pkg==1.10. Ask of it"), lines)
+    check("SR20 where the whole store answers DO NOT RELY, `rely` names no later release of it", {x["verdict"] for x in torn["answered"]} == {"DO NOT RELY"} and torn["later"] == [], torn["later"])
     n = [len(x["ok"]["records"]) if "ok" in x else x.get("error") for x in there + here]
     check("SR12 a store read by its address takes every filter of find and refuses an argument it does not have, as a workspace does; its status counts the challenges that stand and what they wait for, "
           "and says what read it and under whose rules",
