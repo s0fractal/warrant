@@ -151,8 +151,9 @@ Three more things a stranger should know:
 - **No transparency log and no external timestamps by default.** A store is files in your repository. Anchoring one
   store in another (`warrant anchor`) and an OpenTimestamps proof of a root (`python -m warrant_agent.public_anchor`)
   exist, but are opt-in.
-- **Identity is a key the store's owner binds to a name.** No OIDC, no certificates, no revocation; a key changes only
-  with a new signed version of the store's rules.
+- **Identity is a key the store's owner binds to a name.** No OIDC, no certificates, no revocation list that others
+  publish. A key changes or ends only by the store's own rules: after `warrant end PUBLIC` whatever that key signs more
+  is refused, whatever date it writes, and a reader under other rules is not told.
 - **Its own record format.** Only Warrant reads a store. An acceptance goes out as an in-toto attestation in a DSSE envelope,
   which cosign, go-witness and the in-toto libraries verify; what it counts for is still for a reader of Warrant to say
   ([docs/INTOTO.md](https://github.com/s0fractal/warrant/blob/master/docs/INTOTO.md)).
