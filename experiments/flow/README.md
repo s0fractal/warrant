@@ -15,6 +15,8 @@ of it is in `warrant/` or `warrant_agent/`, and its records live in a store of t
 An agent drafts and the person says yes: nobody's acceptance of their own record counts. `show` puts what waits as one question, in words, with what everybody would have if it is agreed to, and gives the one command
 that agrees to all of it, whole or not at all. Where it does not add up it offers no yes, and says by how much, and who could make room by taking less.
 
+`worlds.py` files at random and then asks whether the yes did what the page said: run it for a minute after each change of what `show` tells (`PYTHONPATH=. python experiments/flow/worlds.py 60`).
+
 ## The nine rules
 
 `flow(records, cycle)` is pure. Each rule has a case in `flow_test.py` and mutants (`FL..`, `FR..` in `tests/mutants.py`).

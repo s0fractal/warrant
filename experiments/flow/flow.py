@@ -290,7 +290,8 @@ def _says(rep, v, old, at):
         rest = [x if k == "share" else f"{k} {x}" for k, x in new.items() if x is not None and k not in ("state", "text") and not (k == "for" and kind == "grant")]
         return head + (": " + ", ".join(rest) if rest else "")
     what, was = _told(rep, old, at)
-    return f"change {what!r}: " + ("; ".join(("" if k == "share" else f"{k} ") + f"{was[k] or 'nothing'} -> {new[k] or 'nothing'}" for k in new if new[k] != was[k]) or "nothing a person would see") + (
+    same = "as it was, after it was stopped" if any(c["counted"] and c["target"] == old for c in rep["challenges"].values()) else "nothing a person would see"
+    return f"change {what!r}: " + ("; ".join(("" if k == "share" else f"{k} ") + f"{was[k] or 'nothing'} -> {new[k] or 'nothing'}" for k in new if new[k] != was[k]) or same) + (
         f"; until {new['until']}, as before" if "share" in new and new["share"] != was["share"] and new["until"] == was["until"] else "")
 
 
@@ -426,7 +427,7 @@ def _changed(rep, cycle):
         if t is None or t.get("schema") not in ("purpose@1", "source@1", "grant@1") or cycle_of(r["at"]) != cycle:
             continue
         v = b["target"]
-        if r["kind"] == "challenge" and rep["challenges"][i]["stands"]:
+        if r["kind"] == "challenge" and rep["challenges"][i]["counted"]:      # one that a later version answered stopped it all the same
             out.append((r["at"], i, f"{r['actor']} stopped {_told(rep, v, at)[0]!r}: {b.get('statement')}"))
         elif r["kind"] == "attest" and r["actor"] in owners and i == _by(rep, v):
             was = t["lineage"]

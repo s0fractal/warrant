@@ -13,7 +13,7 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   offered. A week says what was changed in it and why, a Monday opens on the week before, and a start that is refused says what may be done.
   Two fresh readers then read the page as the person it is for: each worked out by themselves what a yes leaves of this week, and neither could go on where it did not add up. It now tells both, and keeps the
   table of ids for `show --all`.
-  A yes now signs what its code names and nothing else, is not offered where it would put only some of it in force, and what was measured under a guard that waits is counted (Codex on #982). Cases FQ32 to FQ38.
+  A yes now signs what its code names and nothing else, is not offered where it would put only some of it in force, and what was measured under a guard that waits is counted (Codex on #982). Cases FQ32 to FQ40; `experiments/flow/worlds.py` asks the same of flows filed at random.
 - **`warrant status` counts what the first version of a lineage requires.** It names the states no lineage can move into. Where a null in the member a schema pins fits one state only, and that state requires a
   lineage nobody here can close, every later version owes the same, and the state was not named (Codex). Case NW11, mutants NW35M and NW36M.
 - **`warrant review open` says that a head is still owed.** It filed the opening and nothing more, and four pull requests of ours stood where no reviewer was asked about them.

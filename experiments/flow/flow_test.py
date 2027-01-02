@@ -981,6 +981,24 @@ def put_in_force_cases():
     agree(w, "dave")
     check("FQ38 what a greater share has left this week is what can be run on it: what its giver is over by for another is not in it", shown[0] == "second: 5h00m -> 9h00m (5h00m of it left this week)" and F.room(w.figure(now), b) == 18000, shown)
 
+    w = Flow()
+    s = w.source(36000, cycle=now, until=now)
+    F.stop(w.root, "dave", KEYS["dave"], s, "wait for the invoice")
+    w.source(36000, cycle=now, until=now, lineage=s, yes=False)
+    asked = w.figure(now)["asks"]["items"][0]["says"]
+    agree(w, "dave")
+    told = w.figure(now)["changed"]
+    check("FQ39 what a person stopped and let go on again in one week is told as both", asked == "change 'an example': as it was, after it was stopped"
+          and sorted(told) == ["'an example': as it was, after it was stopped", "dave stopped 'an example': wait for the invoice"], (asked, told))
+
+
+def worlds_cases():
+    """Random flows, a few of them at each run: `worlds.py` has the rest."""
+    import worlds
+    came = {seed: worlds.broken(worlds.build(seed)) for seed in range(40)}
+    bad = {seed: out for seed, (_, out) in came.items() if out}
+    check("FQ40 in flows filed at random a yes does what the page said it would", not bad and sum(how == "took" for how, _ in came.values()) >= 5, bad or came)
+
 
 def page_truth_cases():
     """Where the page could say what is not so, and no case looked (the mutants of 2027-01-01 that nobody noticed)."""
@@ -1339,4 +1357,4 @@ def launch_cases():
 
 
 if __name__ == "__main__":
-    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, person_cases, one_question_cases, one_question_edges_cases, guarded_cases, put_in_force_cases, page_truth_cases, sentence_cases, hostile_cases, launch_cases]))
+    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, person_cases, one_question_cases, one_question_edges_cases, guarded_cases, put_in_force_cases, worlds_cases, page_truth_cases, sentence_cases, hostile_cases, launch_cases]))
