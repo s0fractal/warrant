@@ -1,20 +1,25 @@
 matters 1729, claims apart 681, corpus ends 2027-01-01
 b (14 days) 0.372 over 983 parents, 95% 0.285..0.473
 verdict: each brings less than one
-last 28 days: opened 958 (299 from outside), closed 967: the stock does not grow
-open at each week's end: 0 9 50 18 28 61 56 76 65 66 83 67
+last 28 days: opened 958 (299 from outside), closed 952: the stock grows
+open at each week's end: 0 9 50 18 28 62 57 77 66 67 87 83
 
 second look
   b within 7 days: 0.432
   b within 30 days: 0.478
   parent obligation: 0.736 over 235; open now 67
   parent pull request: 0.456 over 423; open now 0
-  parent challenge: 0.000 over 325; open now 0
-  warrant: 0.353 over 654; open now 28
-  minds: 0.301 over 133; open now 1
-  interdict-mesh: 0.496 over 121; open now 13
-  myc: 0.805 over 41; open now 19
+  parent challenge: 0.000 over 325; open now 16
+  warrant: 0.353 over 654; open now 38
+  minds: 0.301 over 133; open now 4
+  interdict-mesh: 0.496 over 121; open now 14
+  myc: 0.805 over 41; open now 21
   primitives: 0.143 over 7; open now 2
   manifesto: 0.037 over 27; open now 4
   no parent named: 760 of 1729: {'obligation': 337, 'pull request': 408, 'challenge': 15}
-  b if each of them had had one: 0.911
+  b if each of them had had one of the 983 parents: 1.145
+
+after antigravity's objection
+  b with the pull requests whose head answers an older finding as its children: 0.380 (10 of them)
+  challenges filed after what they target was closed, and answered by nothing: 16
+  obligations called closed in the last 28 days that nobody but their author had accepted: 38

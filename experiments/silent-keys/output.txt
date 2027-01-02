@@ -1,5 +1,5 @@
-commit 6709ded1b912
-1. read with no key at all, under the published rules: [{"ELIGIBLE": 1140, "PENDING": 69}, {"claude": 49, "antigravity": 5}]
+commit ab226a3c679b
+1. read with no key at all, under the published rules: [{"ELIGIBLE": 1153, "PENDING": 69}, {"claude": 53, "antigravity": 5}]
 2. a reader binds two new actors and gives them the roles
 
     REFUSED this store's rules are signed records (rules@1): a new key or role is their next version, filed and accepted, not an edit of v3.json. Where nobody is left who may sign it, docs/TRUST.md of Warrant says what a reader can st
@@ -9,11 +9,20 @@ commit 6709ded1b912
 4. take it up in one of their own, close it, the other accepts: ['done', 'ELIGIBLE', 'north']
    and the old one stays: ['open', 'ELIGIBLE', 'claude']
 5. accept what a silent author left waiting: ['released', 'ELIGIBLE', 'claude']
-6. accept what a silent reviewer objected to: ['done', 'CHALLENGED', 'claude']
+6. accept what a silent reviewer objected to: ['done', 'CHALLENGED', 'antigravity']
 7. file the new rules as the next version of the published ones
     {
-     "record": "9ded68abc4984a52be435549b3cdcde2617bf2ff085e6e9f806d3c649272485a"
+     "record": "248b1ce7fb51ba68dc5a774ceecfe930b857a704b777b79441c561015444e65e"
     }
    under the new rules: [['in force', 'north', 6]] | under the published ones: [['in force', 'claude', 5]]
-8. end a silent key, so that a thief of it says nothing new
-    REFUSED TOO_LONG: the list would name 268 records, and the rules@1 record that has to hold it would be 19791 bytes (at most 16384). Add --sign-again SEED with another key of the same actor: it signs those records once more, and th
+   what Warrant says of a store that is read under them:
+    rules       OTHER: the rules served (.warrant/v3.json) are not the ones the publisher's signed records name (version 5, e2ea3a308e0d): the file was changed by someone who did not sign
+   its own list of work:
+    REFUSED RULES the rules served (.warrant/v3.json) are not the ones the publisher's signed records name (version 5, e2ea3a308e0d): the file was changed by someone who did not sign. What waits for a verdict is not answered under it
+8. end a silent key in the reader's own file, so that a thief of it says nothing new
+    REFUSED TOO_LONG: the list would name 275 records, and the rules@1 record that has to hold it would be 20260 bytes (at most 16384). Add --sign-again SEED with another key of the same actor: it signs those records once more, and th
+9. the same records without the old rules, under a first version of their own: {'ELIGIBLE': 1153, 'PENDING': 69, 'CHALLENGED': 1}
+   what Warrant says of it:
+    identity    f30647879692 (the genesis of its rules@1)
+    rules       .warrant/v3.json is version 1 of the rules this store's signed records name
+   its own list of work: 27 due for north

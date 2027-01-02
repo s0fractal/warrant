@@ -63,26 +63,27 @@ def walk(top):
 
     # Who knows the wording and about when: the records `init` files are the same for everybody but their actor and second.
     lines = [json.loads(x)["record"] for x in held("shut").splitlines()]
-    chain, at = [], {R.rid(r): r for r in lines}
-    r = at[plain]
-    while r:
-        chain.append(r)
-        r = at.get(r["prev"])
-    chain.reverse()
+    at = {R.rid(r): r for r in lines}
 
-    def guess(target, window=600):
-        """Every second of the window, with the clock turning once at any place in the chain."""
+    def guess(target, refs=(), window=600):
+        """Every second of the window, with the clock turning once at any place in the chain of `target`, whose own records the guesser
+        knows word for word but for what `target` rests on: that is `refs`."""
+        chain, r = [], at[target]
+        while r:
+            chain.insert(0, r)
+            r = at.get(r["prev"])
         for t in range(since - 60, since - 60 + window):
             for turned in range(1, len(chain) + 1):
                 prev = None
                 for n, r in enumerate(chain):
                     last = n == len(chain) - 1
-                    prev = R.rid(dict(r, at=t + (n >= turned), prev=prev, refs=[] if last else r["refs"]))
+                    prev = R.rid(dict(r, at=t + (n >= turned), prev=prev, refs=sorted(refs) if last else r["refs"]))
                 if prev == target:
                     return True
         return False
-    check("7 a first record with nothing random under it is found by trying", guess(plain), [r["at"] for r in chain])
+    check("7 a first record with nothing random under it is found by trying", guess(plain))
     check("8 the same record over 32 random bytes is not", not guess(salted))
+    check("9 and the random bytes alone hide it: with their hash the same search finds it", guess(salted, [salt]))
 
 
 with tempfile.TemporaryDirectory(dir=Path.home()) as d:

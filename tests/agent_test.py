@@ -3322,6 +3322,31 @@ def remote_cases():
         remote20["api first"] = ask20("HEAD", aside) == aside.decode() and ask20("HEAD", "NOT_FOUND") is None and ask20("HEAD", b"x" * 99) is None \
             and not [u for u in gh if u.startswith("https://github.com/")]
         remote20["not a list"] = [ask20("HEAD", "REFUSED", x) for x in (b"<html>", b"0001", b"00ff" + tip + b" HEAD", pkt(b"zz HEAD"), b"")] == [None] * 5
+        # RE21: a refusal is asked again, and what was answered is said; an answer is not asked again
+        from warrant_agent import anchor as WA
+        waits, turns = [], iter(["REFUSED"] * 2 + ["ok"])
+
+        def turn(u, limit, accept=None):
+            return by("REFUSED", "REFUSED" if u.startswith("https://github.com/") and next(turns) == "REFUSED" else listed)(u, limit, accept)
+        with mock.patch.object(WA.time, "sleep", waits.append), mock.patch.object(RMT, "_public", lambda *_: ["93.184.216.34"]):
+            with mock.patch.object(RMT, "_get", turn):
+                third = WA._named(root20, "HEAD", [])
+            waits.append("|")
+            with mock.patch.object(RMT, "_get", by("REFUSED", listed)):
+                unlisted = []
+                nowhere = WA._named(root20, "no-such-branch", unlisted)
+            told = []
+            for answer in ("REFUSED", "NOT_FOUND"):
+                waits.append("|")
+                with mock.patch.object(RMT, "_get", by(answer, answer)):
+                    try:
+                        WA.reader()("github.com/o/r")
+                        told.append("")
+                    except Exception as e:
+                        told.append(str(e))
+        remote21 = {"again": third == tip.decode(), "waits": waits == [*WA.WAITS, "|", 0, "|", *WA.WAITS, "|", 0],
+                    "list answered": nowhere is None and len(unlisted) == 2 and unlisted[1].endswith("names no no-such-branch"),
+                    "said": "REFUSED: https://api.github.com" in told[0] and "REFUSED: https://github.com/o/r.git" in told[0] and "NOT_FOUND: " in told[1]}
         # RE9 (Codex, reviewing 46e9ba36): the name says a public address when it is checked, a private one when it is fetched
         dns, dial, says, dialled = socket.getaddrinfo, socket.create_connection, [], []
 
@@ -3370,6 +3395,8 @@ def remote_cases():
     check("RE20 when GitHub's API refuses to name a branch's commit, the list of refs a git fetch starts from names it: HEAD, a branch by its "
           "name or its full ref, never another kind of ref; the API is asked first, its `no such commit` stands, and what is no such list names nothing",
           all(remote20.values()), remote20)
+    check("RE21 a refusal of GitHub to name a commit is asked again after a pause, and what it answered is in the refusal; that there is no such commit is not asked twice",
+          all(remote21.values()), (remote21, waits, told))
     check("RE9 the address connected to is one found public at that moment: a name that answers with a private address after it was "
           "checked is never dialled, a public one is dialled by its address, and a host the operator allows is dialled as it is",
           moved == ("NOT_PERMITTED", []) and stays == ("REFUSED", ["93.184.216.34"]) and ours == ("REFUSED", ["moves.example"]),
