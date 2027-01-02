@@ -5,7 +5,7 @@ import json
 import random
 import subprocess
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 HERE, DAY = Path(__file__).resolve().parent, 86400
@@ -157,7 +157,7 @@ def report():
     say = lambda *a: print(*a)  # noqa: E731
     b, n, weeks = b_of(rows, end)
     lo, hi = interval(weeks)
-    say(f"matters {len(rows)}, claims apart {sum(claims.values())}, corpus ends {datetime.utcfromtimestamp(end):%Y-%m-%d}")
+    say(f"matters {len(rows)}, claims apart {sum(claims.values())}, corpus ends {datetime.fromtimestamp(end, UTC):%Y-%m-%d}")
     say(f"b (14 days) {b:.3f} over {n} parents, 95% {lo:.3f}..{hi:.3f}")
     say("verdict:", "each brings less than one" if hi < 1 else "each brings more than one" if lo > 1 else "undecided")
     since = end - 28 * DAY

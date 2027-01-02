@@ -1,4 +1,4 @@
-"""Nobody who holds a key of this store is left. Can others carry it on? (STEW-1)  try.py [COMMIT]
+"""Nobody who holds a key of this store is left. Can others carry it on? (STEW-1)  try.py, of the commit checked out
 
 A clone in a temporary directory with a home of its own, so no key of this machine is in reach. Two new actors, north and
 south, get keys; a reader binds them beside the old actors and gives them the roles. Then they try what the work asks."""
@@ -13,14 +13,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def main(commit="HEAD"):
+def main():
     with tempfile.TemporaryDirectory() as d:
         d = Path(d).resolve()
         home, store = d / "home", d / "home" / "store"
         home.mkdir()
         env = {"PATH": os.environ["PATH"], "HOME": str(home), "PYTHONPATH": str(ROOT), "PYTHONDONTWRITEBYTECODE": "1",
                "GIT_CONFIG_GLOBAL": os.devnull}
-        sha = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", commit], text=True).strip()
+        sha = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         subprocess.run(["git", "clone", "-q", "-n", str(ROOT), str(store)], check=True, env=env)
         subprocess.run(["git", "-C", str(store), "checkout", "-q", sha], check=True, env=env)
         v3 = store / ".warrant" / "v3.json"
@@ -90,4 +90,4 @@ def main(commit="HEAD"):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    main()
