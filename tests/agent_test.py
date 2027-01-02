@@ -3596,8 +3596,9 @@ def home_cases():
     entry, project, readme = json.loads((top / "server.json").read_text()), tomllib.loads((top / "pyproject.toml").read_text())["project"], (top / "README.md").read_text()
     pack = entry["packages"][0]
     sdk = project["optional-dependencies"]["mcp"]
-    check("A45d the MCP registry's entry is of this version, starts this server by the package's own name with the SDK the package names, and the README holds the word the registry asks PyPI for",
-          entry["version"] == pack["version"] == project["version"] and pack["identifier"] == project["name"]
+    asked = re.sub(r"(a|b|rc)([0-9]+)\Z", lambda m: f"-{ {'a': 'alpha', 'b': 'beta', 'rc': 'rc'}[m[1]]}.{m[2]}", project["version"])
+    check("A45d the MCP registry's entry is of this version, written as the semantic version the registry sorts by (3.0.0a19 is none, and 0.9.0 stayed the latest), starts this server by the package's own name with the SDK the package names, and the README holds the word the registry asks PyPI for",
+          entry["version"] == asked and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?", asked) and pack["version"] == project["version"] and pack["identifier"] == project["name"]
           and project["scripts"].get(pack["identifier"]) == project["scripts"]["warrant-agent-mcp"]
           and [x["value"] for x in pack["runtimeArguments"]] == sdk and f'uvx --with "{sdk[0]}" {project["name"]}@{project["version"]}' in readme
           and f"<!-- mcp-name: {entry['name']} -->" in readme, (entry, sdk))

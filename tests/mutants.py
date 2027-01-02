@@ -924,6 +924,7 @@ MUTANTS = [
     ("A45T", "warrant_agent/api.py", 'if isinstance(req["url"], str) else "", allow)', 'if True else "", allow)', AGENT, ["A45e"]),
     ("A45U", "warrant_agent/remote.py", "        port = u.port  ", "        port = 443  ", AGENT, ["A45f"]),
     ("A45V", "server.json", '"value": "mcp>=2.3,<3"', '"value": "mcp"', AGENT, ["A45d"]),
+    ("A45SV", "server.json", '"version": "3.0.0-alpha.', '"version": "3.0.0a', AGENT, ["A45d"]),
     ("A45W", "README.md", "<!-- mcp-name: io.github.s0fractal/warrant -->", "", AGENT, ["A45d"]),
     ("A45X", "pyproject.toml", 'warrant-graph = "warrant_agent.mcp_server:main"\n', "", AGENT, ["A45d"]),
     ("A45P", "warrant_agent/config.py", "or [n])", "or [0])", AGENT, ["A45c"]),

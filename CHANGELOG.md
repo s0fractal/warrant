@@ -22,6 +22,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **A stamp misses a signature that came later and was taken off.** A stamped root names ids and no signatures, and the check asked only the first commit that held them; it now asks every commit that did, as the anchor, the history and a log's proof already answered (Codex on G24).
 - **Who did it before, and what need not be public.** docs/PRIOR.md names the older work each idea is close to, and when to take that instead; gittuf was tried against the merge gate (experiments/gittuf). docs/HOME.md says how a public
   record rests on one in a store that not everybody may read, and why such a record wants something random under it (experiments/private-store).
+- **The MCP registry's entry is the latest one.** The registry marks the greatest semantic version as the latest, and `3.0.0a19` is none, so 0.9.0 of the retired package stayed what a client is given. The entry
+  now says `3.0.0-alpha.20` and names the package's `3.0.0a20`.
 - **What is left when nobody who holds a key is.** Tried on a clone with two new actors (experiments/silent-keys) and told in docs/TRUST.md; `warrant trust` names that page where it refuses to change signed rules.
 - **`find` refuses filters that no record can meet at once.** Asked for the standing challenges of `obligation@2`, or with `state`, `leaves` or another `kind`, it counted none in a store where 252 stood. It says now
   which filter to leave out.
