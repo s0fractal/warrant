@@ -700,7 +700,7 @@ def _assess(a):
     else:                         # no checkout read beside it: a pinned lineage reads PINS_NOT_CHECKED (§10)
         D.not_checked(rep)
     if not a.lineage:
-        return dict(G.bare(rep), canonical=own.canonical, sources=srcs)
+        return dict({k: v for k, v in rep.items() if not k.startswith("_")}, canonical=own.canonical, sources=srcs)     # what starts so is a note for readers in this process
     if a.lineage not in rep["lineages"]:           # null would read as a lineage nothing is known of
         root = next((L for L, x in rep["lineages"].items() if a.lineage in x["versions"]), None)
         raise Refused(f"--lineage: {a.lineage!r} is no lineage here" + (f"; it is a version of {root}" if root else ", by its root's full id"))

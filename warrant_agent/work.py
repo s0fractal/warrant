@@ -63,6 +63,17 @@ def _lineages(rep):
     return {v: root for root, lin in rep["lineages"].items() for v in lin["versions"]}
 
 
+def _newer(rep, recs, lin_of, v):
+    """The version that came after `v` in its lineage: the newest, or in a fork, which has none, the latest of those that follow `v`. None for
+    the last of its line, in a fork too: an objection to one end read as answered by the other (antigravity on WAR-28)."""
+    if v not in lin_of:
+        return None
+    lin = rep["lineages"][lin_of[v]]
+    if lin["leaf"] is not None:
+        return lin["leaf"] if lin["leaf"] != v else None
+    return max((x for x in lin["versions"] if recs[x]["lineage"] == v), key=lambda x: (recs[x]["at"], x), default=None)
+
+
 def _stands(rep, i):
     """Whether record `i` is a challenge that counts under these rules and that nothing has settled: what `challenges_standing` counts."""
     return rep["challenges"].get(i, {}).get("stands", False)       # the engine lets none stand that does not count
@@ -78,9 +89,9 @@ def waiting_on(rep, recs):
     stood = {v: G.stood(rep, v, recs) for v in set(on.values())}
     for c, v in on.items():
         by = answered.get(c, []) + ([stood[v][c][0]] if c in stood[v] else [])
-        newer = v in lin_of and rep["lineages"][lin_of[v]]["leaf"] != v
+        newer = _newer(rep, recs, lin_of, v)
         out[c] = {"waits_for": "acceptance" if by or newer else "answer", "answered_by": sorted(by),
-                  **({"newer_version": rep["lineages"][lin_of[v]]["leaf"]} if newer else {})}
+                  **({"newer_version": newer} if newer else {})}
     return out
 
 
@@ -174,8 +185,7 @@ def _waiting_items(rep, recs, f, actor, lin_of):
         if x["target"] not in mine or not x["counted"] or not x.get("stands", True) or c in answered \
                 or c in G.stood(rep, x["target"], recs):
             continue
-        root = lin_of.get(x["target"])
-        if root is not None and rep["lineages"][root]["leaf"] != x["target"]:
+        if _newer(rep, recs, lin_of, x["target"]):
             replaced += 1         # its lineage has a newer version since: that version is the answer, for the guard to judge
             continue
         items.append({"do": "answer challenge", **show(x["target"]), "challenge": c, "by": nodes.get(c, {}).get("actor"),

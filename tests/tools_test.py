@@ -1215,6 +1215,11 @@ def quorum_pin_cases():
     rep = RP.Repo(r.root).report()
     D.gate(rep, r.root)
     card = EN.envelope_of(rep, met, root=r.root)["drift"]
+    asked = {a: [y["version"] for y in D.again(rep, a)] for a in ("alice", "bob", "carol", "dave")}
+    check("DR64 of two whose acceptances a guard needs, only the one whose file changed is asked to read again; the other's word holds",
+          asked == {"alice": [], "bob": [], "carol": [met], "dave": []}, asked)
+    printed = json.loads(subprocess.run([sys.executable, "-P", "-m", "warrant", "assess"], cwd=r.root, env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, text=True).stdout)
+    check("DR65 `warrant assess` prints no note that only its own process reads", printed["lineages"] and not [k for k in printed if k.startswith("_")], sorted(printed))
     r.attest("carol", met, commit=x, files={"b.txt": git(r.root, "rev-parse", f"{x}:b.txt")})
     r.commit("carol accepts the new bytes")
     again = assessed(r, L)

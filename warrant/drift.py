@@ -134,7 +134,7 @@ def _name(rep, L, eff):
 
 
 def drift(rep, root, at="HEAD", since=True):
-    """{lineage: {id, version, verdict, commit, files}} for each lineage (a claim@1 one not retired) whose effective
+    """{lineage: {id, version, verdict, commit, stale_by, files}} for each lineage (a claim@1 one not retired) whose effective
     version has a pinned acceptance: the comparison of the acceptance that is freshest, or of the freshest stale one when
     the guard needs it too (`held`), against commit `at` (a resolved id or HEAD). With `since` false no history is read: the verdicts are the same, a changed file's detail empty."""
     done = pinned(rep)
@@ -160,7 +160,7 @@ def drift(rep, root, at="HEAD", since=True):
         x, files, rule, rows = min(seen, key=lambda s: RANK[_verdict(s[3])])
         if rule in RULES and since:
             rows = compare(root, x, files, head, where, at, memo)
-        out[L] = {"id": _name(rep, L, eff), "version": eff, "verdict": _verdict(rows), "commit": x,
+        out[L] = {"id": _name(rep, L, eff), "version": eff, "verdict": _verdict(rows), "commit": x, "stale_by": sorted(set(actors) - fresh),
                   "files": [{"verdict": v, "path": p, "detail": d} for v, p, d in rows]}
     return out
 
@@ -299,7 +299,8 @@ def again(rep, actor):
     `status` or the inbox, so whoever had to read it again was not told (experiments/flow, 2027-01-01)."""
     return [{"version": lin["effective"], "lineage": L, "schema": lin["schema"], "files": changed(rep, L), "read": _here_now(rep, L)}
             for L, lin in sorted(rep["lineages"].items())
-            if lin["reliance"] == STALE and actor in rep["versions"][lin["effective"]]["accepted_by"]]
+            if lin["reliance"] == STALE and actor in rep["versions"][lin["effective"]]["accepted_by"]
+            and actor in rep["_drift"][L]["stale_by"]]      # not one whose word holds while another's is awaited (antigravity on WAR-28)
 
 
 def _here_now(rep, L):

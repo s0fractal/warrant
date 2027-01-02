@@ -578,12 +578,16 @@ def _gate(rep, recs, x, action, rule, operators=None, history=None):
 def later(o, what):
     """The releases of the package `what` names (PACKAGE==VERSION) that are newer and that a version in force, of a state its
     schema closes and with nothing against it, names: newest first. A stranger asked of a release and was not told that a
-    later one stood in the same store (experiments/flow, 2027-01-01)."""
+    later one stood in the same store (experiments/flow, 2027-01-01). Not one that another lineage names too and something speaks against:
+    asked of it, `rely` says that as well (antigravity on WAR-28)."""
     package, _, version = what.strip().partition("==")
     asked = release_key(version)
     if asked is None:
         return []
-    out = {}
+    out, against, recs = {}, set(), o["view"].recs
+    for lin in o["rep"]["lineages"].values():
+        if lin["reliance"] not in WORDS:
+            against |= {release_key(n.partition("==")[2]) for v in {*_ends(lin, recs), lin["effective"]} - {None} for n in _names(recs[v]["body"]) if n.startswith(package + "==")}
     for lin in o["rep"]["lineages"].values():
         if lin["leaf"] != lin["effective"]:          # asked of it, `rely` answers of the newest version, and that one waits: 3.0.0a18 was named so, never tagged
             continue
@@ -591,7 +595,7 @@ def later(o, what):
             for n in _names(o["view"].recs[lin["effective"]]["body"]):
                 named, _, v = n.partition("==")
                 k = release_key(v) if named == package else None
-                if k is not None and k > asked:
+                if k is not None and k > asked and k not in against:
                     out[k] = n
     return [out[k] for k in sorted(out, reverse=True)]
 
@@ -619,7 +623,7 @@ def _ask(o, what, as_actor=None, pick=None):
     if o.get("rule") is not None:
         answered = [dict(x, gate=_gate(rep, view.recs, x, *o["rule"], o["operators"], o["history"])) for x in answered]
     return {"address": o["url"], "what": what, "matched": len(ids), "lineages": len(roots), "answered": answered,
-            "later": later(o, what), "anchored": rows,
+            "later": [] if why else later(o, what), "anchored": rows,
             "store": {"snapshot": rep["snapshot"], "records": len(o["snap"].lines), "repository": ws.doc.get("repository"),
                       "sources": [{"name": s["name"], "commit": s["commit"], "records": s["records"]} for s in ws.sources],
                       "sources_not_read": ws.sources_not_read, "rules": "the publisher's own (.warrant/v3.json)",
