@@ -10,6 +10,7 @@ and takes none. Reading is warrant_agent.remote's: its host rules (no private ho
 its budget. Only the store's own records.jsonl is anchored, never a source it declares."""
 import argparse
 import sys
+import time
 
 from warrant import anchor as AN
 from warrant import removed as RV
@@ -23,6 +24,26 @@ from .errors import AgentError
 from .rely import address
 
 
+WAITS = (0, 5, 30)           # seconds before each time GitHub is asked: a refusal of a shared address often ends within a minute
+
+
+def _named(url, ref, said):
+    """The commit `ref` names now, or None and in `said` what GitHub answered last. A refusal is asked again: the daily anchor of two stores was red three times in a
+    month (2026-12-22 to 2027-01-02), and its log did not say which answer it got; that there is no such commit is an answer, and is not asked again."""
+    def get(*a):
+        try:
+            return RM._get(*a)
+        except AgentError as e:
+            said.append(f"{e.code}: {e}")
+            raise
+    for wait in WAITS:
+        time.sleep(wait)
+        said.clear()
+        if (commit := RM.source_commit(url, ref, get)) or not said or not said[-1].startswith("REFUSED"):
+            return commit
+    return None
+
+
 def reader(allow=frozenset()):
     """A `read` for warrant.anchor's witness and check: (commit, snapshot, identity, repository, now, then) by address. No archive is
     listed there and no older commit read: what an anchor names is told of the records served now."""
@@ -32,9 +53,10 @@ def reader(allow=frozenset()):
             m = RM.RAW.match(url)
             if m:
                 ref = url[len(m[0]):].rstrip("/")
-                commit = commit or RM.source_commit(url, ref)
+                said = []
+                commit = commit or _named(url, ref, said)
                 if not commit:
-                    raise Failed("ANCHOR_COMMIT", f"GitHub names no commit for {ref!r} of {url}")
+                    raise Failed("ANCHOR_COMMIT", f"GitHub names no commit for {ref!r} of {url}" + (f" ({'; '.join(said)})" if said else ""))
                 url = RM.source_base(url, commit)
             elif commit:
                 raise Failed("BAD_REQUEST", "--commit names a commit of a GitHub address; this root serves no commits")
