@@ -1222,6 +1222,12 @@ def quorum_pin_cases():
     asked = {a: [y["version"] for y in D.again(rep, a)] for a in ("alice", "bob", "carol", "dave")}
     check("DR64 of two whose acceptances a guard needs, only the one whose file changed is asked to read again; the other's word holds",
           asked == {"alice": [], "bob": [], "carol": [met], "dave": []}, asked)
+    r1, L1, met1 = closed(1, bob="a.txt", carol="b.txt")
+    change(r1, "b.txt")
+    rep1 = RP.Repo(r1.root).report()
+    D.gate(rep1, r1.root)
+    check("DR66 nobody is asked to read again what still stands: one acceptance is enough and the other's file did not change", rep1["lineages"][L1]["reliance"] == "ELIGIBLE"
+          and [D.again(rep1, a) for a in ("bob", "carol")] == [[], []] and met1, (rep1["lineages"][L1], D.again(rep1, "carol")))
     printed = json.loads(subprocess.run([sys.executable, "-P", "-m", "warrant", "assess"], cwd=r.root, env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, text=True).stdout)
     check("DR65 `warrant assess` prints no note that only its own process reads", printed["lineages"] and not [k for k in printed if k.startswith("_")], sorted(printed))
     r.attest("carol", met, commit=x, files={"b.txt": git(r.root, "rev-parse", f"{x}:b.txt")})

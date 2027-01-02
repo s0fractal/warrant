@@ -591,7 +591,7 @@ def later(o, what):
     for lin in o["rep"]["lineages"].values():
         if lin["leaf"] != lin["effective"]:          # asked of it, `rely` answers of the newest version, and that one waits: 3.0.0a18 was named so, never tagged
             continue
-        if WORDS.get(lin["reliance"], "WAITING") != "WAITING" and lin["state"] in (o["closed"].get(lin["schema"]) or ()):
+        if lin["state"] in (o["closed"].get(lin["schema"]) or ()):
             for n in _names(o["view"].recs[lin["effective"]]["body"]):
                 named, _, v = n.partition("==")
                 k = release_key(v) if named == package else None
