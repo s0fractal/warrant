@@ -30,6 +30,8 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
   35 seconds and names the answer; that there is no such commit is not asked again. Case RE21, mutants RE21M to RE21O.
 - **Four faults that a weekly reading missed** (antigravity). `find` and the inbox took an objection to one end of a fork for answered, so its author was not asked. An actor who had read a changed file again was asked once more while another's word was
   awaited. `rely` named a later release where it says DO NOT RELY of the whole store, and one that a second lineage names and something speaks against. `warrant assess` printed a note meant for its own process. Cases SR9, SR19, SR20, DR64, DR65.
+- **`warrant status` says rightly what a lineage's first version owes** (antigravity). What an open first state requires is owed by each later version in a closed state, and by none in an open one; the list of states out of reach had both
+  wrong. It is a hint and decides no reliance. Cases NW13, NW14.
 - **The README says how to see a record that was taken out**, by naming an anchor to `rely`, and that a key can end.
 - **`find` refuses filters that no record can meet at once.** Asked for the standing challenges of `obligation@2`, or with `state`, `leaves` or another `kind`, it counted none in a store where 252 stood. It says now
   which filter to leave out.

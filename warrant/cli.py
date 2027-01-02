@@ -828,8 +828,12 @@ def out_of_reach(rep, trust, profile, recs):
             return f"no record can enter it: {str(e)[:120]}"
         return None
 
-    def needs(b, state):                    # the engine asks a `requires` of closed states alone
-        return set((b["states"][state] or {}).get("requires", ())) if state in b["closed"] else set()
+    def asks(b, state):                     # what a version there names, and each after it owes
+        return set((b["states"][state] or {}).get("requires", ()))
+
+    def needs(b, state):                    # the engine looks for it at a closed state alone
+        return asks(b, state) if state in b["closed"] else set()
+
     def entry(b, state, pin, shut, owed):
         """(why no lineage whose root pins `pin` can move into `state`, or None; whether one may begin there). `owed`: what every such root requires, and so each version after it (docs/V3.md §4), of what nobody can close."""
         g = asked(b, state, pin)
@@ -839,7 +843,7 @@ def out_of_reach(rep, trust, profile, recs):
         begins = not shut and not unfileable(b, state, g, pin) and any(len(accept - {a}) >= need for a in may)
         if never:
             return never, begins
-        shut = shut or owed
+        shut = shut or (owed if state in b["closed"] else shut)
         if enters and not shut:
             return None, begins
         if enters:
@@ -854,14 +858,14 @@ def out_of_reach(rep, trust, profile, recs):
         if len(accept) < need:
             return f"it asks for {need} of {' or '.join(g['roles'])}, and " + (f"{len(accept)} may sign: {', '.join(sorted(accept))}" if accept else "nobody who may sign holds that"), begins
         return f"{', '.join(sorted(file))} alone may file it, no acceptance of one's own counts, and too few others hold {' or '.join(g['roles'])}", begins
-    can = _closable(rep, recs, may, held, counted, asked, unfileable, needs) if any(needs(recs[i]["body"], s) for i in rep["schemas"].values() for s in recs[i]["body"]["states"] or {}) else set()
+    can = _closable(rep, recs, may, held, counted, asked, unfileable, needs) if any(asks(recs[i]["body"], s) for i in rep["schemas"].values() for s in recs[i]["body"]["states"] or {}) else set()
     out = []
     for name, i in sorted(rep["schemas"].items()):
         b = recs[i]["body"]
         mine = [x for x in rep["lineages"].values() if x["schema"] == name]
         pins = [pin for pin in ((None, {}) if b["fields"].get(b.get("pinned")) == "obj" else (None,))       # what a root may hold there: null, which pins nothing, or an object, two bytes less
                 if not all(unfileable(b, s, asked(b, s, pin), pin) for s in b["states"] or {})]
-        owed = [min((sorted(needs(b, s) - can) for s in b["states"] or {} if not unfileable(b, s, asked(b, s, pin), pin)), key=len, default=[]) for pin in pins]
+        owed = [min((sorted(asks(b, s) - can) for s in b["states"] or {} if not unfileable(b, s, asked(b, s, pin), pin)), key=len, default=[]) for pin in pins]
         for state in sorted(b["states"] or {}):
             shut = sorted(needs(b, state) - can)
             entries = [entry(b, state, pin, shut, due) for pin, due in zip(pins, owed)] or [("no record can begin a lineage of its schema", False)]

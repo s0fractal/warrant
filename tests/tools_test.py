@@ -838,32 +838,36 @@ def out_of_reach_cases():
           got == [[[(False, "no record can b")]] * 2, [[], [(False, "alice alone may")]], [[], [(False, "alice alone may")]], [[], []]], got)
     check("NW9 a state whose shortest body no record can hold is out of reach, and what requires it closed; one byte less is not", seen == [
         ({}, True), ({"big1@1": (False, 0, "no record can enter it"), "on1@1": (False, 1, f"it requires {root[:12]} closed, which nobody here can close")}, None), True, False], seen)
-    end = "d" * (R.BODY_MAX - 1 - len(JCS.canon(dict(body, state="", o={}))))       # with {} in the pinned member a root fits in any state, with null in `o` alone, and `o` requires what nobody closes (Codex on 08993ecfc4f6)
+    # with {} in the pinned member a root fits in any state, with null in `o` alone, and `o` requires what nobody closes (Codex on 08993ecfc4f6)
     owes, one = R.guard(requires=["e" * 64]), R.guard(1, ["v", "f", "schema/author"])
-    wrong, seen, w = [], set(), Repo(git_init=True)
-    body = dict(body, **{k: w.schemas["goal@1"] for k in body if k.startswith("r")})
-    w.put("alice", "schema", {"name": "edge@1", "fields": dict(some, state="str"), "pinned": "o", "states": {"o": owes, end: None}, "closed": [end, "o"], "successors": {end: ["f"]}})
-    refs, later, first = [w.schemas["goal@1"]], [], []
-    fit = {}
-    for pin, state in itertools.product((None, {}), ("o", end)):
-        try:
-            fit[json.dumps(pin), state[:1]] = w.put("alice", "entity", dict(body, state=state, o=pin), "edge@1", refs=refs, guard=owes if state == "o" else one if pin == {} else None)
-        except R.Invalid:
-            pass
-    for (pin, state), root in list(fit.items()):
-        later += [w.put("alice", "entity", dict(body, state=end, o=json.loads(pin) if pin == "{}" else 0), "edge@1", root, refs=refs, guard=one if pin == "{}" else None)] if state == "o" or pin == "{}" else []
-    first = [w.put("bob", "entity", dict(body, state=end, o={}), "edge@1", refs=refs, guard=one)]
-    for x, a in itertools.product(later + first, ("alice", "bob")):
-        w.put(a, "attest", {"target": x, "verdict": "accept"}, refs=[x])
-    for v, f in itertools.product(([], ["bob"], ["alice", "bob"]), (["alice"], ["bob"], [])):
-        rep = E.assess(w.store.snapshot(), w.trust, {"warrant": "profile/3", "roles": {"schema/author": ["alice"], "v": v, "f": f}})
-        stand = {lin["effective"] for lin in rep["lineages"].values()}
-        said = {o["state"][:1]: o["begins"] for o in CLI.out_of_reach(rep, w.trust, {"warrant": "profile/3", "roles": {"schema/author": ["alice"], "v": v, "f": f}}, RP.Repo(w.root).report()["_recs"]) if o["schema"] == "edge@1"}
-        alone = f == ["alice"] and not v                   # bob may file none of them, and nobody else accepts alice's
-        seen.add((alone, said.get("d")))
-        wrong += [] if f != ["alice"] or ("d" in said) == (not stand & set(later)) else [(v, f, said)]
-    check("NW11 what the only state a root can begin in requires is owed by every later version: where a null leaves no other, the lineages it pins nothing for reach no state",
-          set(fit) == {("null", "o"), ("{}", "o"), ("{}", "d")} and not wrong and {(True, True), (False, None)} <= seen, (sorted(fit), wrong, seen))
+    for case, shuts, sees in (("NW11 what the only state a root can begin in requires is owed by every later version: where a null leaves no other, the lineages it pins nothing for reach no state", ("d", "o"), {(True, True), (False, None)}),
+                              ("NW13 it is owed where that first state is an open one too, which itself asks for nothing of it", ("d",), {(True, True), (False, None)}),
+                              ("NW14 and a later version in an open state owes nothing: it is entered, whatever its root requires", ("o",), {(False, None)})):
+        wrong, seen, w = [], set(), Repo(git_init=True)
+        end = "d" * (R.BODY_MAX - ("d" in shuts) - len(JCS.canon(dict(body, state="", o={} if "d" in shuts else 0))))     # NW14: a root fits in `o` alone, whatever it holds
+        body = dict(body, **{k: w.schemas["goal@1"] for k in body if k.startswith("r")})
+        w.put("alice", "schema", {"name": "edge@1", "fields": dict(some, state="str"), "pinned": "o", "states": {"o": owes, end: None}, "closed": [x for x in (end, "o") if x[0] in shuts], "successors": {end: ["f"]}})
+        refs, later, fit = [w.schemas["goal@1"]], [], {}
+        pinned = one if "d" in shuts else None             # an open state's guard holds nothing of the pin (docs/V3.md §4)
+        for pin, state in itertools.product((None, {}), ("o", end)):
+            try:
+                fit[json.dumps(pin), state[:1]] = w.put("alice", "entity", dict(body, state=state, o=pin), "edge@1", refs=refs, guard=owes if state == "o" else pinned if pin == {} else None)
+            except R.Invalid:
+                pass
+        for (pin, state), root in list(fit.items()):
+            later += [w.put("alice", "entity", dict(body, state=end, o={} if pin == "{}" and pinned else 0), "edge@1", root, refs=refs, guard=pinned if pin == "{}" else None)] if state == "o" or pin == "{}" else []
+        first = [w.put("bob", "entity", dict(body, state=end, o={}), "edge@1", refs=refs, guard=pinned)] if pinned else []
+        for x, a in itertools.product(later + first, ("alice", "bob")):
+            w.put(a, "attest", {"target": x, "verdict": "accept"}, refs=[x])
+        for v, f in itertools.product(([], ["bob"], ["alice", "bob"]), (["alice"], ["bob"], [])):
+            roles = {"warrant": "profile/3", "roles": {"schema/author": ["alice"], "v": v, "f": f}}
+            rep = E.assess(w.store.snapshot(), w.trust, roles)
+            stand = {lin["effective"] for lin in rep["lineages"].values()}
+            said = {o["state"][:1]: o["begins"] for o in CLI.out_of_reach(rep, w.trust, roles, RP.Repo(w.root).report()["_recs"]) if o["schema"] == "edge@1"}
+            alone = f == ["alice"] and not v               # bob may file none of them, and nobody else accepts alice's
+            seen.add((alone, said.get("d")))
+            wrong += [] if f != ["alice"] or ("d" in said) == (not stand & set(later)) else [(v, f, said)]
+        check(case, set(fit) == {("null", "o"), ("{}", "o"), *([("{}", "d")] if pinned else [])} and not wrong and sees <= seen, (sorted(fit), wrong, seen))
     r.profile["roles"].update({"x": ["alice"], "y": ["alice"]})
     r.write_config()
     one = cli(r.root, "status")[1]
