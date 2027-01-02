@@ -4,6 +4,31 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 2.0.0a1 was Warrant 2. **[protocol]** marks a change of the record format or of the assessment rules
 (docs/V3.md).
 
+## 3.0.0a20 — a person is asked one question
+
+- **An obligation filed by hand that belongs to no goal says so.** Two newcomers gave the goal in `serves`; the record was filed and the roadmap listed it under no goal. `warrant put` and `warrant_prepare` now name the
+  member that holds it. `warrant envelope` says what bounds an acceptance and until when, in words and a date, in place of `expired=1 earliest_until=1798816777`.
+- **The flow experiment asks a person one question.** A second outsider set it up for a small team: the person signed ids that did not say what they were, and one yes, given as it was offered, stopped everybody.
+  `show` now tells what waits in words, with who asks, why, and what everybody would have; `flow.py yes CODE` agrees to all of it or to none, `flow.py no ID --why` declines one thing, and what does not add up is not
+  offered. A week says what was changed in it and why, a Monday opens on the week before, and a start that is refused says what may be done.
+  Two fresh readers then read the page as the person it is for: each worked out by themselves what a yes leaves of this week, and neither could go on where it did not add up. It now tells both, and keeps the
+  table of ids for `show --all`.
+  A yes now signs what its code names and nothing else, is not offered where it would put only some of it in force, and what was measured under a guard that waits is counted (Codex on #982). Cases FQ32 to FQ40; `experiments/flow/worlds.py` asks the same of flows filed at random.
+- **`warrant status` counts what the first version of a lineage requires.** It names the states no lineage can move into. Where a null in the member a schema pins fits one state only, and that state requires a
+  lineage nobody here can close, every later version owes the same, and the state was not named (Codex). Case NW11, mutants NW35M and NW36M.
+- **`warrant review open` says that a head is still owed.** It filed the opening and nothing more, and four pull requests of ours stood where no reviewer was asked about them.
+- **`rely` names a later release only where it would tell you to rely on it.** Asked about 3.0.0a17 it said that 3.0.0a18 stands in the same store; 18 was never tagged, its newest record waits, and `rely` asked about it said so.
+- **A write from the command line takes about half the time.** `warrant put` and `attest` parsed every record three or four times; the steps of one command now share what was read, as the agent interface's do: 2.8 s to 1.55 s over 4842 records.
+- **Work says which finding brought it.** `warrant roadmap oblige` and a `warrant review open` that serves nothing name the findings their author answered in the last day and no work names yet; `warrant roadmap revise --serves ID` adds one to an obligation filed without it.
+- **A stamp misses a signature that came later and was taken off.** A stamped root names ids and no signatures, and the check asked only the first commit that held them; it now asks every commit that did, as the anchor, the history and a log's proof already answered (Codex on G24).
+- **Who did it before, and what need not be public.** docs/PRIOR.md names the older work each idea is close to, and when to take that instead; gittuf was tried against the merge gate (experiments/gittuf). docs/HOME.md says how a public
+  record rests on one in a store that not everybody may read, and why such a record wants something random under it (experiments/private-store).
+- **The MCP registry's entry is the latest one.** The registry marks the greatest semantic version as the latest, and `3.0.0a19` is none, so 0.9.0 of the retired package stayed what a client is given. The entry
+  now says `3.0.0-alpha.20` and names the package's `3.0.0a20`.
+- **What is left when nobody who holds a key is.** Tried on a clone with two new actors (experiments/silent-keys) and told in docs/TRUST.md; `warrant trust` names that page where it refuses to change signed rules.
+- **`find` refuses filters that no record can meet at once.** Asked for the standing challenges of `obligation@2`, or with `state`, `leaves` or another `kind`, it counted none in a store where 252 stood. It says now
+  which filter to leave out.
+
 ## 3.0.0a19 — what a newcomer meets
 
 Read first. **3.0.0a18 was not published:** before its tag a reviewer found that its merge gate took back less than 3.0.0a17's (the first entry here). Whoever comes from 3.0.0a17 gets
@@ -54,7 +79,7 @@ both entries, this one and the next; `rely` and `verify` answer as that entry sa
 - **`warrant trust --bind ACTOR=SEED --role ROLE=ACTOR` brings the first signers into a repository's store.** `warrant init` leaves a `.warrant/v3.json` that trusts nobody, and only an
   edit by hand changed it: docs/AGENT.md led from there to a server that refused the seed. Without `--trust FILE` the command adds to that file and takes nothing out; a store whose
   rules are signed (`rules@1`) refuses it. `warrant unread` in a repository with no commit says so in place of a traceback.
-- **Of 543 mutants made on the lines changed since 3.0.0a18, 111 were noticed by no test;** read before the pull request opened, they led to cases for 76 and to the
+- **Of 543 mutants made on the lines changed since 3.0.0a18, 111 were noticed by no test;** read before the pull request opened, they led to cases for 74 and to the
   removal of conditions that could never decide anything. Nothing a user sees changes by it.
 - **The MCP server refuses an argument that a tool does not have.** It dropped one without a word: `warrant_remote op=rely` with a misspelled `identity` answered `RELY` of a store that was not
   the one asked for. The refusal names the argument and those the tool takes, and each tool's schema says `"additionalProperties": false`.

@@ -41,7 +41,7 @@ from . import gate as GT
 from . import plain as PL
 from . import records as R
 from . import shapes as S
-from .repo import Failed, Repo, checker_problem, code_tree, dump, emit, enters, env_root, identity, least_guard, load_key, main
+from .repo import Failed, Repo, checker_problem, code_tree, dump, emit, enters, env_root, identity, least_guard, load_key, main, offer
 from .store import Args
 
 REPLAYER = "review-replayer"          # the replay checker's actor: one key, bound once; its code is in each attest
@@ -367,6 +367,10 @@ def run(argv=None):
               "attests. This head is filed without them. To take them in: `warrant join`, commit, then a new head",
               file=sys.stderr)
     dump({"filed": repo.file(a.actor, key, [*joins, _pr_record(repo, rep, a, name)]), "joined": len(joins), "loose": left})
+    if a.cmd == "open":                   # four pull requests stood opened with no head, and no reviewer saw them (2027-01-01)
+        print(f"#{a.pr} has no head yet, and until it has one nobody is asked to review it. Commit this record, then: warrant review head --pr {a.pr}", file=sys.stderr)
+        if not a.serves:                  # an obligation it serves says what brought it
+            offer(rep, a.actor, a.serves, "warrant roadmap oblige --goal G --statement S --serves ID, for what this pull request does")
     return 0
 
 

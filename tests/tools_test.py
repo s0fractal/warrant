@@ -838,6 +838,32 @@ def out_of_reach_cases():
           got == [[[(False, "no record can b")]] * 2, [[], [(False, "alice alone may")]], [[], [(False, "alice alone may")]], [[], []]], got)
     check("NW9 a state whose shortest body no record can hold is out of reach, and what requires it closed; one byte less is not", seen == [
         ({}, True), ({"big1@1": (False, 0, "no record can enter it"), "on1@1": (False, 1, f"it requires {root[:12]} closed, which nobody here can close")}, None), True, False], seen)
+    end = "d" * (R.BODY_MAX - 1 - len(JCS.canon(dict(body, state="", o={}))))       # with {} in the pinned member a root fits in any state, with null in `o` alone, and `o` requires what nobody closes (Codex on 08993ecfc4f6)
+    owes, one = R.guard(requires=["e" * 64]), R.guard(1, ["v", "f", "schema/author"])
+    wrong, seen, w = [], set(), Repo(git_init=True)
+    body = dict(body, **{k: w.schemas["goal@1"] for k in body if k.startswith("r")})
+    w.put("alice", "schema", {"name": "edge@1", "fields": dict(some, state="str"), "pinned": "o", "states": {"o": owes, end: None}, "closed": [end, "o"], "successors": {end: ["f"]}})
+    refs, later, first = [w.schemas["goal@1"]], [], []
+    fit = {}
+    for pin, state in itertools.product((None, {}), ("o", end)):
+        try:
+            fit[json.dumps(pin), state[:1]] = w.put("alice", "entity", dict(body, state=state, o=pin), "edge@1", refs=refs, guard=owes if state == "o" else one if pin == {} else None)
+        except R.Invalid:
+            pass
+    for (pin, state), root in list(fit.items()):
+        later += [w.put("alice", "entity", dict(body, state=end, o=json.loads(pin) if pin == "{}" else 0), "edge@1", root, refs=refs, guard=one if pin == "{}" else None)] if state == "o" or pin == "{}" else []
+    first = [w.put("bob", "entity", dict(body, state=end, o={}), "edge@1", refs=refs, guard=one)]
+    for x, a in itertools.product(later + first, ("alice", "bob")):
+        w.put(a, "attest", {"target": x, "verdict": "accept"}, refs=[x])
+    for v, f in itertools.product(([], ["bob"], ["alice", "bob"]), (["alice"], ["bob"], [])):
+        rep = E.assess(w.store.snapshot(), w.trust, {"warrant": "profile/3", "roles": {"schema/author": ["alice"], "v": v, "f": f}})
+        stand = {lin["effective"] for lin in rep["lineages"].values()}
+        said = {o["state"][:1]: o["begins"] for o in CLI.out_of_reach(rep, w.trust, {"warrant": "profile/3", "roles": {"schema/author": ["alice"], "v": v, "f": f}}, RP.Repo(w.root).report()["_recs"]) if o["schema"] == "edge@1"}
+        alone = f == ["alice"] and not v                   # bob may file none of them, and nobody else accepts alice's
+        seen.add((alone, said.get("d")))
+        wrong += [] if f != ["alice"] or ("d" in said) == (not stand & set(later)) else [(v, f, said)]
+    check("NW11 what the only state a root can begin in requires is owed by every later version: where a null leaves no other, the lineages it pins nothing for reach no state",
+          set(fit) == {("null", "o"), ("{}", "o"), ("{}", "d")} and not wrong and {(True, True), (False, None)} <= seen, (sorted(fit), wrong, seen))
     r.profile["roles"].update({"x": ["alice"], "y": ["alice"]})
     r.write_config()
     one = cli(r.root, "status")[1]
@@ -5673,6 +5699,76 @@ def observer_cases():
           now == OWNER_ROLES["third"] and witness == third, (now, [L for L in third[0] if third[0][L] != witness[0].get(L)][:5]))
 
 
+def one_reading_cases():
+    """One `warrant put`, `attest` or `join` reads each line of the store once (WAR-29's first sweep, 2027-01-01: three steps of one write each parsed them all)."""
+    from collections import Counter
+    from warrant import store as ST
+    r = Repo(git_init=True)
+    g = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "goal"})
+    o = r.entity("alice", "obligation@1", {"state": "open", "statement": "owed", "answers": g, "serves": []})
+    d = r.entity("alice", "obligation@1", {"state": "done", "statement": "owed", "answers": g, "serves": []}, lineage=o)
+    parse, verifies, got = ST._parse, R.verifies, {}
+
+    def one(name, *argv, who="alice"):
+        held, lines, sigs = set(r.store.lines()), Counter(), Counter()
+        with mock.patch.object(ST, "_parse", lambda raw: (lines.update([raw]), parse(raw))[1]), \
+                mock.patch.object(R, "verifies", lambda x, i, s, k: (sigs.update([(i, s["ed25519"], k)]), verifies(x, i, s, k))[1]), mock.patch.dict(os.environ, {"HOME": str(r.home)}):
+            code, _ = cli(r.root, *argv, "--actor", who, "--key", str(r.seed(who)))
+        got[name] = (code, held <= set(lines), max(lines.values()), max(sigs.values()), len(r.store.lines()) - len(held))
+    duty = json.dumps({"state": "open", "statement": "more", "answers": g, "serves": []})
+    one("put", "put", "--kind", "entity", "--schema", "obligation@1", duty)
+    one("attest", "attest", d, who="bob")
+    one("not counted", "attest", d, who="carol")
+    one("next", "put", "--kind", "entity", "--schema", "obligation@1", "--lineage", d, json.dumps({"state": "open", "statement": "x", "answers": g, "serves": []}))
+    check("OW1 each of these acts parses every line once and checks every signature once, however often it reads the store, and files one record",
+          got == dict.fromkeys(("put", "next", "attest", "not counted"), (0, True, 1, 1, 1)), got)
+    got.clear()
+    r.commit("a head is of a commit")
+    one("oblige", "roadmap", "oblige", "--goal", "G1", "--statement", "s")
+    one("close", "roadmap", "close", "--obligation", o, "--established", "met")
+    one("open", "review", "open", "--pr", "7", "--title", "t")
+    one("head", "review", "head", "--pr", "7")
+    check("OW2 nor do the tools of a repository read a line twice for one record",
+          got == dict.fromkeys(("oblige", "close", "open", "head"), (0, True, 1, 1, 1)), got)
+
+
+def finding_brings_work_cases():
+    """Work that a finding brought names it: the command that files the work offers the findings its author answered last (CONE-2)."""
+    from warrant import graph as GR
+    r = Repo(git_init=True)
+    g = r.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "goal"})
+    a, b = (r.entity("alice", "obligation@1", {"state": "open", "statement": s, "answers": g, "serves": []}) for s in "ab")
+    ca, cb, cn = (r.put("bob", "challenge", {"target": t, "statement": f"no to {s}"}, refs=[t]) for t, s in ((a, "a"), (b, "b"), (g, "the goal")))
+    who = ("--actor", "alice", "--key", str(r.seed("alice")))
+
+    def says(*argv):
+        with mock.patch("time.time", return_value=r.t + 9.0):          # this world's own clock
+            code, out = cli(r.root, *argv, *who)
+        return code, [x for x in (ca, cb, cn) if x in cli.err], json.loads(out)["filed"][0] if code == 0 else cli.err
+    oblige = ("roadmap", "oblige", "--goal", "G1", "--statement")
+    before = says(*oblige, "first")[:2]
+    for x in (a, b):
+        says("roadmap", "close", "--obligation", x, "--established", "met")
+    then = RP.Repo(r.root).report()
+    at = then["_recs"][then["lineages"][b]["leaf"]]["at"]
+    code, offered, work = says(*oblige, "second")
+    named = says(*oblige, "third", "--serves", ca)[:2]
+    opened = says("review", "open", "--pr", "7", "--title", "t")[:2], says("review", "open", "--pr", "8", "--title", "t", "--serves", work)[:2]
+    nothing = says("roadmap", "revise", "--obligation", work)
+    _, _, more = says("roadmap", "revise", "--obligation", work, "--serves", cb)
+    rep = RP.Repo(r.root).report()
+    body = rep["_recs"][more]["body"]
+    check("FB1 an obligation, or a pull request that serves nothing, filed after its author answered findings names those no work names yet; one that names "
+          "a finding is asked nothing, nor is a finding offered that nobody answered",
+          (before, code, sorted(offered), named, opened) == ((0, []), 0, sorted((ca, cb)), (0, []), ((0, [cb]), (0, []))), (before, offered, named, opened))
+    check("FB2 revise --serves adds what an obligation serves and keeps its words; with neither words nor ids it is refused",
+          (body["statement"], body["serves"], body["state"], cb in rep["_recs"][more]["refs"]) == ("second", [cb], "open", True)
+          and nothing[0] == 2 and "REFUSED REVISE" in nothing[2], (body, nothing))
+    check("FB3 what was answered more than a day ago, or by another, is offered no more, and what some work names never",
+          ([sorted(GR.unnamed(then, "alice", at + n)) for n in (1, GR.ANSWERED_WITHIN + 9)], GR.unnamed(then, "bob", at + 1), GR.unnamed(rep, "alice", at + 1))
+          == ([sorted((ca, cb)), []], [], []))
+
+
 def roadmap_render_stale_cases():
     """The generated ROADMAP.md reads reliance as `status` does (G14): an accepted obligation whose
     acceptance names a file's bytes the checkout's HEAD no longer holds reads STALE there, never ELIGIBLE (Codex
@@ -6006,7 +6102,8 @@ def imports_in(files):
                 inside = [f"{base}.{a.name}" for a in n.names]                  # `from . import engine` takes a module, and nothing from the package itself
                 names = [*([] if all(x in files for x in inside) else [base]), *inside]
             else:
-                names = [a.name for a in n.names] if isinstance(n, ast.Import) else []
+                # `import p.gate` binds p, so whatever is read of p is read through it; `import p.gate as g` binds the module alone
+                names = [x for a in n.names for x in (a.name, *([] if a.asname else [a.name.split(".")[0]]))] if isinstance(n, ast.Import) else []
             for x in names:
                 if x in files and x != m:
                     out[m].setdefault(x, n.lineno)
@@ -6044,6 +6141,9 @@ def layer_cases():
     back = imports_in({"p": ("from .api import call as call\n", True), "p.api": ("from . import VERSION\n", False), "p.x": ("from . import api\n", False)})
     check("LY2 a package's own __init__ is a module like another: what it takes from a module of its own that reads the package closes a circle",
           circle(back) == ["p:1", "p.api:1", "p"] and back["p.x"] == {"p.api": 1}, back)
+    bound = imports_in({"p": ("from .config import C\n", True), "p.config": ("import p.gate\n", False), "p.gate": ("", False), "p.y": ("import p.gate as G\n", False)})
+    check("LY3 `import p.gate` binds the package p and closes a circle with what p itself takes; `import p.gate as G` takes the module alone",
+          circle(bound) == ["p:1", "p.config:1", "p"] and bound["p.y"] == {"p.gate": 1}, bound)
     check("LY1 no modules import each other in a circle, also inside a function; the kernel imports nothing above it, nor the core the agent's side",
           len(graph) > 60 and circle(graph) == [] and up == [] and circle(late) == ["a:1", "b:2", "c:3", "a"],
           {"circle": circle(graph), "up": up})
@@ -7597,9 +7697,10 @@ def begun_twice_cases():
     r.commit("a store")
     as_alice = ("--actor", "alice", "--key", str(r.seed("alice")))
     first = cli(r.root, "review", "open", "--pr", "9", "--title", "t", *as_alice)[0]
+    told = cli.err
     second = cli(r.root, "review", "open", "--pr", "9", "--title", "t", *as_alice)[0], "open already" in cli.err
-    head = cli(r.root, "review", "head", "--pr", "9", *as_alice)[0]
-    check("BT1 a pull request opened once is not opened again, and its head is filed", (first, second, head) == (0, (2, True), 0), (first, second, head, cli.err))
+    head, later = cli(r.root, "review", "head", "--pr", "9", *as_alice)[0], "no head yet" in cli.err
+    check("BT1 a pull request opened once is not opened again, and its head is filed; opening it says that a head is still owed", (first, second, head) == (0, (2, True), 0) and "warrant review head --pr 9" in told and not later, (told, first, second, head, cli.err))
 
     def at_once(schema, one, two, actor="alice"):
         """`two` filed by a session that had read the store before another filed `one`; then a third session files `two`, having read both."""
@@ -8342,6 +8443,17 @@ def newcomer_cases():
         stateless = run("show", r.put("dave", "schema", {"name": "note@1", "fields": {"text": "str"}, "states": None, "closed": [], "successors": {}}))
         first = run("show", ob)[1]
         wrong = roadmap("close", "--obligation", aim, "--established", "e", *mine)
+        by_hand = {k: run("put", "--kind", "entity", "--schema", s, json.dumps(b), *more, *mine) for k, s, b, more in (
+            ("in serves", "obligation@1", {"state": "open", "statement": "s", "serves": [aim]}, ()), ("nowhere", "obligation@1", {"state": "open", "statement": "s2", "serves": [ob]}, ()),
+            ("in answers", "obligation@1", {"state": "open", "statement": "s3", "serves": [], "answers": aim}, ()), ("another thing", "goal@1", {"state": "open", "key": "G2", "text": "t"}, ()))}
+        lone = json.loads(by_hand["nowhere"][1])["record"]
+        by_hand["a next version"] = run("put", "--kind", "entity", "--schema", "obligation@1", json.dumps({"state": "open", "statement": "s4", "serves": [ob]}), "--lineage", lone, *mine)
+    bare = Repo()
+    with mock.patch.dict(os.environ, {"HOME": str(bare.home)}):
+        alone = cli(bare.root, "put", "--kind", "entity", "--schema", "obligation@1", '{"state": "open", "statement": "s", "serves": []}', "--actor", "alice", "--key", str(bare.seed("alice"))), cli.err
+    check("NC9 an obligation filed by hand that answers no goal is filed, and it says so: which member names the goal, where it was put in `serves`, or which goals there are; not of one that answers a goal, a next "
+          "version, another schema, or in a store with no goal", all(x[0] == 0 for x in by_hand.values()) and "G1 stands in `serves`" in by_hand["in serves"][2] and "one of G1" in by_hand["nowhere"][2]
+          and not any("no goal" in by_hand[k][2] for k in ("in answers", "a next version", "another thing")) and alone[0][0] == 0 and "no goal" not in alone[1], (by_hand, alone))
     ids = ["ab" * 32, "cd" * 32, "cd" * 31 + "00"]
     begun = [SHP.whole_of(w, ids) for w in ("ab" * 4, "ab" * 4 + "a", "ab" * 3 + "a", "ab" * 32, "cd" * 5)]
     names = "names none, so no later edit"
@@ -10264,7 +10376,7 @@ if __name__ == "__main__":
         bridge_cases,
         bridge_step_cases,
         receipt_cases,
-        roadmap_render_stale_cases,
+        one_reading_cases, finding_brings_work_cases, roadmap_render_stale_cases,
         roadmap_reader_cases,
         review_snapshot_view_cases,
         read_beside_cases,

@@ -90,6 +90,7 @@ class Repo:
         self.root = (Path(root) if root is not None else default_root()).resolve()  # a relative --root, once (Codex 89aaf813e35e)
         self.dot = dot_of(self.root)
         self.store = Store(self.dot)
+        self._taken = None                              # the last snapshot `now` took: the next goes on with its reading
         self._seen = None                               # the records, a source's among them, as first read since this object last filed: what a tool decides by
 
     def config(self):
@@ -102,11 +103,17 @@ class Repo:
                 raise Failed("CONFIG", f".warrant/v3.json: {why}")
         return doc["trust"], doc["profile"], doc["repository"]
 
+    def now(self):
+        """The store's own records as they are now. What one tool's run read and checked before is not read and checked again (store.Reading): the
+        file is, and only its new lines cost anything."""
+        self._taken = self.store.snapshot(self._taken)
+        return self._taken
+
     def read(self):
         """The snapshot `view` and `report` go by: the store with the sources it names beside it. What is compared with a report, or looked up for
         a record of one, is taken from here: `store.snapshot()` is the store's own records alone, and lacks what a source brought."""
         trust, profile, _ = self.config()
-        whole = SRC.joined(self.root)(self.store.snapshot(), trust, profile)
+        whole = SRC.joined(self.root)(self.now(), trust, profile)
         if self._seen is None:
             self._seen = frozenset(whole.lines)
         return whole
@@ -129,11 +136,11 @@ class Repo:
 
     def head(self, actor, into=None):
         """The id the actor's next record is chained on when `file` files it: a source's branch of its chain is not here."""
-        return E.head(self._both(self.store.snapshot(), into), self.config()[0], actor)["id"]
+        return E.head(self._both(self.now(), into), self.config()[0], actor)["id"]
 
     def next_at(self, actor):
         """The second the actor's next record would be dated: never before the head of its chain, whatever the clock says."""
-        return max(int(time.time()), E.head(self.store.snapshot(), self.config()[0], actor)["at"] or 0)
+        return max(int(time.time()), E.head(self.now(), self.config()[0], actor)["at"] or 0)
 
     def _after(self, here, records):
         """The dates of the versions `records` succeed: the next one is never dated before, though the clock that dated the last ran ahead of this one."""
@@ -154,7 +161,7 @@ class Repo:
         if not records:
             return []
         dest = self.store if into is None else Store(Path(into))
-        here = self.store.snapshot()
+        here = self.now()
         h = E.head(self._both(here, into), trust, actor)
         at = max(int(time.time()), h["at"] or 0, *(r["at"] for r in records), *self._after(here, records))
         seen = self._seen if into is None else None
@@ -170,6 +177,15 @@ class Repo:
                           beside=None if into is None else here, known=here, profile=profile, joined=SRC.joined(self.root))
         self._seen = None
         return ids
+
+
+def offer(rep, actor, serves, how):
+    """Say on stderr which findings `actor` answered last, where the work just filed names none: whether findings bring findings is
+    counted from these links, and nobody but who files the work knows what brought it (experiments/cone, CONE-2)."""
+    got = [] if any(x in rep["challenges"] for x in serves) else G.unnamed(rep, actor, int(time.time()))[:3]
+    if got:
+        what = "; ".join(f"{c} ({PL.cut(PL.line(str(rep['_recs'][c]['body'].get('statement') or '')), 80)})" for c in got)
+        print(f"NOTE {actor} answered these last, and no work names them: {what}. If one of them brought this work, say so: {how}", file=sys.stderr)
 
 
 def least_guard(rep, schema, state):

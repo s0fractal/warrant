@@ -126,6 +126,26 @@ node's `foreign`:
 
 A single store's graph reads such a node as `{"kind": "unavailable"}`.
 
+### A store that not everybody may read
+
+What is not for everybody goes to a store of its own, in a repository that only some may read: who can read the
+repository can read the store. Nothing else is needed, and a public record may still rest on a private one:
+
+- The public record names the private one by its id in `refs`. Whoever lacks the other store reads `UNAVAILABLE`: not that
+  the record does not exist, and none of its words.
+- Whoever registers both stores in Home sees both ends of the edge.
+- To show one record to one person, hand over its bytes (`warrant intoto blob ID`). Their SHA-256 is the id the public
+  record names, so any tool that hashes can tell that this is the one. Their signature and its acceptances are records of
+  the private store and are handed over the same way.
+
+**Before you cite a private record in public, let it rest on something random**: `head -c 32 /dev/urandom > salt`,
+`warrant blob salt`, and `--ref` with the hash it prints. A record's id is a hash of all it says; where the rest can be
+guessed (a yes or no, a sum, a date), a reader could try the possible wordings until one fits. What stays visible is that
+the record exists, and who cites it and when.
+
+Hidden is the whole record, never one field of it. The checks are in `experiments/private-store`. s0fractal/myc drew the
+same three layers before: public, private, and sealed, a hash over a salt.
+
 ## Where cited bytes are: `warrant resolve`
 
 ```bash

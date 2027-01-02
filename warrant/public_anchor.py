@@ -17,6 +17,7 @@ import hashlib
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 from . import graph as G
 from . import merkle as M
@@ -170,23 +171,26 @@ def _states(root):
 
 
 def stamped(root, wanted):
-    """{records root: (commit, {record id}, first)} of each root in `wanted` ({root: size, or None when it is not known}) that
-    some commit of HEAD's history held: the newest such commit, and the first of the run of commits before it that held the same
-    ids, for a root names no signature: a later commit may hold the ids with one of them spoiled. A root in no commit is left out, and a commit whose store
+    """{records root: (commit, {record id})} of each root in `wanted` ({root: size, or None when it is not known}) that
+    some commit of HEAD's history held: the newest such commit. A root in no commit is left out, and a commit whose store
     is refused (a link in it, V3 §8) holds none."""
-    out, left, run = {}, dict(wanted), set()
+    out, left = {}, dict(wanted)
     for commit, ids in _states(root):
-        run = {r for r in run if out[r][1] == ids}
-        out.update({r: (*out[r][:2], commit) for r in run})
-        if not left and not run:
+        if not left:
             break
         if any(size in (None, len(ids)) for size in left.values()):
             got = M.root([bytes.fromhex(i) for i in sorted(ids)])
             if got in left and linked(root, commit) is None:
-                out[got] = (commit, ids, commit)
-                run.add(got)
+                out[got] = (commit, ids)
                 del left[got]
     return out
+
+
+def as_stamped(root, ids):
+    """The store as every commit that held exactly `ids` had it, their lines together. A root names no signature, so of the
+    commits that hold its ids nobody can say which was stamped: what any of them held signed was signed (Codex 5f5d19bc)."""
+    seen = [seen_at(root, commit) for commit, got in _states(root) if got == ids]
+    return SimpleNamespace(raw=frozenset().union(*(s.raw for s in seen if s is not None)))
 
 
 NO_COMMIT = ("no commit of this clone's history holds the stamped records: the history was rewritten, the clone is "
@@ -196,7 +200,7 @@ NO_COMMIT = ("no commit of this clone's history holds the stamped records: the h
 def here(repo):
     """removed.Now for this repository's store as it lies in the checkout, its sources and their shelves with it."""
     trust, profile, _ = repo.config()
-    own, doc = repo.store.snapshot(), SRC.config_doc(repo.root)
+    own, doc = repo.now(), SRC.config_doc(repo.root)
     whole, rows = SRC.with_sources(repo.root, own, doc, trust=trust, profile=profile)
     return RV.Now(whole, trust, repo.root, SRC.places(own, doc, rows, trust, profile), lambda: RV.own_archive(repo.root))
 
@@ -211,8 +215,8 @@ def against_history(repo, wanted):
         found = {}
     out, now = {}, here(repo) if found else None
     for w in wanted:
-        commit, ids, first = found.get(w, (None, set(), None))
-        told = now.told(ids, lambda c=first: seen_at(repo.root, c)) if commit else {"moved": [], "missing": []}
+        commit, ids = found.get(w, (None, set()))
+        told = now.told(ids, lambda had=ids: as_stamped(repo.root, had)) if commit else {"moved": [], "missing": []}
         moved, gone = now.names(told["moved"]) if commit else {}, told["missing"]
         problem = None
         if commit is None:
@@ -296,7 +300,7 @@ def record_anchor(repo, actor, key, ots_bytes, *, commit=None, log="opentimestam
     was = repo.report()["_recs"][after]["body"] if after else None
     snap = at_commit(repo.root, commit or head_commit(repo.root)) if was is None else None
     rep = repo.report()
-    ident = G.identity(rep, repo.store.snapshot())["identity"]
+    ident = G.identity(rep, repo.now())["identity"]
     if not ident:
         raise Failed("ANCHOR_IDENTITY", "repository has no self-signed rules@1 identity")
     if was is None:
@@ -323,7 +327,7 @@ def record_anchor(repo, actor, key, ots_bytes, *, commit=None, log="opentimestam
 def check(repo, headers=()):
     """Verify every `public-anchor@1` lineage's leaf in `repo` offline: its proof blob against the root it names, and that
     root against the history (`against_history`): the stamped records are some commit's, and the store holds them all."""
-    snap = repo.store.snapshot()
+    snap = repo.now()
     rep, blobs = repo.report(), repo.read()                      # a stamp of a source has its proof there
     current = M.roots(snap)["records"]
     rows, lins = [], _lineages(rep)

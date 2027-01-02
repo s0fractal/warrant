@@ -245,7 +245,7 @@ def all_declared(snap, doc, trust, profile):
 def of(repo):
     """The sources the repository `repo` (warrant.repo.Repo) names, with a ref to read each at."""
     trust, profile = repo.config()[:2]
-    return [s for s in all_declared(repo.store.snapshot(), config_doc(repo.root), trust, profile) if s["ref"]]
+    return [s for s in all_declared(repo.now(), config_doc(repo.root), trust, profile) if s["ref"]]
 
 
 def fetch(ref):

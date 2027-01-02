@@ -159,16 +159,19 @@ def from_registry_cases():
     def refused(**q):
         got = found(**q)
         return got if isinstance(got, tuple) else ("answered", str(got))
-    before = found(standing=True), found(standing=False), found(kind="challenge"), found(standing=True, text="nobody"), found(kind="entity", standing=True)
+    before = found(standing=True), found(standing=False), found(kind="challenge"), found(standing=True, text="nobody")
     seen = ok(api.call(cfg, "context", {"workspace": "w", "targets": [done, o]}))["targets"]
     again = repo.entity("alice", "obligation@1", {"state": "done", "statement": "s2", "serves": []}, lineage=done)
     repo.attest("bob", again)
     after = found(standing=True), found(kind="challenge"), ok(api.call(cfg, "context", {"workspace": "w", "targets": [again]}))["targets"][again]
     check("SR3 find lists the challenges that stand, and says of each challenge whether it does: one whose filer's word does not count, and one that a later version in force followed, do not",
-          before == ({first: True}, {idle: False}, {first: True, idle: False}, {}, {}) and after[:2] == ({}, {first: False, idle: False}), (before, after[:2]))
-    odd = [refused(kind="challenge", state="open"), refused(kind="attest", leaves=True), refused(standing=1)]
-    check("SR4 a question no challenge or attest can answer is refused, where it gave no row and read as if nothing were objected to", [x[0] for x in odd] == ["BAD_REQUEST"] * 3
-          and "`standing`" in odd[0][1] and found(kind="attest", leaves=False) != odd[1], odd)
+          before == ({first: True}, {idle: False}, {first: True, idle: False}, {}) and after[:2] == ({}, {first: False, idle: False}), (before, after[:2]))
+    odd = [refused(kind="challenge", state="open"), refused(kind="attest", leaves=True), refused(standing=1), refused(kind="entity", standing=True), refused(standing=False, state="done"),
+           refused(waits_for="answer", leaves=True), refused(waits_for="answer", kind="attest"), refused(standing=False, waits_for="answer"), refused(standing=True, schema="obligation@1"),
+           refused(kind="attest", schema="obligation@1")]
+    fine = [found(standing=True, schema=s) for s in ("finding@1", "nobody@1")] + [found(standing=True, waits_for="answer", kind="challenge")]
+    check("SR4 a question no challenge or attest can answer is refused, where it gave no row and read as if nothing were objected to", [x[0] for x in odd] == ["BAD_REQUEST"] * 10
+          and all(isinstance(x, dict) for x in fine) and "`standing`" in odd[0][1] and found(kind="attest", leaves=False) != odd[1], (odd, fine))
     check("SR5 context says that state and reliance are of the version in force where that is not the one asked about, and not otherwise",
           o in seen[done].get("not_in_force", "") and "not_in_force" not in seen[o] and "not_in_force" not in after[2], (seen[done].get("lineage"), seen[done].get("not_in_force")))
     three = [repo.entity("alice", "obligation@1", {"state": "done", "statement": n, "serves": []}) for n in ("silent", "answered", "stood by")]
@@ -200,6 +203,9 @@ def from_registry_cases():
         if who:
             shop.attest(who, x)
     shop.put("bob", "challenge", {"target": x, "statement": "1.30 loses data"}, refs=[x])
+    again = shop.entity("alice", "obligation@1", {"state": "done", "statement": "Release 1.20", "serves": [], "refs": ["pkg==1.20"]})
+    shop.attest("bob", again)               # accepted, and its author has said something else since, which waits
+    shop.entity("alice", "obligation@1", {"state": "done", "statement": "Release 1.20, which was not tagged", "serves": [], "refs": ["pkg==1.20"]}, lineage=again)
     shop.entity("alice", "goal@1", {"state": "open", "key": "G1", "text": "a kind of record whose schema says of no state that it closes"})
     sv = ok_of(shop)
     sv["closed"]["goal@1"] = None
@@ -207,7 +213,7 @@ def from_registry_cases():
         asked = [RLY.later(sv, x) for x in ("pkg==1.0", "pkg==1.10", "pkg", "pkg==next")]
     except TypeError as e:
         asked = repr(e)
-    check("SR9 rely names the newer releases of the same package that stand in the same store, the newest first: not one that waits for its acceptance, one objected to, one still owed, or another package's",
+    check("SR9 rely names the newer releases of the same package that stand in the same store, the newest first: not one that waits for its acceptance, one objected to, one still owed, one whose newest version waits (rely would say WAITING of it), or another package's",
           asked == [["pkg==1.10", "pkg==1.1"], [], [], []], asked)
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *_a):
@@ -437,6 +443,12 @@ def operations():
     bad = api.call(cfg, "prepare", {"workspace": "w", "kind": "entity", "schema": "obligation@1",
                                     "body": {"state": "open", "statement": 7, "serves": []}})
     check("A06 prepare refuses a body that does not fit its schema", err(bad) == "INVALID_RECORD", bad)
+    aim = repo.entity("alice", "goal@1", {"state": "open", "key": "G7", "text": "t"})
+    told = [ok(api.call(cfg, "prepare", {"workspace": "w", "kind": "entity", "schema": "obligation@1", "body": {"state": "open", "statement": "s", **x}})).get("note") for x in ({"serves": [aim]}, {"serves": [], "answers": aim}, {"serves": [], "statement": "begun"})]
+    begun = repo.entity("bob", "obligation@1", {"state": "open", "statement": "begun", "serves": []})
+    later = ok(api.call(cfg, "prepare", {"workspace": "w", "kind": "entity", "schema": "obligation@1", "lineage": begun, "body": {"state": "open", "statement": "next", "serves": []}}))
+    told.append(later.get("note") if "record" in later else "refused")
+    check("A06b prepare says of an obligation that answers no goal where its goal is named, and nothing of one that does, or of a next version", "G7 stands in `serves`" in str(told[0]) and "one of G7" in str(told[2]) and told[1::2] == [None, None], told)
     succ = api.call(cfg, "prepare", {"workspace": "w", "kind": "entity", "schema": "obligation@1", "lineage": done,
                                      "body": {"state": "open", "statement": "taken over", "serves": []}})
     check("A07 prepare refuses a successor the lineage rule excludes (not the root's actor)",
@@ -3584,8 +3596,9 @@ def home_cases():
     entry, project, readme = json.loads((top / "server.json").read_text()), tomllib.loads((top / "pyproject.toml").read_text())["project"], (top / "README.md").read_text()
     pack = entry["packages"][0]
     sdk = project["optional-dependencies"]["mcp"]
-    check("A45d the MCP registry's entry is of this version, starts this server by the package's own name with the SDK the package names, and the README holds the word the registry asks PyPI for",
-          entry["version"] == pack["version"] == project["version"] and pack["identifier"] == project["name"]
+    asked = re.sub(r"(a|b|rc)([0-9]+)\Z", lambda m: f"-{ {'a': 'alpha', 'b': 'beta', 'rc': 'rc'}[m[1]]}.{m[2]}", project["version"])
+    check("A45d the MCP registry's entry is of this version, written as the semantic version the registry sorts by (3.0.0a19 is none, and 0.9.0 stayed the latest), starts this server by the package's own name with the SDK the package names, and the README holds the word the registry asks PyPI for",
+          entry["version"] == asked and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?", asked) and pack["version"] == project["version"] and pack["identifier"] == project["name"]
           and project["scripts"].get(pack["identifier"]) == project["scripts"]["warrant-agent-mcp"]
           and [x["value"] for x in pack["runtimeArguments"]] == sdk and f'uvx --with "{sdk[0]}" {project["name"]}@{project["version"]}' in readme
           and f"<!-- mcp-name: {entry['name']} -->" in readme, (entry, sdk))

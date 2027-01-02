@@ -12,7 +12,10 @@ of it is in `warrant/` or `warrant_agent/`, and its records live in a store of t
 | `grant@1` | from what, for which purpose, to whom, its share, floor, ceiling and last cycle | from a source: a person's acceptance; from a grant: its holder's signature |
 | `spend@1` | what was taken, in which cycle, on which grant, or why on none | the signature of a meter |
 
-An agent drafts and the person says yes (`warrant attest ID`, in the store's directory; `show` names what waits, a change of what is in force too): nobody's acceptance of their own record counts.
+An agent drafts and the person says yes: nobody's acceptance of their own record counts. `show` puts what waits as one question, in words, with what everybody would have if it is agreed to, and gives the one command
+that agrees to all of it, whole or not at all. Where it does not add up it offers no yes, and says by how much, and who could make room by taking less.
+
+`worlds.py` files at random and then asks whether the yes did what the page said: run it for a minute after each change of what `show` tells (`PYTHONPATH=. python experiments/flow/worlds.py 60`).
 
 ## The nine rules
 
@@ -34,19 +37,22 @@ An agent drafts and the person says yes (`warrant attest ID`, in the store's dir
 python3 experiments/flow/flow.py init STORE --name OWNER/NAME --owner WHO=PUBLIC --meter launcher=PUBLIC --agent claude=PUBLIC --key OWNER_SEED
 python3 experiments/flow/flow.py file grant@1 '{"state": "given", "from": "…", "serves": "…", "to": "claude", "share_bp": 4000, "floor": 0, "until": "2027-W03"}' --root STORE --actor claude --key SEED
 python3 experiments/flow/flow.py show --root STORE --beside .
+python3 experiments/flow/flow.py yes CODE --root STORE --actor OWNER --key OWNER_SEED --why "the auditor wrote"
+python3 experiments/flow/flow.py no ID --why "not before Friday" --root STORE --actor OWNER --key OWNER_SEED
 python3 experiments/flow/run.py --root STORE --meter launcher --key METER_SEED --by claude --what "…" --grant ID --limit 90m --beside . -- COMMAND
 python3 experiments/flow/run.py --root STORE --meter launcher --key METER_SEED --by claude --what "…" --unplanned "why" -- COMMAND
 ```
 
-`init` takes public keys: `warrant key --out SEED` makes a seed and prints its public key; `--agent` and the others may be repeated. An agent files what the person will say yes to:
+`init` takes public keys: `warrant key --out SEED` makes a seed and prints its public key; `--agent` and the others may be repeated. An agent files what the person will say yes to (`--why TEXT` is shown to them beside it):
 
 ```
 purpose@1  {"state": "named", "text": "ship the newsletter"}
 source@1   {"state": "flowing", "text": "agents' hours", "currency": "s", "amount": 36000, "cycle": "2027-W02", "until": "2027-W05"}
 ```
 
-The launcher measures seconds and calls them `s`: 36000 is ten hours, in every week from `cycle` to `until`. `show` says first, in sentences, where the time went, beside where it was meant to go, and which
-acts wait for the person, each as a whole command. To move shares between two grants, file a next version of each (`--lineage ID`) and accept them in the order `show` gives: the one that asks for less first.
+The launcher measures seconds and calls them `s`: 36000 is ten hours, in every week from `cycle` to `until`. `show` says first, in sentences, where the time went, beside where it was meant to go,
+what a person changed in that week and why, and what waits for them; `--all` adds every id and number. To move a share from one grant to another, the holder of each files a next version of it (`--lineage ID`); until the last of them is filed
+the question does not add up. On a Monday, before anything was done, `show` opens on the week before; `--cycle` reads any other.
 `flow.py stop ID --why TEXT --actor PERSON --key SEED --root STORE` ends a purpose, a source or a grant, whoever filed it.
 
 ## What it does not do

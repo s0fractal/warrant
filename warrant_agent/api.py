@@ -50,6 +50,7 @@ from warrant import keys as K
 from warrant import records as R
 from warrant import review as RV
 from warrant import __version__
+from warrant import roadmap as RO
 from warrant import rules as RU
 from warrant import shapes as S
 from warrant import sources as SRC
@@ -482,6 +483,8 @@ def prepare(cfg, req):
     need(not why, "INVALID_RECORD", "; ".join(why), problems=why)
     _taken(ws, own, view, trust, profile, [r])
     out = {"record": r, "id": R.rid(r), "bytes": len(R.line(r)[1]), "next": "commit with this record, unchanged"}
+    if kind == "entity" and lineage is None and schema in RO.OBLIGATIONS and (said := RO.of_no_goal(dict(_report(ws, view), _recs=view.recs), schema, body)):
+        out["note"] = said
     if preview:       # as if committed: a key of this call alone signs it, trusted for the signer in this reading only
         cand_trust, lines = W.as_signed(trust, [r])
         cand_snap = Snapshot(sorted(set(snap.raw) | set(lines), key=snap.reading.key), snap.blobs, known=snap)

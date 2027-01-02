@@ -10,7 +10,7 @@ tool shows them, lists what waits for an acceptor, and files obligations and the
     python3 -m warrant.roadmap oblige --goal G --statement S [--serves ID ...] --actor A --key SEED
     python3 -m warrant.roadmap close --obligation ID [--evidence ID ...] [--ref TEXT ...] [--established TEXT ...]
                                       [--residual TEXT ...] [--requires ID ...] --actor A --key SEED
-    python3 -m warrant.roadmap revise --obligation ID --statement S --actor A --key SEED   # the root's actor: open again
+    python3 -m warrant.roadmap revise --obligation ID [--statement S] [--serves ID ...] --actor A --key SEED   # the root's actor: open again
     python3 -m warrant.roadmap release --obligation ID --reason TEXT --actor A --key SEED   # a roadmap/owner forgives it
 
 `due` is what the review waker reads at the base: a goal or obligation version whose guard waits only for
@@ -32,7 +32,7 @@ from . import rules as RU
 from .gate import ACTOR_FAMILIES, Refused, actor_families_problem, git, reverted_rules
 from . import shapes as S
 from .pins import linked
-from .repo import Failed, Repo, dump, emit, enters, env_root, least_guard, load_key, main
+from .repo import Failed, Repo, dump, emit, enters, env_root, least_guard, load_key, main, offer
 from .sources import RECORDS
 from .store import Args
 from .unread import PR_HEAD, merged_in
@@ -56,6 +56,17 @@ def goals(rep):
     """{goal version id: goal key} for every version of every goal lineage."""
     recs = rep["_recs"]
     return {v: recs[L]["body"]["key"] for L, lin in rep["lineages"].items() if lin["schema"] == GOAL for v in lin["versions"]}
+
+
+def of_no_goal(rep, schema, body):
+    """What to say of an obligation begun with `body` that answers no goal of a store that has some, or None: the roadmap lists it under none of them. Filed by hand
+    it was given the goal in `serves`, a word that looks right and says something else (the first newcomers, 2027-01-01)."""
+    keys = goals(rep)
+    if schema not in OBLIGATIONS or not keys or body.get("answers") in keys:
+        return None
+    meant = [keys[x] for x in body.get("serves") or () if isinstance(x, str) and x in keys] if isinstance(body.get("serves"), list) else []
+    return ("it belongs to no goal: " + (f"{', '.join(sorted(set(meant)))} stands in `serves`, which names other work it helps; a goal goes in `answers`" if meant else
+            f"`answers` names the goal, one of {', '.join(sorted(set(keys.values()))[:8])}{' ...' if len(set(keys.values())) > 8 else ''}"))
 
 
 def due(rep, profile, actor):
@@ -83,7 +94,7 @@ def own_rules(repo):
     """Refuse (RULES) a checkout whose .warrant/v3.json is not what its store's own signed rules@1 records lead to: a
     verdict asked for under it would rest on keys and roles nobody signed for. A store that records no rules is read
     under its file, as ever; a version the gate reverted is not in force (docs/V3.md section 14)."""
-    snap = repo.store.snapshot()
+    snap = repo.now()
     got = RU.of(repo.dot, snap)
     if got and got["why"]:
         try:
@@ -437,7 +448,8 @@ def run(argv=None):
         c.add_argument(f"--{f}", action="append", default=[], help=what, **({"metavar": "ID"} if f in IDS else {}))
     rv = sub.add_parser("revise")
     rv.add_argument("--obligation", required=True)
-    rv.add_argument("--statement", required=True)
+    rv.add_argument("--statement", help="the words owed from now on; left out, they stay")
+    rv.add_argument("--serves", action="append", default=[], metavar="ID", help="the whole id of a record it serves too, beside those it named")
     rl = sub.add_parser("release")
     rl.add_argument("--obligation", required=True)
     rl.add_argument("--reason", required=True)
@@ -500,7 +512,10 @@ def run(argv=None):
         return 0
     key = load_key(a.key, root)
     rec = _obligation(rep, a) if a.cmd == "oblige" else {"close": _closure, "revise": _revision, "release": _release}[a.cmd](rep, a, profile)
-    dump({"filed": repo.file(a.actor, key, [rec])})
+    filed = repo.file(a.actor, key, [rec])
+    dump({"filed": filed})
+    if a.cmd == "oblige":
+        offer(rep, a.actor, a.serves, f"warrant roadmap revise --obligation {filed[0]} --serves ID")
     return 0
 
 
@@ -569,12 +584,15 @@ def _successor(rep, a, L, prev, state, **notes):
 
 
 def _revision(rep, a, profile):
-    """The `open` version `revise` files: a new statement, by who may file one there (followers)."""
+    """The `open` version `revise` files: a new statement, or more that it serves, by who may file one there (followers)."""
+    if a.statement is None and not a.serves:
+        raise Failed("REVISE", "say what changes: --statement, --serves or both")
     L, prev = _lineage(rep, a)
     may, only = followers(rep, profile, L, "open")
     if a.actor not in may:
         raise Failed("AUTHOR", f"{only} revises it")
-    return _successor(rep, a, L, dict(prev, statement=a.statement), "open")
+    return _successor(rep, a, L, dict(prev, statement=prev["statement"] if a.statement is None else a.statement,
+                                                serves=sorted({*(prev.get("serves") or ()), *a.serves})), "open")
 
 
 def _release(rep, a, profile):

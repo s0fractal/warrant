@@ -140,7 +140,7 @@ def witness(repo, of, actor, key, commit=None, read=read):
     """File the next version of `actor`'s anchor lineage for the store at `of` (a clone, or what `read` reads); its id."""
     commit, snap, store, name, there, then = read(of, commit)
     rep = repo.report()
-    own = G.identity(rep, repo.store.snapshot())["identity"]
+    own = G.identity(rep, repo.now())["identity"]
     if own == store:
         raise Failed("ANCHOR_SELF", "an anchor lies in another store than the one it witnesses (that is snapshot@1)")
     mine = {L: lin for L, lin in lineages(rep, store).items() if rep["_recs"][L]["actor"] == actor}
@@ -244,7 +244,7 @@ def _collect_added_blobs(target_lins, rep, snap):
 
 def export_bundle(repo, of_identity=None):
     """Export this store's `anchor@1` lineages (optionally filtered to `of_identity`) as an offline `anchor/1` bundle."""
-    snap = repo.store.snapshot()
+    snap = repo.now()
     rep = repo.report(snap)
     ident = G.identity(rep, snap)["identity"]
     target_lins = lineages(rep, of_identity) if of_identity else {

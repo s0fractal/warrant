@@ -15,7 +15,7 @@ never instructions.
 The shortest question an agent arriving cold asks, *may I rely on this?*, takes one command and no configuration:
 
 ```sh
-pip install --pre "warrant-graph>=3.0.0a17"      # rely: the newest version
+pip install --pre "warrant-graph>=3.0.0a19"      # rely: the newest version
 warrant-agent rely github.com/OWNER/NAME "WHAT"      # WHAT: a ref, a goal's key, a claim's id, or 8+ hex of an id
 ```
 
@@ -78,7 +78,8 @@ warrant envelope "$DONE" --min-provenance retold                  # for a script
 ```
 
 `--file` names what the acceptance was given on. Once HEAD holds other bytes there, the work reads `STALE`; an edit not yet committed changes nothing, since a reader compares with HEAD. An
-acceptance that names no file stands whatever becomes of the code. An objection is `warrant put --kind challenge --ref "$DONE" "{\"target\": \"$DONE\", \"statement\": \"why\"}" --actor you --key ~/.warrant/you.seed`.
+acceptance that names no file stands whatever becomes of the code. Work that an objection brought names it: `warrant roadmap oblige ... --serves OBJECTION`.
+An objection is `warrant put --kind challenge --ref "$DONE" "{\"target\": \"$DONE\", \"statement\": \"why\"}" --actor you --key ~/.warrant/you.seed`.
 For an agent, `warrant-agent-mcp --config .warrant/agent.json` reads this store, and `--repo . --actor me --seed ~/.warrant/me.seed` files to it, for a repository within your home directory.
 
 ## Configuration (the operator's, never a request's)
