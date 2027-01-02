@@ -1,18 +1,25 @@
 # Each matter brings less than one, and the record does not show the whole way round
 
-PLAN.md and `cone.py` were pushed at 648233f0 before the count; `output.txt` is what it printed.
+PLAN.md and `cone.py` were pushed at 648233f0 before the count. **Corrected on 2027-01-02** after antigravity's objection: the
+count closed a challenge at once when it was filed on something closed before. 16 such challenges are answered by nothing. The
+first count said that 967 were closed and that the stock does not grow; that was wrong. `output.txt` is the corrected print.
 
 **b = 0.372, 95 % 0.285 to 0.473, over 983 parents.** By the rule: each matter brings less than one. Over the last 28 days
-958 were opened, 299 of them from outside, and 967 closed: the stock does not grow. 67 are open, all obligations.
+958 were opened, 299 of them from outside, and 952 closed: the stock grows, by six. 83 are open, 67 obligations and 16 challenges.
+Six in 958 is near the edge, and "closed" is the author's word for some: 38 obligations called done or released in those days had
+been accepted by nobody else when the corpus ends.
 
-**Predictions.** The interval below 1 and the stock: met. b between 0.6 and 1: missed, it is lower. "Obligations bring far
+**Predictions.** The interval below 1: met. That the stock does not grow: missed. b between 0.6 and 1: missed, it is lower. "Obligations bring far
 fewer than pull requests": missed, and the other way round (0.736 against 0.456).
 
 **What the figure hides.**
 - No record says that a finding brought an obligation or a pull request: of the 969 links, 735 lead to a challenge and none
   leads on from one. The recorded ways round are obligation to obligation, 40 of them. So b is a lower bound, and the most
   likely way for this work to feed itself (a finding, a fix, a finding in the fix) is the one it cannot see.
-- 760 of 1729 name no parent. If each of the old enough ones had had one, b would be 0.911: still below 1, and near it.
+- 760 of 1729 name no parent. If each had had one of the 983 parents, b would be 1.145. So the links that are missing could
+  carry it over 1, and the rule's answer holds for the links that were written down. (The first count left the last 14 days out of
+  this and said 0.911.)
+- 10 pull requests name, in a later head, an older finding on another matter that they answer. Taken as its children they make b 0.380.
 - b rises with the pace. Within 7 days it is 0.342 for parents 28 to 70 days old and 0.566 for those 7 to 21 days old. That
   is why 7 days gave more than 14: the longer window leaves the last weeks out. This was looked at after the count.
 - Closed means a later version, an answer or a merge. 217 merges were read by nobody of another family. That the cone

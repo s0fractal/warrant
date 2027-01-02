@@ -3328,9 +3328,13 @@ def remote_cases():
 
         def turn(u, limit, accept=None):
             return by("REFUSED", "REFUSED" if u.startswith("https://github.com/") and next(turns) == "REFUSED" else listed)(u, limit, accept)
-        with mock.patch.object(WA.time, "sleep", waits.append):
+        with mock.patch.object(WA.time, "sleep", waits.append), mock.patch.object(RMT, "_public", lambda *_: ["93.184.216.34"]):
             with mock.patch.object(RMT, "_get", turn):
                 third = WA._named(root20, "HEAD", [])
+            waits.append("|")
+            with mock.patch.object(RMT, "_get", by("REFUSED", listed)):
+                unlisted = []
+                nowhere = WA._named(root20, "no-such-branch", unlisted)
             told = []
             for answer in ("REFUSED", "NOT_FOUND"):
                 waits.append("|")
@@ -3340,7 +3344,8 @@ def remote_cases():
                         told.append("")
                     except Exception as e:
                         told.append(str(e))
-        remote21 = {"again": third == tip.decode(), "waits": waits == [*WA.WAITS, "|", *WA.WAITS, "|", 0],
+        remote21 = {"again": third == tip.decode(), "waits": waits == [*WA.WAITS, "|", 0, "|", *WA.WAITS, "|", 0],
+                    "list answered": nowhere is None and len(unlisted) == 2 and unlisted[1].endswith("names no no-such-branch"),
                     "said": "REFUSED: https://api.github.com" in told[0] and "REFUSED: https://github.com/o/r.git" in told[0] and "NOT_FOUND: " in told[1]}
         # RE9 (Codex, reviewing 46e9ba36): the name says a public address when it is checked, a private one when it is fetched
         dns, dial, says, dialled = socket.getaddrinfo, socket.create_connection, [], []

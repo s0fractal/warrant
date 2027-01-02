@@ -72,6 +72,8 @@ def matters(records, schema_names, pr_closed):
             last = records[max(versions[L])[1]]
             if last["body"].get("state") in ("done", "released"):
                 out[L]["closed"] = last["at"]
+                out[L]["unread"] = not any(r["kind"] == "attest" and r["body"].get("target") == max(versions[L])[1]
+                                           and r["body"].get("verdict") == "accept" and r["actor"] != last["actor"] for r in records.values())
         else:
             out[L]["closed"] = pr_closed.get(records[L]["body"].get("pr"))
     stood = {}
@@ -88,9 +90,24 @@ def matters(records, schema_names, pr_closed):
             L = root_of(t)
             ends += [at for at, _ in versions[L] if at > row["opened"]]
             if L in out and out[L]["closed"]:
-                ends.append(max(out[L]["closed"], row["opened"]))
+                if out[L]["closed"] >= row["opened"]:
+                    ends.append(out[L]["closed"])
+                elif not ends:
+                    row["after"] = True         # what it targets was closed before it: nothing in the plan's rule closes it
         row["closed"] = min(ends, default=None)
     return out
+
+
+def answered(rows, records, versions_of):
+    """{pull request: a matter} for one that names no parent and whose later head answers a challenge on another matter filed before it."""
+    got = {}
+    for m, ids in versions_of.items():
+        if m in rows and rows[m]["kind"] == "pull request" and rows[m]["parent"] is None:
+            named = {x for i in ids for x in records[i]["body"].get("answers") or [] if x in rows}
+            named = [x for x in named if rows[x]["opened"] <= rows[m]["opened"] and rows[x]["parent"] != m]
+            if named:
+                got[m] = max(named, key=lambda x: (rows[x]["opened"], x))
+    return got
 
 
 def b_of(rows, end, days=14, kind=None):
@@ -147,7 +164,16 @@ def load():
         names = {i: x["body"]["name"] for i, x in records.items() if x["kind"] == "schema"}
         end = max([end, *(x["at"] for x in records.values())])
         claims[r] = sum(x["kind"] == "entity" and not x.get("lineage") and names.get(x["schema"], x["schema"]) == "claim@1" for x in records.values())
-        for m, row in matters(records, names, {int(k): v for k, v in c["pr_closed"].items()}).items():
+        found = matters(records, names, {int(k): v for k, v in c["pr_closed"].items()})
+        versions = {}
+        for i, x in records.items():
+            L = i
+            while x["kind"] == "entity" and records[L].get("lineage") in records:
+                L = records[L]["lineage"]
+            versions.setdefault(L, []).append(i)
+        for m, p in answered(found, records, versions).items():
+            found[m]["answers"] = f"{r}:{p}"
+        for m, row in found.items():
             rows[f"{r}:{m}"] = dict(row, repo=r, parent=row["parent"] and f"{r}:{row['parent']}")
     return rows, end, claims
 
@@ -179,8 +205,13 @@ def report():
     none = sum(r["parent"] is None for r in rows.values())
     say(f"  no parent named: {none} of {len(rows)}:", {k: sum(r["parent"] is None and r["kind"] == k for r in rows.values())
                                                      for k in ("obligation", "pull request", "challenge")})
-    late = [r for r in rows.values() if r["opened"] <= end - 14 * DAY]
-    say(f"  b if each of them had had one: {b + sum(r['parent'] is None for r in late) / len(late):.3f}")
+    say(f"  b if each of them had had one of the {n} parents: {b + none / n:.3f}")
+    say("\nafter antigravity's objection")
+    say(f"  b with the pull requests whose head answers an older finding as its children: {b_of({m: dict(x, parent=x['parent'] or x.get('answers')) for m, x in rows.items()}, end)[0]:.3f}"
+        f" ({sum('answers' in x for x in rows.values())} of them)")
+    say(f"  challenges filed after what they target was closed, and answered by nothing: {sum(x.get('after', False) for x in rows.values())}")
+    say(f"  obligations called closed in the last 28 days that nobody but their author had accepted: "
+        f"{sum(bool(x.get('unread')) and since < x['closed'] <= end for x in rows.values())}")
 
 
 def self_test():
@@ -193,13 +224,13 @@ def self_test():
         e("c", 40, None, {"target": "p2"}, kind="challenge"), e("p3", 50, "P", {"state": "head", "pr": 7}, "p2"),
         e("d", 55, None, {"target": "o"}, kind="challenge"), e("s", 60, None, {"verdict": "stand", "answers": "d", "target": "o"}, kind="attest"),
         e("o2", 70, "O", {"state": "done"}, "o"), e("q", 80, "O", {"state": "open", "serves": ["p", "o2"]}),
-        e("x", 90, None, {"target": "p3"}, kind="challenge")])
+        e("x", 90, None, {"target": "p3"}, kind="challenge"), e("y", 99, None, {"target": "o2"}, kind="challenge")])
     got = matters(recs, {"G": "goal@1", "O": "obligation@2", "P": "pr-head@1"}, {7: 95})
-    want = {"o": (None, 70), "p": ("o", 95), "c": ("p", 50), "d": ("o", 60), "q": ("p", None), "x": ("p", 95)}
+    want = {"o": (None, 70), "p": ("o", 95), "c": ("p", 50), "d": ("o", 60), "q": ("p", None), "x": ("p", 95), "y": ("o", None)}
     assert {m: (r["parent"], r["closed"]) for m, r in got.items()} == want, got
     b, n, _ = b_of(got, 14 * DAY + 20)          # o and p are old enough; q, c, x came of p, p and d of o
-    assert (b, n) == (2.5, 2), (b, n)
-    assert [stock(got, t) for t in (5, 45, 85, 100)] == [0, 3, 2, 1], [stock(got, t) for t in (5, 45, 85, 100)]
+    assert (b, n) == (3, 2), (b, n)
+    assert [stock(got, t) for t in (5, 45, 85, 100)] == [0, 3, 2, 2], [stock(got, t) for t in (5, 45, 85, 100)]
     for true in (0.7, 1.3):
         rnd, rows, queue = random.Random(3), {}, []
         for i in range(700):

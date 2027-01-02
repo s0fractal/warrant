@@ -30,12 +30,14 @@ WAITS = (0, 5, 30)           # seconds before each time GitHub is asked: a refus
 def _named(url, ref, said):
     """The commit `ref` names now, or None and in `said` what GitHub answered last. A refusal is asked again: the daily anchor of two stores was red three times in a
     month (2026-12-22 to 2027-01-02), and its log did not say which answer it got; that there is no such commit is an answer, and is not asked again."""
-    def get(*a):
+    def get(u, *a):
         try:
-            return RM._get(*a)
+            got = RM._get(u, *a)
         except AgentError as e:
             said.append(f"{e.code}: {e}")
             raise
+        said.append(f"{u} names no {ref}")       # said only where no commit was found in it
+        return got
     for wait in WAITS:
         time.sleep(wait)
         said.clear()
