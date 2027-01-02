@@ -238,21 +238,21 @@ def _figure(rep, cycle, outside=None):
         if b["back"] == cycle and not why and b["state"] == "flowing" and not _unsound(b):       # what can flow in no week brings nothing back
             totals.setdefault(b["currency"], dict(_ZERO))["back"] += b["amount"]
     return {"cycle": cycle, "sources": figure, "apart": apart, "ignored": ignored, "doubted": doubted,
-            "order": _order(rep, recs, waiting, optional),
+            "order": _order(rep, recs, waiting),
             "waiting": [{"id": L, "schema": rep["lineages"][L]["schema"], "version": rep["lineages"][L]["leaf"] or L} for L in sorted(waiting)],
             "changes": [{"id": L, "schema": lin["schema"], "version": lin["leaf"]} for L, lin in sorted(rep["lineages"].items())       # what is in force stays so until its next version is accepted
                         if lin["schema"] in optional and lin["leaf"] and lin["effective"] and lin["leaf"] != lin["effective"]],
             "idle": [{"id": g, "why": w} for g, w in sorted(idle.items())], "totals": dict(sorted(totals.items()))}
 
 
-def _order(rep, recs, waiting, schemas):
+def _order(rep, recs, waiting):
     """The versions that wait for a yes, by how much each asks for beyond what is in force, all of it for a new grant: the least first, so that shares moved
     from one to another, or to a new one, accepted in this order never come to more than the whole on the way (Codex on #964)."""
     def wider(L, v):
         now, then = (recs[x]["body"].get("share_bp", 0) if x else 0 for x in (rep["lineages"][L]["effective"], v))
         return then - now
-    asked = [(L, rep["lineages"][L]["leaf"] or L) for L in waiting] + [(L, lin["leaf"]) for L, lin in rep["lineages"].items()
-                                                                     if lin["schema"] in schemas and lin["leaf"] and lin["effective"] and lin["leaf"] != lin["effective"]]
+    asked = [(L, rep["lineages"][L]["leaf"] or L) for L in waiting if rep["lineages"][L]["schema"] in GIVING] + [(L, lin["leaf"]) for L, lin in rep["lineages"].items()
+                                                                     if lin["schema"] in GIVING and lin["leaf"] and lin["effective"] and lin["leaf"] != lin["effective"]]
     return [v for _, _, v in sorted((wider(L, v), L, v) for L, v in asked)]
 
 
@@ -343,7 +343,7 @@ def _asks(rep, cycle, outside, f):
     for v, (lives, why) in met.items():
         if not lives:
             trouble.setdefault(of[v], f"{_told(rep, v, at)[0]!r} would get nothing: {why}")
-    out["trouble"] = [trouble[k] for k in sorted(trouble)]
+    out["trouble"] = [*filter(None, (_beyond(rep, v) for v in asked)), *(trouble[k] for k in sorted(trouble))]
     out["short"] = out["short"] if trouble else []                                # it was so before any of this was asked, and a yes stops nobody more
     out["code"] = hashlib.sha256("\n".join(asked).encode()).hexdigest()[:12]
     return out
@@ -368,7 +368,7 @@ def _shares(was, now, running):
     for s in now["sources"]:
         for g in sorted(s["grants"], key=lambda g: (-g["in"], g["id"])):
             if g["live"]:
-                row(g["text"], had.get(g["id"], {"in": 0})["in"], g["in"], s["currency"], None if g["held"] is None else g["in"] - _any(g, "spent") - g["held"])
+                row(g["text"], had.get(g["id"], {"in": 0})["in"], g["in"], s["currency"], room(now, g["id"]))
         if s["live"]:
             row("given to nothing", max(0, had.get(s["id"], {"meant": 0})["meant"]), max(0, s["meant"]), s["currency"])
     return rows
@@ -395,6 +395,28 @@ def _short(f, asked, running):
     return out
 
 
+def _by(rep, v):
+    """The attest that put version `v` in force, or None: of the actors its guard counts, the first yes of each, the one that made them enough. A yes said again changes nothing."""
+    g, first = rep["_recs"][v]["guard"], {}
+    if rep["versions"][v]["guard"] != "MET" or not g or not g["quorum"]:
+        return None
+    for _, i, who in sorted((r["at"], i, r["actor"]) for i, r in rep["_recs"].items() if r["kind"] == "attest" and r["body"].get("target") == v and r["body"].get("verdict") == "accept"):
+        if who in rep["versions"][v]["accepted_by"]:
+            first.setdefault(who, i)
+    return list(first.values())[g["quorum"] - 1]
+
+
+def _beyond(rep, v, actor=None):
+    """Why one more person's yes, or that of `actor`, does not put version `v` in force, in words, or None. What only some of the question needs more for would leave the rest
+    in force without it: a share made greater and not the one it is taken from made less (Codex on #982)."""
+    g, now = rep["_recs"][v]["guard"] or R.guard(), rep["versions"][v]
+    if OWNER not in g["roles"] or g["match"] != {"verdict": "accept"} or now["open"]:
+        return f"{v[:12]} waits for something else than a person's yes: warrant show {v[:12]}"
+    if now["short"] > 1 or actor in (*now["accepted_by"], rep["_recs"][v]["actor"]):
+        return f"{v[:12]} takes the yes of {now['short']} more {'people' if now['short'] > 1 else 'person, and not of ' + str(actor)}: each of them says it with `warrant attest {v[:12]}`, before the rest is agreed to"
+    return None
+
+
 def _changed(rep, cycle):
     """What a person changed or stopped in `cycle`, in the order they did, each in a sentence, with why where they said it: a week read later looked as if it had always been so."""
     recs, owners, out = rep["_recs"], rep["_profile"]["roles"].get(OWNER, []), []
@@ -406,7 +428,7 @@ def _changed(rep, cycle):
         v = b["target"]
         if r["kind"] == "challenge" and rep["challenges"][i]["stands"]:
             out.append((r["at"], i, f"{r['actor']} stopped {_told(rep, v, at)[0]!r}: {b.get('statement')}"))
-        elif r["kind"] == "attest" and r["actor"] in owners and b.get("verdict") == "accept" and rep["versions"][v]["guard"] == "MET":
+        elif r["kind"] == "attest" and r["actor"] in owners and i == _by(rep, v):
             was = t["lineage"]
             while was and rep["versions"][was]["guard"] != "MET":      # one that was declined, or passed over, was never so
                 was = recs[was]["lineage"]
@@ -688,16 +710,16 @@ def yes(root, actor, key, code, why=None, others=()):
         missed = []
         rep, no = read(repo.root, snap)
         asks = flow(rep, cycle_of(time.time()), beside(others, missed))["asks"]
-        return asks, [f"it cannot be told whether it adds up without what was not read: {'; '.join(no + missed)}"] if no or missed else []
+        return rep, asks, [f"it cannot be told whether it adds up without what was not read: {'; '.join(no + missed)}"] if no or missed else []
 
     def admit(snap, _):
-        asks, why_not = now(snap)
-        if asks["code"] != code:
+        rep, asks, why_not = now(snap)
+        if asks["code"] != code or [x["version"] for x in asks["items"]] != asked:      # what is signed is what the code names: it was read before the lock (Codex on #982)
             return [f"{code} is not what waits now" + (f", which is {asks['code']}" if asks["code"] else ": nothing does") + ": look again (`show`)"]
-        return why_not + [f"it does not add up: {x}" for x in asks["trouble"]]
+        return why_not + [f"it does not add up: {x}" for x in asks["trouble"] or filter(None, (_beyond(rep, v, actor) for v in asked))]
     trust, profile, _ = repo.config()
     at = int(time.time())
-    asked = [x["version"] for x in now()[0]["items"]]
+    asked = [x["version"] for x in now()[1]["items"]]
     if not asked:
         raise Refused("nothing waits for a yes")
     records = [R.record("attest", actor, at, {"target": v, "verdict": "accept", **({"reason": why} if why else {})}, refs=[v]) for v in asked]

@@ -884,15 +884,102 @@ def guarded_cases():
     n = F.find(f, g)
     check("FQ32 what a meter measured is counted, and in doubt, though it asks for a yes that nobody gave; it is no question, and the page stands", (n["spent"], n["reserve"]) == (900, 17100)
           and [(x["spend"], x["why"]) for x in f["doubted"]] == [(took, "no version of it is in force")] and f["asks"]["items"] == [] and "1 in doubt" in F.page(f), (n, f["doubted"], f["asks"]))
-    Repo(w.root).file("dave", KEYS["dave"], [R.record("schema", "dave", 0, dict(F.SCHEMAS[3], name="note@1"))])
-    waits("alice", "note@1")
+    Repo(w.root).file("dave", KEYS["dave"], [R.record("schema", "dave", 0, dict(F.SCHEMAS[3], name="note@1", fields=dict(F.SCHEMAS[3]["fields"], share_bp="str")))])
+    for i in range(2):                      # its members may have our names and other types (Codex on #982)
+        note = waits("alice", "note@1", share_bp="half", what=str(i))
+    Repo(w.root).file("dave", KEYS["dave"], [R.record("attest", "dave", 0, {"target": note, "verdict": "decline", "reason": "no"}, refs=[note])])
     more = w.purpose("the next", "named")
     try:
         f = w.figure()
-        met = [x["version"] for x in f["asks"]["items"]], F.find(f, g)["spent"]
-    except KeyError as e:                   # it was read as a grant, and the page fell for everybody
+        met = [x["version"] for x in f["asks"]["items"]], f["asks"]["declined"], F.find(f, g)["spent"]
+    except (KeyError, TypeError) as e:                   # it was read as a grant, and the page fell for everybody
         met = repr(e)
-    check("FQ33 a record of another schema that waits for a person's yes is no part of the question", met == ([more], 900), met)
+    check("FQ33 a record of another schema that waits for a person's yes is no part of the question", met == ([more], [], 900), met)
+
+
+def put_in_force_cases():
+    """What a yes puts in force is what was shown, all of it; what it leaves can be used; and the change is told once, as its doing."""
+    now = F.cycle_of(time.time())
+
+    def two():
+        """A flow with two owners, dave and eve."""
+        w = Flow()
+        doc = w.root / ".warrant" / "v3.json"
+        cfg = json.loads(doc.read_text())
+        cfg["profile"]["roles"][F.OWNER].append("eve")
+        doc.write_text(json.dumps(cfg))
+        return w
+
+    def accept(w, who, v, reason):
+        Repo(w.root).file(who, KEYS[who], [R.record("attest", who, 0, {"target": v, "verdict": "accept", "reason": reason}, refs=[v])])
+
+    def agree(w, who):
+        try:
+            return len(F.yes(w.root, who, KEYS[who], w.figure(now)["asks"]["code"]))
+        except Refused as e:
+            return str(e)
+
+    def guards(w, *vs):
+        rep = Repo(w.root).report()
+        return [rep["versions"][v]["guard"] for v in vs]
+
+    def moved(guard):
+        """Two halves of a source, and both asked to change: one to 30%, under `guard`, the other to 70%."""
+        w = two()
+        s = w.source(36000, cycle=now, until=now)
+        a, b = w.grant(s, 5000, until=now), w.grant(s, 5000, to="bob", until=now)
+        cut = F.entity("grant@1", dict(Repo(w.root).report()["_recs"][a]["body"], share_bp=3000), a)
+        cut["guard"] = guard
+        return w, Repo(w.root).file("alice", KEYS["alice"], [cut])[0], w.grant(s, 7000, to="bob", until=now, lineage=b, yes=False)
+    w, x, y = moved(R.guard(2, [F.OWNER], {"verdict": "accept"}))
+    page, one = F.page(w.figure(now)), agree(w, "dave")
+    held = guards(w, x, y)
+    accept(w, "dave", x, "the first of two")
+    half = w.figure(now)
+    again, said = agree(w, "dave"), list(half["changed"])
+    with mock.patch.object(time, "time", lambda t=time.time() + 5: t):       # in one second nobody can tell whose came last
+        last = agree(w, "eve")
+    check("FQ34 a yes that would put only some of it in force is not offered and not taken; who said theirs already is told that it takes another's, whose yes then takes all",
+          "flow.py yes" not in page and "takes the yes of 2 more people" in page and "takes the yes of 2 more people" in str(one) and held == ["PENDING", "PENDING"]
+          and "not of dave" in str(again) and half["asks"]["trouble"] == [] and said == [] and last == 2 and guards(w, x, y) == ["MET", "MET"], (page, one, held, again, said, last))
+    told = w.figure(now)["changed"]
+    check("FQ35 a change that took two is told once, by the yes that made them enough", len(told) == 2 and not any("the first of two" in t for t in told), told)
+    pages = [F.page(moved(R.guard(1, [F.OWNER], {"verdict": "accept", "reason": "read"}))[0].figure(now))]
+    w = Flow()                              # a purpose that is open asks for no yes, and its author may have it wait for one of the meter's
+    part = F.entity("purpose@1", {"state": "open", "text": "a part", "serves": [w.aim]})
+    part["guard"] = R.guard(1, [F.METER], {"verdict": "accept"})
+    Repo(w.root).file("alice", KEYS["alice"], [part])
+    pages.append(F.page(w.figure(now)))
+    check("FQ36 what waits for something else than a person's yes is offered no yes, and says so", all("waits for something else than a person's yes" in p and "flow.py yes" not in p for p in pages), pages)
+
+    w = two()
+    a = w.purpose("first", "named")
+    code = w.figure(now)["asks"]["code"]
+    b, read, came = w.purpose("second", "named"), F.read, []
+
+    def between(root, snap=None):
+        """`read`; after the first, before the lock, eve declines the second, and the question is the first one again."""
+        got = read(root, snap)
+        if snap is None and not came:
+            came.append(True)
+            F.no(w.root, "eve", KEYS["eve"], b, "leave this one out")
+        return got
+    with mock.patch.object(F, "read", between):
+        try:
+            said = F.yes(w.root, "dave", KEYS["dave"], code)
+        except Refused as e:
+            said = str(e)
+    check("FQ37 what a yes signs is what its code names, and nothing that was read before the lock and has left the question since", guards(w, a, b) == ["PENDING", "PENDING"] and "look again" in str(said), (guards(w, a, b), said))
+
+    w = Flow()
+    s = w.source(36000, cycle=now, until=now)
+    a, b = w.grant(s, 5000, until=now), w.grant(s, 5000, to="bob", serves=w.purpose("second", serves=[w.aim]), until=now)
+    w.spend(a, 18000, cycle=now)
+    w.grant(s, 1000, until=now, lineage=a, yes=False)
+    w.grant(s, 9000, to="bob", serves=Repo(w.root).report()["_recs"][b]["body"]["serves"], until=now, lineage=b, yes=False)
+    shown = w.figure(now)["asks"]["after"]
+    agree(w, "dave")
+    check("FQ38 what a greater share has left this week is what can be run on it: what its giver is over by for another is not in it", shown[0] == "second: 5h00m -> 9h00m (5h00m of it left this week)" and F.room(w.figure(now), b) == 18000, shown)
 
 
 def page_truth_cases():
@@ -1252,4 +1339,4 @@ def launch_cases():
 
 
 if __name__ == "__main__":
-    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, person_cases, one_question_cases, one_question_edges_cases, guarded_cases, page_truth_cases, sentence_cases, hostile_cases, launch_cases]))
+    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, person_cases, one_question_cases, one_question_edges_cases, guarded_cases, put_in_force_cases, page_truth_cases, sentence_cases, hostile_cases, launch_cases]))
