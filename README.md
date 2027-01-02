@@ -150,7 +150,10 @@ Three more things a stranger should know:
 
 - **No transparency log and no external timestamps by default.** A store is files in your repository. Anchoring one
   store in another (`warrant anchor`) and an OpenTimestamps proof of a root (`python -m warrant_agent.public_anchor`)
-  exist, but are opt-in.
+  exist, but are opt-in. This repository's store is anchored every day in the branch `stores/anchors`, and from time to
+  time in [s0fractal/time](https://github.com/s0fractal/time). `warrant-agent rely` compares with them when you name them:
+  `--anchor github.com/s0fractal/warrant/tree/stores/anchors --anchor github.com/s0fractal/time`. Then a record that
+  was taken out after it was anchored, also an actor's last one, answers DO NOT RELY. Both are in the same account.
 - **Identity is a key the store's owner binds to a name.** No OIDC, no certificates, no revocation list that others
   publish. A key changes or ends only by the store's own rules: after `warrant end PUBLIC` whatever that key signs more
   is refused, whatever date it writes, and a reader under other rules is not told.

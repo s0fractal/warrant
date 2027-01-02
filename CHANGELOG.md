@@ -26,6 +26,9 @@ Each entry below is a version of the `warrant-graph` package on PyPI. Warrant 3 
 - **The MCP registry's entry is the latest one.** The registry marks the greatest semantic version as the latest, and `3.0.0a19` is none, so 0.9.0 of the retired package stayed what a client is given. The entry
   now says `3.0.0-alpha.20` and names the package's `3.0.0a20`.
 - **What is left when nobody who holds a key is.** Tried on a clone with two new actors (experiments/silent-keys) and told in docs/TRUST.md; `warrant trust` names that page where it refuses to change signed rules.
+- **An anchor by address asks GitHub again.** When GitHub refused to name a branch's commit, the daily anchor of two stores failed, three times in a month, and its log did not say what was answered. It asks three times within
+  35 seconds and names the answer; that there is no such commit is not asked again. Case RE21, mutants RE21M to RE21O.
+- **The README says how to see a record that was taken out**, by naming an anchor to `rely`, and that a key can end.
 - **`find` refuses filters that no record can meet at once.** Asked for the standing challenges of `obligation@2`, or with `state`, `leaves` or another `kind`, it counted none in a store where 252 stood. It says now
   which filter to leave out.
 
