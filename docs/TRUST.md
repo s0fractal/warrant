@@ -82,21 +82,25 @@ it):
 
 - **What stood still stands.** Nothing in a verdict needs a living key, only the
   public ones in `.warrant/v3.json`.
-- **A reader can go on.** It binds new actors in its own copy of that file, by
-  hand: `warrant trust` refuses, since the published rules are signed records.
-  Those actors accept what silent authors left waiting, and take up their open
-  work in obligations of their own.
-- **The published rules do not move.** The new actors can file a next version of
-  them, and it is in force for whoever binds those actors. For everybody else the
-  last published version stays, for good. No signature says who the rightful
-  successor is: each reader chooses.
+- **A reader can judge further, and not work on.** It binds new actors in its own
+  copy of that file, by hand: `warrant trust` refuses, since the published rules
+  are signed records. Those actors' acceptances then count for it. But
+  `warrant status` says that the rules were changed by someone who did not sign,
+  and the list of work (`warrant roadmap due`) and the merge gate refuse.
+- **Who wants to work on starts a store of their own.** The same records without
+  the old `rules@1` versions, under a first version the new actors sign: what
+  stood still stands, and every command answers. It is another store, with
+  another identity, and who relied on the old one has to choose it.
+- **The published rules do not move.** A next version of them needs a key they
+  name. No signature says who the rightful successor is: each reader chooses.
 - **A silent author's own obligations stay as they are.** Nobody else can revise
   them, and what a silent reviewer objected to stays CHALLENGED for whoever
   counts that reviewer.
-- **A silent key cannot always be ended in the published rules.** The list of
-  what it signed has to fit in one record, and a longer one needs another key of
-  the same actor. Whoever finds such a key speaks as that actor to every reader
-  who does not end it in a trust of its own.
+- **A silent key cannot be ended in the published rules**, which is a next version
+  too. Whoever finds it speaks as that actor to every reader who does not end it
+  in a file of its own, and that is not always possible either: the list of what
+  the key signed has to fit in one record, and a longer one needs another key of
+  the same actor.
 
 The repository, its branches and the names its packages are published under are
 accounts, not records: none of this moves them.

@@ -85,8 +85,22 @@ def main():
         subprocess.run(["git", "-C", str(store), "checkout", "-q", "--", ".warrant/v3.json"], check=True, env=env)
         print("   under the new rules:", mine, "| under the published ones:", ask(rules))
         v3.write_text(text)
+        said = w("status").splitlines()
+        tell("   what Warrant says of a store that is read under them:", "\n".join(x for x in said if x.startswith("rules ")))
+        tell("   its own list of work:", w("roadmap", "due", "--actor", "north"))
         keys = {a: k[0] for a, k in json.loads(text)["trust"]["keys"].items()}
-        tell("8. end a silent key, so that a thief of it says nothing new", w("end", keys["antigravity"]), 3)
+        tell("8. end a silent key in the reader's own file, so that a thief of it says nothing new", w("end", keys["antigravity"]), 3)
+        records = store / ".warrant" / "records.jsonl"
+        kept = [x for x in records.read_text().splitlines() if json.loads(x)["record"].get("schema") != "rules@1"]
+        records.write_text("\n".join(kept) + "\n")
+        body["repository"] = "successor"
+        v3.write_text(json.dumps({k: x for k, x in body.items() if k != "state"}, indent=1))
+        w("put", "--kind", "entity", "--schema", "rules@1", *north, json.dumps(body))
+        print("9. the same records without the old rules, under a first version of their own:", ask(counts)[0])
+        said = w("status").splitlines()
+        tell("   what Warrant says of it:", "\n".join(x for x in said if x.startswith(("identity ", "rules "))))
+        due = w("roadmap", "due", "--actor", "north").splitlines()
+        print("   its own list of work:", len([x for x in due if x.startswith("DUE ")]), "due for north")
 
 
 if __name__ == "__main__":
