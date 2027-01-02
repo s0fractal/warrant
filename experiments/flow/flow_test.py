@@ -871,6 +871,30 @@ def one_question_edges_cases():
     check("FQ20 a start refused where nothing runs tells of nothing held, and where nothing is left it offers no smaller one", "is held" not in free and "--limit up to 3600s" in free and "start less" not in out_ and "0h00m left" in out_, (free, out_))
 
 
+def guarded_cases():
+    """A record that waits for a yes and that nobody is asked about: what was measured, and another schema."""
+    w = Flow()
+    g = w.grant(w.source(36000), 5000)
+    body = {"state": "measured", "grant": g, "cycle": W1, "currency": "s", "amount": 900, "limit": None, "what": "work", "by": "alice", "unplanned": None}
+
+    def waits(actor, schema, **kw):
+        return Repo(w.root).file(actor, KEYS[actor], [R.record("entity", actor, 0, dict(body, **kw), schema=schema, guard=F._BY_OWNER, refs=[g])])[0]
+    took = waits("carol", "spend@1")
+    f = w.figure()
+    n = F.find(f, g)
+    check("FQ32 what a meter measured is counted, and in doubt, though it asks for a yes that nobody gave; it is no question, and the page stands", (n["spent"], n["reserve"]) == (900, 17100)
+          and [(x["spend"], x["why"]) for x in f["doubted"]] == [(took, "no version of it is in force")] and f["asks"]["items"] == [] and "1 in doubt" in F.page(f), (n, f["doubted"], f["asks"]))
+    Repo(w.root).file("dave", KEYS["dave"], [R.record("schema", "dave", 0, dict(F.SCHEMAS[3], name="note@1"))])
+    waits("alice", "note@1")
+    more = w.purpose("the next", "named")
+    try:
+        f = w.figure()
+        met = [x["version"] for x in f["asks"]["items"]], F.find(f, g)["spent"]
+    except KeyError as e:                   # it was read as a grant, and the page fell for everybody
+        met = repr(e)
+    check("FQ33 a record of another schema that waits for a person's yes is no part of the question", met == ([more], 900), met)
+
+
 def page_truth_cases():
     """Where the page could say what is not so, and no case looked (the mutants of 2027-01-01 that nobody noticed)."""
     now, later = (F.cycle_of(time.time() + n * 7 * 86400) for n in (0, 1))
@@ -1228,4 +1252,4 @@ def launch_cases():
 
 
 if __name__ == "__main__":
-    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, person_cases, one_question_cases, one_question_edges_cases, page_truth_cases, sentence_cases, hostile_cases, launch_cases]))
+    sys.exit(run_sections([conserving_cases, shape_cases, meaning_cases, promise_cases, person_cases, one_question_cases, one_question_edges_cases, guarded_cases, page_truth_cases, sentence_cases, hostile_cases, launch_cases]))

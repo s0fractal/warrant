@@ -30,6 +30,7 @@ from warrant.shapes import hex_of, whole_of         # noqa: E402
 from warrant.store import Refused, Store    # noqa: E402
 
 OWNER, METER = "flow/owner", "flow/meter"
+GIVING = ("purpose@1", "source@1", "grant@1")        # what a person agrees to; spend@1 is measured
 WHOLE, DEEPEST = 10_000, 64                 # a share is in basis points of what its grantor was given
 TIME = {"second", "seconds", "sec", "secs", "minute", "minutes", "min", "m", "hour", "hours", "h", "hr", "hrs", "day", "days"}      # a source in one of these no launched work could take from
 CYCLE = re.compile(r"[0-9]{4}-W[0-9]{2}\Z")
@@ -100,7 +101,12 @@ def _figure(rep, cycle, outside=None):
             else:
                 now.setdefault(lin["schema"], {})[L] = (dict(recs[L], body={**optional.get(lin["schema"], {}), **recs[L]["body"]}), why)
         elif v is None or basis.get(v) != "SIGNED":
-            waiting[L] = "no version of it is in force"
+            why = "no version of it is in force"
+            if lin["schema"] == "spend@1" and lin["leaf"] and basis.get(lin["leaf"]) == "SIGNED":       # a guard that waits hides nothing of what was taken
+                r = recs[lin["leaf"]]
+                spent.append((L, dict(r, body={**optional["spend@1"], **r["body"]}), why))
+            else:
+                waiting[L] = why
         else:
             r = dict(recs[v], body={**optional.get(lin["schema"], {}), **recs[v]["body"]})
             why = None if lin["reliance"] == "ELIGIBLE" else f"it is {lin['reliance']}"
@@ -301,7 +307,7 @@ def _asks(rep, cycle, outside, f):
     with all of them in force, from the cycle `since`; `trouble`: why it does not add up; `short`: what is given out twice, and who could make room for it (`_short`); `code`: these versions and no other, which the yes names."""
     recs, lins = rep["_recs"], rep["lineages"]
     owners = set(rep["_profile"]["roles"].get(OWNER, []))
-    of = {x["version"]: x["id"] for x in (*f["waiting"], *f["changes"])}
+    of = {x["version"]: x["id"] for x in (*f["waiting"], *f["changes"]) if x["schema"] in GIVING}        # a store may hold other schemas, and they are no part of a flow
     out = {"items": [], "declined": [], "after": [], "since": None, "trouble": [], "short": [], "code": None}
     if not of:
         return out

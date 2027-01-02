@@ -1169,6 +1169,8 @@ MUTANTS = [
     ('FLP7M', 'experiments/flow/flow.py', 'newest(Repo(a.root).report(), a.lineage)', 'a.lineage', FLOW, ['FL42']),
     ('FLP8M', 'experiments/flow/flow.py', 'in TIME:', 'in ():', FLOW, ['FL43']),
     ('FLP9M', 'experiments/flow/flow.py', ' or set(body) - set(s["fields"]):', ':', FLOW, ['FL43']),
+    ("FQG1M", "experiments/flow/flow.py", ' if x["schema"] in GIVING}', '}', FLOW, ['FQ33']),
+    ("FQG2M", "experiments/flow/flow.py", 'if lin["schema"] == "spend@1" and lin["leaf"] and basis.get(lin["leaf"]) == "SIGNED":', 'if False:', FLOW, ['FQ32']),
     ("FL99M", "experiments/flow/flow.py", ' if i in lin["versions"] and lin["leaf"]), i)', ' if i in lin["versions"]), i)', FLOW, ['FL50']),
     ("FL66M", "experiments/flow/flow.py", ' and lin["leaf"] != lin["effective"]],', ' and False],', FLOW, ['FL35']),
     ("FL65M", "experiments/flow/flow.py", ' and b["state"] == "flowing" and not _unsound(b): ', ' and b["state"] == "flowing" and b["back"] < b["cycle"]: ', FLOW, ['FL14']),
@@ -1649,7 +1651,7 @@ MUTANTS = [
     ("T295", "warrant/review.py", '        if verdict == DENIED:\n', '        if False:\n', TOOLS, ["R08b"]),
     # the bridge's workflow step, run as written (BR7): a refused push is tried again from the branch as it is
     ("RVO1M", "warrant/review.py", '    if a.cmd == "open":                   # four', '    if False:                   # four', TOOLS, ["BT1"]),
-    ("RVO2M", "warrant/review.py", '    if a.cmd == "open":                   # four', '    if True:                   # four', TOOLS, ["BT1"]),
+    ("RVO2M", "warrant/review.py", '    if a.cmd == "open":                   # four', '    if vars(a).setdefault("serves", ["-"]) or True:                   # four', TOOLS, ["BT1"]),
     ("GWM1", ".github/workflows/merge-on-acceptance.yml", 'if 0 < n <= 3900', 'if 0 < n', GATE, ["GW1"]),
     ("GWM2", ".github/workflows/merge-on-acceptance.yml", 'print(min((n for', 'print(max((n for', GATE, ["GW1"]),
     ("GWM3", ".github/workflows/merge-on-acceptance.yml", 'if 0 < n <= 3900', 'if n <= 3900', GATE, ["GW1"]),
