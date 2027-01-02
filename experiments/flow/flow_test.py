@@ -1001,6 +1001,8 @@ def sentence_cases():
     check("FL49 what is no purpose, source or grant in force is not stopped; every word for a span of time but `s` is refused as a currency",
           all("is no purpose, source or grant in force" in str(x) for x in bad.values()) and len(units) == 15 and all(units.values())
           and F.newest(Repo(w.root).report(), "0" * 64) == "0" * 64, (bad, units))
+    forked = {"lineages": {"r": {"versions": ["r", "a", "b"], "leaf": None}}}
+    check("FL50 a lineage with two last versions has none that is newest: the version named is taken, and not nothing, which would begin another", F.newest(forked, "a") == "a", F.newest(forked, "a"))
 
 
 def hostile_cases():

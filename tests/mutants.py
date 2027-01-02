@@ -1169,6 +1169,7 @@ MUTANTS = [
     ('FLP7M', 'experiments/flow/flow.py', 'newest(Repo(a.root).report(), a.lineage)', 'a.lineage', FLOW, ['FL42']),
     ('FLP8M', 'experiments/flow/flow.py', 'in TIME:', 'in ():', FLOW, ['FL43']),
     ('FLP9M', 'experiments/flow/flow.py', ' or set(body) - set(s["fields"]):', ':', FLOW, ['FL43']),
+    ("FL99M", "experiments/flow/flow.py", ' if i in lin["versions"] and lin["leaf"]), i)', ' if i in lin["versions"]), i)', FLOW, ['FL50']),
     ("FL66M", "experiments/flow/flow.py", ' and lin["leaf"] != lin["effective"]],', ' and False],', FLOW, ['FL35']),
     ("FL65M", "experiments/flow/flow.py", ' and b["state"] == "flowing" and not _unsound(b): ', ' and b["state"] == "flowing" and b["back"] < b["cycle"]: ', FLOW, ['FL14']),
     ("FR25M", "experiments/flow/run.py", "began + limit - grace - slack - time", "began + limit - time", FLOW, ['FR5']),
